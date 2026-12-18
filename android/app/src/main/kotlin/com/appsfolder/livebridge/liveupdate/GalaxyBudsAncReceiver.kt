@@ -27,6 +27,19 @@ class GalaxyBudsAncReceiver : BroadcastReceiver() {
             ?.let { name -> GalaxyBudsModel.entries.firstOrNull { it.name == name } }
             ?: GalaxyBudsModel.UNKNOWN
         val appContext = context.applicationContext
+        // Round 173: move the segment on tap, confirm after.
+        GalaxyBudsSppClient.applyOptimisticMode(address, mode)
+        runCatching {
+            val prefs = ConverterPrefs(appContext)
+            val devices = GalaxyBudsSppClient.mergeInto(
+                ConnectedDeviceScanner.scan(appContext)
+            )
+            LiveUpdateNotifier.refreshConnectedDevicesCapsule(
+                appContext,
+                prefs,
+                devices
+            )
+        }
         val pending = goAsync()
         GalaxyBudsSppClient.setNoiseModeAsync(appContext, address, model, mode) { snapshot ->
             try {

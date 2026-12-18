@@ -132,6 +132,19 @@ internal object GalaxyBudsSppClient {
     fun cached(address: String): GalaxyBudsSnapshot? = cache[address]
 
     /** Folds any cached Buds snapshot into the scanned device list. */
+    /**
+     * Round 173 (owner report): the Tắt/ANC buttons felt
+     * delayed because the segment only moved after the SPP
+     * command round-trip. Apply the tapped mode to the cached
+     * snapshot immediately so the card responds on tap; the
+     * command result then confirms or corrects it.
+     */
+    fun applyOptimisticMode(address: String, mode: GalaxyBudsNoiseMode) {
+        cache.computeIfPresent(address) { _, snapshot ->
+            snapshot.copy(noiseMode = mode)
+        }
+    }
+
     fun mergeInto(devices: List<ConnectedDeviceInfo>): List<ConnectedDeviceInfo> =
         devices.map { device ->
             val snapshot = cache[device.address] ?: return@map device
