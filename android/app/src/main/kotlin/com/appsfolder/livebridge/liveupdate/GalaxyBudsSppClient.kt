@@ -184,9 +184,15 @@ internal object GalaxyBudsSppClient {
             // 0 source) must never reach the pill either, so
             // the merge drops non-positive levels too.
             device.copy(
-                budsBatteryLeft = snapshot.batteryLeft?.takeIf { it > 0 },
-                budsBatteryRight = snapshot.batteryRight?.takeIf { it > 0 },
-                budsBatteryCase = snapshot.batteryCase?.takeIf { it > 0 },
+                // Round 189: passive BLE advertisement levels
+                // override the SPP snapshot so percent stays
+                // continuous without seizing the channel.
+                budsBatteryLeft = (GalaxyBudsBleScanner.latestLeft
+                    ?: snapshot.batteryLeft)?.takeIf { it > 0 },
+                budsBatteryRight = (GalaxyBudsBleScanner.latestRight
+                    ?: snapshot.batteryRight)?.takeIf { it > 0 },
+                budsBatteryCase = (GalaxyBudsBleScanner.latestCase
+                    ?: snapshot.batteryCase)?.takeIf { it > 0 },
                 budsNoiseMode = snapshot.noiseMode,
                 budsChargingLeft = snapshot.chargingLeft,
                 budsChargingRight = snapshot.chargingRight,

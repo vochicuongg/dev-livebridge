@@ -32,6 +32,14 @@ internal object GalaxyBudsBleScanner {
     private var callback: ScanCallback? = null
     private val lastLoggedByAddress = mutableMapOf<String, String>()
 
+    // Round 189: decoded from the owner's Buds3 advertisement
+    // 42098102...8000315 while L=86 R=88 case=86: the three
+    // bytes before the trailing 00 03 15 are 56 56 58, i.e.
+    // case, left, right levels. Passive, no channel seizure.
+    @Volatile var latestCase: Int? = null
+    @Volatile var latestLeft: Int? = null
+    @Volatile var latestRight: Int? = null
+
     fun ensureScanning(context: Context) {
         if (scanning) return
         if (ContextCompat.checkSelfPermission(
@@ -52,6 +60,19 @@ internal object GalaxyBudsBleScanner {
                 if (fastPair == null && samsung == null) return
                 val address = result.device.address ?: return
                 val payload = "fp=${fastPair?.toHex()} samsung=${samsung?.toHex()}"
+                if (samsung != null && record.deviceName
+                        ?.contains("Buds", ignoreCase = true) == true &&
+                    samsung.size >= 10
+                ) {
+                    val case = samsung[samsung.size - 6].toInt() and 0xFF
+                    val left = samsung[samsung.size - 5].toInt() and 0xFF
+                    val right = samsung[samsung.size - 4].toInt() and 0xFF
+                    if (case in 1..100 && left in 1..100 && right in 1..100) {
+                        latestCase = case
+                        latestLeft = left
+                        latestRight = right
+                    }
+                }
                 if (lastLoggedByAddress[address] == payload) return
                 lastLoggedByAddress[address] = payload
                 Log.i(
