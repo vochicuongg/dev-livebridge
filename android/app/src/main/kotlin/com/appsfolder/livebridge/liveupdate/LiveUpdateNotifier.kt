@@ -1846,9 +1846,15 @@ object LiveUpdateNotifier {
             rightIcon = null,
             suppressSourceRemoteViews = true,
             suppressSourceNowBarRemoteView = budsExpandedView == null,
-            hasProgress = false,
-            progressValue = 0,
-            progressMax = 0,
+            // Round 172 (owner screenshot): the standby chip
+            // arc showed 96 while the card showed L 97 / R 98.
+            // Feed the arc the same snapshot: the lower earbud
+            // level, so chip and card always agree.
+            hasProgress = budsCapsule,
+            progressValue = listOfNotNull(
+                first.budsBatteryLeft, first.budsBatteryRight
+            ).minOrNull() ?: first.batteryLevel ?: 0,
+            progressMax = 100,
             // Round 168: no duplicate secondary line under the
             // expanded Buds card either.
             showSecondaryInNowBar = budsExpandedView == null &&
