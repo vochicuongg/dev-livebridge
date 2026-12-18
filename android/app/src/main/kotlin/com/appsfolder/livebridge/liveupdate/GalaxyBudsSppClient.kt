@@ -328,8 +328,13 @@ internal object GalaxyBudsSppClient {
         previous: GalaxyBudsSnapshot?
     ): GalaxyBudsSnapshot? {
         val payload = message.payload
+        // Round 164 (owner request): a 0% level means that
+        // earbud/case is not reporting (in the closed case or
+        // disconnected), so it is hidden entirely instead of
+        // shown as 0%; when it connects and reports a real
+        // level again it reappears on the pill.
         fun level(index: Int): Int? =
-            payload.getOrNull(index)?.toInt()?.and(0xFF)?.takeIf { it in 0..100 }
+            payload.getOrNull(index)?.toInt()?.and(0xFF)?.takeIf { it in 1..100 }
         fun byteAt(index: Int): Int? = payload.getOrNull(index)?.toInt()?.and(0xFF)
         // Round 160 (owner report): wearing one earbud, the pill
         // still showed the in-case earbud's percent. The status
