@@ -1739,7 +1739,16 @@ object LiveUpdateNotifier {
             .setShortCriticalText(chipText)
 
         samsungBitmap?.let(builder::setLargeIcon)
-        connectedDevicesContentIntent(context)?.let(builder::setContentIntent)
+        // Round 158 (owner report): tapping the Buds pill landed
+        // in Galaxy Wearable (the Watch FE app); Buds3 settings
+        // live in the Buds plugin / Bluetooth settings instead.
+        val contentIntent = if (budsCapsule) {
+            budsSettingsContentIntent(context, first)
+        } else {
+            connectedDevicesContentIntent(context)
+        }
+        contentIntent?.let(builder::setContentIntent)
+        var budsActionCount = 0
 
         // Round 151/152: single Galaxy Buds pair with an SPP
         // snapshot gets the expanded battery rows + noise-mode
@@ -1771,6 +1780,7 @@ object LiveUpdateNotifier {
                 } else {
                     modes
                 }
+                budsActionCount = actionModes.size
                 for (mode in actionModes) {
                     builder.addAction(
                         0,
@@ -1787,6 +1797,37 @@ object LiveUpdateNotifier {
         val bridgeSource = Notification().apply {
             color = DEVICES_CAPSULE_COLOR
             extras = Bundle()
+            // Round 158: the bridge only stamps the Now Bar
+            // action extras when the source carries actions, and
+            // this synthetic source never did — so the ANC/Tắt
+            // actions existed on the notification but the Now
+            // Bar card never rendered them. Mirror the count.
+            if (budsActionCount > 0) {
+                actions = Array(budsActionCount) {
+                    Notification.Action.Builder(
+                        Icon.createWithResource(context, iconRes),
+                        "",
+                        null
+                    ).build()
+                }
+            }
+        }
+        // Round 158 (owner request): pill title stays the
+        // battery split (primaryInfo/chip), but the tapped-open
+        // Now Bar card titles itself with the earphone name and
+        // puts the battery detail under it. The card renders
+        // nowbarPrimaryInfo/nowbarSecondaryInfo, so those two
+        // swap for the Buds pill; other capsules keep title +
+        // collapsed line as before.
+        val nowBarPrimary = if (budsBatteryTitle != null) {
+            first.name ?: connectedDevicesKindLabel(context, first.kind)
+        } else {
+            title
+        }
+        val nowBarSecondary = if (budsBatteryTitle != null) {
+            budsDetail ?: budsBatteryTitle
+        } else {
+            collapsedText
         }
         SamsungLiveUpdateReparser(context).applyNowBarBridge(
             builder = builder,
@@ -1794,8 +1835,8 @@ object LiveUpdateNotifier {
             sourcePackageName = context.packageName,
             primaryText = title,
             secondaryText = expandedText,
-            nowBarPrimaryText = title,
-            nowBarSecondaryText = collapsedText,
+            nowBarPrimaryText = nowBarPrimary,
+            nowBarSecondaryText = nowBarSecondary,
             chipText = chipText,
             chipIcon = icon,
             nowBarIcon = icon,
@@ -2146,6 +2187,48 @@ object LiveUpdateNotifier {
         return PendingIntent.getActivity(
             context,
             DEVICES_CAPSULE_ID,
+            target,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    /**
+     * Round 158: where tapping the Buds pill lands — the Buds
+     * settings, not Galaxy Wearable. Buds3 and later keep their
+     * settings in a per-model plugin package (codename + "mgr")
+     * or the unified Galaxy Buds app; probe those launch
+     * intents first and fall back to Bluetooth settings, where
+     * the pair's own settings page lives.
+     */
+    private fun budsSettingsContentIntent(
+        context: Context,
+        device: ConnectedDeviceInfo
+    ): PendingIntent? {
+        val pluginPackages = listOf(
+            "com.samsung.accessory.budsunitemgr",
+            "com.samsung.accessory.jellymgr",
+            "com.samsung.accessory.paranmgr",
+            "com.samsung.accessory.gemstonemgr",
+            "com.samsung.accessory.berrymgr",
+            "com.samsung.accessory.neobeanmgr",
+            "com.samsung.accessory.atticmgr",
+            "com.samsung.accessory.coremgr"
+        )
+        val pluginIntent = pluginPackages.firstNotNullOfOrNull { pkg ->
+            context.packageManager.getLaunchIntentForPackage(pkg)
+        }?.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        val bluetoothIntent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val target = pluginIntent
+            ?: bluetoothIntent.takeIf {
+                it.resolveActivity(context.packageManager) != null
+            }
+            ?: return null
+        Log.i(TAG, "Buds pill tap target: ${target.component ?: target.action}")
+        return PendingIntent.getActivity(
+            context,
+            budsCapsuleId(device),
             target,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
