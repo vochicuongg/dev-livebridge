@@ -91,9 +91,12 @@ internal object GalaxyBudsBleScanner {
                     }
                     if (samsung.size > 14) {
                         val modeByte = samsung[14].toInt() and 0xFF
+                        // Round 196: owner device test showed
+                        // the segment inverted, so the byte
+                        // mapping swaps.
                         val modeCode = when (modeByte) {
-                            5 -> 1
-                            6 -> 0
+                            5 -> 0
+                            6 -> 1
                             else -> null
                         }
                         if (modeCode != null &&
