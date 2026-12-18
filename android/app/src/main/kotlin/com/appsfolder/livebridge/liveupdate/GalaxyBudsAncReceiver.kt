@@ -42,6 +42,7 @@ class GalaxyBudsAncReceiver : BroadcastReceiver() {
         }
         val pending = goAsync()
         GalaxyBudsSppClient.setNoiseModeAsync(appContext, address, model, mode) { snapshot ->
+            GalaxyBudsSppClient.clearPendingMode(address)
             try {
                 Log.i(
                     TAG,

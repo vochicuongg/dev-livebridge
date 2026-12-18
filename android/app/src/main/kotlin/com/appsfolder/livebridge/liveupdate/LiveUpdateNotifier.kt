@@ -2071,15 +2071,21 @@ object LiveUpdateNotifier {
                         setViewVisibility(segmentId, View.GONE)
                     } else {
                         val selected = mode == currentMode
+                        val pending = mode ==
+                            GalaxyBudsSppClient.pendingMode(device.address)
                         setViewVisibility(segmentId, View.VISIBLE)
-                        setTextViewText(segmentId, budsNoiseModeLabel(context, mode))
+                        setTextViewText(
+                            segmentId,
+                            budsNoiseModeLabel(context, mode) +
+                                if (pending) " …" else ""
+                        )
                         setInt(
                             segmentId,
                             "setBackgroundResource",
-                            if (selected) {
-                                R.drawable.bg_buds_segment_selected
-                            } else {
-                                R.drawable.bg_buds_segment_unselected
+                            when {
+                                pending -> R.drawable.bg_buds_segment_loading
+                                selected -> R.drawable.bg_buds_segment_selected
+                                else -> R.drawable.bg_buds_segment_unselected
                             }
                         )
                         setTextColor(
@@ -2299,7 +2305,16 @@ object LiveUpdateNotifier {
                             }
                         }
                 }.getOrNull()
-        }?.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        }?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            // Round 176: plugin customize screens key off the
+            // pair address; without it jellymgr exits straight
+            // back out of the Now Bar.
+            putExtra("device_address", device.address)
+            putExtra("bt_address", device.address)
+            putExtra("address", device.address)
+            putExtra("mac_address", device.address)
+        }
         // Round 161 (owner screenshot): the fallback landed on
         // the Settings home page, one tap away from the Buds3
         // entry at the top. One UI 8 keeps Buds settings inside

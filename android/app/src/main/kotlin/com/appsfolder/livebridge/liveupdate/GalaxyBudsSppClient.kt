@@ -139,7 +139,19 @@ internal object GalaxyBudsSppClient {
      * snapshot immediately so the card responds on tap; the
      * command result then confirms or corrects it.
      */
+    // Round 176: mode tapped but not yet confirmed by the
+    // buds; the segment shows it in translucent loading blue
+    // and only turns solid blue on confirmation.
+    private val pendingModes = ConcurrentHashMap<String, GalaxyBudsNoiseMode>()
+
+    fun pendingMode(address: String): GalaxyBudsNoiseMode? = pendingModes[address]
+
+    fun clearPendingMode(address: String) {
+        pendingModes.remove(address)
+    }
+
     fun applyOptimisticMode(address: String, mode: GalaxyBudsNoiseMode) {
+        pendingModes[address] = mode
         cache.computeIfPresent(address) { _, snapshot ->
             snapshot.copy(noiseMode = mode)
         }
