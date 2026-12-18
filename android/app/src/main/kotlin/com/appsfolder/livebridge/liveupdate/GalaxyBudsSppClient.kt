@@ -207,9 +207,17 @@ internal object GalaxyBudsSppClient {
                         ?: snapshot.batteryRight)?.takeIf { it > 0 },
                 budsBatteryCase = (GalaxyBudsBleScanner.latestCase
                     ?: snapshot.batteryCase)?.takeIf { it > 0 },
-                budsNoiseMode = GalaxyBudsBleScanner.latestNoiseModeCode
+                // Round 195: advertisement mode only wins when
+                // it changed after the snapshot was read, so a
+                // stale advertisement cannot flip the segment
+                // back after a Now Bar button press.
+                budsNoiseMode = if (
+                    GalaxyBudsBleScanner.latestNoiseModeAtElapsedMs >
+                        snapshot.readAtElapsedMs
+                ) GalaxyBudsBleScanner.latestNoiseModeCode
                     ?.let { GalaxyBudsNoiseMode.fromCode(it) }
-                    ?: snapshot.noiseMode,
+                    ?: snapshot.noiseMode
+                else snapshot.noiseMode,
                 budsChargingLeft = snapshot.chargingLeft,
                 budsChargingRight = snapshot.chargingRight,
                 budsChargingCase = snapshot.chargingCase

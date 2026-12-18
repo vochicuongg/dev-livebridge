@@ -44,6 +44,7 @@ internal object GalaxyBudsBleScanner {
     // in device logs (6 = OFF, 5 = ANC), so Customize changes
     // sync to the Now Bar buttons passively.
     @Volatile var latestNoiseModeCode: Int? = null
+    @Volatile var latestNoiseModeAtElapsedMs: Long = 0L
 
     fun ensureScanning(context: Context) {
         if (scanning) return
@@ -99,6 +100,8 @@ internal object GalaxyBudsBleScanner {
                             modeCode != latestNoiseModeCode
                         ) {
                             latestNoiseModeCode = modeCode
+                            latestNoiseModeAtElapsedMs =
+                                android.os.SystemClock.elapsedRealtime()
                             onLevelsChanged?.invoke()
                         }
                     }
