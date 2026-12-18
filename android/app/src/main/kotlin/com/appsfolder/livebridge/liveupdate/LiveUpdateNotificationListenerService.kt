@@ -1232,8 +1232,14 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             // per-earbud split is re-read right away too, so the
             // pill percent tracks the buds instead of waiting out
             // the cooldown.
-            for (device in scanned) {
-                if (device.kind != ConnectedDeviceKind.BUDS) continue
+            // Round 159: one physical pair appears twice in the
+            // scan (LE + classic entries); reading SPP on both
+            // addresses every 5s made the owner's Buds3 cycle
+            // disconnect/connect. Read one entry per pair.
+            val budsToRead = scanned
+                .filter { it.kind == ConnectedDeviceKind.BUDS }
+                .distinctBy { it.capsuleKey }
+            for (device in budsToRead) {
                 // Round 157: a pair switched off in the app is
                 // not read at all.
                 if (!prefs.isDeviceCapsuleEnabled(device.capsuleKey)) continue

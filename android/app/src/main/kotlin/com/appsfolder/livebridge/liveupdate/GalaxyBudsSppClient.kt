@@ -96,6 +96,14 @@ internal object GalaxyBudsSppClient {
     private val lastAttemptSucceeded = ConcurrentHashMap<String, Boolean>()
     private val inFlight = ConcurrentHashMap.newKeySet<String>()
 
+    // Round 159: the socket method ("secure"/"insecure") that
+    // last connected per address. The owner's Buds3 refuses the
+    // secure socket, so retrying it before every 5s read was a
+    // refused connection attempt plus a teardown each cycle —
+    // part of the disconnect/connect churn he reported. Once a
+    // method works, it goes first.
+    private val preferredSocketMethod = ConcurrentHashMap<String, String>()
+
     fun cached(address: String): GalaxyBudsSnapshot? = cache[address]
 
     /** Folds any cached Buds snapshot into the scanned device list. */
@@ -580,12 +588,18 @@ internal object GalaxyBudsSppClient {
         // socket before giving up. Each attempt is logged by
         // method so the next device log shows which path the
         // buds accept.
-        val socketFactories: List<Pair<String, () -> BluetoothSocket>> = listOf(
+        val allFactories: List<Pair<String, () -> BluetoothSocket>> = listOf(
             "secure" to { device.createRfcommSocketToServiceRecord(sppUuid) },
             "insecure" to {
                 device.createInsecureRfcommSocketToServiceRecord(sppUuid)
             }
         )
+        val preferred = preferredSocketMethod[address]
+        val socketFactories = if (preferred == null) {
+            allFactories
+        } else {
+            allFactories.sortedByDescending { it.first == preferred }
+        }
         var lastConnectError: Exception? = null
         for ((method, factory) in socketFactories) {
             val socket = runCatching(factory).getOrNull() ?: continue
@@ -619,6 +633,7 @@ internal object GalaxyBudsSppClient {
                 runCatching { Thread.sleep(500) }
                 continue
             }
+            preferredSocketMethod[address] = method
             try {
                 Log.i(
                     TAG,
