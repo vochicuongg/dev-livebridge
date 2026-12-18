@@ -1474,7 +1474,22 @@ object LiveUpdateNotifier {
         // connected at the same time (the owner's Watch FE +
         // Buds3 case). Everything else keeps the shared capsule,
         // which now counts only the non-Buds devices.
-        val budsPairs = devices.filter { it.budsModel != null }
+        // Round 154: one physical pair can appear twice in the
+        // scan (LE + classic Bluetooth entries with different
+        // addresses, same name/model — the owner's Buds3 showed
+        // as two identical cards). Group those duplicates into
+        // one pill, preferring the entry that already carries
+        // the SPP detail, then one with a battery value.
+        val budsPairs = devices
+            .filter { it.budsModel != null }
+            .groupBy { budsGroupKey(it) }
+            .values
+            .map { group ->
+                group.maxWithOrNull(
+                    compareBy<ConnectedDeviceInfo> { it.hasBudsDetail }
+                        .thenBy { it.batteryLevel != null }
+                ) ?: group.first()
+            }
         val otherDevices = devices.filter { it.budsModel == null }
         val manager = NotificationManagerCompat.from(context)
         var posted = false
@@ -1498,7 +1513,11 @@ object LiveUpdateNotifier {
             val budsPosted = runCatching {
                 manager.notify(
                     capsuleId,
-                    buildConnectedDevicesNotification(context, listOf(buds))
+                    buildConnectedDevicesNotification(
+                        context,
+                        listOf(buds),
+                        budsCapsule = true
+                    )
                 )
                 true
             }.onFailure { error ->
@@ -1523,9 +1542,22 @@ object LiveUpdateNotifier {
         return posted
     }
 
+    // Identity of one physical Buds pair across its duplicate
+    // LE/classic scan entries (round 154): same display name and
+    // model means the same pair; unnamed pairs fall back to the
+    // Bluetooth address.
+    private fun budsGroupKey(device: ConnectedDeviceInfo): String {
+        val name = device.name?.trim()?.lowercase(Locale.ROOT)
+        return if (name.isNullOrEmpty()) {
+            "addr:${device.address}"
+        } else {
+            "buds:$name:${device.budsModel?.name}"
+        }
+    }
+
     private fun budsCapsuleId(device: ConnectedDeviceInfo): Int {
         return BUDS_CAPSULE_ID_BASE +
-            (device.address.hashCode() and 0x3FF)
+            (budsGroupKey(device).hashCode() and 0x3FF)
     }
 
     private fun activeBudsCapsuleIds(context: Context): Set<Int> {
@@ -1557,11 +1589,22 @@ object LiveUpdateNotifier {
 
     private fun buildConnectedDevicesNotification(
         context: Context,
-        devices: List<ConnectedDeviceInfo>
+        devices: List<ConnectedDeviceInfo>,
+        budsCapsule: Boolean = false
     ): Notification {
         val first = devices.first()
         val single = devices.size == 1
-        val title = if (single) {
+        // Round 154 (owner request): the Buds pill's title is the
+        // battery split itself — "L 100% · R 100% · Hộp 64%" —
+        // with the pair name and noise mode on the second line.
+        // Without an SPP snapshot yet the name stays the title;
+        // no battery number is ever invented.
+        val budsBatteryTitle = if (budsCapsule) {
+            budsBatteryTitleText(context, first)
+        } else {
+            null
+        }
+        val title = budsBatteryTitle ?: if (single) {
             first.name ?: connectedDevicesKindLabel(context, first.kind)
         } else {
             connectedDevicesCountText(context, devices.size)
@@ -1569,7 +1612,14 @@ object LiveUpdateNotifier {
         // Round 151: a Galaxy Buds pair with an SPP snapshot shows
         // L/R/case battery and the noise mode right in the pill.
         val budsDetail = if (single) budsDetailText(context, first) else null
-        val collapsedText = if (budsDetail != null) {
+        val collapsedText = if (budsBatteryTitle != null) {
+            val pairName = first.name
+                ?: connectedDevicesKindLabel(context, first.kind)
+            val mode = first.budsNoiseMode?.let {
+                budsNoiseModePillLabel(context, first, it)
+            }
+            if (mode != null) "$pairName · $mode" else pairName
+        } else if (budsDetail != null) {
             budsDetail
         } else if (single) {
             "${connectedDevicesKindLabel(context, first.kind)} · ${connectedDevicesConnectedText(context)}" +
@@ -1595,7 +1645,17 @@ object LiveUpdateNotifier {
                     } ?: "")
             }
         }
-        val chipText = if (single) {
+        val chipText = if (budsBatteryTitle != null) {
+            // The standby chip is narrow; L/R alone fits where
+            // the full title (with case) would truncate.
+            val left = first.budsBatteryLeft
+            val right = first.budsBatteryRight
+            if (left != null && right != null) {
+                "L $left% · R $right%"
+            } else {
+                budsBatteryTitle
+            }
+        } else if (single) {
             first.name ?: connectedDevicesKindLabel(context, first.kind)
         } else {
             connectedDevicesShortCountText(context, devices.size)
@@ -1604,9 +1664,16 @@ object LiveUpdateNotifier {
         // list (watches sort first) lends the capsule its icon.
         // Round 77: Samsung's own glyph for the kind, loaded at
         // runtime from the Galaxy Wearable app, wins over the
-        // built-in vector whenever it can be produced.
+        // built-in vector whenever it can be produced. Round 154:
+        // the Buds pill is the exception — Samsung's glyph read
+        // as a plain ring, so the built-in two-earbud vector
+        // (ic_device_buds) is used there instead.
         val iconRes = connectedDevicesIconRes(first.kind)
-        val samsungBitmap = SamsungDeviceIcons.iconBitmap(context, first.kind)
+        val samsungBitmap = if (budsCapsule) {
+            null
+        } else {
+            SamsungDeviceIcons.iconBitmap(context, first.kind)
+        }
         val icon = samsungBitmap?.let { bitmap -> IconCompat.createWithBitmap(bitmap) }
             ?: IconCompat.createWithResource(context, iconRes)
         val builder = NotificationCompat.Builder(
@@ -1731,6 +1798,20 @@ object LiveUpdateNotifier {
         return parts.joinToString(" · ").takeIf { it.isNotBlank() }
     }
 
+    // Round 154: battery-only title for the Buds pill, e.g.
+    // "L 100% · R 100% · Hộp 64%". Null until an SPP snapshot
+    // has produced at least one level.
+    private fun budsBatteryTitleText(
+        context: Context,
+        device: ConnectedDeviceInfo
+    ): String? {
+        val parts = mutableListOf<String>()
+        device.budsBatteryLeft?.let { parts.add("L $it%") }
+        device.budsBatteryRight?.let { parts.add("R $it%") }
+        device.budsBatteryCase?.let { parts.add("${budsCaseLabel(context)} $it%") }
+        return parts.joinToString(" · ").takeIf { it.isNotBlank() }
+    }
+
     private fun budsExpandedText(context: Context, device: ConnectedDeviceInfo): String {
         val lines = mutableListOf<String>()
         device.budsBatteryLeft?.let { lines.add("${budsLeftLabel(context)} $it%") }
@@ -1813,7 +1894,10 @@ object LiveUpdateNotifier {
             setTextColor(R.id.buds_title, primaryText)
             setTextViewText(
                 R.id.buds_subtitle,
-                "${connectedDevicesKindLabel(context, device.kind)} · " +
+                // Round 154: the card title is the battery split
+                // now, so the pair name moves to the subtitle.
+                (device.name?.let { "$it · " } ?: "") +
+                    "${connectedDevicesKindLabel(context, device.kind)} · " +
                     connectedDevicesConnectedText(context)
             )
             setTextColor(R.id.buds_subtitle, secondaryText)
