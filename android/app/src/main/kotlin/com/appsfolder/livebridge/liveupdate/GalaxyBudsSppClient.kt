@@ -394,12 +394,16 @@ internal object GalaxyBudsSppClient {
         // if it were in use. Unknown wearing values keep both
         // levels (never hide on a guess).
         fun wornLevel(index: Int, wearing: Int?, isLeft: Boolean): Int? {
-            // Only the exactly-one-worn states hide the other
-            // earbud; wearing=0 (both in the open case) keeps
-            // both levels, matching the case-open glance.
+            // Round 175: extended status byte 6 is two placement
+            // nibbles (GalaxyBudsClient decoder): high nibble =
+            // left placement, low = right; 1 = wearing. So byte
+            // 16 means LEFT worn, byte 1 means RIGHT worn — the
+            // reverse of the legacy wear byte. Hide an earbud
+            // only when exactly the other one is worn; both in
+            // the open case keeps both levels.
             val worn = when (wearing) {
-                1 -> isLeft
-                16 -> !isLeft
+                1 -> !isLeft
+                16 -> isLeft
                 else -> true
             }
             return if (worn) level(index) else null
