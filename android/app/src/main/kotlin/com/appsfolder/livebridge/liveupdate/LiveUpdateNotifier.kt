@@ -1786,9 +1786,13 @@ object LiveUpdateNotifier {
                 }
                 budsActionCount = actionModes.size
                 for (mode in actionModes) {
+                    // Round 162: the active mode carries a check
+                    // mark so the card buttons themselves show
+                    // the current ANC state.
+                    val label = budsNoiseModeLabel(context, mode)
                     builder.addAction(
                         0,
-                        budsNoiseModeLabel(context, mode),
+                        if (mode == first.budsNoiseMode) "✓ $label" else label,
                         budsNoiseModePendingIntent(context, first, mode)
                     )
                 }
@@ -1910,6 +1914,13 @@ object LiveUpdateNotifier {
         device.budsBatteryLeft?.let { parts.add("L $it%") }
         device.budsBatteryRight?.let { parts.add("R $it%") }
         device.budsBatteryCase?.let { parts.add("${budsCaseLabel(context)} $it%") }
+        // Round 162 (owner question): the pill itself must say
+        // whether ANC is on, so the current noise mode rides at
+        // the end of the battery title — "L 98% · R 99% · Hộp
+        // 64% · ANC" or "... · ANC tắt".
+        device.budsNoiseMode?.let {
+            parts.add(budsNoiseModePillLabel(context, device, it))
+        }
         return parts.joinToString(" · ").takeIf { it.isNotBlank() }
     }
 
