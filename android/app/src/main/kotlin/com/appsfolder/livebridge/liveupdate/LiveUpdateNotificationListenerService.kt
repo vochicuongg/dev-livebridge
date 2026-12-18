@@ -1199,13 +1199,32 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         ) {
             ensureDeviceConnectionReceiverRegistered()
             val scanned = ConnectedDeviceScanner.scan(applicationContext)
-            if (scanned != connectedDevices) {
-                connectedDevices = scanned
+            val previousAddresses = connectedDevices.mapTo(mutableSetOf()) { it.address }
+            val merged = GalaxyBudsSppClient.mergeInto(scanned)
+            if (merged != connectedDevices) {
+                connectedDevices = merged
                 LiveUpdateNotifier.refreshConnectedDevicesCapsule(
                     applicationContext,
                     prefs,
-                    scanned
+                    merged
                 )
+            }
+            // Round 151: keep the Galaxy Buds L/R/case + ANC detail
+            // fresh. The SPP read is a short background snapshot
+            // (connect, read, disconnect) with its own cooldown, so
+            // calling this on every snapshot sync is cheap; a newly
+            // appeared buds pair is read immediately.
+            for (device in scanned) {
+                if (device.kind != ConnectedDeviceKind.BUDS) continue
+                GalaxyBudsSppClient.refreshAsync(
+                    applicationContext,
+                    device.address,
+                    force = device.address !in previousAddresses
+                ) {
+                    mainHandler.post {
+                        if (!destroyed) syncConnectedDevicesMonitoring()
+                    }
+                }
             }
         } else {
             unregisterDeviceConnectionReceiverIfNeeded()

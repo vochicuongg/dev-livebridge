@@ -38,8 +38,19 @@ internal data class ConnectedDeviceInfo(
     // Part of the data class on purpose: the listener re-pushes
     // the capsule when the scanned list changes, so a battery
     // change alone refreshes the capsule.
-    val batteryLevel: Int? = null
-)
+    val batteryLevel: Int? = null,
+    // Round 151: Galaxy Buds detail from the SPP snapshot
+    // (per-earbud + case battery, ANC state). Null when no
+    // snapshot has been read yet or the value is unknown.
+    val budsBatteryLeft: Int? = null,
+    val budsBatteryRight: Int? = null,
+    val budsBatteryCase: Int? = null,
+    val budsAncEnabled: Boolean? = null
+) {
+    val hasBudsDetail: Boolean
+        get() = budsBatteryLeft != null || budsBatteryRight != null ||
+            budsBatteryCase != null || budsAncEnabled != null
+}
 
 /**
  * Tier 1 of the connected-devices capsule: the connection state

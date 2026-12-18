@@ -113,6 +113,10 @@
             android:exported="false"
         />
         <receiver
+            android:name=".liveupdate.GalaxyBudsAncReceiver"
+            android:exported="false"
+        />
+        <receiver
             android:name=".liveupdate.ReplyInterceptReceiver"
             android:exported="false"
         />

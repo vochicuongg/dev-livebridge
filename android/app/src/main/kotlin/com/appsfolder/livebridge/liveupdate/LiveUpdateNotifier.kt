@@ -43,9 +43,11 @@ import android.net.TrafficStats
 import android.os.SystemClock
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import android.content.res.Configuration
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.RemoteViews
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -1483,7 +1485,12 @@ object LiveUpdateNotifier {
         } else {
             connectedDevicesCountText(context, devices.size)
         }
-        val collapsedText = if (single) {
+        // Round 151: a Galaxy Buds pair with an SPP snapshot shows
+        // L/R/case battery and the ANC state right in the pill.
+        val budsDetail = if (single) budsDetailText(context, first) else null
+        val collapsedText = if (budsDetail != null) {
+            budsDetail
+        } else if (single) {
             "${connectedDevicesKindLabel(context, first.kind)} · ${connectedDevicesConnectedText(context)}" +
                 (first.batteryLevel?.let { level ->
                     " · ${connectedDevicesBatteryText(context, level)}"
@@ -1494,12 +1501,18 @@ object LiveUpdateNotifier {
             }
         }
         val expandedText = devices.joinToString("\n") { device ->
-            "${device.name ?: connectedDevicesKindLabel(context, device.kind)}" +
-                " · ${connectedDevicesKindLabel(context, device.kind)}" +
-                " · ${connectedDevicesConnectedText(context)}" +
-                (device.batteryLevel?.let { level ->
-                    " · ${connectedDevicesBatteryText(context, level)}"
-                } ?: "")
+            val detail = budsDetailText(context, device)
+            if (detail != null) {
+                "${device.name ?: connectedDevicesKindLabel(context, device.kind)}\n" +
+                    budsExpandedText(context, device)
+            } else {
+                "${device.name ?: connectedDevicesKindLabel(context, device.kind)}" +
+                    " · ${connectedDevicesKindLabel(context, device.kind)}" +
+                    " · ${connectedDevicesConnectedText(context)}" +
+                    (device.batteryLevel?.let { level ->
+                        " · ${connectedDevicesBatteryText(context, level)}"
+                    } ?: "")
+            }
         }
         val chipText = if (single) {
             first.name ?: connectedDevicesKindLabel(context, first.kind)
@@ -1522,7 +1535,6 @@ object LiveUpdateNotifier {
             .setSmallIcon(iconRes)
             .setContentTitle(title)
             .setContentText(collapsedText)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(expandedText))
             .setColor(DEVICES_SHADE_BADGE_COLOR)
             .setOngoing(true)
             .setAutoCancel(false)
@@ -1539,6 +1551,32 @@ object LiveUpdateNotifier {
 
         samsungBitmap?.let(builder::setLargeIcon)
         connectedDevicesContentIntent(context)?.let(builder::setContentIntent)
+
+        // Round 151: single Galaxy Buds pair with an SPP snapshot
+        // gets the expanded battery rows + ANC | Tat segmented
+        // control as the custom big content view, plus plain
+        // ANC/Tat actions as a fallback for surfaces that render
+        // actions instead of the custom view. Everything else
+        // keeps the text expansion.
+        if (single && first.hasBudsDetail) {
+            builder
+                .setCustomBigContentView(buildBudsExpandedRemoteViews(context, first, title))
+                .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            if (first.budsAncEnabled != null) {
+                builder.addAction(
+                    0,
+                    "ANC",
+                    budsAncPendingIntent(context, first.address, enabled = true)
+                )
+                builder.addAction(
+                    0,
+                    budsAncOffText(context),
+                    budsAncPendingIntent(context, first.address, enabled = false)
+                )
+            }
+        } else {
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(expandedText))
+        }
 
         @Suppress("DEPRECATION")
         val bridgeSource = Notification().apply {
@@ -1591,6 +1629,210 @@ object LiveUpdateNotifier {
             return rebuilt
         }
         return notification
+    }
+
+    // Round 151: pill text for a Galaxy Buds pair with an SPP
+    // snapshot, e.g. "L 82% · R 79% · Hộp 64% · ANC". Unknown
+    // values are omitted, never shown as a stale or invented
+    // number. Null when the device has no Buds detail at all.
+    private fun budsDetailText(context: Context, device: ConnectedDeviceInfo): String? {
+        if (!device.hasBudsDetail) return null
+        val parts = mutableListOf<String>()
+        device.budsBatteryLeft?.let { parts.add("L $it%") }
+        device.budsBatteryRight?.let { parts.add("R $it%") }
+        device.budsBatteryCase?.let { parts.add("${budsCaseLabel(context)} $it%") }
+        when (device.budsAncEnabled) {
+            true -> parts.add("ANC")
+            false -> parts.add("ANC ${budsAncOffText(context).lowercase(Locale.ROOT)}")
+            null -> Unit
+        }
+        return parts.joinToString(" · ").takeIf { it.isNotBlank() }
+    }
+
+    private fun budsExpandedText(context: Context, device: ConnectedDeviceInfo): String {
+        val lines = mutableListOf<String>()
+        device.budsBatteryLeft?.let { lines.add("${budsLeftLabel(context)} $it%") }
+        device.budsBatteryRight?.let { lines.add("${budsRightLabel(context)} $it%") }
+        device.budsBatteryCase?.let { lines.add("${budsCaseLongLabel(context)} $it%") }
+        when (device.budsAncEnabled) {
+            true -> lines.add("ANC")
+            false -> lines.add("ANC ${budsAncOffText(context).lowercase(Locale.ROOT)}")
+            null -> Unit
+        }
+        return lines.joinToString("\n")
+    }
+
+    private fun budsAncPendingIntent(
+        context: Context,
+        address: String,
+        enabled: Boolean
+    ): PendingIntent {
+        val intent = Intent(context, GalaxyBudsAncReceiver::class.java).apply {
+            action = GalaxyBudsAncReceiver.ACTION_SET_ANC
+            putExtra(GalaxyBudsAncReceiver.EXTRA_ADDRESS, address)
+            putExtra(GalaxyBudsAncReceiver.EXTRA_ANC_ENABLED, enabled)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            DEVICES_CAPSULE_ID * 2 + if (enabled) 1 else 0,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun buildBudsExpandedRemoteViews(
+        context: Context,
+        device: ConnectedDeviceInfo,
+        title: String
+    ): RemoteViews {
+        val nightMode = context.resources.configuration.uiMode and
+            Configuration.UI_MODE_NIGHT_MASK
+        val primaryText = if (nightMode == Configuration.UI_MODE_NIGHT_YES) {
+            0xFFF5F7FA.toInt()
+        } else {
+            0xFF1A1C20.toInt()
+        }
+        val secondaryText = if (nightMode == Configuration.UI_MODE_NIGHT_YES) {
+            0xFFB8C0CC.toInt()
+        } else {
+            0xFF5A6472.toInt()
+        }
+        return RemoteViews(context.packageName, R.layout.notification_buds_expanded).apply {
+            setTextViewText(R.id.buds_title, title)
+            setTextColor(R.id.buds_title, primaryText)
+            setTextViewText(
+                R.id.buds_subtitle,
+                "${connectedDevicesKindLabel(context, device.kind)} · " +
+                    connectedDevicesConnectedText(context)
+            )
+            setTextColor(R.id.buds_subtitle, secondaryText)
+
+            fun row(
+                rowId: Int,
+                labelId: Int,
+                barId: Int,
+                valueId: Int,
+                label: String,
+                level: Int?
+            ) {
+                if (level == null) {
+                    setViewVisibility(rowId, View.GONE)
+                    return
+                }
+                setViewVisibility(rowId, View.VISIBLE)
+                setTextViewText(labelId, label)
+                setTextColor(labelId, primaryText)
+                setProgressBar(barId, 100, level, false)
+                setTextViewText(valueId, "$level%")
+                setTextColor(valueId, primaryText)
+            }
+            row(
+                R.id.buds_row_left, R.id.buds_label_left,
+                R.id.buds_bar_left, R.id.buds_value_left,
+                budsLeftLabel(context), device.budsBatteryLeft
+            )
+            row(
+                R.id.buds_row_right, R.id.buds_label_right,
+                R.id.buds_bar_right, R.id.buds_value_right,
+                budsRightLabel(context), device.budsBatteryRight
+            )
+            row(
+                R.id.buds_row_case, R.id.buds_label_case,
+                R.id.buds_bar_case, R.id.buds_value_case,
+                budsCaseLongLabel(context), device.budsBatteryCase
+            )
+
+            val ancEnabled = device.budsAncEnabled
+            if (ancEnabled == null) {
+                setViewVisibility(R.id.buds_anc_segment, View.GONE)
+            } else {
+                setViewVisibility(R.id.buds_anc_segment, View.VISIBLE)
+                setTextViewText(R.id.buds_anc_off, budsAncOffText(context))
+                setInt(
+                    R.id.buds_anc_on,
+                    "setBackgroundResource",
+                    if (ancEnabled) {
+                        R.drawable.bg_buds_segment_selected
+                    } else {
+                        R.drawable.bg_buds_segment_unselected
+                    }
+                )
+                setInt(
+                    R.id.buds_anc_off,
+                    "setBackgroundResource",
+                    if (ancEnabled) {
+                        R.drawable.bg_buds_segment_unselected
+                    } else {
+                        R.drawable.bg_buds_segment_selected
+                    }
+                )
+                setTextColor(
+                    R.id.buds_anc_on,
+                    if (ancEnabled) 0xFFFFFFFF.toInt() else primaryText
+                )
+                setTextColor(
+                    R.id.buds_anc_off,
+                    if (ancEnabled) primaryText else 0xFFFFFFFF.toInt()
+                )
+                setOnClickPendingIntent(
+                    R.id.buds_anc_on,
+                    budsAncPendingIntent(context, device.address, enabled = true)
+                )
+                setOnClickPendingIntent(
+                    R.id.buds_anc_off,
+                    budsAncPendingIntent(context, device.address, enabled = false)
+                )
+            }
+        }
+    }
+
+    private fun budsLeftLabel(context: Context): String = when (appLocale(context)) {
+        AppLocale.VI -> "Tai trái"
+        AppLocale.RU -> "Левый"
+        AppLocale.TR -> "Sol"
+        AppLocale.PT_BR -> "Esquerdo"
+        AppLocale.ZH_HANS -> "左耳"
+        AppLocale.ZH_HANT -> "左耳"
+        AppLocale.KO -> "왼쪽"
+        AppLocale.EN -> "Left"
+    }
+
+    private fun budsRightLabel(context: Context): String = when (appLocale(context)) {
+        AppLocale.VI -> "Tai phải"
+        AppLocale.RU -> "Правый"
+        AppLocale.TR -> "Sağ"
+        AppLocale.PT_BR -> "Direito"
+        AppLocale.ZH_HANS -> "右耳"
+        AppLocale.ZH_HANT -> "右耳"
+        AppLocale.KO -> "오른쪽"
+        AppLocale.EN -> "Right"
+    }
+
+    private fun budsCaseLabel(context: Context): String = when (appLocale(context)) {
+        AppLocale.VI -> "Hộp"
+        AppLocale.RU -> "Кейс"
+        AppLocale.TR -> "Kutu"
+        AppLocale.PT_BR -> "Estojo"
+        AppLocale.ZH_HANS -> "充电盒"
+        AppLocale.ZH_HANT -> "充電盒"
+        AppLocale.KO -> "케이스"
+        AppLocale.EN -> "Case"
+    }
+
+    private fun budsCaseLongLabel(context: Context): String = when (appLocale(context)) {
+        AppLocale.VI -> "Hộp sạc"
+        else -> budsCaseLabel(context)
+    }
+
+    private fun budsAncOffText(context: Context): String = when (appLocale(context)) {
+        AppLocale.VI -> "Tắt"
+        AppLocale.RU -> "Выкл"
+        AppLocale.TR -> "Kapalı"
+        AppLocale.PT_BR -> "Desligado"
+        AppLocale.ZH_HANS -> "关闭"
+        AppLocale.ZH_HANT -> "關閉"
+        AppLocale.KO -> "끄기"
+        AppLocale.EN -> "Off"
     }
 
     // Tap opens Galaxy Wearable when it is installed (the Galaxy
