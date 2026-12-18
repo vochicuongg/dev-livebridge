@@ -1821,7 +1821,13 @@ object LiveUpdateNotifier {
         } else {
             title
         }
-        val nowBarSecondary = if (budsBatteryTitle != null) {
+        // Round 171 (owner report): the duplicate name line
+        // still rendered under the expanded card. Empty every
+        // secondary text source when the RemoteViews card is
+        // present so Samsung has nothing left to draw there.
+        val nowBarSecondary = if (budsExpandedView != null) {
+            ""
+        } else if (budsBatteryTitle != null) {
             budsDetail ?: budsBatteryTitle
         } else {
             collapsedText
@@ -1831,7 +1837,7 @@ object LiveUpdateNotifier {
             source = bridgeSource,
             sourcePackageName = context.packageName,
             primaryText = title,
-            secondaryText = expandedText,
+            secondaryText = if (budsExpandedView != null) "" else expandedText,
             nowBarPrimaryText = nowBarPrimary,
             nowBarSecondaryText = nowBarSecondary,
             chipText = chipText,
