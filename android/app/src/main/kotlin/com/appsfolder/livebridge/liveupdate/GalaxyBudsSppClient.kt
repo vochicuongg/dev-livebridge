@@ -567,32 +567,69 @@ internal object GalaxyBudsSppClient {
         val device = runCatching { adapter.getRemoteDevice(address) }.getOrNull()
             ?: return null
         runCatching { adapter.cancelDiscovery() }
-        val socket = runCatching {
-            device.createRfcommSocketToServiceRecord(UUID.fromString(model.sppUuid))
-        }.getOrNull() ?: return null
-
-        readBuffer.clear()
-        // Watchdog: connect() and stream reads block without a
-        // timeout API, so close the socket from another thread if
-        // the whole session overruns.
-        val sessionDeadlineMs = CONNECT_TIMEOUT_MS + READ_TIMEOUT_MS + COMMAND_TIMEOUT_MS
-        val watchdog = Thread {
-            try {
-                Thread.sleep(sessionDeadlineMs)
-                runCatching { socket.close() }
-            } catch (_: InterruptedException) {
-                // Session finished in time.
+        val sppUuid = UUID.fromString(model.sppUuid)
+        // Round 156: on the owner's Flip5 + Buds3 the secure
+        // RFCOMM connect was refused on both scan entries
+        // ("read failed, socket might closed or timeout,
+        // read ret: -1" before any frame). Some firmware only
+        // accepts the manager channel without the secure
+        // authentication step, so fall back to the insecure
+        // socket before giving up. Each attempt is logged by
+        // method so the next device log shows which path the
+        // buds accept.
+        val socketFactories: List<Pair<String, () -> BluetoothSocket>> = listOf(
+            "secure" to { device.createRfcommSocketToServiceRecord(sppUuid) },
+            "insecure" to {
+                device.createInsecureRfcommSocketToServiceRecord(sppUuid)
             }
-        }.apply { isDaemon = true; start() }
-
-        try {
-            socket.connect()
-            Log.i(TAG, "Buds SPP connected to ${address.takeLast(5)} model=$model")
-            return block(socket)
-        } finally {
-            watchdog.interrupt()
-            runCatching { socket.close() }
-            Log.i(TAG, "Buds SPP disconnected from ${address.takeLast(5)}")
+        )
+        var lastConnectError: Exception? = null
+        for ((method, factory) in socketFactories) {
+            val socket = runCatching(factory).getOrNull() ?: continue
+            readBuffer.clear()
+            // Watchdog: connect() and stream reads block without
+            // a timeout API, so close the socket from another
+            // thread if the whole session overruns.
+            val sessionDeadlineMs =
+                CONNECT_TIMEOUT_MS + READ_TIMEOUT_MS + COMMAND_TIMEOUT_MS
+            val watchdog = Thread {
+                try {
+                    Thread.sleep(sessionDeadlineMs)
+                    runCatching { socket.close() }
+                } catch (_: InterruptedException) {
+                    // Session finished in time.
+                }
+            }.apply { isDaemon = true; start() }
+            try {
+                socket.connect()
+            } catch (error: IOException) {
+                watchdog.interrupt()
+                runCatching { socket.close() }
+                lastConnectError = error
+                Log.i(
+                    TAG,
+                    "Buds SPP $method connect refused for " +
+                        "${address.takeLast(5)}: ${error.message}"
+                )
+                // Let the L2CAP channel tear down before the
+                // next socket attempt.
+                runCatching { Thread.sleep(500) }
+                continue
+            }
+            try {
+                Log.i(
+                    TAG,
+                    "Buds SPP connected to ${address.takeLast(5)} " +
+                        "model=$model via $method"
+                )
+                return block(socket)
+            } finally {
+                watchdog.interrupt()
+                runCatching { socket.close() }
+                Log.i(TAG, "Buds SPP disconnected from ${address.takeLast(5)}")
+            }
         }
+        throw lastConnectError
+            ?: IOException("Buds SPP socket could not be created")
     }
 }
