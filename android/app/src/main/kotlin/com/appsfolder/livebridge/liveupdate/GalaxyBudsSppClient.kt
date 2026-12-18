@@ -98,7 +98,7 @@ internal object GalaxyBudsSppClient {
     // backstop. The percent still tracks the buds; it just
     // updates when the stack says it changed instead of on a
     // timer.
-    private const val SUCCESS_COOLDOWN_MS = 120_000L
+    private const val SUCCESS_COOLDOWN_MS = 30_000L
     // Round 163 (owner report): reading every 5s while the
     // screen is on steals the single SPP manager channel from
     // the Galaxy Buds / Galaxy Buds3 customize apps, which then
@@ -107,7 +107,7 @@ internal object GalaxyBudsSppClient {
     // the screen off; with the screen on (when the owner may
     // be inside the customize app) reads space out to a minute
     // and forced reads on connect/battery change still apply.
-    private const val SCREEN_ON_SUCCESS_COOLDOWN_MS = 120_000L
+    private const val SCREEN_ON_SUCCESS_COOLDOWN_MS = 30_000L
     private const val FAILURE_COOLDOWN_MS = 15_000L
     private const val CONNECT_TIMEOUT_MS = 8_000L
     private const val READ_TIMEOUT_MS = 6_000L
@@ -214,7 +214,7 @@ internal object GalaxyBudsSppClient {
         if (force) {
             val last = lastAttemptElapsedMs[address]
             if (last != null &&
-                SystemClock.elapsedRealtime() - last < 10_000L
+                SystemClock.elapsedRealtime() - last < 3_000L
             ) {
                 return
             }
@@ -382,13 +382,14 @@ internal object GalaxyBudsSppClient {
                         if (latest?.noiseMode == mode) break
                     }
                     MSG_ACKNOWLEDGEMENT -> {
-                        // Command acknowledged without a status push:
-                        // trust the requested state for the capsule.
-                        latest = (latest ?: cache[address])?.copy(
-                            noiseMode = mode,
-                            readAtElapsedMs = SystemClock.elapsedRealtime()
-                        )
-                        break
+                        // Round 178 (owner report): the segment
+                        // turned solid blue while ANC never
+                        // actually turned on. An ACK alone is not
+                        // proof; keep waiting for a status push
+                        // reporting the requested mode. On timeout
+                        // the old mode stands and the segment
+                        // reverts.
+                        Log.i(TAG, "Buds SPP noise command ack, awaiting status")
                     }
                 }
             }
@@ -567,7 +568,9 @@ internal object GalaxyBudsSppClient {
             "Buds SPP snapshot ${address.takeLast(5)}: model=$model " +
                 "L=${snapshot.batteryLeft} R=${snapshot.batteryRight} " +
                 "case=${snapshot.batteryCase} mode=${snapshot.noiseMode} " +
-                "wearing=$wearing"
+                "wearing=$wearing chargingByte=$chargingByte " +
+                "chgL=${snapshot.chargingLeft} chgR=${snapshot.chargingRight} " +
+                "chgCase=${snapshot.chargingCase}"
         )
         return snapshot
     }

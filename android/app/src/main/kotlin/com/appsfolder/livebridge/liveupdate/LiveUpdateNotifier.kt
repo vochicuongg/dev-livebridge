@@ -2076,8 +2076,7 @@ object LiveUpdateNotifier {
                         setViewVisibility(segmentId, View.VISIBLE)
                         setTextViewText(
                             segmentId,
-                            budsNoiseModeLabel(context, mode) +
-                                if (pending) " …" else ""
+                            budsNoiseModeLabel(context, mode)
                         )
                         setInt(
                             segmentId,
@@ -2287,7 +2286,22 @@ object LiveUpdateNotifier {
         // exported activity.
         val pluginIntent = pluginPackages.firstNotNullOfOrNull { pkg ->
             val pm = context.packageManager
-            pm.getLaunchIntentForPackage(pkg)
+            // Round 178: dumpsys on the owner's phone shows the
+            // customize entry is hearablemgr LaunchActivity.
+            runCatching {
+                pm.getActivityInfo(
+                    android.content.ComponentName(
+                        pkg,
+                        "com.samsung.accessory.hearablemgr.module.LaunchActivity"
+                    ),
+                    0
+                )
+                Intent(Intent.ACTION_MAIN).setClassName(
+                    pkg,
+                    "com.samsung.accessory.hearablemgr.module.LaunchActivity"
+                )
+            }.getOrNull()
+                ?: pm.getLaunchIntentForPackage(pkg)
                 ?: runCatching {
                     val mainIntent = Intent(Intent.ACTION_MAIN)
                         .addCategory(Intent.CATEGORY_LAUNCHER)
