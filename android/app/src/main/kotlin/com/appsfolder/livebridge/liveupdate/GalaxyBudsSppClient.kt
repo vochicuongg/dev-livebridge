@@ -573,7 +573,10 @@ internal object GalaxyBudsSppClient {
                 "case=${snapshot.batteryCase} mode=${snapshot.noiseMode} " +
                 "wearing=$wearing chargingByte=$chargingByte " +
                 "chgL=${snapshot.chargingLeft} chgR=${snapshot.chargingRight} " +
-                "chgCase=${snapshot.chargingCase}"
+                "chgCase=${snapshot.chargingCase} " +
+                "payloadSize=${message.payload.size} " +
+                "tail=" + message.payload.drop(34)
+                    .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
         )
         return snapshot
     }
