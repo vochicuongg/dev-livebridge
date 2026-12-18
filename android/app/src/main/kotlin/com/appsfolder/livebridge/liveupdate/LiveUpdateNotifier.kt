@@ -2242,8 +2242,41 @@ object LiveUpdateNotifier {
             "com.samsung.accessory.atticmgr",
             "com.samsung.accessory.coremgr"
         )
+        // Round 165: the owner's phone has
+        // com.samsung.accessory.budsunitemgr installed (verified
+        // via pm list packages 2026-12-19), but plugin packages
+        // often expose no launcher activity, so
+        // getLaunchIntentForPackage returns null and the tap
+        // fell through to Settings. Query the package's
+        // activities directly: MAIN/LAUNCHER first, then any
+        // exported activity.
         val pluginIntent = pluginPackages.firstNotNullOfOrNull { pkg ->
-            context.packageManager.getLaunchIntentForPackage(pkg)
+            val pm = context.packageManager
+            pm.getLaunchIntentForPackage(pkg)
+                ?: runCatching {
+                    val mainIntent = Intent(Intent.ACTION_MAIN)
+                        .addCategory(Intent.CATEGORY_LAUNCHER)
+                        .setPackage(pkg)
+                    pm.queryIntentActivities(mainIntent, 0)
+                        .firstOrNull()
+                        ?.activityInfo
+                        ?.let { info ->
+                            Intent(Intent.ACTION_MAIN).apply {
+                                setClassName(info.packageName, info.name)
+                            }
+                        }
+                }.getOrNull()
+                ?: runCatching {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageInfo(pkg, PackageManager.GET_ACTIVITIES)
+                        .activities
+                        ?.firstOrNull { it.exported }
+                        ?.let { info ->
+                            Intent(Intent.ACTION_MAIN).apply {
+                                setClassName(info.packageName, info.name)
+                            }
+                        }
+                }.getOrNull()
         }?.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
         // Round 161 (owner screenshot): the fallback landed on
         // the Settings home page, one tap away from the Buds3
