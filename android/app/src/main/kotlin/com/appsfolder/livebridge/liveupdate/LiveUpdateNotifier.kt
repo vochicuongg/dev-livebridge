@@ -1492,8 +1492,7 @@ object LiveUpdateNotifier {
             // pair as connected; it returns on opening the case.
             .filterNot {
                 it.budsBatteryLeft == null &&
-                    it.budsBatteryRight == null &&
-                    it.budsBatteryCase != null
+                    it.budsBatteryRight == null
             }
             .groupBy { budsGroupKey(it) }
             .values
