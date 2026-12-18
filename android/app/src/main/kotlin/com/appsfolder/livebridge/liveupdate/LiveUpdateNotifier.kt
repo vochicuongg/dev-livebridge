@@ -2217,7 +2217,22 @@ object LiveUpdateNotifier {
         // app itself. Those plugin packages are probed first;
         // the Settings detail page below is only the fallback
         // when no customize app is installed.
-        val pluginPackages = listOf(
+        // Round 170: the owner's phone has BOTH the unified
+        // budsunitemgr and jellymgr (the Buds3 plugin, verified
+        // via pm list packages 2026-12-19). Probing the unified
+        // package first opened the wrong place, so the
+        // model-specific plugin for this pair goes first.
+        val modelPluginPackage = when (device.budsModel) {
+            GalaxyBudsModel.BUDS3 -> "com.samsung.accessory.jellymgr"
+            GalaxyBudsModel.BUDS3_PRO -> "com.samsung.accessory.paranmgr"
+            GalaxyBudsModel.BUDS2_PRO -> "com.samsung.accessory.gemstonemgr"
+            GalaxyBudsModel.BUDS2 -> "com.samsung.accessory.berrymgr"
+            GalaxyBudsModel.BUDS_FE -> "com.samsung.accessory.atticmgr"
+            GalaxyBudsModel.BUDS_CORE -> "com.samsung.accessory.coremgr"
+            GalaxyBudsModel.BUDS3_FE -> "com.samsung.accessory.neobeanmgr"
+            else -> null
+        }
+        val pluginPackages = listOfNotNull(modelPluginPackage) + listOf(
             "com.samsung.accessory.budsunitemgr",
             "com.samsung.android.app.buds",
             "com.samsung.accessory.hearablemgr",
