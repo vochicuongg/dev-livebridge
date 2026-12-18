@@ -79,6 +79,13 @@ object LiveUpdateNotifier {
     private const val NOTIFICATION_CAPSULE_ID = 41242
     private const val CHARGING_INFO_ID = 41243
     private const val DEVICES_CAPSULE_ID = 41244
+    // Round 153: each Galaxy Buds pair gets its own Now Bar
+    // capsule, separate from the connected-devices capsule, so
+    // the L/R/case battery + noise-mode detail stays visible
+    // while a watch (or anything else) is also connected. The
+    // per-pair id is this base plus a hash of the Bluetooth
+    // address, so two pairs never share a notification.
+    private const val BUDS_CAPSULE_ID_BASE = 41245
     private const val DEVICES_CAPSULE_COLOR = 0xFF2E7CF6.toInt()
 
     // Shade-side color for the devices capsule (round 79): One UI
@@ -387,6 +394,10 @@ object LiveUpdateNotifier {
         .build()
     
     private val notificationCapsuleIds = mutableSetOf<Int>()
+    // Round 153: notification ids of the per-Buds-pair capsules
+    // currently posted, so a pair that disconnects (or the whole
+    // feature being switched off) cancels exactly its own pill.
+    private val postedBudsCapsuleIds = mutableSetOf<Int>()
     private var chargingInfoDelayScheduled = false
     private var chargingInfoDelayGeneration = 0L
     private var chargingInfoTickScheduled = false
@@ -1457,20 +1468,90 @@ object LiveUpdateNotifier {
             return false
         }
         ensureChannel(context)
-        val notification = buildConnectedDevicesNotification(context, devices)
+        // Round 153: Galaxy Buds pairs leave the shared devices
+        // capsule and each get their own pill, so their battery
+        // detail and noise-mode segment survive a watch being
+        // connected at the same time (the owner's Watch FE +
+        // Buds3 case). Everything else keeps the shared capsule,
+        // which now counts only the non-Buds devices.
+        val budsPairs = devices.filter { it.budsModel != null }
+        val otherDevices = devices.filter { it.budsModel == null }
+        val manager = NotificationManagerCompat.from(context)
+        var posted = false
+        if (otherDevices.isEmpty()) {
+            runCatching { manager.cancel(DEVICES_CAPSULE_ID) }
+        } else {
+            posted = runCatching {
+                manager.notify(
+                    DEVICES_CAPSULE_ID,
+                    buildConnectedDevicesNotification(context, otherDevices)
+                )
+                true
+            }.onFailure { error ->
+                Log.e(TAG, "Failed to post connected devices capsule", error)
+            }.getOrDefault(false)
+        }
+        val desiredBudsIds = mutableSetOf<Int>()
+        for (buds in budsPairs) {
+            val capsuleId = budsCapsuleId(buds)
+            desiredBudsIds.add(capsuleId)
+            val budsPosted = runCatching {
+                manager.notify(
+                    capsuleId,
+                    buildConnectedDevicesNotification(context, listOf(buds))
+                )
+                true
+            }.onFailure { error ->
+                Log.e(TAG, "Failed to post Galaxy Buds capsule", error)
+            }.getOrDefault(false)
+            posted = posted || budsPosted
+        }
+        // Cancel pills of pairs that are no longer connected.
+        // Active notifications are included because the posted-id
+        // set is empty after a process restart, while the pill
+        // itself survives in the shade.
+        synchronized(stateLock) {
+            val staleIds =
+                (postedBudsCapsuleIds + activeBudsCapsuleIds(context)) -
+                    desiredBudsIds
+            for (staleId in staleIds) {
+                runCatching { manager.cancel(staleId) }
+            }
+            postedBudsCapsuleIds.clear()
+            postedBudsCapsuleIds.addAll(desiredBudsIds)
+        }
+        return posted
+    }
+
+    private fun budsCapsuleId(device: ConnectedDeviceInfo): Int {
+        return BUDS_CAPSULE_ID_BASE +
+            (device.address.hashCode() and 0x3FF)
+    }
+
+    private fun activeBudsCapsuleIds(context: Context): Set<Int> {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE)
+            as? NotificationManager ?: return emptySet()
         return runCatching {
-            NotificationManagerCompat.from(context).notify(DEVICES_CAPSULE_ID, notification)
-            true
-        }.onFailure { error ->
-            Log.e(TAG, "Failed to post connected devices capsule", error)
-        }.getOrDefault(false)
+            manager.activeNotifications
+                .map { it.id }
+                .filter { it in BUDS_CAPSULE_ID_BASE..BUDS_CAPSULE_ID_BASE + 0x3FF }
+                .toSet()
+        }.getOrDefault(emptySet())
     }
 
     fun cancelConnectedDevicesCapsule(context: Context) {
+        val manager = NotificationManagerCompat.from(context)
         runCatching {
-            NotificationManagerCompat.from(context).cancel(DEVICES_CAPSULE_ID)
+            manager.cancel(DEVICES_CAPSULE_ID)
         }.onFailure { error ->
             Log.e(TAG, "Failed to cancel connected devices capsule", error)
+        }
+        synchronized(stateLock) {
+            val capsuleIds = postedBudsCapsuleIds + activeBudsCapsuleIds(context)
+            for (capsuleId in capsuleIds) {
+                runCatching { manager.cancel(capsuleId) }
+            }
+            postedBudsCapsuleIds.clear()
         }
     }
 
@@ -1701,7 +1782,10 @@ object LiveUpdateNotifier {
         }
         return PendingIntent.getBroadcast(
             context,
-            DEVICES_CAPSULE_ID * 4 + mode.code,
+            // Per-pair request code (round 153): PendingIntent
+            // identity ignores extras, so two Buds pairs sharing
+            // a code would overwrite each other's address.
+            budsCapsuleId(device) * 4 + mode.code,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
