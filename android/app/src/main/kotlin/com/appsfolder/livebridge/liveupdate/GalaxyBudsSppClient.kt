@@ -317,6 +317,30 @@ internal object GalaxyBudsSppClient {
         fun level(index: Int): Int? =
             payload.getOrNull(index)?.toInt()?.and(0xFF)?.takeIf { it in 0..100 }
         fun byteAt(index: Int): Int? = payload.getOrNull(index)?.toInt()?.and(0xFF)
+        // Round 160 (owner report): wearing one earbud, the pill
+        // still showed the in-case earbud's percent. The status
+        // payload carries WearingStatus (0 = none, 1 = L worn,
+        // 16 = R worn, 17 = both) at [6] in extended status and
+        // [5] in plain status; an earbud that is not worn is in
+        // the case, so its level is hidden instead of shown as
+        // if it were in use. Unknown wearing values keep both
+        // levels (never hide on a guess).
+        fun wornLevel(index: Int, wearing: Int?, isLeft: Boolean): Int? {
+            // Only the exactly-one-worn states hide the other
+            // earbud; wearing=0 (both in the open case) keeps
+            // both levels, matching the case-open glance.
+            val worn = when (wearing) {
+                1 -> isLeft
+                16 -> !isLeft
+                else -> true
+            }
+            return if (worn) level(index) else null
+        }
+        val wearing = when (message.id) {
+            MSG_EXTENDED_STATUS_UPDATED -> byteAt(6)
+            MSG_STATUS_UPDATED -> byteAt(5)
+            else -> null
+        }
         val snapshot = when (message.id) {
             MSG_EXTENDED_STATUS_UPDATED -> when (model) {
                 // Original Buds: [2]=battery L, [3]=battery R,
@@ -326,8 +350,8 @@ internal object GalaxyBudsSppClient {
                     GalaxyBudsSnapshot(
                         address = address,
                         model = model,
-                        batteryLeft = level(2),
-                        batteryRight = level(3),
+                        batteryLeft = wornLevel(2, wearing, isLeft = true),
+                        batteryRight = wornLevel(3, wearing, isLeft = false),
                         batteryCase = null,
                         noiseMode = if (byteAt(7) == 1) {
                             GalaxyBudsNoiseMode.AMBIENT
@@ -344,8 +368,8 @@ internal object GalaxyBudsSppClient {
                     GalaxyBudsSnapshot(
                         address = address,
                         model = model,
-                        batteryLeft = level(2),
-                        batteryRight = level(3),
+                        batteryLeft = wornLevel(2, wearing, isLeft = true),
+                        batteryRight = wornLevel(3, wearing, isLeft = false),
                         batteryCase = level(7),
                         noiseMode = if (byteAt(8) == 1) {
                             GalaxyBudsNoiseMode.AMBIENT
@@ -361,8 +385,8 @@ internal object GalaxyBudsSppClient {
                     GalaxyBudsSnapshot(
                         address = address,
                         model = model,
-                        batteryLeft = level(2),
-                        batteryRight = level(3),
+                        batteryLeft = wornLevel(2, wearing, isLeft = true),
+                        batteryRight = wornLevel(3, wearing, isLeft = false),
                         batteryCase = level(7),
                         noiseMode = if (byteAt(12) == 1) {
                             GalaxyBudsNoiseMode.ANC
@@ -379,8 +403,8 @@ internal object GalaxyBudsSppClient {
                     GalaxyBudsSnapshot(
                         address = address,
                         model = model,
-                        batteryLeft = level(2),
-                        batteryRight = level(3),
+                        batteryLeft = wornLevel(2, wearing, isLeft = true),
+                        batteryRight = wornLevel(3, wearing, isLeft = false),
                         batteryCase = level(7),
                         noiseMode = GalaxyBudsNoiseMode.fromCode(byteAt(12)),
                         readAtElapsedMs = SystemClock.elapsedRealtime()
@@ -395,8 +419,8 @@ internal object GalaxyBudsSppClient {
                 GalaxyBudsSnapshot(
                     address = address,
                     model = model,
-                    batteryLeft = level(1),
-                    batteryRight = level(2),
+                    batteryLeft = wornLevel(1, wearing, isLeft = true),
+                    batteryRight = wornLevel(2, wearing, isLeft = false),
                     batteryCase = if (model.reportsCaseBattery) level(6) else null,
                     noiseMode = previous?.noiseMode,
                     readAtElapsedMs = SystemClock.elapsedRealtime()
@@ -408,7 +432,8 @@ internal object GalaxyBudsSppClient {
             TAG,
             "Buds SPP snapshot ${address.takeLast(5)}: model=$model " +
                 "L=${snapshot.batteryLeft} R=${snapshot.batteryRight} " +
-                "case=${snapshot.batteryCase} mode=${snapshot.noiseMode}"
+                "case=${snapshot.batteryCase} mode=${snapshot.noiseMode} " +
+                "wearing=$wearing"
         )
         return snapshot
     }
