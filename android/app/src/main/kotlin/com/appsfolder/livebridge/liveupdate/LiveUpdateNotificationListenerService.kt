@@ -1230,6 +1230,13 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             val previousBatteryByAddress = connectedDevices.associate {
                 it.address to it.batteryLevel
             }
+            // Round 193: a changed scan address set means the
+            // case opened or closed; drop the old in-case
+            // snapshot so the pill follows immediately, then
+            // the forced re-read below fills real detail.
+            if (scanned.map { it.address }.toSet() != previousAddresses) {
+                scanned.forEach { GalaxyBudsSppClient.invalidate(it.address) }
+            }
             val merged = GalaxyBudsSppClient.mergeInto(scanned)
             // Round 186: capture the scan change BEFORE updating
             // connectedDevices. The force check below compared

@@ -134,6 +134,10 @@ internal object GalaxyBudsSppClient {
 
     fun cached(address: String): GalaxyBudsSnapshot? = cache[address]
 
+    fun invalidate(address: String) {
+        cache.remove(address)
+    }
+
     /** Folds any cached Buds snapshot into the scanned device list. */
     /**
      * Round 173 (owner report): the Tắt/ANC buttons felt
@@ -190,21 +194,15 @@ internal object GalaxyBudsSppClient {
                 // Round 190: a null snapshot level means that
                 // earbud is in the case and must stay hidden;
                 // the advertisement level must not resurrect it.
-                // Round 192: hiding rests on a fresh snapshot
-                // only. A stale in-case snapshot must not keep
-                // the pill hidden after the case opens while
-                // the re-read is still refused or in flight;
-                // advertisement levels show meanwhile.
-                budsBatteryLeft = if (snapshot.batteryLeft == null &&
-                    android.os.SystemClock.elapsedRealtime() -
-                        snapshot.readAtElapsedMs < 20_000L
-                ) null
+                // Round 193: in-case hiding stands until the
+                // scan address set changes (case opened or
+                // closed), which invalidates the snapshot in
+                // the listener. A timed expiry made the pill
+                // return while the case stayed closed.
+                budsBatteryLeft = if (snapshot.batteryLeft == null) null
                     else (GalaxyBudsBleScanner.latestLeft
                         ?: snapshot.batteryLeft)?.takeIf { it > 0 },
-                budsBatteryRight = if (snapshot.batteryRight == null &&
-                    android.os.SystemClock.elapsedRealtime() -
-                        snapshot.readAtElapsedMs < 20_000L
-                ) null
+                budsBatteryRight = if (snapshot.batteryRight == null) null
                     else (GalaxyBudsBleScanner.latestRight
                         ?: snapshot.batteryRight)?.takeIf { it > 0 },
                 budsBatteryCase = (GalaxyBudsBleScanner.latestCase
