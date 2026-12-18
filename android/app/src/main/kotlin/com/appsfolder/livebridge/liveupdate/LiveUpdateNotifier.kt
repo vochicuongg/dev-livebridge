@@ -1884,9 +1884,9 @@ object LiveUpdateNotifier {
     private fun budsDetailText(context: Context, device: ConnectedDeviceInfo): String? {
         if (!device.hasBudsDetail) return null
         val parts = mutableListOf<String>()
-        device.budsBatteryLeft?.let { parts.add("L $it%") }
-        device.budsBatteryRight?.let { parts.add("R $it%") }
-        device.budsBatteryCase?.let { parts.add("${budsCaseLabel(context)} $it%") }
+        device.budsBatteryLeft?.let { parts.add("L $it%${if (device.budsChargingLeft) " ⚡" else ""}") }
+        device.budsBatteryRight?.let { parts.add("R $it%${if (device.budsChargingRight) " ⚡" else ""}") }
+        device.budsBatteryCase?.let { parts.add("${budsCaseLabel(context)} $it%${if (device.budsChargingCase) " ⚡" else ""}") }
         device.budsNoiseMode?.let { parts.add(budsNoiseModePillLabel(context, device, it)) }
         return parts.joinToString(" · ").takeIf { it.isNotBlank() }
     }
@@ -1899,9 +1899,9 @@ object LiveUpdateNotifier {
         device: ConnectedDeviceInfo
     ): String? {
         val parts = mutableListOf<String>()
-        device.budsBatteryLeft?.let { parts.add("L $it%") }
-        device.budsBatteryRight?.let { parts.add("R $it%") }
-        device.budsBatteryCase?.let { parts.add("${budsCaseLabel(context)} $it%") }
+        device.budsBatteryLeft?.let { parts.add("L $it%${if (device.budsChargingLeft) " ⚡" else ""}") }
+        device.budsBatteryRight?.let { parts.add("R $it%${if (device.budsChargingRight) " ⚡" else ""}") }
+        device.budsBatteryCase?.let { parts.add("${budsCaseLabel(context)} $it%${if (device.budsChargingCase) " ⚡" else ""}") }
         // Round 162 (owner question): the pill itself must say
         // whether ANC is on, so the current noise mode rides at
         // the end of the battery title — "L 98% · R 99% · Hộp
@@ -1914,9 +1914,9 @@ object LiveUpdateNotifier {
 
     private fun budsExpandedText(context: Context, device: ConnectedDeviceInfo): String {
         val lines = mutableListOf<String>()
-        device.budsBatteryLeft?.let { lines.add("${budsLeftLabel(context)} $it%") }
-        device.budsBatteryRight?.let { lines.add("${budsRightLabel(context)} $it%") }
-        device.budsBatteryCase?.let { lines.add("${budsCaseLongLabel(context)} $it%") }
+        device.budsBatteryLeft?.let { lines.add("${budsLeftLabel(context)} $it%${if (device.budsChargingLeft) " ⚡" else ""}") }
+        device.budsBatteryRight?.let { lines.add("${budsRightLabel(context)} $it%${if (device.budsChargingRight) " ⚡" else ""}") }
+        device.budsBatteryCase?.let { lines.add("${budsCaseLongLabel(context)} $it%${if (device.budsChargingCase) " ⚡" else ""}") }
         device.budsNoiseMode?.let { lines.add(budsNoiseModePillLabel(context, device, it)) }
         return lines.joinToString("\n")
     }
@@ -2005,7 +2005,8 @@ object LiveUpdateNotifier {
                 barId: Int,
                 valueId: Int,
                 label: String,
-                level: Int?
+                level: Int?,
+                charging: Boolean = false
             ) {
                 if (level == null) {
                     setViewVisibility(rowId, View.GONE)
@@ -2015,23 +2016,23 @@ object LiveUpdateNotifier {
                 setTextViewText(labelId, label)
                 setTextColor(labelId, primaryText)
                 setProgressBar(barId, 100, level, false)
-                setTextViewText(valueId, "$level%")
+                setTextViewText(valueId, "$level%${if (charging) " ⚡" else ""}")
                 setTextColor(valueId, primaryText)
             }
             row(
                 R.id.buds_row_left, R.id.buds_label_left,
                 R.id.buds_bar_left, R.id.buds_value_left,
-                budsLeftLabel(context), device.budsBatteryLeft
+                budsLeftLabel(context), device.budsBatteryLeft, device.budsChargingLeft
             )
             row(
                 R.id.buds_row_right, R.id.buds_label_right,
                 R.id.buds_bar_right, R.id.buds_value_right,
-                budsRightLabel(context), device.budsBatteryRight
+                budsRightLabel(context), device.budsBatteryRight, device.budsChargingRight
             )
             row(
                 R.id.buds_row_case, R.id.buds_label_case,
                 R.id.buds_bar_case, R.id.buds_value_case,
-                budsCaseLongLabel(context), device.budsBatteryCase
+                budsCaseLongLabel(context), device.budsBatteryCase, device.budsChargingCase
             )
 
             val currentMode = device.budsNoiseMode

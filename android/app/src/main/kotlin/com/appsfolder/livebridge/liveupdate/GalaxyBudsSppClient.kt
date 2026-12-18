@@ -47,6 +47,10 @@ internal data class GalaxyBudsSnapshot(
     val batteryCase: Int?,
     // Current noise-control mode; null = unknown.
     val noiseMode: GalaxyBudsNoiseMode?,
+    // Round 169: charging state per component, for the ⚡ icon.
+    val chargingLeft: Boolean = false,
+    val chargingRight: Boolean = false,
+    val chargingCase: Boolean = false,
     val readAtElapsedMs: Long
 )
 
@@ -141,7 +145,10 @@ internal object GalaxyBudsSppClient {
                 budsBatteryLeft = snapshot.batteryLeft?.takeIf { it > 0 },
                 budsBatteryRight = snapshot.batteryRight?.takeIf { it > 0 },
                 budsBatteryCase = snapshot.batteryCase?.takeIf { it > 0 },
-                budsNoiseMode = snapshot.noiseMode
+                budsNoiseMode = snapshot.noiseMode,
+                budsChargingLeft = snapshot.chargingLeft,
+                budsChargingRight = snapshot.chargingRight,
+                budsChargingCase = snapshot.chargingCase
             )
         }
 
@@ -377,6 +384,27 @@ internal object GalaxyBudsSppClient {
             MSG_STATUS_UPDATED -> byteAt(5)
             else -> null
         }
+        // Round 169: charging status byte in extended status,
+        // offset by model generation (GalaxyBudsClient decoder):
+        // Buds2 [36], Buds2 Pro/Buds3/Buds3 Pro [42],
+        // Buds FE/Core/Buds3 FE/Buds4/Buds4 Pro [43]. Bits:
+        // 0x10 left, 0x04 right, 0x01 case.
+        val chargingByte = if (message.id == MSG_EXTENDED_STATUS_UPDATED) {
+            when (model) {
+                GalaxyBudsModel.BUDS2 -> byteAt(36)
+                GalaxyBudsModel.BUDS2_PRO, GalaxyBudsModel.BUDS3,
+                GalaxyBudsModel.BUDS3_PRO -> byteAt(42)
+                GalaxyBudsModel.BUDS_FE, GalaxyBudsModel.BUDS_CORE,
+                GalaxyBudsModel.BUDS3_FE, GalaxyBudsModel.BUDS4,
+                GalaxyBudsModel.BUDS4_PRO -> byteAt(43)
+                else -> null
+            }
+        } else {
+            null
+        }
+        val chargingLeft = chargingByte?.let { it and 0x10 != 0 } ?: false
+        val chargingRight = chargingByte?.let { it and 0x04 != 0 } ?: false
+        val chargingCase = chargingByte?.let { it and 0x01 != 0 } ?: false
         val snapshot = when (message.id) {
             MSG_EXTENDED_STATUS_UPDATED -> when (model) {
                 // Original Buds: [2]=battery L, [3]=battery R,
@@ -394,7 +422,10 @@ internal object GalaxyBudsSppClient {
                         } else {
                             GalaxyBudsNoiseMode.OFF
                         },
-                        readAtElapsedMs = SystemClock.elapsedRealtime()
+                        readAtElapsedMs = SystemClock.elapsedRealtime(),
+                        chargingLeft = chargingLeft,
+                        chargingRight = chargingRight,
+                        chargingCase = chargingCase
                     )
                 }
                 // Buds+: [2]=battery L, [3]=battery R, [7]=battery
@@ -412,7 +443,10 @@ internal object GalaxyBudsSppClient {
                         } else {
                             GalaxyBudsNoiseMode.OFF
                         },
-                        readAtElapsedMs = SystemClock.elapsedRealtime()
+                        readAtElapsedMs = SystemClock.elapsedRealtime(),
+                        chargingLeft = chargingLeft,
+                        chargingRight = chargingRight,
+                        chargingCase = chargingCase
                     )
                 }
                 // Buds Live: [12] is a plain ANC on/off flag.
@@ -429,7 +463,10 @@ internal object GalaxyBudsSppClient {
                         } else {
                             GalaxyBudsNoiseMode.OFF
                         },
-                        readAtElapsedMs = SystemClock.elapsedRealtime()
+                        readAtElapsedMs = SystemClock.elapsedRealtime(),
+                        chargingLeft = chargingLeft,
+                        chargingRight = chargingRight,
+                        chargingCase = chargingCase
                     )
                 }
                 // Buds Pro and later: [2]=battery L, [3]=battery R,
@@ -443,7 +480,10 @@ internal object GalaxyBudsSppClient {
                         batteryRight = wornLevel(3, wearing, isLeft = false),
                         batteryCase = level(7),
                         noiseMode = GalaxyBudsNoiseMode.fromCode(byteAt(12)),
-                        readAtElapsedMs = SystemClock.elapsedRealtime()
+                        readAtElapsedMs = SystemClock.elapsedRealtime(),
+                        chargingLeft = chargingLeft,
+                        chargingRight = chargingRight,
+                        chargingCase = chargingCase
                     )
                 }
             }
@@ -459,7 +499,10 @@ internal object GalaxyBudsSppClient {
                     batteryRight = wornLevel(2, wearing, isLeft = false),
                     batteryCase = if (model.reportsCaseBattery) level(6) else null,
                     noiseMode = previous?.noiseMode,
-                    readAtElapsedMs = SystemClock.elapsedRealtime()
+                    readAtElapsedMs = SystemClock.elapsedRealtime(),
+                    chargingLeft = previous?.chargingLeft ?: false,
+                    chargingRight = previous?.chargingRight ?: false,
+                    chargingCase = previous?.chargingCase ?: false
                 )
             }
             else -> return previous

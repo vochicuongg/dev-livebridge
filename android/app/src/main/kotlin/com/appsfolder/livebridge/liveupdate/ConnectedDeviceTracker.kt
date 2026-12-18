@@ -50,7 +50,10 @@ internal data class ConnectedDeviceInfo(
     val budsBatteryLeft: Int? = null,
     val budsBatteryRight: Int? = null,
     val budsBatteryCase: Int? = null,
-    val budsNoiseMode: GalaxyBudsNoiseMode? = null
+    val budsNoiseMode: GalaxyBudsNoiseMode? = null,
+    val budsChargingLeft: Boolean = false,
+    val budsChargingRight: Boolean = false,
+    val budsChargingCase: Boolean = false
 ) {
     val hasBudsDetail: Boolean
         get() = budsBatteryLeft != null || budsBatteryRight != null ||
