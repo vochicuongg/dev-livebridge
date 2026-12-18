@@ -2,6 +2,35 @@ import 'package:flutter/services.dart';
 import '../models/app_models.dart';
 import '../models/promoted_notification_access.dart';
 
+/// One connected device shown in the per-device Now Bar toggle
+/// list (round 157). [key] is the stable capsule key the native
+/// side stores the toggle under.
+class NowBarDevice {
+  const NowBarDevice({
+    required this.key,
+    required this.name,
+    required this.kind,
+    required this.batteryLevel,
+    required this.enabled,
+  });
+
+  final String key;
+  final String? name;
+  final String kind;
+  final int? batteryLevel;
+  final bool enabled;
+
+  NowBarDevice copyWith({bool? enabled}) {
+    return NowBarDevice(
+      key: key,
+      name: name,
+      kind: kind,
+      batteryLevel: batteryLevel,
+      enabled: enabled ?? this.enabled,
+    );
+  }
+}
+
 class LiveBridgePlatform {
   static const MethodChannel _channel = MethodChannel('livebridge/platform');
   static const Duration _appsTtl = Duration(hours: 24);
@@ -378,6 +407,27 @@ class LiveBridgePlatform {
       _askBool('getSmartExternalDevicesEnabled');
   static Future<bool> setSmartExternalDevicesEnabled(bool value) =>
       _askBool('setSmartExternalDevicesEnabled', {'value': value});
+  static Future<List<NowBarDevice>> getNowBarDevices() async {
+    final Object? res = await _channel.invokeMethod<Object?>(
+      'getNowBarDevices',
+    );
+    if (res is! List) {
+      return const <NowBarDevice>[];
+    }
+    return res.whereType<Map<dynamic, dynamic>>().map((map) {
+      final Object? battery = map['batteryLevel'];
+      return NowBarDevice(
+        key: map['key'] as String? ?? '',
+        name: map['name'] as String?,
+        kind: map['kind'] as String? ?? 'GENERIC',
+        batteryLevel: battery is num ? battery.toInt() : null,
+        enabled: map['enabled'] as bool? ?? true,
+      );
+    }).where((device) => device.key.isNotEmpty).toList();
+  }
+
+  static Future<bool> setNowBarDeviceEnabled(String key, bool value) =>
+      _askBool('setNowBarDeviceEnabled', {'key': key, 'value': value});
   static Future<bool> getSmartExternalDevicesIgnoreDebugging() =>
       _askBool('getSmartExternalDevicesIgnoreDebugging');
   static Future<bool> setSmartExternalDevicesIgnoreDebugging(bool value) =>

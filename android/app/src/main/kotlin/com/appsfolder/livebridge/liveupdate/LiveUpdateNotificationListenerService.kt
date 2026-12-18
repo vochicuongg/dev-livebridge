@@ -1204,7 +1204,18 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                 it.address to it.batteryLevel
             }
             val merged = GalaxyBudsSppClient.mergeInto(scanned)
-            if (merged != connectedDevices) {
+            // Round 157: also re-post when a capsule the owner
+            // swiped away is missing from the active
+            // notifications, so the pill restores itself and
+            // only disappears on disconnect or app toggle-off.
+            if (
+                merged != connectedDevices ||
+                LiveUpdateNotifier.connectedDevicesCapsulesMissing(
+                    applicationContext,
+                    prefs,
+                    merged
+                )
+            ) {
                 connectedDevices = merged
                 LiveUpdateNotifier.refreshConnectedDevicesCapsule(
                     applicationContext,
@@ -1223,6 +1234,9 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             // the cooldown.
             for (device in scanned) {
                 if (device.kind != ConnectedDeviceKind.BUDS) continue
+                // Round 157: a pair switched off in the app is
+                // not read at all.
+                if (!prefs.isDeviceCapsuleEnabled(device.capsuleKey)) continue
                 GalaxyBudsSppClient.refreshAsync(
                     applicationContext,
                     device.address,

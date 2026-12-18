@@ -55,6 +55,22 @@ internal data class ConnectedDeviceInfo(
     val hasBudsDetail: Boolean
         get() = budsBatteryLeft != null || budsBatteryRight != null ||
             budsBatteryCase != null || budsNoiseMode != null
+
+    /**
+     * Stable identity for the per-device Now Bar toggle
+     * (round 157). A Galaxy Buds pair appears twice in the scan
+     * (LE + classic entries, different addresses), so its key is
+     * name + model; every other device keys by address.
+     */
+    val capsuleKey: String
+        get() {
+            val normalizedName = name?.trim()?.lowercase(Locale.ROOT)
+            return if (budsModel != null && !normalizedName.isNullOrEmpty()) {
+                "buds:$normalizedName:${budsModel.name}"
+            } else {
+                "addr:$address"
+            }
+        }
 }
 
 /**

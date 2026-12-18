@@ -76,11 +76,14 @@ internal object GalaxyBudsSppClient {
     // retrying on every 4s snapshot sync.
     // Round 155 (owner request): battery percent on the pill
     // tracks the buds closely, so a successful snapshot is
-    // re-read every 30s instead of every 2 minutes. The read
-    // itself is a short connect-read-disconnect; the failure
-    // backoff below still protects Samsung's plugin channel.
-    private const val SUCCESS_COOLDOWN_MS = 30_000L
-    private const val FAILURE_COOLDOWN_MS = 60_000L
+    // re-read every 30s instead of every 2 minutes. Round 157
+    // (owner request): every 5 seconds. The read itself is a
+    // short connect-read-disconnect on the insecure socket the
+    // buds accepted in round 156; the failure backoff below
+    // still protects Samsung's plugin channel when a read is
+    // refused.
+    private const val SUCCESS_COOLDOWN_MS = 5_000L
+    private const val FAILURE_COOLDOWN_MS = 15_000L
     private const val CONNECT_TIMEOUT_MS = 8_000L
     private const val READ_TIMEOUT_MS = 6_000L
     private const val COMMAND_TIMEOUT_MS = 3_000L

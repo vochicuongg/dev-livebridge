@@ -34,6 +34,7 @@ class _RulesNetworkConnectionsScreenState
   bool _vpnLockscreenOnly = false;
   bool _externalDevicesEnabled = true;
   bool _ignoreDebuggingDevices = false;
+  List<NowBarDevice> _nowBarDevices = const <NowBarDevice>[];
   bool _networkSpeedEnabled = false;
   bool _networkSpeedHideWhenLocked = false;
   bool _savingHideWhenLocked = false;
@@ -65,6 +66,8 @@ class _RulesNetworkConnectionsScreenState
           LiveBridgePlatform.getSmartExternalDevicesEnabled();
       final Future<bool> ignoreDebuggingFuture =
           LiveBridgePlatform.getSmartExternalDevicesIgnoreDebugging();
+      final Future<List<NowBarDevice>> nowBarDevicesFuture =
+          LiveBridgePlatform.getNowBarDevices();
       final Future<bool> networkSpeedEnabledFuture =
           LiveBridgePlatform.getNetworkSpeedEnabled();
       final hideWhenLockedFuture =
@@ -88,6 +91,7 @@ class _RulesNetworkConnectionsScreenState
       final bool vpnLockscreenOnly = await vpnLockscreenOnlyFuture;
       final bool externalDevicesEnabled = await externalDevicesEnabledFuture;
       final bool ignoreDebuggingDevices = await ignoreDebuggingFuture;
+      final List<NowBarDevice> nowBarDevices = await nowBarDevicesFuture;
       final bool networkSpeedEnabled = await networkSpeedEnabledFuture;
       final hideWhenLocked = await hideWhenLockedFuture;
       final int networkSpeedThresholdBytesPerSecond =
@@ -119,6 +123,7 @@ class _RulesNetworkConnectionsScreenState
         _vpnLockscreenOnly = vpnLockscreenOnly;
         _externalDevicesEnabled = externalDevicesEnabled;
         _ignoreDebuggingDevices = ignoreDebuggingDevices;
+        _nowBarDevices = nowBarDevices;
         _networkSpeedEnabled = networkSpeedEnabled;
         _networkSpeedHideWhenLocked = hideWhenLocked;
         _networkSpeedThresholdBytesPerSecond =
@@ -181,6 +186,21 @@ class _RulesNetworkConnectionsScreenState
     }
     setState(() => _ignoreDebuggingDevices = value);
     await LiveBridgePlatform.setSmartExternalDevicesIgnoreDebugging(value);
+  }
+
+  Future<void> _setNowBarDeviceEnabled(
+    NowBarDevice device,
+    bool value,
+  ) async {
+    setState(() {
+      _nowBarDevices = _nowBarDevices
+          .map(
+            (NowBarDevice item) =>
+                item.key == device.key ? item.copyWith(enabled: value) : item,
+          )
+          .toList();
+    });
+    await LiveBridgePlatform.setNowBarDeviceEnabled(device.key, value);
   }
 
   Future<void> _setNetworkSpeedEnabled(bool value) async {
@@ -467,6 +487,47 @@ class _RulesNetworkConnectionsScreenState
       ),
     ];
 
+    // Round 157: one switch per connected device, so a crowded
+    // Now Bar (Watch FE + Buds3 + ...) can be trimmed device by
+    // device. The list is what is connected right now; a device
+    // switched off stays off across reconnects.
+    final List<LbListItemData> nowBarDeviceItems = <LbListItemData>[
+      LbListItemData(
+        title: strings.nowBarDevicesTitle,
+        description: strings.nowBarDevicesDescription,
+        showChevron: false,
+        enabled: _externalDevicesEnabled,
+      ),
+      if (_nowBarDevices.isEmpty)
+        LbListItemData(
+          title: strings.nowBarDevicesEmpty,
+          showChevron: false,
+          enabled: false,
+        ),
+      for (final NowBarDevice device in _nowBarDevices)
+        LbListItemData(
+          title: device.name ?? device.kind,
+          description: device.batteryLevel != null
+              ? '${device.kind} · ${device.batteryLevel}%'
+              : device.kind,
+          showChevron: false,
+          enabled: _externalDevicesEnabled,
+          toggleValue: device.enabled,
+          onToggle: _externalDevicesEnabled
+              ? (bool value) {
+                  unawaited(_setNowBarDeviceEnabled(device, value));
+                }
+              : null,
+          onTap: _externalDevicesEnabled
+              ? () {
+                  final bool nextValue = !device.enabled;
+                  unawaited(LiveBridgeHaptics.toggle(nextValue));
+                  unawaited(_setNowBarDeviceEnabled(device, nextValue));
+                }
+              : null,
+        ),
+    ];
+
     final List<LbListItemData> networkSpeedItems = <LbListItemData>[
       LbListItemData(
         title: strings.networkSpeedEnabledTitle,
@@ -614,6 +675,8 @@ class _RulesNetworkConnectionsScreenState
       title: strings.networkConnectionsTitle,
       children: <Widget>[
         LbListComponent(items: primaryItems, extendDividersToEnd: true),
+        const SizedBox(height: LbSpacing.detailSectionGap),
+        LbListComponent(items: nowBarDeviceItems, extendDividersToEnd: true),
         const SizedBox(height: LbSpacing.detailSectionGap),
         Container(
           width: double.infinity,

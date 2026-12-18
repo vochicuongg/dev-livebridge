@@ -27,6 +27,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import com.kakao.taxi.liveupdate.AppPresentationOverridesCodec
 import com.kakao.taxi.liveupdate.AppPresentationOverridesLoader
+import com.kakao.taxi.liveupdate.ConnectedDeviceScanner
 import com.kakao.taxi.liveupdate.ConverterPrefs
 import com.kakao.taxi.liveupdate.ConversionLogStore
 import com.kakao.taxi.liveupdate.DeviceBlocker
@@ -912,6 +913,35 @@ class MainActivity : FlutterActivity() {
             "getSmartExternalDevicesEnabled" -> res.success(prefs.getSmartExternalDevicesEnabled())
             "setSmartExternalDevicesEnabled" -> {
                 prefs.setSmartExternalDevicesEnabled(call.argument<Boolean>("value") ?: true)
+                res.success(true)
+            }
+            // Round 157: per-device Now Bar toggles. The list is
+            // the currently connected devices (Buds duplicates
+            // merged by capsule key) with each device's toggle
+            // state, for the Network & Connections screen.
+            "getNowBarDevices" -> {
+                val devices = ConnectedDeviceScanner.scan(applicationContext)
+                    .distinctBy { it.capsuleKey }
+                    .map { device ->
+                        mapOf<String, Any?>(
+                            "key" to device.capsuleKey,
+                            "name" to device.name,
+                            "kind" to device.kind.name,
+                            "batteryLevel" to device.batteryLevel,
+                            "enabled" to prefs.isDeviceCapsuleEnabled(
+                                device.capsuleKey
+                            )
+                        )
+                    }
+                res.success(devices)
+            }
+            "setNowBarDeviceEnabled" -> {
+                val key = call.argument<String>("key")
+                val value = call.argument<Boolean>("value") ?: true
+                if (key != null) {
+                    prefs.setDeviceCapsuleEnabled(key, value)
+                    LiveUpdateNotificationListenerService.requestSnapshotSync()
+                }
                 res.success(true)
             }
             "getSmartExternalDevicesIgnoreDebugging" -> res.success(

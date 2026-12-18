@@ -1463,7 +1463,12 @@ object LiveUpdateNotifier {
             cancelConnectedDevicesCapsule(context)
             return false
         }
-        if (devices.isEmpty()) {
+        // Round 157: devices the owner switched off in the app
+        // (Network & Connections) never reach the Now Bar.
+        val visibleDevices = devices.filter {
+            prefs.isDeviceCapsuleEnabled(it.capsuleKey)
+        }
+        if (visibleDevices.isEmpty()) {
             cancelConnectedDevicesCapsule(context)
             return false
         }
@@ -1480,7 +1485,7 @@ object LiveUpdateNotifier {
         // as two identical cards). Group those duplicates into
         // one pill, preferring the entry that already carries
         // the SPP detail, then one with a battery value.
-        val budsPairs = devices
+        val budsPairs = visibleDevices
             .filter { it.budsModel != null }
             .groupBy { budsGroupKey(it) }
             .values
@@ -1490,7 +1495,7 @@ object LiveUpdateNotifier {
                         .thenBy { it.batteryLevel != null }
                 ) ?: group.first()
             }
-        val otherDevices = devices.filter { it.budsModel == null }
+        val otherDevices = visibleDevices.filter { it.budsModel == null }
         val manager = NotificationManagerCompat.from(context)
         var posted = false
         if (otherDevices.isEmpty()) {
@@ -1547,12 +1552,7 @@ object LiveUpdateNotifier {
     // model means the same pair; unnamed pairs fall back to the
     // Bluetooth address.
     private fun budsGroupKey(device: ConnectedDeviceInfo): String {
-        val name = device.name?.trim()?.lowercase(Locale.ROOT)
-        return if (name.isNullOrEmpty()) {
-            "addr:${device.address}"
-        } else {
-            "buds:$name:${device.budsModel?.name}"
-        }
+        return device.capsuleKey
     }
 
     private fun budsCapsuleId(device: ConnectedDeviceInfo): Int {
@@ -1585,6 +1585,45 @@ object LiveUpdateNotifier {
             }
             postedBudsCapsuleIds.clear()
         }
+    }
+
+    /**
+     * Round 157: true when a capsule that should be on the Now
+     * Bar is not among the active notifications — the owner
+     * swiped it away, or the process restarted. The listener's
+     * periodic sync uses this to restore the pill; it only
+     * disappears for good when the device disconnects or is
+     * switched off in the app.
+     */
+    internal fun connectedDevicesCapsulesMissing(
+        context: Context,
+        prefs: ConverterPrefs,
+        devices: List<ConnectedDeviceInfo>
+    ): Boolean {
+        if (
+            !prefs.getSmartExternalDevicesEnabled() ||
+            !prefs.getConverterEnabled() ||
+            DeviceBlocker.isBlockedDevice()
+        ) {
+            return false
+        }
+        val visibleDevices = devices.filter {
+            prefs.isDeviceCapsuleEnabled(it.capsuleKey)
+        }
+        if (visibleDevices.isEmpty()) return false
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE)
+            as? NotificationManager ?: return false
+        val activeIds = runCatching {
+            manager.activeNotifications.map { it.id }.toSet()
+        }.getOrDefault(emptySet())
+        val desiredIds = mutableSetOf<Int>()
+        if (visibleDevices.any { it.budsModel == null }) {
+            desiredIds.add(DEVICES_CAPSULE_ID)
+        }
+        visibleDevices
+            .filter { it.budsModel != null }
+            .mapTo(desiredIds) { budsCapsuleId(it) }
+        return !activeIds.containsAll(desiredIds)
     }
 
     private fun buildConnectedDevicesNotification(
@@ -1665,12 +1704,14 @@ object LiveUpdateNotifier {
         // Round 77: Samsung's own glyph for the kind, loaded at
         // runtime from the Galaxy Wearable app, wins over the
         // built-in vector whenever it can be produced. Round 154:
-        // the Buds pill is the exception — Samsung's glyph read
-        // as a plain ring, so the built-in two-earbud vector
-        // (ic_device_buds) is used there instead.
+        // the Buds pill is the exception — Samsung's Wearable
+        // glyph read as a plain ring. Round 157: the Buds pill
+        // probes SystemUI for One UI's own Galaxy Buds glyph,
+        // falling back to the built-in two-earbud vector
+        // (ic_device_buds) when no SystemUI glyph is found.
         val iconRes = connectedDevicesIconRes(first.kind)
         val samsungBitmap = if (budsCapsule) {
-            null
+            SamsungDeviceIcons.budsIconBitmap(context)
         } else {
             SamsungDeviceIcons.iconBitmap(context, first.kind)
         }
@@ -1710,7 +1751,18 @@ object LiveUpdateNotifier {
         // Everything else keeps the text expansion.
         if (single && first.hasBudsDetail) {
             builder
-                .setCustomBigContentView(buildBudsExpandedRemoteViews(context, first, title))
+                // Round 157 (owner request): the pill title is
+                // the battery split, but the tapped-open card
+                // titles itself with the earphone name and puts
+                // L/R/case battery in the body rows below.
+                .setCustomBigContentView(
+                    buildBudsExpandedRemoteViews(
+                        context,
+                        first,
+                        first.name
+                            ?: connectedDevicesKindLabel(context, first.kind)
+                    )
+                )
                 .setStyle(NotificationCompat.DecoratedCustomViewStyle())
             if (first.budsNoiseMode != null) {
                 val modes = budsSegmentModes(first)
@@ -1894,10 +1946,7 @@ object LiveUpdateNotifier {
             setTextColor(R.id.buds_title, primaryText)
             setTextViewText(
                 R.id.buds_subtitle,
-                // Round 154: the card title is the battery split
-                // now, so the pair name moves to the subtitle.
-                (device.name?.let { "$it · " } ?: "") +
-                    "${connectedDevicesKindLabel(context, device.kind)} · " +
+                "${connectedDevicesKindLabel(context, device.kind)} · " +
                     connectedDevicesConnectedText(context)
             )
             setTextColor(R.id.buds_subtitle, secondaryText)
