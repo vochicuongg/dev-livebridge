@@ -1231,6 +1231,21 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                 it.address to it.batteryLevel
             }
             val merged = GalaxyBudsSppClient.mergeInto(scanned)
+            // Round 186: capture the scan change BEFORE updating
+            // connectedDevices. The force check below compared
+            // against the already-updated list, so it was always
+            // equal and the Buds detail never re-read on
+            // connect/disconnect or battery change; only a
+            // button press updated the Now Bar.
+            val scanChanged = scanned != connectedDevices.map {
+                it.copy(
+                    budsBatteryLeft = null, budsBatteryRight = null,
+                    budsBatteryCase = null, budsNoiseMode = null,
+                    budsChargingLeft = false,
+                    budsChargingRight = false,
+                    budsChargingCase = false
+                )
+            }
             // Round 157: also re-post when a capsule the owner
             // swiped away is missing from the active
             // notifications, so the pill restores itself and
@@ -1286,13 +1301,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                     // never updated. Force a throttled re-read
                     // when the scanned list itself changes.
                     force = device.address !in previousAddresses ||
-                        scanned != connectedDevices.map { it.copy(
-                            budsBatteryLeft = null, budsBatteryRight = null,
-                            budsBatteryCase = null, budsNoiseMode = null,
-                            budsChargingLeft = false,
-                            budsChargingRight = false,
-                            budsChargingCase = false
-                        ) }
+                        scanChanged
                 ) {
                     mainHandler.post {
                         if (!destroyed) syncConnectedDevicesMonitoring()
