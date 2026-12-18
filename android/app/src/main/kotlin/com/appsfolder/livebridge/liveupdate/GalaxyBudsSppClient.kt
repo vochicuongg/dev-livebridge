@@ -453,10 +453,15 @@ internal object GalaxyBudsSppClient {
             // reverse of the legacy wear byte. Hide an earbud
             // only when exactly the other one is worn; both in
             // the open case keeps both levels.
-            val worn = when (wearing) {
-                1 -> !isLeft
-                16 -> isLeft
-                else -> true
+            // Round 191: placement nibbles from device logs:
+            // 1 = wearing, other values (2/3/4) = in case or
+            // charging. Hide an earbud whose placement is not
+            // wearing whenever the byte is known, including
+            // both in the closed case (pill then disappears).
+            val worn = if (wearing == null) true else {
+                val placement = if (isLeft) wearing shr 4
+                    else wearing and 0x0F
+                placement == 1
             }
             return if (worn) level(index) else null
         }

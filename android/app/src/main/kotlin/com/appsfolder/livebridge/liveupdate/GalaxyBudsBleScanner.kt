@@ -65,9 +65,16 @@ internal object GalaxyBudsBleScanner {
                         ?.contains("Buds", ignoreCase = true) == true &&
                     samsung.size >= 10
                 ) {
-                    val case = samsung[samsung.size - 6].toInt() and 0xFF
-                    val left = samsung[samsung.size - 5].toInt() and 0xFF
-                    val right = samsung[samsung.size - 4].toInt() and 0xFF
+                    // Round 191: a level byte above 100 carries
+                    // a charging flag (+16, seen as 0x65 for an
+                    // 85% charging case in device logs).
+                    fun advLevel(index: Int): Int {
+                        val raw = samsung[index].toInt() and 0xFF
+                        return if (raw > 100) raw - 16 else raw
+                    }
+                    val case = advLevel(samsung.size - 6)
+                    val left = advLevel(samsung.size - 5)
+                    val right = advLevel(samsung.size - 4)
                     if (case in 1..100 && left in 1..100 && right in 1..100 &&
                         (case != latestCase || left != latestLeft ||
                             right != latestRight)

@@ -1487,6 +1487,14 @@ object LiveUpdateNotifier {
         // the SPP detail, then one with a battery value.
         val budsPairs = visibleDevices
             .filter { it.budsModel != null }
+            // Round 191: both earbuds in the closed case hides
+            // the pill even though the stack still lists the
+            // pair as connected; it returns on opening the case.
+            .filterNot {
+                it.budsBatteryLeft == null &&
+                    it.budsBatteryRight == null &&
+                    it.budsBatteryCase != null
+            }
             .groupBy { budsGroupKey(it) }
             .values
             .map { group ->
