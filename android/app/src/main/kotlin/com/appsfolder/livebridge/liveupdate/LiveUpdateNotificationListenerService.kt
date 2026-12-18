@@ -1200,6 +1200,9 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             ensureDeviceConnectionReceiverRegistered()
             val scanned = ConnectedDeviceScanner.scan(applicationContext)
             val previousAddresses = connectedDevices.mapTo(mutableSetOf()) { it.address }
+            val previousBatteryByAddress = connectedDevices.associate {
+                it.address to it.batteryLevel
+            }
             val merged = GalaxyBudsSppClient.mergeInto(scanned)
             if (merged != connectedDevices) {
                 connectedDevices = merged
@@ -1213,14 +1216,19 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             // fresh. The SPP read is a short background snapshot
             // (connect, read, disconnect) with its own cooldown, so
             // calling this on every snapshot sync is cheap; a newly
-            // appeared buds pair is read immediately.
+            // appeared buds pair is read immediately. Round 155:
+            // when the stack's combined battery percent moves, the
+            // per-earbud split is re-read right away too, so the
+            // pill percent tracks the buds instead of waiting out
+            // the cooldown.
             for (device in scanned) {
                 if (device.kind != ConnectedDeviceKind.BUDS) continue
                 GalaxyBudsSppClient.refreshAsync(
                     applicationContext,
                     device.address,
                     device.budsModel ?: GalaxyBudsModel.UNKNOWN,
-                    force = device.address !in previousAddresses
+                    force = device.address !in previousAddresses ||
+                        previousBatteryByAddress[device.address] != device.batteryLevel
                 ) {
                     mainHandler.post {
                         if (!destroyed) syncConnectedDevicesMonitoring()
