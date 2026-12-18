@@ -1777,26 +1777,11 @@ object LiveUpdateNotifier {
             builder
                 .setCustomBigContentView(expandedView)
                 .setStyle(NotificationCompat.DecoratedCustomViewStyle())
-            if (first.budsNoiseMode != null) {
-                val modes = budsSegmentModes(first)
-                val actionModes = if (modes.size > 3) {
-                    modes.filter { it != first.budsNoiseMode }
-                } else {
-                    modes
-                }
-                budsActionCount = actionModes.size
-                for (mode in actionModes) {
-                    // Round 162: the active mode carries a check
-                    // mark so the card buttons themselves show
-                    // the current ANC state.
-                    val label = budsNoiseModeLabel(context, mode)
-                    builder.addAction(
-                        0,
-                        if (mode == first.budsNoiseMode) "✓ $label" else label,
-                        budsNoiseModePendingIntent(context, first, mode)
-                    )
-                }
-            }
+            // Round 168 (owner screenshot): the expanded card
+            // already carries the mode segment, so the duplicate
+            // action buttons under it (circled in his screenshot)
+            // are gone. The segment is the one control.
+            budsActionCount = 0
         } else {
             builder.setStyle(NotificationCompat.BigTextStyle().bigText(expandedText))
         }
@@ -1858,7 +1843,10 @@ object LiveUpdateNotifier {
             hasProgress = false,
             progressValue = 0,
             progressMax = 0,
-            showSecondaryInNowBar = collapsedText.isNotBlank(),
+            // Round 168: no duplicate secondary line under the
+            // expanded Buds card either.
+            showSecondaryInNowBar = budsExpandedView == null &&
+                collapsedText.isNotBlank(),
             disableNowBarRemoteView = budsExpandedView == null,
             reuseNotificationRemoteViews = false,
             lockscreenOnly = false
@@ -1942,20 +1930,20 @@ object LiveUpdateNotifier {
     private fun budsSegmentModes(device: ConnectedDeviceInfo): List<GalaxyBudsNoiseMode> {
         val modes = (device.budsModel ?: GalaxyBudsModel.UNKNOWN).noiseModes
         val current = device.budsNoiseMode
-        return if (current != null && current !in modes) {
-            // Keep the canonical ANC/adaptive/ambient/off order.
-            GalaxyBudsNoiseMode.entries
-                .filter { it in modes || it == current }
-                .sortedBy {
-                    when (it) {
-                        GalaxyBudsNoiseMode.ANC -> 0
-                        GalaxyBudsNoiseMode.ADAPTIVE -> 1
-                        GalaxyBudsNoiseMode.AMBIENT -> 2
-                        GalaxyBudsNoiseMode.OFF -> 3
-                    }
-                }
+        val all = if (current != null && current !in modes) {
+            modes + current
         } else {
             modes
+        }
+        // Round 168 (owner request): Samsung's default order —
+        // Tắt on the left, then ANC, ambient, adaptive.
+        return all.sortedBy {
+            when (it) {
+                GalaxyBudsNoiseMode.OFF -> 0
+                GalaxyBudsNoiseMode.ANC -> 1
+                GalaxyBudsNoiseMode.AMBIENT -> 2
+                GalaxyBudsNoiseMode.ADAPTIVE -> 3
+            }
         }
     }
 
