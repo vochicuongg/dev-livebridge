@@ -39,6 +39,7 @@ internal object GalaxyBudsBleScanner {
     @Volatile var latestCase: Int? = null
     @Volatile var latestLeft: Int? = null
     @Volatile var latestRight: Int? = null
+    @Volatile var onLevelsChanged: (() -> Unit)? = null
 
     fun ensureScanning(context: Context) {
         if (scanning) return
@@ -67,10 +68,14 @@ internal object GalaxyBudsBleScanner {
                     val case = samsung[samsung.size - 6].toInt() and 0xFF
                     val left = samsung[samsung.size - 5].toInt() and 0xFF
                     val right = samsung[samsung.size - 4].toInt() and 0xFF
-                    if (case in 1..100 && left in 1..100 && right in 1..100) {
+                    if (case in 1..100 && left in 1..100 && right in 1..100 &&
+                        (case != latestCase || left != latestLeft ||
+                            right != latestRight)
+                    ) {
                         latestCase = case
                         latestLeft = left
                         latestRight = right
+                        onLevelsChanged?.invoke()
                     }
                 }
                 if (lastLoggedByAddress[address] == payload) return

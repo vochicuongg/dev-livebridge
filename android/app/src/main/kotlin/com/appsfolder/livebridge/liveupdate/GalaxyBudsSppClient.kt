@@ -187,10 +187,15 @@ internal object GalaxyBudsSppClient {
                 // Round 189: passive BLE advertisement levels
                 // override the SPP snapshot so percent stays
                 // continuous without seizing the channel.
-                budsBatteryLeft = (GalaxyBudsBleScanner.latestLeft
-                    ?: snapshot.batteryLeft)?.takeIf { it > 0 },
-                budsBatteryRight = (GalaxyBudsBleScanner.latestRight
-                    ?: snapshot.batteryRight)?.takeIf { it > 0 },
+                // Round 190: a null snapshot level means that
+                // earbud is in the case and must stay hidden;
+                // the advertisement level must not resurrect it.
+                budsBatteryLeft = if (snapshot.batteryLeft == null) null
+                    else (GalaxyBudsBleScanner.latestLeft
+                        ?: snapshot.batteryLeft)?.takeIf { it > 0 },
+                budsBatteryRight = if (snapshot.batteryRight == null) null
+                    else (GalaxyBudsBleScanner.latestRight
+                        ?: snapshot.batteryRight)?.takeIf { it > 0 },
                 budsBatteryCase = (GalaxyBudsBleScanner.latestCase
                     ?: snapshot.batteryCase)?.takeIf { it > 0 },
                 budsNoiseMode = snapshot.noiseMode,
@@ -399,6 +404,9 @@ internal object GalaxyBudsSppClient {
                         // the old mode stands and the segment
                         // reverts.
                         Log.i(TAG, "Buds SPP noise command ack, awaiting status")
+                        latest = (latest ?: cache[address])?.copy(
+                            noiseMode = mode
+                        )
                         // Round 183: holding the channel the
                         // full wait churns Customize and desyncs
                         // the buttons. After ACK, give the

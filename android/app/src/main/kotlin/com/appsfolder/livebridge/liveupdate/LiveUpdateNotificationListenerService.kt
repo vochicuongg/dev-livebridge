@@ -1278,6 +1278,11 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             // scan (LE + classic entries); reading SPP on both
             // addresses every 5s made the owner's Buds3 cycle
             // disconnect/connect. Read one entry per pair.
+            GalaxyBudsBleScanner.onLevelsChanged = {
+                mainHandler.post {
+                    if (!destroyed) syncConnectedDevicesMonitoring()
+                }
+            }
             GalaxyBudsBleScanner.ensureScanning(applicationContext)
             val budsToRead = scanned
                 .filter { it.kind == ConnectedDeviceKind.BUDS }
