@@ -1749,6 +1749,7 @@ object LiveUpdateNotifier {
         }
         contentIntent?.let(builder::setContentIntent)
         var budsActionCount = 0
+        var budsExpandedView: RemoteViews? = null
 
         // Round 151/152: single Galaxy Buds pair with an SPP
         // snapshot gets the expanded battery rows + noise-mode
@@ -1759,19 +1760,22 @@ object LiveUpdateNotifier {
         // model drops the already-active mode from the fallback.
         // Everything else keeps the text expansion.
         if (single && first.hasBudsDetail) {
+            // Round 157/161 (owner request): the pill title is
+            // the battery split, but the tapped-open card titles
+            // itself with the earphone name and puts L/R/case
+            // battery in the body rows below. The Now Bar card
+            // ignores the text title fields for this (round 158
+            // swapped them and the card still titled itself with
+            // the percent), so the expanded RemoteViews is also
+            // handed to the bridge as the card body below.
+            val expandedView = buildBudsExpandedRemoteViews(
+                context,
+                first,
+                first.name ?: connectedDevicesKindLabel(context, first.kind)
+            )
+            budsExpandedView = expandedView
             builder
-                // Round 157 (owner request): the pill title is
-                // the battery split, but the tapped-open card
-                // titles itself with the earphone name and puts
-                // L/R/case battery in the body rows below.
-                .setCustomBigContentView(
-                    buildBudsExpandedRemoteViews(
-                        context,
-                        first,
-                        first.name
-                            ?: connectedDevicesKindLabel(context, first.kind)
-                    )
-                )
+                .setCustomBigContentView(expandedView)
                 .setStyle(NotificationCompat.DecoratedCustomViewStyle())
             if (first.budsNoiseMode != null) {
                 val modes = budsSegmentModes(first)
@@ -1802,6 +1806,10 @@ object LiveUpdateNotifier {
             // this synthetic source never did — so the ANC/Tắt
             // actions existed on the notification but the Now
             // Bar card never rendered them. Mirror the count.
+            // Round 161: the expanded Buds view becomes the Now
+            // Bar card body (name title, battery rows, mode
+            // segment) instead of the percent text title.
+            budsExpandedView?.let { bigContentView = it }
             if (budsActionCount > 0) {
                 actions = Array(budsActionCount) {
                     Notification.Action.Builder(
@@ -1842,12 +1850,12 @@ object LiveUpdateNotifier {
             nowBarIcon = icon,
             rightIcon = null,
             suppressSourceRemoteViews = true,
-            suppressSourceNowBarRemoteView = true,
+            suppressSourceNowBarRemoteView = budsExpandedView == null,
             hasProgress = false,
             progressValue = 0,
             progressMax = 0,
             showSecondaryInNowBar = collapsedText.isNotBlank(),
-            disableNowBarRemoteView = true,
+            disableNowBarRemoteView = budsExpandedView == null,
             reuseNotificationRemoteViews = false,
             lockscreenOnly = false
         )
@@ -2217,10 +2225,34 @@ object LiveUpdateNotifier {
         val pluginIntent = pluginPackages.firstNotNullOfOrNull { pkg ->
             context.packageManager.getLaunchIntentForPackage(pkg)
         }?.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        // Round 161 (owner screenshot): the fallback landed on
+        // the Settings home page, one tap away from the Buds3
+        // entry at the top. One UI 8 keeps Buds settings inside
+        // Settings, so deep-link the Bluetooth device detail
+        // fragment for this pair's address; Samsung and AOSP
+        // fragment names are both tried, then plain Bluetooth
+        // settings as the last resort.
+        val detailIntents = listOf(
+            "com.samsung.android.settings.bluetooth.BluetoothDeviceDetailsFragment",
+            "com.android.settings.bluetooth.BluetoothDeviceDetailsFragment"
+        ).map { fragment ->
+            Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                putExtra(":settings:show_fragment", fragment)
+                putExtra(
+                    ":settings:fragment_args",
+                    Bundle().apply { putString("device_address", device.address) }
+                )
+                putExtra("device_address", device.address)
+            }
+        }
         val bluetoothIntent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         val target = pluginIntent
+            ?: detailIntents.firstOrNull {
+                it.resolveActivity(context.packageManager) != null
+            }
             ?: bluetoothIntent.takeIf {
                 it.resolveActivity(context.packageManager) != null
             }
