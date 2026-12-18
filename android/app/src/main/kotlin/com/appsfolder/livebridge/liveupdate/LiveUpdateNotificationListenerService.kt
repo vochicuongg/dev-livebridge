@@ -280,6 +280,20 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         if (sbn.packageName == packageName) {
             return
         }
+        // Round 182 (owner request): the Now Bar mode buttons
+        // should mirror the Customize app to end desync. Log
+        // what the Buds plugin packages post so their state
+        // source can be identified.
+        if (sbn.packageName.startsWith("com.samsung.accessory.")) {
+            val extras = sbn.notification.extras
+            Log.i(
+                "LiveUpdateListener",
+                "Buds plugin notification ${sbn.packageName}: " +
+                    "title=${extras.getCharSequence("android.title")} " +
+                    "text=${extras.getCharSequence("android.text")} " +
+                    "sub=${extras.getCharSequence("android.subText")}"
+            )
+        }
         processingHandler.post {
             if (!destroyed) {
                 maybeSnoozeSystemChargingNotification(sbn)
@@ -1253,7 +1267,19 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                     // customize apps. Read once on connect;
                     // continuous percent moves to passive BLE
                     // advertisements. ANC taps still command.
-                    force = device.address !in previousAddresses
+                    // Round 182: taking the second earbud out
+                    // changes the scan signature (battery/count)
+                    // but no new address appears, so the card
+                    // never updated. Force a throttled re-read
+                    // when the scanned list itself changes.
+                    force = device.address !in previousAddresses ||
+                        scanned != connectedDevices.map { it.copy(
+                            budsBatteryLeft = null, budsBatteryRight = null,
+                            budsBatteryCase = null, budsNoiseMode = null,
+                            budsChargingLeft = false,
+                            budsChargingRight = false,
+                            budsChargingCase = false
+                        ) }
                 ) {
                     mainHandler.post {
                         if (!destroyed) syncConnectedDevicesMonitoring()
