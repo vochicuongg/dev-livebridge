@@ -207,7 +207,9 @@ internal object GalaxyBudsSppClient {
                         ?: snapshot.batteryRight)?.takeIf { it > 0 },
                 budsBatteryCase = (GalaxyBudsBleScanner.latestCase
                     ?: snapshot.batteryCase)?.takeIf { it > 0 },
-                budsNoiseMode = snapshot.noiseMode,
+                budsNoiseMode = GalaxyBudsBleScanner.latestNoiseModeCode
+                    ?.let { GalaxyBudsNoiseMode.fromCode(it) }
+                    ?: snapshot.noiseMode,
                 budsChargingLeft = snapshot.chargingLeft,
                 budsChargingRight = snapshot.chargingRight,
                 budsChargingCase = snapshot.chargingCase

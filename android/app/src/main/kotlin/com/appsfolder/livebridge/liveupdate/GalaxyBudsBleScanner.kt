@@ -40,6 +40,10 @@ internal object GalaxyBudsBleScanner {
     @Volatile var latestLeft: Int? = null
     @Volatile var latestRight: Int? = null
     @Volatile var onLevelsChanged: (() -> Unit)? = null
+    // Round 194: advertisement byte 14 tracked the noise mode
+    // in device logs (6 = OFF, 5 = ANC), so Customize changes
+    // sync to the Now Bar buttons passively.
+    @Volatile var latestNoiseModeCode: Int? = null
 
     fun ensureScanning(context: Context) {
         if (scanning) return
@@ -83,6 +87,20 @@ internal object GalaxyBudsBleScanner {
                         latestLeft = left
                         latestRight = right
                         onLevelsChanged?.invoke()
+                    }
+                    if (samsung.size > 14) {
+                        val modeByte = samsung[14].toInt() and 0xFF
+                        val modeCode = when (modeByte) {
+                            5 -> 1
+                            6 -> 0
+                            else -> null
+                        }
+                        if (modeCode != null &&
+                            modeCode != latestNoiseModeCode
+                        ) {
+                            latestNoiseModeCode = modeCode
+                            onLevelsChanged?.invoke()
+                        }
                     }
                 }
                 if (lastLoggedByAddress[address] == payload) return
