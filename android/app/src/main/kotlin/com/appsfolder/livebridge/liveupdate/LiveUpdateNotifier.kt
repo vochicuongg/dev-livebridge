@@ -1486,7 +1486,7 @@ object LiveUpdateNotifier {
             connectedDevicesCountText(context, devices.size)
         }
         // Round 151: a Galaxy Buds pair with an SPP snapshot shows
-        // L/R/case battery and the ANC state right in the pill.
+        // L/R/case battery and the noise mode right in the pill.
         val budsDetail = if (single) budsDetailText(context, first) else null
         val collapsedText = if (budsDetail != null) {
             budsDetail
@@ -1552,27 +1552,32 @@ object LiveUpdateNotifier {
         samsungBitmap?.let(builder::setLargeIcon)
         connectedDevicesContentIntent(context)?.let(builder::setContentIntent)
 
-        // Round 151: single Galaxy Buds pair with an SPP snapshot
-        // gets the expanded battery rows + ANC | Tat segmented
-        // control as the custom big content view, plus plain
-        // ANC/Tat actions as a fallback for surfaces that render
-        // actions instead of the custom view. Everything else
-        // keeps the text expansion.
+        // Round 151/152: single Galaxy Buds pair with an SPP
+        // snapshot gets the expanded battery rows + noise-mode
+        // segmented control (2-4 segments by model) as the custom
+        // big content view, plus plain mode actions as a fallback
+        // for surfaces that render actions instead of the custom
+        // view. Android caps actions at three, so a four-mode
+        // model drops the already-active mode from the fallback.
+        // Everything else keeps the text expansion.
         if (single && first.hasBudsDetail) {
             builder
                 .setCustomBigContentView(buildBudsExpandedRemoteViews(context, first, title))
                 .setStyle(NotificationCompat.DecoratedCustomViewStyle())
-            if (first.budsAncEnabled != null) {
-                builder.addAction(
-                    0,
-                    "ANC",
-                    budsAncPendingIntent(context, first.address, enabled = true)
-                )
-                builder.addAction(
-                    0,
-                    budsAncOffText(context),
-                    budsAncPendingIntent(context, first.address, enabled = false)
-                )
+            if (first.budsNoiseMode != null) {
+                val modes = budsSegmentModes(first)
+                val actionModes = if (modes.size > 3) {
+                    modes.filter { it != first.budsNoiseMode }
+                } else {
+                    modes
+                }
+                for (mode in actionModes) {
+                    builder.addAction(
+                        0,
+                        budsNoiseModeLabel(context, mode),
+                        budsNoiseModePendingIntent(context, first, mode)
+                    )
+                }
             }
         } else {
             builder.setStyle(NotificationCompat.BigTextStyle().bigText(expandedText))
@@ -1631,21 +1636,17 @@ object LiveUpdateNotifier {
         return notification
     }
 
-    // Round 151: pill text for a Galaxy Buds pair with an SPP
-    // snapshot, e.g. "L 82% · R 79% · Hộp 64% · ANC". Unknown
-    // values are omitted, never shown as a stale or invented
-    // number. Null when the device has no Buds detail at all.
+    // Round 151/152: pill text for a Galaxy Buds pair with an SPP
+    // snapshot, e.g. "L 82% · R 79% · Hộp 64% · Thích ứng".
+    // Unknown values are omitted, never shown as a stale or
+    // invented number. Null when the device has no Buds detail.
     private fun budsDetailText(context: Context, device: ConnectedDeviceInfo): String? {
         if (!device.hasBudsDetail) return null
         val parts = mutableListOf<String>()
         device.budsBatteryLeft?.let { parts.add("L $it%") }
         device.budsBatteryRight?.let { parts.add("R $it%") }
         device.budsBatteryCase?.let { parts.add("${budsCaseLabel(context)} $it%") }
-        when (device.budsAncEnabled) {
-            true -> parts.add("ANC")
-            false -> parts.add("ANC ${budsAncOffText(context).lowercase(Locale.ROOT)}")
-            null -> Unit
-        }
+        device.budsNoiseMode?.let { parts.add(budsNoiseModePillLabel(context, device, it)) }
         return parts.joinToString(" · ").takeIf { it.isNotBlank() }
     }
 
@@ -1654,27 +1655,53 @@ object LiveUpdateNotifier {
         device.budsBatteryLeft?.let { lines.add("${budsLeftLabel(context)} $it%") }
         device.budsBatteryRight?.let { lines.add("${budsRightLabel(context)} $it%") }
         device.budsBatteryCase?.let { lines.add("${budsCaseLongLabel(context)} $it%") }
-        when (device.budsAncEnabled) {
-            true -> lines.add("ANC")
-            false -> lines.add("ANC ${budsAncOffText(context).lowercase(Locale.ROOT)}")
-            null -> Unit
-        }
+        device.budsNoiseMode?.let { lines.add(budsNoiseModePillLabel(context, device, it)) }
         return lines.joinToString("\n")
     }
 
-    private fun budsAncPendingIntent(
+    /**
+     * Modes shown in the segment for this pair: the model's own
+     * set, plus the currently reported mode if the firmware is in
+     * a mode the model's settings page does not offer (never hide
+     * the state the buds are actually in).
+     */
+    private fun budsSegmentModes(device: ConnectedDeviceInfo): List<GalaxyBudsNoiseMode> {
+        val modes = (device.budsModel ?: GalaxyBudsModel.UNKNOWN).noiseModes
+        val current = device.budsNoiseMode
+        return if (current != null && current !in modes) {
+            // Keep the canonical ANC/adaptive/ambient/off order.
+            GalaxyBudsNoiseMode.entries
+                .filter { it in modes || it == current }
+                .sortedBy {
+                    when (it) {
+                        GalaxyBudsNoiseMode.ANC -> 0
+                        GalaxyBudsNoiseMode.ADAPTIVE -> 1
+                        GalaxyBudsNoiseMode.AMBIENT -> 2
+                        GalaxyBudsNoiseMode.OFF -> 3
+                    }
+                }
+        } else {
+            modes
+        }
+    }
+
+    private fun budsNoiseModePendingIntent(
         context: Context,
-        address: String,
-        enabled: Boolean
+        device: ConnectedDeviceInfo,
+        mode: GalaxyBudsNoiseMode
     ): PendingIntent {
         val intent = Intent(context, GalaxyBudsAncReceiver::class.java).apply {
             action = GalaxyBudsAncReceiver.ACTION_SET_ANC
-            putExtra(GalaxyBudsAncReceiver.EXTRA_ADDRESS, address)
-            putExtra(GalaxyBudsAncReceiver.EXTRA_ANC_ENABLED, enabled)
+            putExtra(GalaxyBudsAncReceiver.EXTRA_ADDRESS, device.address)
+            putExtra(GalaxyBudsAncReceiver.EXTRA_NOISE_MODE, mode.code)
+            putExtra(
+                GalaxyBudsAncReceiver.EXTRA_MODEL,
+                (device.budsModel ?: GalaxyBudsModel.UNKNOWN).name
+            )
         }
         return PendingIntent.getBroadcast(
             context,
-            DEVICES_CAPSULE_ID * 2 + if (enabled) 1 else 0,
+            DEVICES_CAPSULE_ID * 4 + mode.code,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -1742,46 +1769,45 @@ object LiveUpdateNotifier {
                 budsCaseLongLabel(context), device.budsBatteryCase
             )
 
-            val ancEnabled = device.budsAncEnabled
-            if (ancEnabled == null) {
-                setViewVisibility(R.id.buds_anc_segment, View.GONE)
+            val currentMode = device.budsNoiseMode
+            if (currentMode == null) {
+                setViewVisibility(R.id.buds_mode_segment, View.GONE)
             } else {
-                setViewVisibility(R.id.buds_anc_segment, View.VISIBLE)
-                setTextViewText(R.id.buds_anc_off, budsAncOffText(context))
-                setInt(
-                    R.id.buds_anc_on,
-                    "setBackgroundResource",
-                    if (ancEnabled) {
-                        R.drawable.bg_buds_segment_selected
+                setViewVisibility(R.id.buds_mode_segment, View.VISIBLE)
+                val segmentIds = listOf(
+                    R.id.buds_mode_1,
+                    R.id.buds_mode_2,
+                    R.id.buds_mode_3,
+                    R.id.buds_mode_4
+                )
+                val modes = budsSegmentModes(device)
+                segmentIds.forEachIndexed { index, segmentId ->
+                    val mode = modes.getOrNull(index)
+                    if (mode == null) {
+                        setViewVisibility(segmentId, View.GONE)
                     } else {
-                        R.drawable.bg_buds_segment_unselected
+                        val selected = mode == currentMode
+                        setViewVisibility(segmentId, View.VISIBLE)
+                        setTextViewText(segmentId, budsNoiseModeLabel(context, mode))
+                        setInt(
+                            segmentId,
+                            "setBackgroundResource",
+                            if (selected) {
+                                R.drawable.bg_buds_segment_selected
+                            } else {
+                                R.drawable.bg_buds_segment_unselected
+                            }
+                        )
+                        setTextColor(
+                            segmentId,
+                            if (selected) 0xFFFFFFFF.toInt() else primaryText
+                        )
+                        setOnClickPendingIntent(
+                            segmentId,
+                            budsNoiseModePendingIntent(context, device, mode)
+                        )
                     }
-                )
-                setInt(
-                    R.id.buds_anc_off,
-                    "setBackgroundResource",
-                    if (ancEnabled) {
-                        R.drawable.bg_buds_segment_unselected
-                    } else {
-                        R.drawable.bg_buds_segment_selected
-                    }
-                )
-                setTextColor(
-                    R.id.buds_anc_on,
-                    if (ancEnabled) 0xFFFFFFFF.toInt() else primaryText
-                )
-                setTextColor(
-                    R.id.buds_anc_off,
-                    if (ancEnabled) primaryText else 0xFFFFFFFF.toInt()
-                )
-                setOnClickPendingIntent(
-                    R.id.buds_anc_on,
-                    budsAncPendingIntent(context, device.address, enabled = true)
-                )
-                setOnClickPendingIntent(
-                    R.id.buds_anc_off,
-                    budsAncPendingIntent(context, device.address, enabled = false)
-                )
+                }
             }
         }
     }
@@ -1833,6 +1859,58 @@ object LiveUpdateNotifier {
         AppLocale.ZH_HANT -> "關閉"
         AppLocale.KO -> "끄기"
         AppLocale.EN -> "Off"
+    }
+
+    private fun budsNoiseModeLabel(
+        context: Context,
+        mode: GalaxyBudsNoiseMode
+    ): String = when (mode) {
+        GalaxyBudsNoiseMode.ANC -> "ANC"
+        GalaxyBudsNoiseMode.OFF -> budsAncOffText(context)
+        GalaxyBudsNoiseMode.AMBIENT -> when (appLocale(context)) {
+            AppLocale.VI -> "Xuyên âm"
+            AppLocale.RU -> "Прозрачн."
+            AppLocale.TR -> "Ortam"
+            AppLocale.PT_BR -> "Ambiente"
+            AppLocale.ZH_HANS -> "环境音"
+            AppLocale.ZH_HANT -> "環境音"
+            AppLocale.KO -> "주변 소리"
+            AppLocale.EN -> "Ambient"
+        }
+        GalaxyBudsNoiseMode.ADAPTIVE -> when (appLocale(context)) {
+            AppLocale.VI -> "Thích ứng"
+            AppLocale.RU -> "Адаптив."
+            AppLocale.TR -> "Uyarlanabilir"
+            AppLocale.PT_BR -> "Adaptativo"
+            AppLocale.ZH_HANS -> "自适应"
+            AppLocale.ZH_HANT -> "自適應"
+            AppLocale.KO -> "적응형"
+            AppLocale.EN -> "Adaptive"
+        }
+    }
+
+    /**
+     * Pill wording for the current mode. A two-mode pair keeps the
+     * round-151 "ANC tắt" / "Xuyên âm tắt" form so the pill says
+     * what is off; with three or four modes the plain mode name
+     * (including "Tắt") is unambiguous on its own.
+     */
+    private fun budsNoiseModePillLabel(
+        context: Context,
+        device: ConnectedDeviceInfo,
+        mode: GalaxyBudsNoiseMode
+    ): String {
+        if (mode != GalaxyBudsNoiseMode.OFF) {
+            return budsNoiseModeLabel(context, mode)
+        }
+        val modes = budsSegmentModes(device)
+        val active = modes.firstOrNull { it != GalaxyBudsNoiseMode.OFF }
+        return if (modes.size == 2 && active != null) {
+            "${budsNoiseModeLabel(context, active)} " +
+                budsAncOffText(context).lowercase(Locale.ROOT)
+        } else {
+            budsAncOffText(context)
+        }
     }
 
     // Tap opens Galaxy Wearable when it is installed (the Galaxy

@@ -39,17 +39,22 @@ internal data class ConnectedDeviceInfo(
     // the capsule when the scanned list changes, so a battery
     // change alone refreshes the capsule.
     val batteryLevel: Int? = null,
+    // Round 152: which Galaxy Buds model this is, read from the
+    // raw Bluetooth name / advertised service UUIDs at scan time.
+    // Null for non-Buds devices; UNKNOWN for a buds-shaped device
+    // whose exact model could not be read.
+    val budsModel: GalaxyBudsModel? = null,
     // Round 151: Galaxy Buds detail from the SPP snapshot
-    // (per-earbud + case battery, ANC state). Null when no
-    // snapshot has been read yet or the value is unknown.
+    // (per-earbud + case battery, noise-control mode). Null when
+    // no snapshot has been read yet or the value is unknown.
     val budsBatteryLeft: Int? = null,
     val budsBatteryRight: Int? = null,
     val budsBatteryCase: Int? = null,
-    val budsAncEnabled: Boolean? = null
+    val budsNoiseMode: GalaxyBudsNoiseMode? = null
 ) {
     val hasBudsDetail: Boolean
         get() = budsBatteryLeft != null || budsBatteryRight != null ||
-            budsBatteryCase != null || budsAncEnabled != null
+            budsBatteryCase != null || budsNoiseMode != null
 }
 
 /**
@@ -186,14 +191,25 @@ internal object ConnectedDeviceScanner {
                 } else {
                     null
                 }
+                val kind = classify(
+                    name = rawName,
+                    bluetoothClass = runCatching { device.bluetoothClass }.getOrNull()
+                )
                 ConnectedDeviceInfo(
                     address = device.address,
                     name = alias ?: rawName,
-                    kind = classify(
-                        name = rawName,
-                        bluetoothClass = runCatching { device.bluetoothClass }.getOrNull()
-                    ),
-                    batteryLevel = DeviceBatteryReader.read(device)
+                    kind = kind,
+                    batteryLevel = DeviceBatteryReader.read(device),
+                    budsModel = if (kind == ConnectedDeviceKind.BUDS) {
+                        GalaxyBudsModel.detect(
+                            name = rawName,
+                            serviceUuids = runCatching {
+                                device.uuids?.map { it.uuid.toString() }
+                            }.getOrNull().orEmpty()
+                        ) ?: GalaxyBudsModel.UNKNOWN
+                    } else {
+                        null
+                    }
                 )
             }
             .sortedWith(

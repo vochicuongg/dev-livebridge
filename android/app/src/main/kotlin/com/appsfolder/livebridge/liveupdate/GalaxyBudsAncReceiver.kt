@@ -6,23 +6,34 @@ import android.content.Intent
 import android.util.Log
 
 /**
- * ANC / Tắt buttons on the connected-devices capsule (round 151).
- * Sends the command over the buds' SPP manager channel, then
- * re-posts the capsule with the state the buds reported back.
+ * Noise-mode buttons on the connected-devices capsule (round 151;
+ * every Galaxy Buds model and mode in round 152). Sends the command
+ * over the buds' SPP manager channel, then re-posts the capsule
+ * with the state the buds reported back.
  */
 class GalaxyBudsAncReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action != ACTION_SET_ANC) return
         val address = intent.getStringExtra(EXTRA_ADDRESS)?.trim().orEmpty()
         if (address.isBlank()) return
-        val enabled = intent.getBooleanExtra(EXTRA_ANC_ENABLED, true)
+        val mode = GalaxyBudsNoiseMode.fromCode(
+            intent.getIntExtra(EXTRA_NOISE_MODE, -1)
+        ) ?: if (intent.getBooleanExtra(EXTRA_ANC_ENABLED, true)) {
+            GalaxyBudsNoiseMode.ANC
+        } else {
+            GalaxyBudsNoiseMode.OFF
+        }
+        val model = intent.getStringExtra(EXTRA_MODEL)
+            ?.let { name -> GalaxyBudsModel.entries.firstOrNull { it.name == name } }
+            ?: GalaxyBudsModel.UNKNOWN
         val appContext = context.applicationContext
         val pending = goAsync()
-        GalaxyBudsSppClient.setAncAsync(appContext, address, enabled) { snapshot ->
+        GalaxyBudsSppClient.setNoiseModeAsync(appContext, address, model, mode) { snapshot ->
             try {
                 Log.i(
                     TAG,
-                    "Buds ANC button: enabled=$enabled result anc=${snapshot?.ancEnabled}"
+                    "Buds noise button: model=$model mode=$mode " +
+                        "result mode=${snapshot?.noiseMode}"
                 )
                 val prefs = ConverterPrefs(appContext)
                 val devices = GalaxyBudsSppClient.mergeInto(
@@ -44,5 +55,7 @@ class GalaxyBudsAncReceiver : BroadcastReceiver() {
         const val ACTION_SET_ANC = "com.kakao.taxi.action.SET_GALAXY_BUDS_ANC"
         const val EXTRA_ADDRESS = "buds_address"
         const val EXTRA_ANC_ENABLED = "anc_enabled"
+        const val EXTRA_NOISE_MODE = "noise_mode"
+        const val EXTRA_MODEL = "buds_model"
     }
 }

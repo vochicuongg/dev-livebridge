@@ -1,0 +1,142 @@
+package com.kakao.taxi.liveupdate
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GalaxyBudsModelTest {
+
+    @Test fun detectsEveryModelByBluetoothName() {
+        val cases = mapOf(
+            "Galaxy Buds (1234)" to GalaxyBudsModel.BUDS,
+            "Galaxy Buds+ (1234)" to GalaxyBudsModel.BUDS_PLUS,
+            "Galaxy Buds Live" to GalaxyBudsModel.BUDS_LIVE,
+            "Galaxy Buds Pro" to GalaxyBudsModel.BUDS_PRO,
+            "Galaxy Buds2" to GalaxyBudsModel.BUDS2,
+            "Galaxy Buds2 Pro" to GalaxyBudsModel.BUDS2_PRO,
+            "Galaxy Buds FE" to GalaxyBudsModel.BUDS_FE,
+            "Galaxy Buds Core" to GalaxyBudsModel.BUDS_CORE,
+            "Galaxy Buds3" to GalaxyBudsModel.BUDS3,
+            "Galaxy Buds3 Pro" to GalaxyBudsModel.BUDS3_PRO,
+            "Galaxy Buds3 FE" to GalaxyBudsModel.BUDS3_FE,
+            "Galaxy Buds4" to GalaxyBudsModel.BUDS4,
+            "Galaxy Buds4 Pro" to GalaxyBudsModel.BUDS4_PRO
+        )
+        for ((name, model) in cases) {
+            assertEquals(name, model, GalaxyBudsModel.detect(name, emptyList()))
+        }
+    }
+
+    @Test fun proAndFeNamesNeverMatchTheBaseModel() {
+        assertEquals(
+            GalaxyBudsModel.BUDS3_PRO,
+            GalaxyBudsModel.detect("Buds3 Pro của Cường", emptyList())
+        )
+        assertEquals(
+            GalaxyBudsModel.BUDS2_PRO,
+            GalaxyBudsModel.detect("Galaxy Buds2 Pro (AB12)", emptyList())
+        )
+        assertEquals(
+            GalaxyBudsModel.BUDS3_FE,
+            GalaxyBudsModel.detect("Galaxy Buds3 FE", emptyList())
+        )
+    }
+
+    @Test fun detectsRenamedPairFromDeviceIdServiceUuid() {
+        // Buds3 Pro white = device ID 341 (0x0155).
+        val uuids = listOf(
+            GalaxyBudsModel.SPP_NEW_UUID,
+            "d908aab5-7a90-4cbe-8641-86a553db0155"
+        )
+        assertEquals(
+            GalaxyBudsModel.BUDS3_PRO,
+            GalaxyBudsModel.detect("Tai nghe của tôi", uuids)
+        )
+        // Byte-swapped suffix is accepted too.
+        val swapped = listOf("d908aab5-7a90-4cbe-8641-86a553db5501")
+        assertEquals(
+            GalaxyBudsModel.BUDS3_PRO,
+            GalaxyBudsModel.detect("Tai nghe của tôi", swapped)
+        )
+    }
+
+    @Test fun samsungSppChannelWithoutReadableModelIsUnknown() {
+        assertEquals(
+            GalaxyBudsModel.UNKNOWN,
+            GalaxyBudsModel.detect("Tai nghe", listOf(GalaxyBudsModel.SPP_NEW_UUID))
+        )
+        assertNull(GalaxyBudsModel.detect("Pixel Buds Pro", emptyList()))
+        assertNull(GalaxyBudsModel.detect(null, emptyList()))
+    }
+
+    @Test fun noiseModesMatchEachModelsSettingsPage() {
+        fun modes(model: GalaxyBudsModel) = model.noiseModes.toSet()
+        val ancOff = setOf(GalaxyBudsNoiseMode.ANC, GalaxyBudsNoiseMode.OFF)
+        val ambientOff = setOf(GalaxyBudsNoiseMode.AMBIENT, GalaxyBudsNoiseMode.OFF)
+        val ancAmbientOff = ancOff + GalaxyBudsNoiseMode.AMBIENT
+        val allFour = ancAmbientOff + GalaxyBudsNoiseMode.ADAPTIVE
+
+        assertEquals(ambientOff, modes(GalaxyBudsModel.BUDS))
+        assertEquals(ambientOff, modes(GalaxyBudsModel.BUDS_PLUS))
+        assertEquals(ancOff, modes(GalaxyBudsModel.BUDS_LIVE))
+        assertEquals(ancOff, modes(GalaxyBudsModel.BUDS3))
+        for (model in listOf(
+            GalaxyBudsModel.BUDS_PRO,
+            GalaxyBudsModel.BUDS2,
+            GalaxyBudsModel.BUDS2_PRO,
+            GalaxyBudsModel.BUDS_FE,
+            GalaxyBudsModel.BUDS_CORE,
+            GalaxyBudsModel.BUDS3_FE
+        )) {
+            assertEquals(model.name, ancAmbientOff, modes(model))
+        }
+        for (model in listOf(
+            GalaxyBudsModel.BUDS3_PRO,
+            GalaxyBudsModel.BUDS4,
+            GalaxyBudsModel.BUDS4_PRO
+        )) {
+            assertEquals(model.name, allFour, modes(model))
+        }
+    }
+
+    @Test fun everyModelEndsItsSegmentWithOff() {
+        for (model in GalaxyBudsModel.entries) {
+            assertEquals(model.name, GalaxyBudsNoiseMode.OFF, model.noiseModes.last())
+            assertTrue(model.name, model.noiseModes.size in 2..4)
+            assertEquals(model.name, model.noiseModes.size, model.noiseModes.toSet().size)
+        }
+    }
+
+    @Test fun sppChannelAndCommandMatchTheGeneration() {
+        assertEquals(GalaxyBudsModel.SPP_LEGACY_UUID, GalaxyBudsModel.BUDS.sppUuid)
+        assertTrue(GalaxyBudsModel.BUDS.legacyFrame)
+        assertEquals(
+            GalaxyBudsNoiseCommand.LEGACY_AMBIENT,
+            GalaxyBudsModel.BUDS.noiseCommand
+        )
+        assertEquals(
+            GalaxyBudsNoiseCommand.LEGACY_AMBIENT,
+            GalaxyBudsModel.BUDS_PLUS.noiseCommand
+        )
+        assertEquals(
+            GalaxyBudsNoiseCommand.LEGACY_ANC,
+            GalaxyBudsModel.BUDS_LIVE.noiseCommand
+        )
+        for (model in GalaxyBudsModel.entries) {
+            if (model.noiseCommand == GalaxyBudsNoiseCommand.MODERN) {
+                assertTrue(model.name, GalaxyBudsNoiseMode.ANC in model.noiseModes)
+            }
+        }
+    }
+
+    @Test fun modeCodesMatchTheSppProtocol() {
+        assertEquals(0, GalaxyBudsNoiseMode.OFF.code)
+        assertEquals(1, GalaxyBudsNoiseMode.ANC.code)
+        assertEquals(2, GalaxyBudsNoiseMode.AMBIENT.code)
+        assertEquals(3, GalaxyBudsNoiseMode.ADAPTIVE.code)
+        assertEquals(GalaxyBudsNoiseMode.ADAPTIVE, GalaxyBudsNoiseMode.fromCode(3))
+        assertNull(GalaxyBudsNoiseMode.fromCode(4))
+        assertNull(GalaxyBudsNoiseMode.fromCode(null))
+    }
+}

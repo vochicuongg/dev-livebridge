@@ -17,32 +17,35 @@ import java.util.concurrent.Executors
 
 /**
  * Snapshot of a Galaxy Buds pair read over Samsung's proprietary
- * SPP/RFCOMM manager channel (round 151, trial).
+ * SPP/RFCOMM manager channel (round 151; whole Buds line in 152).
  *
  * The standard Bluetooth stack only exposes one combined battery
  * value (see [DeviceBatteryReader]); the per-earbud and case
- * levels plus the ANC state exist only in the buds' own status
- * messages on this channel. The buds accept a single manager
- * connection at a time and Samsung's own settings plugin normally
- * holds it, so LiveBridge never keeps the channel: it connects,
- * reads one status snapshot (or sends one ANC command), and
- * disconnects immediately to hand the channel back.
+ * levels plus the noise-control mode exist only in the buds' own
+ * status messages on this channel. The buds accept a single
+ * manager connection at a time and Samsung's own settings plugin
+ * normally holds it, so LiveBridge never keeps the channel: it
+ * connects, reads one status snapshot (or sends one noise-mode
+ * command), and disconnects immediately to hand the channel back.
  *
  * Wire format (reverse-engineered protocol, as documented by the
  * GalaxyBudsClient project): frames are
  * `0xFD | header(2, little-endian, low 10 bits = size) | msgId |
  * payload | crc16(2, little-endian) | 0xDD`, where size counts
  * msgId + payload + crc and the CRC is CRC-16/CCITT (poly 0x1021,
- * init 0) over msgId + payload.
+ * init 0) over msgId + payload. The original Galaxy Buds uses the
+ * legacy variant: `0xFE | type | size | msgId | payload | crc16 |
+ * 0xEE`. Which SPP UUID, frame format and noise command a pair
+ * speaks comes from its [GalaxyBudsModel].
  */
 internal data class GalaxyBudsSnapshot(
     val address: String,
+    val model: GalaxyBudsModel,
     val batteryLeft: Int?,
     val batteryRight: Int?,
     val batteryCase: Int?,
-    // True = ANC on, false = noise control off, null = unknown
-    // (Buds3 has no ambient/adaptive mode, so those never appear).
-    val ancEnabled: Boolean?,
+    // Current noise-control mode; null = unknown.
+    val noiseMode: GalaxyBudsNoiseMode?,
     val readAtElapsedMs: Long
 )
 
@@ -51,21 +54,21 @@ internal object GalaxyBudsSppClient {
     // Same tag as the listener so one logcat filter catches both.
     private const val TAG = "LiveUpdateListener"
 
-    // Samsung's SPP service for Buds2 and later (incl. Buds3).
-    private val SPP_UUID: UUID = UUID.fromString("2e73a4ad-332d-41fc-90e2-16bef06523f2")
-
     private const val SOM = 0xFD
     private const val EOM = 0xDD
+    private const val LEGACY_SOM = 0xFE
+    private const val LEGACY_EOM = 0xEE
 
     private const val MSG_STATUS_UPDATED = 96
     private const val MSG_EXTENDED_STATUS_UPDATED = 97
     private const val MSG_NOISE_CONTROLS_UPDATE = 119
     private const val MSG_NOISE_CONTROLS = 120
+    private const val MSG_SET_AMBIENT_MODE = 128
+    private const val MSG_AMBIENT_MODE_UPDATED = 129
     private const val MSG_MANAGER_INFO = 136
+    private const val MSG_SET_NOISE_REDUCTION = 152
+    private const val MSG_NOISE_REDUCTION_MODE_UPDATE = 155
     private const val MSG_ACKNOWLEDGEMENT = 66
-
-    private const val NOISE_MODE_OFF = 0
-    private const val NOISE_MODE_ANC = 1
 
     // A successful snapshot is reused for this long before the
     // capsule monitoring re-reads it; a failed attempt (usually
@@ -95,7 +98,7 @@ internal object GalaxyBudsSppClient {
                 budsBatteryLeft = snapshot.batteryLeft,
                 budsBatteryRight = snapshot.batteryRight,
                 budsBatteryCase = snapshot.batteryCase,
-                budsAncEnabled = snapshot.ancEnabled
+                budsNoiseMode = snapshot.noiseMode
             )
         }
 
@@ -110,6 +113,7 @@ internal object GalaxyBudsSppClient {
     fun refreshAsync(
         context: Context,
         address: String,
+        model: GalaxyBudsModel,
         force: Boolean = false,
         onDone: (GalaxyBudsSnapshot?) -> Unit = {}
     ) {
@@ -122,7 +126,7 @@ internal object GalaxyBudsSppClient {
         val appContext = context.applicationContext
         executor.execute {
             val snapshot = runCatching {
-                readSnapshotBlocking(appContext, address)
+                readSnapshotBlocking(appContext, address, model)
             }.onFailure { error ->
                 Log.i(TAG, "Buds SPP snapshot failed for ${address.takeLast(5)}: ${error.message}")
             }.getOrNull()
@@ -133,14 +137,15 @@ internal object GalaxyBudsSppClient {
     }
 
     /**
-     * Sends one ANC on/off command, then re-reads the status on the
+     * Sends one noise-mode command, then re-reads the status on the
      * same short-lived connection so the capsule reflects what the
      * buds actually applied. [onDone] runs on the SPP thread.
      */
-    fun setAncAsync(
+    fun setNoiseModeAsync(
         context: Context,
         address: String,
-        enabled: Boolean,
+        model: GalaxyBudsModel,
+        mode: GalaxyBudsNoiseMode,
         onDone: (GalaxyBudsSnapshot?) -> Unit = {}
     ) {
         if (!inFlight.add(address)) {
@@ -150,11 +155,11 @@ internal object GalaxyBudsSppClient {
         val appContext = context.applicationContext
         executor.execute {
             val snapshot = runCatching {
-                setAncBlocking(appContext, address, enabled)
+                setNoiseModeBlocking(appContext, address, model, mode)
             }.onFailure { error ->
                 Log.i(
                     TAG,
-                    "Buds SPP ANC ${if (enabled) "on" else "off"} failed " +
+                    "Buds SPP noise mode $mode failed " +
                         "for ${address.takeLast(5)}: ${error.message}"
                 )
             }.getOrNull()
@@ -182,61 +187,100 @@ internal object GalaxyBudsSppClient {
         }
     }
 
-    private fun readSnapshotBlocking(context: Context, address: String): GalaxyBudsSnapshot? {
-        return withSocket(context, address) { socket ->
-            sendManagerInfo(socket)
-            val status = readUntil(socket, READ_TIMEOUT_MS) { message ->
+    private fun readSnapshotBlocking(
+        context: Context,
+        address: String,
+        model: GalaxyBudsModel
+    ): GalaxyBudsSnapshot? {
+        return withSocket(context, address, model) { socket ->
+            sendManagerInfo(socket, model)
+            val status = readUntil(socket, model, READ_TIMEOUT_MS) { message ->
                 message.id == MSG_EXTENDED_STATUS_UPDATED ||
                     message.id == MSG_STATUS_UPDATED
             }
-            status?.let { parseStatus(address, it, previous = cache[address]) }
+            status?.let { parseStatus(address, model, it, previous = cache[address]) }
         }
     }
 
-    private fun setAncBlocking(
+    private fun setNoiseModeBlocking(
         context: Context,
         address: String,
-        enabled: Boolean
+        model: GalaxyBudsModel,
+        mode: GalaxyBudsNoiseMode
     ): GalaxyBudsSnapshot? {
-        return withSocket(context, address) { socket ->
-            sendManagerInfo(socket)
+        return withSocket(context, address, model) { socket ->
+            sendManagerInfo(socket, model)
             // Let the buds push their current status first so the
             // command lands on a settled manager session; a missing
             // status push is not fatal, the command still goes out.
-            var latest = readUntil(socket, COMMAND_TIMEOUT_MS) { message ->
+            var latest = readUntil(socket, model, COMMAND_TIMEOUT_MS) { message ->
                 message.id == MSG_EXTENDED_STATUS_UPDATED ||
                     message.id == MSG_STATUS_UPDATED
-            }?.let { parseStatus(address, it, previous = cache[address]) }
+            }?.let { parseStatus(address, model, it, previous = cache[address]) }
 
-            writeFrame(
-                socket,
-                MSG_NOISE_CONTROLS,
-                byteArrayOf((if (enabled) NOISE_MODE_ANC else NOISE_MODE_OFF).toByte())
-            )
-            Log.i(TAG, "Buds SPP ANC command sent: enabled=$enabled")
+            val (commandId, commandPayload) = when (model.noiseCommand) {
+                GalaxyBudsNoiseCommand.MODERN ->
+                    MSG_NOISE_CONTROLS to byteArrayOf(mode.code.toByte())
+                GalaxyBudsNoiseCommand.LEGACY_AMBIENT ->
+                    MSG_SET_AMBIENT_MODE to byteArrayOf(
+                        if (mode == GalaxyBudsNoiseMode.AMBIENT) 1 else 0
+                    )
+                GalaxyBudsNoiseCommand.LEGACY_ANC ->
+                    MSG_SET_NOISE_REDUCTION to byteArrayOf(
+                        if (mode == GalaxyBudsNoiseMode.ANC) 1 else 0
+                    )
+            }
+            writeFrame(socket, model, commandId, commandPayload)
+            Log.i(TAG, "Buds SPP noise command sent: model=$model mode=$mode")
 
             val deadline = SystemClock.elapsedRealtime() + COMMAND_TIMEOUT_MS
             while (SystemClock.elapsedRealtime() < deadline) {
                 val remaining = deadline - SystemClock.elapsedRealtime()
-                val message = readFrame(socket, remaining) ?: break
+                val message = readFrame(socket, model, remaining) ?: break
                 when (message.id) {
                     MSG_EXTENDED_STATUS_UPDATED, MSG_STATUS_UPDATED -> {
-                        latest = parseStatus(address, message, previous = latest)
-                        if (latest?.ancEnabled == enabled) break
+                        latest = parseStatus(address, model, message, previous = latest)
+                        if (latest?.noiseMode == mode) break
                     }
                     MSG_NOISE_CONTROLS_UPDATE -> {
-                        val mode = message.payload.firstOrNull()?.toInt()?.and(0xFF)
+                        val reported = GalaxyBudsNoiseMode.fromCode(
+                            message.payload.firstOrNull()?.toInt()?.and(0xFF)
+                        )
                         latest = (latest ?: cache[address])?.copy(
-                            ancEnabled = ancFromMode(mode),
+                            noiseMode = reported,
                             readAtElapsedMs = SystemClock.elapsedRealtime()
                         )
-                        if (latest?.ancEnabled == enabled) break
+                        if (latest?.noiseMode == mode) break
+                    }
+                    MSG_AMBIENT_MODE_UPDATED -> {
+                        val reported = if (message.payload.firstOrNull()?.toInt() == 1) {
+                            GalaxyBudsNoiseMode.AMBIENT
+                        } else {
+                            GalaxyBudsNoiseMode.OFF
+                        }
+                        latest = (latest ?: cache[address])?.copy(
+                            noiseMode = reported,
+                            readAtElapsedMs = SystemClock.elapsedRealtime()
+                        )
+                        if (latest?.noiseMode == mode) break
+                    }
+                    MSG_NOISE_REDUCTION_MODE_UPDATE -> {
+                        val reported = if (message.payload.firstOrNull()?.toInt() == 1) {
+                            GalaxyBudsNoiseMode.ANC
+                        } else {
+                            GalaxyBudsNoiseMode.OFF
+                        }
+                        latest = (latest ?: cache[address])?.copy(
+                            noiseMode = reported,
+                            readAtElapsedMs = SystemClock.elapsedRealtime()
+                        )
+                        if (latest?.noiseMode == mode) break
                     }
                     MSG_ACKNOWLEDGEMENT -> {
                         // Command acknowledged without a status push:
                         // trust the requested state for the capsule.
                         latest = (latest ?: cache[address])?.copy(
-                            ancEnabled = enabled,
+                            noiseMode = mode,
                             readAtElapsedMs = SystemClock.elapsedRealtime()
                         )
                         break
@@ -247,44 +291,98 @@ internal object GalaxyBudsSppClient {
         }
     }
 
-    private fun ancFromMode(mode: Int?): Boolean? = when (mode) {
-        NOISE_MODE_ANC -> true
-        NOISE_MODE_OFF -> false
-        else -> null
-    }
-
     private fun parseStatus(
         address: String,
+        model: GalaxyBudsModel,
         message: SppFrame,
         previous: GalaxyBudsSnapshot?
     ): GalaxyBudsSnapshot? {
         val payload = message.payload
         fun level(index: Int): Int? =
             payload.getOrNull(index)?.toInt()?.and(0xFF)?.takeIf { it in 0..100 }
+        fun byteAt(index: Int): Int? = payload.getOrNull(index)?.toInt()?.and(0xFF)
         val snapshot = when (message.id) {
-            // Extended status: [2]=battery L, [3]=battery R,
-            // [7]=battery case, [12]=noise control mode.
-            MSG_EXTENDED_STATUS_UPDATED -> {
-                if (payload.size < 13) return previous
-                GalaxyBudsSnapshot(
-                    address = address,
-                    batteryLeft = level(2),
-                    batteryRight = level(3),
-                    batteryCase = level(7),
-                    ancEnabled = ancFromMode(payload[12].toInt() and 0xFF),
-                    readAtElapsedMs = SystemClock.elapsedRealtime()
-                )
+            MSG_EXTENDED_STATUS_UPDATED -> when (model) {
+                // Original Buds: [2]=battery L, [3]=battery R,
+                // [7]=ambient on/off; no case battery is reported.
+                GalaxyBudsModel.BUDS -> {
+                    if (payload.size < 8) return previous
+                    GalaxyBudsSnapshot(
+                        address = address,
+                        model = model,
+                        batteryLeft = level(2),
+                        batteryRight = level(3),
+                        batteryCase = null,
+                        noiseMode = if (byteAt(7) == 1) {
+                            GalaxyBudsNoiseMode.AMBIENT
+                        } else {
+                            GalaxyBudsNoiseMode.OFF
+                        },
+                        readAtElapsedMs = SystemClock.elapsedRealtime()
+                    )
+                }
+                // Buds+: [2]=battery L, [3]=battery R, [7]=battery
+                // case, [8]=ambient on/off.
+                GalaxyBudsModel.BUDS_PLUS -> {
+                    if (payload.size < 9) return previous
+                    GalaxyBudsSnapshot(
+                        address = address,
+                        model = model,
+                        batteryLeft = level(2),
+                        batteryRight = level(3),
+                        batteryCase = level(7),
+                        noiseMode = if (byteAt(8) == 1) {
+                            GalaxyBudsNoiseMode.AMBIENT
+                        } else {
+                            GalaxyBudsNoiseMode.OFF
+                        },
+                        readAtElapsedMs = SystemClock.elapsedRealtime()
+                    )
+                }
+                // Buds Live: [12] is a plain ANC on/off flag.
+                GalaxyBudsModel.BUDS_LIVE -> {
+                    if (payload.size < 13) return previous
+                    GalaxyBudsSnapshot(
+                        address = address,
+                        model = model,
+                        batteryLeft = level(2),
+                        batteryRight = level(3),
+                        batteryCase = level(7),
+                        noiseMode = if (byteAt(12) == 1) {
+                            GalaxyBudsNoiseMode.ANC
+                        } else {
+                            GalaxyBudsNoiseMode.OFF
+                        },
+                        readAtElapsedMs = SystemClock.elapsedRealtime()
+                    )
+                }
+                // Buds Pro and later: [2]=battery L, [3]=battery R,
+                // [7]=battery case, [12]=noise control mode code.
+                else -> {
+                    if (payload.size < 13) return previous
+                    GalaxyBudsSnapshot(
+                        address = address,
+                        model = model,
+                        batteryLeft = level(2),
+                        batteryRight = level(3),
+                        batteryCase = level(7),
+                        noiseMode = GalaxyBudsNoiseMode.fromCode(byteAt(12)),
+                        readAtElapsedMs = SystemClock.elapsedRealtime()
+                    )
+                }
             }
             // Plain status: [1]=battery L, [2]=battery R,
-            // [6]=battery case; no noise mode, keep the previous one.
+            // [6]=battery case (absent on the original Buds); no
+            // noise mode, keep the previous one.
             MSG_STATUS_UPDATED -> {
-                if (payload.size < 7) return previous
+                if (payload.size < 3) return previous
                 GalaxyBudsSnapshot(
                     address = address,
+                    model = model,
                     batteryLeft = level(1),
                     batteryRight = level(2),
-                    batteryCase = level(6),
-                    ancEnabled = previous?.ancEnabled,
+                    batteryCase = if (model.reportsCaseBattery) level(6) else null,
+                    noiseMode = previous?.noiseMode,
                     readAtElapsedMs = SystemClock.elapsedRealtime()
                 )
             }
@@ -292,38 +390,52 @@ internal object GalaxyBudsSppClient {
         }
         Log.i(
             TAG,
-            "Buds SPP snapshot ${address.takeLast(5)}: " +
+            "Buds SPP snapshot ${address.takeLast(5)}: model=$model " +
                 "L=${snapshot.batteryLeft} R=${snapshot.batteryRight} " +
-                "case=${snapshot.batteryCase} anc=${snapshot.ancEnabled}"
+                "case=${snapshot.batteryCase} mode=${snapshot.noiseMode}"
         )
         return snapshot
     }
 
     private data class SppFrame(val id: Int, val payload: ByteArray)
 
-    private fun sendManagerInfo(socket: BluetoothSocket) {
+    private fun sendManagerInfo(socket: BluetoothSocket, model: GalaxyBudsModel) {
         // [1, clientType=Samsung, Android SDK] — the same hello the
         // official manager sends; some firmware only pushes the
         // extended status after it.
         writeFrame(
             socket,
+            model,
             MSG_MANAGER_INFO,
             byteArrayOf(1, 1, Build.VERSION.SDK_INT.coerceAtMost(255).toByte())
         )
     }
 
-    private fun writeFrame(socket: BluetoothSocket, id: Int, payload: ByteArray) {
+    private fun writeFrame(
+        socket: BluetoothSocket,
+        model: GalaxyBudsModel,
+        id: Int,
+        payload: ByteArray
+    ) {
         val size = 1 + payload.size + 2
         val crc = crc16(byteArrayOf(id.toByte()) + payload)
         val frame = ByteArray(1 + 2 + size + 1)
-        frame[0] = SOM.toByte()
-        frame[1] = (size and 0xFF).toByte()
-        frame[2] = ((size shr 8) and 0xFF).toByte()
+        if (model.legacyFrame) {
+            // Original Buds: 0xFE | type(0=request) | size | ...
+            frame[0] = LEGACY_SOM.toByte()
+            frame[1] = 0
+            frame[2] = (size and 0xFF).toByte()
+        } else {
+            frame[0] = SOM.toByte()
+            frame[1] = (size and 0xFF).toByte()
+            frame[2] = ((size shr 8) and 0xFF).toByte()
+        }
         frame[3] = id.toByte()
         payload.copyInto(frame, destinationOffset = 4)
         frame[4 + payload.size] = (crc and 0xFF).toByte()
         frame[5 + payload.size] = ((crc shr 8) and 0xFF).toByte()
-        frame[frame.lastIndex] = EOM.toByte()
+        frame[frame.lastIndex] =
+            (if (model.legacyFrame) LEGACY_EOM else EOM).toByte()
         socket.outputStream.write(frame)
         socket.outputStream.flush()
     }
@@ -331,6 +443,7 @@ internal object GalaxyBudsSppClient {
     /** Reads frames until [accept] matches or the deadline passes. */
     private fun readUntil(
         socket: BluetoothSocket,
+        model: GalaxyBudsModel,
         timeoutMs: Long,
         accept: (SppFrame) -> Boolean
     ): SppFrame? {
@@ -338,7 +451,7 @@ internal object GalaxyBudsSppClient {
         while (true) {
             val remaining = deadline - SystemClock.elapsedRealtime()
             if (remaining <= 0) return null
-            val frame = readFrame(socket, remaining) ?: return null
+            val frame = readFrame(socket, model, remaining) ?: return null
             Log.i(TAG, "Buds SPP frame id=${frame.id} payload=${frame.payload.size}B")
             if (accept(frame)) return frame
         }
@@ -347,11 +460,15 @@ internal object GalaxyBudsSppClient {
     // Stream reassembly buffer, only touched on the SPP thread.
     private val readBuffer = mutableListOf<Byte>()
 
-    private fun readFrame(socket: BluetoothSocket, timeoutMs: Long): SppFrame? {
+    private fun readFrame(
+        socket: BluetoothSocket,
+        model: GalaxyBudsModel,
+        timeoutMs: Long
+    ): SppFrame? {
         val deadline = SystemClock.elapsedRealtime() + timeoutMs
         val chunk = ByteArray(512)
         while (true) {
-            extractFrame()?.let { return it }
+            extractFrame(model)?.let { return it }
             val remaining = deadline - SystemClock.elapsedRealtime()
             if (remaining <= 0) return null
             // BluetoothSocket streams have no read timeout; the
@@ -369,24 +486,31 @@ internal object GalaxyBudsSppClient {
         }
     }
 
-    private fun extractFrame(): SppFrame? {
-        while (readBuffer.isNotEmpty() && readBuffer[0].toInt() and 0xFF != SOM) {
+    private fun extractFrame(model: GalaxyBudsModel): SppFrame? {
+        val som = if (model.legacyFrame) LEGACY_SOM else SOM
+        val eom = if (model.legacyFrame) LEGACY_EOM else EOM
+        while (readBuffer.isNotEmpty() && readBuffer[0].toInt() and 0xFF != som) {
             readBuffer.removeAt(0)
         }
         if (readBuffer.size < 4) return null
-        val header = (readBuffer[1].toInt() and 0xFF) or
-            ((readBuffer[2].toInt() and 0xFF) shl 8)
-        val size = header and 0x3FF
+        val size = if (model.legacyFrame) {
+            // Legacy header: type byte, then the size byte.
+            readBuffer[2].toInt() and 0xFF
+        } else {
+            val header = (readBuffer[1].toInt() and 0xFF) or
+                ((readBuffer[2].toInt() and 0xFF) shl 8)
+            header and 0x3FF
+        }
         if (size < 3) {
             readBuffer.removeAt(0)
-            return extractFrame()
+            return extractFrame(model)
         }
         val total = 1 + 2 + size + 1
         if (readBuffer.size < total) return null
         val raw = ByteArray(total) { readBuffer[it] }
         repeat(total) { readBuffer.removeAt(0) }
-        if (raw[raw.lastIndex].toInt() and 0xFF != EOM) {
-            return extractFrame()
+        if (raw[raw.lastIndex].toInt() and 0xFF != eom) {
+            return extractFrame(model)
         }
         val id = raw[3].toInt() and 0xFF
         val payload = raw.copyOfRange(4, 4 + size - 3)
@@ -394,7 +518,7 @@ internal object GalaxyBudsSppClient {
             ((raw[5 + payload.size].toInt() and 0xFF) shl 8)
         if (crc16(byteArrayOf(id.toByte()) + payload) != crcReceived) {
             Log.i(TAG, "Buds SPP frame id=$id dropped: CRC mismatch")
-            return extractFrame()
+            return extractFrame(model)
         }
         return SppFrame(id, payload)
     }
@@ -418,6 +542,7 @@ internal object GalaxyBudsSppClient {
     private fun <T> withSocket(
         context: Context,
         address: String,
+        model: GalaxyBudsModel,
         block: (BluetoothSocket) -> T
     ): T? {
         if (
@@ -438,7 +563,7 @@ internal object GalaxyBudsSppClient {
             ?: return null
         runCatching { adapter.cancelDiscovery() }
         val socket = runCatching {
-            device.createRfcommSocketToServiceRecord(SPP_UUID)
+            device.createRfcommSocketToServiceRecord(UUID.fromString(model.sppUuid))
         }.getOrNull() ?: return null
 
         readBuffer.clear()
@@ -457,7 +582,7 @@ internal object GalaxyBudsSppClient {
 
         try {
             socket.connect()
-            Log.i(TAG, "Buds SPP connected to ${address.takeLast(5)}")
+            Log.i(TAG, "Buds SPP connected to ${address.takeLast(5)} model=$model")
             return block(socket)
         } finally {
             watchdog.interrupt()

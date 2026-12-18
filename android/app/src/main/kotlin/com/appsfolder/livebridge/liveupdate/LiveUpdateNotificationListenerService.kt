@@ -1209,7 +1209,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                     merged
                 )
             }
-            // Round 151: keep the Galaxy Buds L/R/case + ANC detail
+            // Round 151: keep the Galaxy Buds L/R/case + noise-mode detail
             // fresh. The SPP read is a short background snapshot
             // (connect, read, disconnect) with its own cooldown, so
             // calling this on every snapshot sync is cheap; a newly
@@ -1219,6 +1219,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                 GalaxyBudsSppClient.refreshAsync(
                     applicationContext,
                     device.address,
+                    device.budsModel ?: GalaxyBudsModel.UNKNOWN,
                     force = device.address !in previousAddresses
                 ) {
                     mainHandler.post {
