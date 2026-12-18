@@ -1400,7 +1400,7 @@ class MainActivity : FlutterActivity() {
         bluetoothConnectPermissionResult = res
         ActivityCompat.requestPermissions(
             this,
-            arrayOf(Manifest.permission.BLUETOOTH_CONNECT),
+            arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN),
             REQUEST_BLUETOOTH_CONNECT
         )
     }

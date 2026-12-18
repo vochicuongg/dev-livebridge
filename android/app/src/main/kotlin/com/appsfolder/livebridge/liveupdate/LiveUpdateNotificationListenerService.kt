@@ -1236,6 +1236,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             // scan (LE + classic entries); reading SPP on both
             // addresses every 5s made the owner's Buds3 cycle
             // disconnect/connect. Read one entry per pair.
+            GalaxyBudsBleScanner.ensureScanning(applicationContext)
             val budsToRead = scanned
                 .filter { it.kind == ConnectedDeviceKind.BUDS }
                 .distinctBy { it.capsuleKey }
@@ -1247,12 +1248,12 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                     applicationContext,
                     device.address,
                     device.budsModel ?: GalaxyBudsModel.UNKNOWN,
-                    // Round 174: stack battery change forces a
-                    // re-read (throttled to 10s in the client) so
-                    // earbud-in-case and charging state land on
-                    // the card promptly.
-                    force = device.address !in previousAddresses ||
-                        previousBatteryByAddress[device.address] != device.batteryLevel
+                    // Round 179: SPP reads seize the single
+                    // manager channel and churn Samsung's
+                    // customize apps. Read once on connect;
+                    // continuous percent moves to passive BLE
+                    // advertisements. ANC taps still command.
+                    force = device.address !in previousAddresses
                 ) {
                     mainHandler.post {
                         if (!destroyed) syncConnectedDevicesMonitoring()
@@ -1260,6 +1261,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                 }
             }
         } else {
+            GalaxyBudsBleScanner.stop(applicationContext)
             unregisterDeviceConnectionReceiverIfNeeded()
             ConnectedDeviceScanner.releaseProfileProxies(applicationContext)
             connectedDevices = emptyList()

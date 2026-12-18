@@ -1,0 +1,95 @@
+package com.kakao.taxi.liveupdate
+
+import android.Manifest
+import android.bluetooth.BluetoothManager
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
+import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.ParcelUuid
+import android.util.Log
+import androidx.core.content.ContextCompat
+import java.util.UUID
+
+/**
+ * Round 179 (owner question): can the disconnect/connect churn
+ * stop entirely? Yes — by never seizing the SPP manager channel
+ * for reads. Galaxy Buds broadcast battery state in BLE
+ * advertisements (Fast Pair service data 0xFE2C and Samsung
+ * manufacturer data 0x0075), which can be listened to passively
+ * with no connection at all, exactly how the system widget
+ * stays current. This scanner logs those payloads first so the
+ * battery bytes can be verified on the owner's Buds3 before
+ * they drive the pill.
+ */
+internal object GalaxyBudsBleScanner {
+    private const val TAG = "LiveUpdateListener"
+    private val FAST_PAIR_UUID =
+        ParcelUuid(UUID.fromString("0000fe2c-0000-1000-8000-00805f9b34fb"))
+    private var scanning = false
+    private var callback: ScanCallback? = null
+    private val lastLoggedByAddress = mutableMapOf<String, String>()
+
+    fun ensureScanning(context: Context) {
+        if (scanning) return
+        if (ContextCompat.checkSelfPermission(
+                context, Manifest.permission.BLUETOOTH_SCAN
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            Log.i(TAG, "Buds BLE scan: BLUETOOTH_SCAN not granted")
+            return
+        }
+        val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE)
+            as? BluetoothManager)?.adapter ?: return
+        val scanner = adapter.bluetoothLeScanner ?: return
+        val cb = object : ScanCallback() {
+            override fun onScanResult(callbackType: Int, result: ScanResult) {
+                val record = result.scanRecord ?: return
+                val fastPair = record.getServiceData(FAST_PAIR_UUID)
+                val samsung = record.getManufacturerSpecificData(0x0075)
+                if (fastPair == null && samsung == null) return
+                val address = result.device.address ?: return
+                val payload = "fp=${fastPair?.toHex()} samsung=${samsung?.toHex()}"
+                if (lastLoggedByAddress[address] == payload) return
+                lastLoggedByAddress[address] = payload
+                Log.i(
+                    TAG,
+                    "Buds BLE adv ${address.takeLast(5)} " +
+                        "name=${record.deviceName} rssi=${result.rssi} $payload"
+                )
+            }
+
+            override fun onScanFailed(errorCode: Int) {
+                Log.i(TAG, "Buds BLE scan failed: $errorCode")
+                scanning = false
+            }
+        }
+        val filters = listOf(
+            ScanFilter.Builder().setServiceData(FAST_PAIR_UUID, byteArrayOf()).build(),
+            ScanFilter.Builder().setManufacturerData(0x0075, byteArrayOf()).build()
+        )
+        val settings = ScanSettings.Builder()
+            .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+            .build()
+        runCatching {
+            scanner.startScan(filters, settings, cb)
+            callback = cb
+            scanning = true
+            Log.i(TAG, "Buds BLE scan started")
+        }.onFailure { Log.i(TAG, "Buds BLE scan start failed: ${it.message}") }
+    }
+
+    fun stop(context: Context) {
+        val cb = callback ?: return
+        val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE)
+            as? BluetoothManager)?.adapter
+        runCatching { adapter?.bluetoothLeScanner?.stopScan(cb) }
+        callback = null
+        scanning = false
+    }
+
+    private fun ByteArray.toHex(): String =
+        joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+}
