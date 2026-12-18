@@ -321,7 +321,7 @@ internal object GalaxyBudsSppClient {
             // Let the buds push their current status first so the
             // command lands on a settled manager session; a missing
             // status push is not fatal, the command still goes out.
-            var latest = readUntil(socket, model, COMMAND_TIMEOUT_MS) { message ->
+            var latest = readUntil(socket, model, 1_500L) { message ->
                 message.id == MSG_EXTENDED_STATUS_UPDATED ||
                     message.id == MSG_STATUS_UPDATED
             }?.let { parseStatus(address, model, it, previous = cache[address]) }
@@ -341,7 +341,7 @@ internal object GalaxyBudsSppClient {
             writeFrame(socket, model, commandId, commandPayload)
             Log.i(TAG, "Buds SPP noise command sent: model=$model mode=$mode")
 
-            val deadline = SystemClock.elapsedRealtime() + COMMAND_TIMEOUT_MS
+            var deadline = SystemClock.elapsedRealtime() + COMMAND_TIMEOUT_MS
             while (SystemClock.elapsedRealtime() < deadline) {
                 val remaining = deadline - SystemClock.elapsedRealtime()
                 val message = readFrame(socket, model, remaining) ?: break
@@ -393,6 +393,14 @@ internal object GalaxyBudsSppClient {
                         // the old mode stands and the segment
                         // reverts.
                         Log.i(TAG, "Buds SPP noise command ack, awaiting status")
+                        // Round 183: holding the channel the
+                        // full wait churns Customize and desyncs
+                        // the buttons. After ACK, give the
+                        // confirming status 2s, then release.
+                        deadline = minOf(
+                            deadline,
+                            SystemClock.elapsedRealtime() + 2_000L
+                        )
                     }
                 }
             }
