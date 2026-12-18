@@ -131,10 +131,16 @@ internal object GalaxyBudsSppClient {
     fun mergeInto(devices: List<ConnectedDeviceInfo>): List<ConnectedDeviceInfo> =
         devices.map { device ->
             val snapshot = cache[device.address] ?: return@map device
+            // Round 167 (owner report): putting the R earbud
+            // away still showed R 0% and case 0% instead of
+            // hiding them. Round 164 filtered 0 at parse time,
+            // but a snapshot cached before that (or any future
+            // 0 source) must never reach the pill either, so
+            // the merge drops non-positive levels too.
             device.copy(
-                budsBatteryLeft = snapshot.batteryLeft,
-                budsBatteryRight = snapshot.batteryRight,
-                budsBatteryCase = snapshot.batteryCase,
+                budsBatteryLeft = snapshot.batteryLeft?.takeIf { it > 0 },
+                budsBatteryRight = snapshot.batteryRight?.takeIf { it > 0 },
+                budsBatteryCase = snapshot.batteryCase?.takeIf { it > 0 },
                 budsNoiseMode = snapshot.noiseMode
             )
         }
