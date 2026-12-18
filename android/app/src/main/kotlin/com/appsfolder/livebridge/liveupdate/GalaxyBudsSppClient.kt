@@ -111,7 +111,10 @@ internal object GalaxyBudsSppClient {
     private const val FAILURE_COOLDOWN_MS = 15_000L
     private const val CONNECT_TIMEOUT_MS = 8_000L
     private const val READ_TIMEOUT_MS = 6_000L
-    private const val COMMAND_TIMEOUT_MS = 3_000L
+    // Round 180: 3s was too short for the buds to push the
+    // confirming status, so a successful ANC switch reverted
+    // to Tắt on the card while Customize showed ANC on.
+    private const val COMMAND_TIMEOUT_MS = 8_000L
 
     private val executor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "galaxy-buds-spp").apply { isDaemon = true }
