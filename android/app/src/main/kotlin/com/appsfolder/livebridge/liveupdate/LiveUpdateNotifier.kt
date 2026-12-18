@@ -2083,7 +2083,14 @@ object LiveUpdateNotifier {
                             segmentId,
                             "setBackgroundResource",
                             when {
-                                pending -> R.drawable.bg_buds_segment_loading
+                                pending -> when (
+                                    GalaxyBudsSppClient.pendingFillStep(device.address)
+                                ) {
+                                    0 -> R.drawable.bg_buds_segment_fill_25
+                                    1 -> R.drawable.bg_buds_segment_fill_50
+                                    2 -> R.drawable.bg_buds_segment_fill_75
+                                    else -> R.drawable.bg_buds_segment_selected
+                                }
                                 selected -> R.drawable.bg_buds_segment_selected
                                 else -> R.drawable.bg_buds_segment_unselected
                             }

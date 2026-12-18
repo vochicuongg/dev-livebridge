@@ -41,7 +41,27 @@ class GalaxyBudsAncReceiver : BroadcastReceiver() {
             )
         }
         val pending = goAsync()
+        // Round 177: spread the blue across the segment in
+        // steps while the command is in flight.
+        Thread {
+            for (step in 1..2) {
+                Thread.sleep(220)
+                if (GalaxyBudsSppClient.pendingMode(address) != mode) break
+                GalaxyBudsSppClient.setPendingFillStep(address, step)
+                runCatching {
+                    val prefs = ConverterPrefs(appContext)
+                    val devices = GalaxyBudsSppClient.mergeInto(
+                        ConnectedDeviceScanner.scan(appContext)
+                    )
+                    LiveUpdateNotifier.refreshConnectedDevicesCapsule(
+                        appContext, prefs, devices
+                    )
+                }
+            }
+        }.apply { isDaemon = true }.start()
         GalaxyBudsSppClient.setNoiseModeAsync(appContext, address, model, mode) { snapshot ->
+            // Complete the spread, then solid blue.
+            GalaxyBudsSppClient.setPendingFillStep(address, 3)
             GalaxyBudsSppClient.clearPendingMode(address)
             try {
                 Log.i(

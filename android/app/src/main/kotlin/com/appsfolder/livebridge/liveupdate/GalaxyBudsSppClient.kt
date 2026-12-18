@@ -146,12 +146,26 @@ internal object GalaxyBudsSppClient {
 
     fun pendingMode(address: String): GalaxyBudsNoiseMode? = pendingModes[address]
 
+    // Round 177 (owner request): blue spreads gradually
+    // across the tapped segment while waiting, and completes
+    // the spread when the buds confirm. Fill step 0..3 maps
+    // to 25/50/75/100 percent backgrounds.
+    private val pendingFillSteps = ConcurrentHashMap<String, Int>()
+
+    fun pendingFillStep(address: String): Int = pendingFillSteps[address] ?: 0
+
+    fun setPendingFillStep(address: String, step: Int) {
+        pendingFillSteps[address] = step
+    }
+
     fun clearPendingMode(address: String) {
         pendingModes.remove(address)
+        pendingFillSteps.remove(address)
     }
 
     fun applyOptimisticMode(address: String, mode: GalaxyBudsNoiseMode) {
         pendingModes[address] = mode
+        pendingFillSteps[address] = 0
         cache.computeIfPresent(address) { _, snapshot ->
             snapshot.copy(noiseMode = mode)
         }
