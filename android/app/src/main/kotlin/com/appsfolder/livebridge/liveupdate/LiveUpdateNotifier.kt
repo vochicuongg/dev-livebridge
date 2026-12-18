@@ -1661,10 +1661,9 @@ object LiveUpdateNotifier {
         val collapsedText = if (budsBatteryTitle != null) {
             val pairName = first.name
                 ?: connectedDevicesKindLabel(context, first.kind)
-            val mode = first.budsNoiseMode?.let {
-                budsNoiseModePillLabel(context, first, it)
-            }
-            if (mode != null) "$pairName · $mode" else pairName
+            // Round 200: pill content is the device name only;
+            // percent and mode live in the title.
+            pairName
         } else if (budsDetail != null) {
             budsDetail
         } else if (single) {
