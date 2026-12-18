@@ -1373,10 +1373,17 @@ class MainActivity : FlutterActivity() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             return true
         }
+        // Round 184: BLUETOOTH_SCAN (passive Buds advertisement
+        // listening) must be granted too; checking CONNECT alone
+        // short-circuited the request and scan never started.
         return ContextCompat.checkSelfPermission(
             this,
             Manifest.permission.BLUETOOTH_CONNECT
-        ) == PackageManager.PERMISSION_GRANTED
+        ) == PackageManager.PERMISSION_GRANTED &&
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.BLUETOOTH_SCAN
+            ) == PackageManager.PERMISSION_GRANTED
     }
 
     // The connected-devices capsule (tier 1) reads device names and
