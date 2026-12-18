@@ -1247,11 +1247,12 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                     applicationContext,
                     device.address,
                     device.budsModel ?: GalaxyBudsModel.UNKNOWN,
-                    // Round 168: forced reads only on connect.
-                    // Forcing on every stack battery change still
-                    // seized the SPP channel often enough to cycle
-                    // disconnect/connect in Samsung's apps.
-                    force = device.address !in previousAddresses
+                    // Round 174: stack battery change forces a
+                    // re-read (throttled to 10s in the client) so
+                    // earbud-in-case and charging state land on
+                    // the card promptly.
+                    force = device.address !in previousAddresses ||
+                        previousBatteryByAddress[device.address] != device.batteryLevel
                 ) {
                     mainHandler.post {
                         if (!destroyed) syncConnectedDevicesMonitoring()

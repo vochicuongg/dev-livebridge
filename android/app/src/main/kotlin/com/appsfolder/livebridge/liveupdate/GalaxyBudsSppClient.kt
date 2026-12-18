@@ -180,7 +180,19 @@ internal object GalaxyBudsSppClient {
         force: Boolean = false,
         onDone: (GalaxyBudsSnapshot?) -> Unit = {}
     ) {
-        if (!force && !isStale(context, address)) {
+        // Round 174 (owner report): putting one earbud in the
+        // case must update the card (hide that earbud, show
+        // charging). The stack battery change is the trigger,
+        // forced reads are throttled to one per 10s so the
+        // customize apps are not churned.
+        if (force) {
+            val last = lastAttemptElapsedMs[address]
+            if (last != null &&
+                SystemClock.elapsedRealtime() - last < 10_000L
+            ) {
+                return
+            }
+        } else if (!isStale(context, address)) {
             return
         }
         if (!inFlight.add(address)) {

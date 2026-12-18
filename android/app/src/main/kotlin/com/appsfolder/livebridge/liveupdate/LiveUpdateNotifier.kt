@@ -1774,6 +1774,12 @@ object LiveUpdateNotifier {
                 first.name ?: connectedDevicesKindLabel(context, first.kind)
             )
             budsExpandedView = expandedView
+            // Round 174 (owner screenshot): the duplicate name
+            // line under the card survived emptying the bridge
+            // texts — it is the notification content text
+            // Samsung draws under the RemoteViews. Clear it;
+            // the pill title rides in primaryInfo/chip instead.
+            builder.setContentText("")
             builder
                 .setCustomBigContentView(expandedView)
                 .setStyle(NotificationCompat.DecoratedCustomViewStyle())
