@@ -7,6 +7,7 @@ import android.bluetooth.BluetoothSocket
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -83,6 +84,15 @@ internal object GalaxyBudsSppClient {
     // still protects Samsung's plugin channel when a read is
     // refused.
     private const val SUCCESS_COOLDOWN_MS = 5_000L
+    // Round 163 (owner report): reading every 5s while the
+    // screen is on steals the single SPP manager channel from
+    // the Galaxy Buds / Galaxy Buds3 customize apps, which then
+    // cycle disconnect/connect. The Now Bar's home is the
+    // lock/standby screen, so the 5s cadence only runs with
+    // the screen off; with the screen on (when the owner may
+    // be inside the customize app) reads space out to a minute
+    // and forced reads on connect/battery change still apply.
+    private const val SCREEN_ON_SUCCESS_COOLDOWN_MS = 60_000L
     private const val FAILURE_COOLDOWN_MS = 15_000L
     private const val CONNECT_TIMEOUT_MS = 8_000L
     private const val READ_TIMEOUT_MS = 6_000L
@@ -133,7 +143,7 @@ internal object GalaxyBudsSppClient {
         force: Boolean = false,
         onDone: (GalaxyBudsSnapshot?) -> Unit = {}
     ) {
-        if (!force && !isStale(address)) {
+        if (!force && !isStale(context, address)) {
             return
         }
         if (!inFlight.add(address)) {
@@ -185,10 +195,14 @@ internal object GalaxyBudsSppClient {
         }
     }
 
-    private fun isStale(address: String): Boolean {
+    private fun isStale(context: Context, address: String): Boolean {
         val lastAttempt = lastAttemptElapsedMs[address] ?: return true
+        val screenOn = runCatching {
+            (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)
+                ?.isInteractive == true
+        }.getOrDefault(false)
         val cooldown = if (lastAttemptSucceeded[address] == true) {
-            SUCCESS_COOLDOWN_MS
+            if (screenOn) SCREEN_ON_SUCCESS_COOLDOWN_MS else SUCCESS_COOLDOWN_MS
         } else {
             FAILURE_COOLDOWN_MS
         }

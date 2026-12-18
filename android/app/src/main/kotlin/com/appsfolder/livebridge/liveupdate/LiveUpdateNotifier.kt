@@ -2223,8 +2223,17 @@ object LiveUpdateNotifier {
         context: Context,
         device: ConnectedDeviceInfo
     ): PendingIntent? {
+        // Round 163 (owner request): tapping the active Buds
+        // card opens the Galaxy Buds / Galaxy Buds3 customize
+        // app itself. Those plugin packages are probed first;
+        // the Settings detail page below is only the fallback
+        // when no customize app is installed.
         val pluginPackages = listOf(
             "com.samsung.accessory.budsunitemgr",
+            "com.samsung.android.app.buds",
+            "com.samsung.accessory.hearablemgr",
+            "com.samsung.accessory.jelly",
+            "com.samsung.accessory.buds3mgr",
             "com.samsung.accessory.jellymgr",
             "com.samsung.accessory.paranmgr",
             "com.samsung.accessory.gemstonemgr",
