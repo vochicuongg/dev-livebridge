@@ -83,7 +83,20 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             // The broadcast is only a trigger: the scan re-reads the
             // stack's own state, which also settles profile-specific
             // events this receiver does not subscribe to.
+            // Round 185 (owner report): connect/disconnect did not
+            // reach the Now Bar until a button press forced it.
+            // The profile proxies lag the ACL broadcast, so the
+            // immediate scan still sees the old state; re-sync at
+            // 1s and 3s to catch the settled state right away.
             syncConnectedDevicesMonitoring()
+            mainHandler.postDelayed(
+                { if (!destroyed) syncConnectedDevicesMonitoring() },
+                1_000L
+            )
+            mainHandler.postDelayed(
+                { if (!destroyed) syncConnectedDevicesMonitoring() },
+                3_000L
+            )
         }
     }
 
@@ -1302,6 +1315,8 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         val filter = IntentFilter().apply {
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
             addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            addAction("android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED")
+            addAction("android.bluetooth.headset.profile.action.CONNECTION_STATE_CHANGED")
             addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
         }
         runCatching {
