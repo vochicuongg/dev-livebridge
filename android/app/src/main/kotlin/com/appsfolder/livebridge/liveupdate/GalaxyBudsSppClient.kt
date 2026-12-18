@@ -108,7 +108,7 @@ internal object GalaxyBudsSppClient {
     // be inside the customize app) reads space out to a minute
     // and forced reads on connect/battery change still apply.
     private const val SCREEN_ON_SUCCESS_COOLDOWN_MS = 600_000L
-    private const val FAILURE_COOLDOWN_MS = 15_000L
+    private const val FAILURE_COOLDOWN_MS = 5_000L
     private const val CONNECT_TIMEOUT_MS = 8_000L
     private const val READ_TIMEOUT_MS = 6_000L
     // Round 180: 3s was too short for the buds to push the
@@ -190,10 +190,21 @@ internal object GalaxyBudsSppClient {
                 // Round 190: a null snapshot level means that
                 // earbud is in the case and must stay hidden;
                 // the advertisement level must not resurrect it.
-                budsBatteryLeft = if (snapshot.batteryLeft == null) null
+                // Round 192: hiding rests on a fresh snapshot
+                // only. A stale in-case snapshot must not keep
+                // the pill hidden after the case opens while
+                // the re-read is still refused or in flight;
+                // advertisement levels show meanwhile.
+                budsBatteryLeft = if (snapshot.batteryLeft == null &&
+                    android.os.SystemClock.elapsedRealtime() -
+                        snapshot.readAtElapsedMs < 20_000L
+                ) null
                     else (GalaxyBudsBleScanner.latestLeft
                         ?: snapshot.batteryLeft)?.takeIf { it > 0 },
-                budsBatteryRight = if (snapshot.batteryRight == null) null
+                budsBatteryRight = if (snapshot.batteryRight == null &&
+                    android.os.SystemClock.elapsedRealtime() -
+                        snapshot.readAtElapsedMs < 20_000L
+                ) null
                     else (GalaxyBudsBleScanner.latestRight
                         ?: snapshot.batteryRight)?.takeIf { it > 0 },
                 budsBatteryCase = (GalaxyBudsBleScanner.latestCase
