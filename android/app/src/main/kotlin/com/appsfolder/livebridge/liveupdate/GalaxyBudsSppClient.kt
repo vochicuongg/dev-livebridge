@@ -83,7 +83,18 @@ internal object GalaxyBudsSppClient {
     // buds accepted in round 156; the failure backoff below
     // still protects Samsung's plugin channel when a read is
     // refused.
-    private const val SUCCESS_COOLDOWN_MS = 5_000L
+    // Round 166 (owner report, repeated): even spaced-out
+    // periodic reads keep the Buds3 cycling
+    // disconnect/connect, because every read seizes the single
+    // SPP manager channel from Samsung's customize apps. So
+    // periodic re-reads stop: a snapshot is taken on connect,
+    // when the Bluetooth stack's combined battery percent
+    // changes (forced read in the listener), and after an ANC
+    // command — and otherwise at most every 10 minutes as a
+    // backstop. The percent still tracks the buds; it just
+    // updates when the stack says it changed instead of on a
+    // timer.
+    private const val SUCCESS_COOLDOWN_MS = 600_000L
     // Round 163 (owner report): reading every 5s while the
     // screen is on steals the single SPP manager channel from
     // the Galaxy Buds / Galaxy Buds3 customize apps, which then
@@ -92,7 +103,7 @@ internal object GalaxyBudsSppClient {
     // the screen off; with the screen on (when the owner may
     // be inside the customize app) reads space out to a minute
     // and forced reads on connect/battery change still apply.
-    private const val SCREEN_ON_SUCCESS_COOLDOWN_MS = 60_000L
+    private const val SCREEN_ON_SUCCESS_COOLDOWN_MS = 600_000L
     private const val FAILURE_COOLDOWN_MS = 15_000L
     private const val CONNECT_TIMEOUT_MS = 8_000L
     private const val READ_TIMEOUT_MS = 6_000L
