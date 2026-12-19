@@ -517,7 +517,7 @@ internal object GalaxyBudsSppClient {
             )
             .putInt("$key|preset", session.eqSavedPreset ?: -1)
             .putBoolean("$key|enabled", session.eqSavedEnabled)
-            .apply()
+            .commit()
     }
 
     private fun parseCustomEqFrame(
@@ -854,13 +854,9 @@ internal object GalaxyBudsSppClient {
                     session, presetIndex, enabled
                 )
                 if (acked) {
-                    session.eqSavedBands = when {
-                        !enabled || presetIndex == null -> List(9) { 0 }
-                        presetIndex == 0 -> List(9) { 0 }
-                        else -> session.eqPresetTable
-                            .getOrNull(presetIndex - 1)
-                            ?: session.eqSavedBands
-                    }
+                    // Preset selection is current mode only. It
+                    // must never overwrite the saved Custom
+                    // profile; tapping Custom restores it.
                     session.eqSavedPreset = presetIndex
                     session.eqSavedEnabled = enabled
                     session.eqOwnership = true
@@ -899,9 +895,9 @@ internal object GalaxyBudsSppClient {
         executor.execute {
             synchronized(session.eqLock) {
                 if (!ownership) {
-                    // Adopt what the buds report right now.
+                    // Read current state for display, but keep
+                    // the saved Custom profile untouched.
                     readCustomEqBlocking(session)
-                    session.eqSavedBands = session.eqBands
                 }
                 session.eqOwnership = ownership
                 saveEqProfile(session)

@@ -102,6 +102,11 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
 
   List<int> _bandsForState(BudsEqState state) {
     final int? preset = state.enabled ? state.preset : null;
+    if (preset == 6 &&
+        state.savedBands != null &&
+        state.savedBands!.length == 9) {
+      return List<int>.from(state.savedBands!);
+    }
     if (preset != null &&
         preset >= 0 &&
         preset < state.presetBands.length &&
@@ -143,6 +148,20 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
       });
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _restoreCustom() async {
+    final List<int>? saved = _state?.savedBands;
+    if (saved != null && saved.length == 9) {
+      setState(() {
+        _bands = List<int>.from(saved);
+        _selectedPreset = 6;
+        _customDirty = true;
+      });
+      await _applyBands();
+    } else {
+      setState(() => _selectedPreset = 6);
     }
   }
 
@@ -301,8 +320,7 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
                       label: 'Custom',
                       selected: isCustom,
                       enabled: ready,
-                      onTap: () =>
-                          setState(() => _selectedPreset = 6),
+                      onTap: () => unawaited(_restoreCustom()),
                     ),
                   ),
                   const Expanded(child: SizedBox()),
