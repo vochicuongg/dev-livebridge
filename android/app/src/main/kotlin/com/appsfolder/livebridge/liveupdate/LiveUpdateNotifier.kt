@@ -398,6 +398,7 @@ object LiveUpdateNotifier {
     // currently posted, so a pair that disconnects (or the whole
     // feature being switched off) cancels exactly its own pill.
     private val postedBudsCapsuleIds = mutableSetOf<Int>()
+    private var lastBudsPair: ConnectedDeviceInfo? = null
     private var chargingInfoDelayScheduled = false
     private var chargingInfoDelayGeneration = 0L
     private var chargingInfoTickScheduled = false
@@ -1485,7 +1486,7 @@ object LiveUpdateNotifier {
         // as two identical cards). Group those duplicates into
         // one pill, preferring the entry that already carries
         // the SPP detail, then one with a battery value.
-        val budsPairs = visibleDevices
+        var budsPairs = visibleDevices
             .filter { it.budsModel != null }
             // Round 191: both earbuds in the closed case hides
             // the pill even though the stack still lists the
@@ -1503,6 +1504,15 @@ object LiveUpdateNotifier {
                         .thenBy { it.batteryLevel != null }
                 ) ?: group.first()
             }
+        if (budsPairs.isNotEmpty()) {
+            lastBudsPair = budsPairs.first()
+        } else if (visibleDevices.any { it.budsModel != null }) {
+            // Keep the last pill during the brief detail gap
+            // when one earbud goes into the closed case.
+            lastBudsPair?.let { budsPairs = listOf(it) }
+        } else {
+            lastBudsPair = null
+        }
         Log.i(
             TAG,
             "Buds pill check: visible=" + visibleDevices.joinToString {
