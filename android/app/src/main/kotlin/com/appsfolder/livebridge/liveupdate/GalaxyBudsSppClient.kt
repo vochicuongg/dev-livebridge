@@ -277,8 +277,8 @@ internal object GalaxyBudsSppClient {
                     else if (GalaxyBudsBleScanner.latestLeftCharging &&
                         GalaxyBudsBleScanner.latestRightCharging
                     ) null
-                    else (GalaxyBudsBleScanner.latestCase
-                        ?: snapshot.batteryCase)?.takeIf { it > 0 },
+                    else GalaxyBudsBleScanner.latestCase
+                        ?.takeIf { it > 0 },
                 // Round 197: advertisement mode byte proved
                 // unreliable on device (segment stuck on ANC
                 // after switching off), so the snapshot and
