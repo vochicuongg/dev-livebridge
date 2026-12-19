@@ -1663,7 +1663,8 @@ object LiveUpdateNotifier {
                 ?: connectedDevicesKindLabel(context, first.kind)
             // Round 200: pill content is the device name only;
             // percent and mode live in the title.
-            pairName
+            pairName + " · " +
+                connectedDevicesKindLabel(context, first.kind)
         } else if (budsDetail != null) {
             budsDetail
         } else if (single) {
