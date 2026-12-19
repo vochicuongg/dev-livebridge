@@ -2073,6 +2073,10 @@ object LiveUpdateNotifier {
                 setTextViewText(valueId, "${if (charging) "⚡︎ " else ""}$level%")
                 setTextColor(valueId, primaryText)
             }
+            setViewVisibility(
+                R.id.buds_row_spacer,
+                if (device.budsBatteryLeft == null) View.VISIBLE else View.GONE
+            )
             row(
                 R.id.buds_row_left, R.id.buds_label_left,
                 R.id.buds_bar_left, R.id.buds_value_left,
