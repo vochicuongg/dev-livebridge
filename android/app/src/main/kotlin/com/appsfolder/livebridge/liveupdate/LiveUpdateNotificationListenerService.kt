@@ -1323,6 +1323,10 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                     // when the scanned list itself changes.
                     force = device.address !in previousAddresses ||
                         scanChanged ||
+                        GalaxyBudsBleScanner.latestLeftCharging !=
+                            GalaxyBudsSppClient.cached(device.address)?.chargingLeft ||
+                        GalaxyBudsBleScanner.latestRightCharging !=
+                            GalaxyBudsSppClient.cached(device.address)?.chargingRight ||
                         GalaxyBudsSppClient.cached(device.address)?.let {
                             it.batteryLeft == null &&
                                 it.batteryRight == null
