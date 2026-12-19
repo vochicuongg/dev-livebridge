@@ -1933,8 +1933,8 @@ object LiveUpdateNotifier {
     private fun budsDetailText(context: Context, device: ConnectedDeviceInfo): String? {
         if (!device.hasBudsDetail) return null
         val parts = mutableListOf<String>()
-        device.budsBatteryLeft?.let { parts.add("L $it%${if (device.budsChargingLeft) " ⚡" else ""}") }
-        device.budsBatteryRight?.let { parts.add("R $it%${if (device.budsChargingRight) " ⚡" else ""}") }
+        device.budsBatteryLeft?.let { parts.add("L ${if (device.budsChargingLeft) "ϟ" else ""}$it%") }
+        device.budsBatteryRight?.let { parts.add("R ${if (device.budsChargingRight) "ϟ" else ""}$it%") }
         device.budsBatteryCase?.let { parts.add("${budsCaseLabel(context)} ${if (device.budsChargingCase) "ϟ" else ""}$it%") }
         device.budsNoiseMode?.let { parts.add(budsNoiseModePillLabel(context, device, it)) }
         return parts.joinToString(" · ").takeIf { it.isNotBlank() }
@@ -1948,8 +1948,8 @@ object LiveUpdateNotifier {
         device: ConnectedDeviceInfo
     ): String? {
         val parts = mutableListOf<String>()
-        device.budsBatteryLeft?.let { parts.add("L $it%${if (device.budsChargingLeft) " ⚡" else ""}") }
-        device.budsBatteryRight?.let { parts.add("R $it%${if (device.budsChargingRight) " ⚡" else ""}") }
+        device.budsBatteryLeft?.let { parts.add("L ${if (device.budsChargingLeft) "ϟ" else ""}$it%") }
+        device.budsBatteryRight?.let { parts.add("R ${if (device.budsChargingRight) "ϟ" else ""}$it%") }
         device.budsBatteryCase?.let { parts.add("${budsCaseLabel(context)} ${if (device.budsChargingCase) "ϟ" else ""}$it%") }
         // Round 162 (owner question): the pill itself must say
         // whether ANC is on, so the current noise mode rides at
