@@ -395,8 +395,16 @@ internal object GalaxyBudsSppClient {
         val session = liveSession(address, model) ?: return false
         val socket = session.socket ?: return false
         val (id, payload) = when (command) {
-            "touchLock" -> MSG_LOCK_TOUCHPAD to
-                byteArrayOf(if (value != 0) 1 else 0)
+            // REA TouchControlsActivity.T(): MSG 144 payload is
+            // touchControls, tap, doubleTap, tripleTap,
+            // touchAndHold, callDoubleTap, callTouchAndHold,
+            // swipe, doublePinchAndHoldAdvanced. Media switch
+            // drives tap/double/triple/swipe together; call
+            // switches are independent. Full state is resent
+            // from persisted per-model settings every time.
+            "touchLock", "mediaControls", "callPinch",
+            "callPinchHold" -> MSG_LOCK_TOUCHPAD to
+                touchOptionsPayload(model, command, value)
             "touchHold" -> MSG_SET_TOUCHPAD_OPTION to
                 byteArrayOf(left.toByte(), right.toByte())
             "touchNoiseCycle" -> MSG_TOUCH_HOLD_NOISE_CYCLE to
@@ -424,6 +432,30 @@ internal object GalaxyBudsSppClient {
         }.onFailure {
             Log.i(TAG, "Buds feature command=$command failed: ${it.message}")
         }.getOrDefault(false)
+    }
+
+    private fun touchOptionsPayload(
+        model: GalaxyBudsModel, command: String, value: Int
+    ): ByteArray {
+        val prefs = appContext?.getSharedPreferences(
+            "buds_feature_settings", Context.MODE_PRIVATE)
+        fun setting(key: String, fallback: Boolean): Boolean {
+            val current = prefs?.getBoolean(
+                model.name + "_" + key, fallback) ?: fallback
+            return if (command == key) value != 0 else current
+        }
+        val locked = if (command == "touchLock") value != 0 else prefs?.getBoolean(model.name + "_touchLocked", false) ?: false
+        val media = setting("mediaControls", true)
+        val callPinch = setting("callPinch", true)
+        val callHold = setting("callPinchHold", true)
+        fun b(v: Boolean) = (if (v) 1 else 0).toByte()
+        val payload = byteArrayOf(
+            b(!locked), b(media), b(media), b(media), b(true),
+            b(callPinch), b(callHold), b(media), 0
+        )
+        Log.i(TAG, "Buds touch options locked=$locked media=$media " +
+            "callPinch=$callPinch callHold=$callHold")
+        return payload
     }
 
     private fun liveSession(address: String, model: GalaxyBudsModel): Session? =

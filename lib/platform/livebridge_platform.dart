@@ -116,6 +116,11 @@ class BudsHomeState {
     this.touchLocked = false,
     this.touchHoldLeft = 2,
     this.touchHoldRight = 2,
+    this.mediaControls = true,
+    this.callPinch = true,
+    this.callPinchHold = true,
+    this.spotifyAvailable = false,
+    this.mindfulnessAvailable = false,
     this.inEarDetection = true,
     this.gamingMode = false,
     this.voiceNotifications = false,
@@ -146,6 +151,11 @@ class BudsHomeState {
   final bool touchLocked;
   final int touchHoldLeft;
   final int touchHoldRight;
+  final bool mediaControls;
+  final bool callPinch;
+  final bool callPinchHold;
+  final bool spotifyAvailable;
+  final bool mindfulnessAvailable;
   final bool inEarDetection;
   final bool gamingMode;
   final bool voiceNotifications;
@@ -183,6 +193,11 @@ class BudsHomeState {
       touchLocked: m['touchLocked'] as bool? ?? false,
       touchHoldLeft: (m['touchHoldLeft'] as num?)?.toInt() ?? 2,
       touchHoldRight: (m['touchHoldRight'] as num?)?.toInt() ?? 2,
+      mediaControls: m['mediaControls'] as bool? ?? true,
+      callPinch: m['callPinch'] as bool? ?? true,
+      callPinchHold: m['callPinchHold'] as bool? ?? true,
+      spotifyAvailable: m['spotifyAvailable'] as bool? ?? false,
+      mindfulnessAvailable: m['mindfulnessAvailable'] as bool? ?? false,
       inEarDetection: m['inEarDetection'] as bool? ?? true,
       gamingMode: m['gamingMode'] as bool? ?? false,
       voiceNotifications: m['voiceNotifications'] as bool? ?? false,

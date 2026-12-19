@@ -206,26 +206,79 @@ Widget budsChips({
   );
 }
 
-const Map<int, String> kTouchHoldActions = <int, String>{
-  2: 'Điều khiển tiếng ồn',
-  1: 'Trợ lý giọng nói',
-  3: 'Âm lượng',
-  4: 'Spotify',
-};
+// REA jellymgr TouchAndHoldActivity.T(): pinch-hold options are
+// 2 noise controls, 1 voice assistant, 3 Interpreter,
+// 4 Mindfulness (Samsung Health), 5 Spotify. There is no
+// pinch-hold volume on Buds3; volume is swipe up/down in
+// MediaControlActivity (pinch play/pause, double pinch next,
+// triple pinch previous, swipe volume).
+Map<int, String> touchHoldActions(BudsHomeState state) => <int, String>{
+      2: 'Điều khiển tiếng ồn',
+      1: 'Trợ lý giọng nói',
+      3: 'Interpreter',
+      if (state.mindfulnessAvailable) 4: 'Mindfulness',
+      if (state.spotifyAvailable) 5: 'Spotify',
+    };
 
 Widget touchControlsBody(
   BudsHomeState state,
   Future<void> Function(String, {int value, int left, int right}) send,
 ) {
+  final Map<int, String> actions = touchHoldActions(state);
+  Widget holdSection(String title, int selected, bool isLeft) {
+    final bool on = selected > 0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        budsSwitchRow(
+          title: title,
+          subtitle: on ? (actions[selected] ?? 'Điều khiển tiếng ồn') : 'Tắt',
+          value: on,
+          onChanged: (bool v) => unawaited(send(
+            'touchHold',
+            left: isLeft ? (v ? 2 : 0) : state.touchHoldLeft,
+            right: isLeft ? state.touchHoldRight : (v ? 2 : 0),
+          )),
+        ),
+        if (on) ...<Widget>[
+          const SizedBox(height: 12),
+          budsChips(
+            options: actions,
+            selected: selected,
+            onSelected: (int v) => unawaited(send(
+              'touchHold',
+              left: isLeft ? v : state.touchHoldLeft,
+              right: isLeft ? state.touchHoldRight : v,
+            )),
+          ),
+        ],
+      ],
+    );
+  }
+
   return Column(
     children: <Widget>[
       BudsCard(
-        child: budsSwitchRow(
-          title: 'Khóa cảm ứng',
-          subtitle: 'Chặn pinch và vuốt trên tai nghe',
-          value: state.touchLocked,
-          onChanged: (bool v) =>
-              unawaited(send('touchLock', value: v ? 1 : 0)),
+        child: Column(
+          children: <Widget>[
+            budsSwitchRow(
+              title: 'Điều khiển media',
+              subtitle:
+                  'Pinch phát/tạm dừng • Pinch hai lần bài tiếp • '
+                  'Pinch ba lần bài trước • Vuốt lên/xuống âm lượng',
+              value: state.mediaControls,
+              onChanged: (bool v) =>
+                  unawaited(send('mediaControls', value: v ? 1 : 0)),
+            ),
+            const SizedBox(height: 20),
+            budsSwitchRow(
+              title: 'Khóa cảm ứng',
+              subtitle: 'Chặn pinch và vuốt trên tai nghe',
+              value: state.touchLocked,
+              onChanged: (bool v) =>
+                  unawaited(send('touchLock', value: v ? 1 : 0)),
+            ),
+          ],
         ),
       ),
       const SizedBox(height: 16),
@@ -233,38 +286,30 @@ Widget touchControlsBody(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            const Text(
-              'Pinch giữ tai trái',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 12),
-            budsChips(
-              options: kTouchHoldActions,
-              selected: state.touchHoldLeft,
-              onSelected: (int v) => unawaited(
-                send('touchHold', left: v, right: state.touchHoldRight),
-              ),
+            holdSection('Pinch giữ tai trái', state.touchHoldLeft, true),
+            const SizedBox(height: 20),
+            holdSection('Pinch giữ tai phải', state.touchHoldRight, false),
+          ],
+        ),
+      ),
+      const SizedBox(height: 16),
+      BudsCard(
+        child: Column(
+          children: <Widget>[
+            budsSwitchRow(
+              title: 'Cuộc gọi: pinch hai lần',
+              subtitle: 'Trả lời / kết thúc cuộc gọi',
+              value: state.callPinch,
+              onChanged: (bool v) =>
+                  unawaited(send('callPinch', value: v ? 1 : 0)),
             ),
             const SizedBox(height: 20),
-            const Text(
-              'Pinch giữ tai phải',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 12),
-            budsChips(
-              options: kTouchHoldActions,
-              selected: state.touchHoldRight,
-              onSelected: (int v) => unawaited(
-                send('touchHold', left: state.touchHoldLeft, right: v),
-              ),
+            budsSwitchRow(
+              title: 'Cuộc gọi: pinch giữ',
+              subtitle: 'Từ chối cuộc gọi',
+              value: state.callPinchHold,
+              onChanged: (bool v) =>
+                  unawaited(send('callPinchHold', value: v ? 1 : 0)),
             ),
           ],
         ),

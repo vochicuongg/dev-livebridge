@@ -154,12 +154,23 @@ class MainActivity : FlutterActivity() {
             "touchLocked" to budsSetting(model, "touchLocked", false),
             "touchHoldLeft" to budsSetting(model, "touchHoldLeft", 2),
             "touchHoldRight" to budsSetting(model, "touchHoldRight", 2),
+            "mediaControls" to budsSetting(model, "mediaControls", true),
+            "callPinch" to budsSetting(model, "callPinch", true),
+            "callPinchHold" to budsSetting(model, "callPinchHold", true),
+            // REA: Spotify/Mindfulness pinch-hold options only
+            // appear when the companion app is installed.
+            "spotifyAvailable" to packageInstalled("com.spotify.music"),
+            "mindfulnessAvailable" to
+                packageInstalled("com.sec.android.app.shealth"),
             "inEarDetection" to budsSetting(model, "inEar", true),
             "gamingMode" to budsSetting(model, "gaming", false),
             "voiceNotifications" to
                 budsSetting(model, "voiceNoti", false)
         )
     }
+
+    private fun packageInstalled(pkg: String): Boolean =
+        runCatching { packageManager.getPackageInfo(pkg, 0) }.isSuccess
 
     private fun budsSettings() =
         getSharedPreferences("buds_feature_settings", MODE_PRIVATE)
@@ -1204,6 +1215,12 @@ class MainActivity : FlutterActivity() {
                         when (command) {
                             "touchLock" -> e.putBoolean(
                                 prefix + "touchLocked", value != 0)
+                            "mediaControls" -> e.putBoolean(
+                                prefix + "mediaControls", value != 0)
+                            "callPinch" -> e.putBoolean(
+                                prefix + "callPinch", value != 0)
+                            "callPinchHold" -> e.putBoolean(
+                                prefix + "callPinchHold", value != 0)
                             "touchHold" -> {
                                 e.putInt(prefix + "touchHoldLeft", left)
                                 e.putInt(prefix + "touchHoldRight", right)
