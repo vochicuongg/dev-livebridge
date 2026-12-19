@@ -236,9 +236,6 @@ internal object GalaxyBudsSppClient {
             // but a snapshot cached before that (or any future
             // 0 source) must never reach the pill either, so
             // the merge drops non-positive levels too.
-            val bleFresh = GalaxyBudsBleScanner.latestAtElapsedMs > 0 &&
-                android.os.SystemClock.elapsedRealtime() -
-                    GalaxyBudsBleScanner.latestAtElapsedMs < 10_000L
             device.copy(
                 // Round 189: passive BLE advertisement levels
                 // override the SPP snapshot so percent stays
@@ -262,17 +259,21 @@ internal object GalaxyBudsSppClient {
                     else snapshot.batteryRight?.takeIf { it > 0 },
                 // Round 215: both earbuds charging means the
                 // case is closed; hide case percent and pill.
+                // Round 272: one earbud charging in the open
+                // case keeps its last SPP level (Round 270), so
+                // both levels are non-null while the case must
+                // still show. The SPP charging flags, not BLE,
+                // decide: hide the case only when both earbuds
+                // are worn (neither charging) or both are in
+                // the closed case (both charging, levels null).
                 budsBatteryCase =
                     if (snapshot.batteryLeft == null &&
                         snapshot.batteryRight == null
                     ) null
                     else if (snapshot.batteryLeft != null &&
                         snapshot.batteryRight != null &&
-                        !(bleFresh && GalaxyBudsBleScanner.latestLeftCharging) &&
-                        !(bleFresh && GalaxyBudsBleScanner.latestRightCharging)
-                    ) null
-                    else if ((bleFresh && GalaxyBudsBleScanner.latestLeftCharging) &&
-                        (bleFresh && GalaxyBudsBleScanner.latestRightCharging)
+                        !snapshot.chargingLeft &&
+                        !snapshot.chargingRight
                     ) null
                     else snapshot.batteryCase?.takeIf { it > 0 },
                 // Round 197: advertisement mode byte proved
@@ -592,8 +593,8 @@ internal object GalaxyBudsSppClient {
                     GalaxyBudsSnapshot(
                         address = address,
                         model = model,
-                        batteryLeft = wornLevel(2, wearing, isLeft = true) ?: if (chargingLeft) previous?.batteryLeft else null,
-                        batteryRight = wornLevel(3, wearing, isLeft = false) ?: if (chargingRight) previous?.batteryRight else null,
+                        batteryLeft = wornLevel(2, wearing, isLeft = true) ?: if (chargingLeft && !chargingRight) level(2) ?: previous?.batteryLeft else null,
+                        batteryRight = wornLevel(3, wearing, isLeft = false) ?: if (chargingRight && !chargingLeft) level(3) ?: previous?.batteryRight else null,
                         batteryCase = null,
                         noiseMode = if (byteAt(7) == 1) {
                             GalaxyBudsNoiseMode.AMBIENT
@@ -613,8 +614,8 @@ internal object GalaxyBudsSppClient {
                     GalaxyBudsSnapshot(
                         address = address,
                         model = model,
-                        batteryLeft = wornLevel(2, wearing, isLeft = true) ?: if (chargingLeft) previous?.batteryLeft else null,
-                        batteryRight = wornLevel(3, wearing, isLeft = false) ?: if (chargingRight) previous?.batteryRight else null,
+                        batteryLeft = wornLevel(2, wearing, isLeft = true) ?: if (chargingLeft && !chargingRight) level(2) ?: previous?.batteryLeft else null,
+                        batteryRight = wornLevel(3, wearing, isLeft = false) ?: if (chargingRight && !chargingLeft) level(3) ?: previous?.batteryRight else null,
                         batteryCase = level(7),
                         noiseMode = if (byteAt(8) == 1) {
                             GalaxyBudsNoiseMode.AMBIENT
@@ -633,8 +634,8 @@ internal object GalaxyBudsSppClient {
                     GalaxyBudsSnapshot(
                         address = address,
                         model = model,
-                        batteryLeft = wornLevel(2, wearing, isLeft = true) ?: if (chargingLeft) previous?.batteryLeft else null,
-                        batteryRight = wornLevel(3, wearing, isLeft = false) ?: if (chargingRight) previous?.batteryRight else null,
+                        batteryLeft = wornLevel(2, wearing, isLeft = true) ?: if (chargingLeft && !chargingRight) level(2) ?: previous?.batteryLeft else null,
+                        batteryRight = wornLevel(3, wearing, isLeft = false) ?: if (chargingRight && !chargingLeft) level(3) ?: previous?.batteryRight else null,
                         batteryCase = level(7),
                         noiseMode = if (byteAt(12) == 1) {
                             GalaxyBudsNoiseMode.ANC
@@ -654,8 +655,8 @@ internal object GalaxyBudsSppClient {
                     GalaxyBudsSnapshot(
                         address = address,
                         model = model,
-                        batteryLeft = wornLevel(2, wearing, isLeft = true) ?: if (chargingLeft) previous?.batteryLeft else null,
-                        batteryRight = wornLevel(3, wearing, isLeft = false) ?: if (chargingRight) previous?.batteryRight else null,
+                        batteryLeft = wornLevel(2, wearing, isLeft = true) ?: if (chargingLeft && !chargingRight) level(2) ?: previous?.batteryLeft else null,
+                        batteryRight = wornLevel(3, wearing, isLeft = false) ?: if (chargingRight && !chargingLeft) level(3) ?: previous?.batteryRight else null,
                         batteryCase = level(7),
                         noiseMode = GalaxyBudsNoiseMode.fromCode(byteAt(12)),
                         readAtElapsedMs = SystemClock.elapsedRealtime(),
