@@ -333,9 +333,9 @@ internal object GalaxyBudsSppClient {
             }.onFailure { error ->
                 Log.i(TAG, "Buds SPP snapshot failed for ${address.takeLast(5)}: ${error.message}")
             }.getOrNull()
-            recordAttempt(targetAddress, snapshot)
-            inFlight.remove(targetAddress)
-            onDone(snapshot ?: cache[targetAddress])
+            recordAttempt(address, snapshot)
+            inFlight.remove(address)
+            onDone(snapshot ?: cache[address])
         }
     }
 
@@ -369,7 +369,7 @@ internal object GalaxyBudsSppClient {
                         "for ${targetAddress.takeLast(5)}: ${error.message}"
                 )
             }.getOrNull()
-            recordAttempt(address, snapshot)
+            recordAttempt(targetAddress, snapshot)
             inFlight.remove(address)
             onDone(snapshot ?: cache[address])
         }
