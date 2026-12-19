@@ -227,6 +227,11 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           ),
           const SizedBox(height: 20),
           Row(
+            // Top-align the three columns: with the default center
+            // alignment a two-line status (e.g. "Đã kết nối ·
+            // Đang đeo") makes its column taller and pushes its
+            // label and % up out of line with the others.
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               _battery('Trái', state.batteryLeft, state.chargingLeft,
                   _status(state.connectedLeft, state.wearingLeft,
@@ -258,39 +263,62 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                       : 'Đã ngắt kết nối';
 
   Widget _battery(String label, int? level, bool charging, String status) {
+    // Fixed-height rows so Trái/Phải/Hộp labels, % values and
+    // status lines sit on the same horizontal lines even when
+    // one earbud is disconnected ('--') or a status wraps to
+    // two lines.
     return Expanded(
       child: Column(
         children: <Widget>[
-          Text(
-            label,
-            style: const TextStyle(
-              color: Color(0xFF9E9EA7),
-              fontSize: 13,
+          SizedBox(
+            height: 18,
+            child: Text(
+              label,
+              style: const TextStyle(
+                color: Color(0xFF9E9EA7),
+                fontSize: 13,
+                height: 1.2,
+              ),
             ),
           ),
           const SizedBox(height: 4),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: <Widget>[
-              // Round 290: white bolt icon, never the colored
-              // emoji glyph, matching the Now Bar bolt.
-              if (charging && level != null)
-                const Icon(Icons.bolt, color: Colors.white, size: 16),
-              Text(
-                level == null ? '--' : '$level%',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w600,
+          SizedBox(
+            height: 24,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: <Widget>[
+                // Round 290: white bolt icon, never the colored
+                // emoji glyph, matching the Now Bar bolt.
+                if (charging && level != null)
+                  const Icon(Icons.bolt, color: Colors.white, size: 16),
+                Text(
+                  level == null ? '--' : '$level%',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    height: 1.2,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           const SizedBox(height: 2),
-          Text(
-            status,
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: Color(0xFF9E9EA7), fontSize: 11),
+          SizedBox(
+            // Two status lines at 11pt: a one-line status keeps
+            // the same block height as a wrapped one.
+            height: 28,
+            child: Text(
+              status,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              style: const TextStyle(
+                color: Color(0xFF9E9EA7),
+                fontSize: 11,
+                height: 1.25,
+              ),
+            ),
           ),
         ],
       ),
