@@ -2142,7 +2142,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         private const val INITIAL_REBIND_DELAY_MS = 1_000L
         private const val MAX_REBIND_DELAY_MS = 30_000L
         private const val MAX_REBIND_ATTEMPTS = 6
-        private const val SNAPSHOT_SYNC_INTERVAL_MS = 4_000L
+        private const val SNAPSHOT_SYNC_INTERVAL_MS = 2_000L
         private const val PROGRESS_TAP_DEAD_MS = 8_000L
         private const val PROGRESS_STALE_MS = 60_000L
         private const val PROGRESS_PROBATION_MS = 10_000L

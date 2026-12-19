@@ -1948,9 +1948,7 @@ object LiveUpdateNotifier {
         // whether ANC is on, so the current noise mode rides at
         // the end of the battery title — "L 98% · R 99% · Hộp
         // 64% · ANC" or "... · ANC tắt".
-        device.budsNoiseMode?.let {
-            parts.add(budsNoiseModePillLabel(context, device, it))
-        }
+        // Round 210: no mode suffix; it truncated the title.
         return parts.joinToString(" · ").takeIf { it.isNotBlank() }
     }
 
