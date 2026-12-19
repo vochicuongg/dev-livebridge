@@ -1234,7 +1234,14 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             // case opened or closed; drop the old in-case
             // snapshot so the pill follows immediately, then
             // the forced re-read below fills real detail.
-            if (scanned.map { it.address }.toSet() != previousAddresses) {
+            // Round 277: with a live SPP session the cache is
+            // fed by pushed status frames; invalidating it on
+            // scan changes would blank the pill and lose the
+            // resolved classic address. Only invalidate when no
+            // session is alive (short-fallback mode).
+            if (scanned.map { it.address }.toSet() != previousAddresses &&
+                !GalaxyBudsSppClient.hasLiveSession()
+            ) {
                 scanned.forEach { GalaxyBudsSppClient.invalidate(it.address) }
             }
             GalaxyBudsSppClient.ensureLoaded(applicationContext)
@@ -1303,6 +1310,16 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             } else {
                 budsScanned
             }
+            // Round 277: yield the SPP channel when a pair
+            // disconnects or its capsule is switched off.
+            GalaxyBudsSppClient.retainSessions(
+                budsToRead
+                    .filter { prefs.isDeviceCapsuleEnabled(it.capsuleKey) }
+                    .map {
+                        it.address to
+                            (it.budsModel ?: GalaxyBudsModel.UNKNOWN)
+                    }
+            )
             for (device in budsToRead) {
                 // Round 157: a pair switched off in the app is
                 // not read at all.
@@ -1340,6 +1357,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                 }
             }
         } else {
+            GalaxyBudsSppClient.stopAllSessions()
             GalaxyBudsBleScanner.stop(applicationContext)
             unregisterDeviceConnectionReceiverIfNeeded()
             ConnectedDeviceScanner.releaseProfileProxies(applicationContext)

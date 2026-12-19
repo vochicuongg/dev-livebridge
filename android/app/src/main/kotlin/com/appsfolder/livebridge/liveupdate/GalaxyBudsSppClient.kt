@@ -14,7 +14,9 @@ import androidx.core.content.ContextCompat
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * Snapshot of a Galaxy Buds pair read over Samsung's proprietary
@@ -25,9 +27,14 @@ import java.util.concurrent.Executors
  * levels plus the noise-control mode exist only in the buds' own
  * status messages on this channel. The buds accept a single
  * manager connection at a time and Samsung's own settings plugin
- * normally holds it, so LiveBridge never keeps the channel: it
- * connects, reads one status snapshot (or sends one noise-mode
- * command), and disconnects immediately to hand the channel back.
+ * normally holds it. Round 277: repeated connect/disconnect
+ * snapshots stole the channel from Customize and churned its
+ * custom EQ (device log 2026-12-20: LiveBridge SPP connect ->
+ * jellymgr ACTION_DEVICE_DISCONNECTED -> EQ jump). LiveBridge now
+ * holds one long-lived session per pair, parses status frames
+ * the buds push, and writes noise-mode commands on the same
+ * socket. A short connect-read-disconnect remains only as a
+ * fallback when a session cannot be established.
  *
  * Wire format (reverse-engineered protocol, as documented by the
  * GalaxyBudsClient project): frames are
@@ -131,6 +138,287 @@ internal object GalaxyBudsSppClient {
     // part of the disconnect/connect churn he reported. Once a
     // method works, it goes first.
     private val preferredSocketMethod = ConcurrentHashMap<String, String>()
+
+    // Round 277: persistent session per pair. The reader thread
+    // owns the socket; commands write under writeLock and wait
+    // for the confirming frame the reader parses.
+    private class Session(val address: String, val model: GalaxyBudsModel) {
+        @Volatile var socket: BluetoothSocket? = null
+        @Volatile var alive: Boolean = false
+        @Volatile var wanted: Boolean = true
+        @Volatile var failures: Int = 0
+        @Volatile var onSnapshot: ((GalaxyBudsSnapshot?) -> Unit)? = null
+        @Volatile var pendingMode: GalaxyBudsNoiseMode? = null
+        @Volatile var pendingLatch: CountDownLatch? = null
+        @Volatile var pendingAckAtElapsedMs: Long = 0L
+        val buffer = mutableListOf<Byte>()
+        val writeLock = Any()
+    }
+
+    private val sessions = ConcurrentHashMap<String, Session>()
+    private val sessionGiveUpAtElapsedMs = ConcurrentHashMap<String, Long>()
+
+    private fun resolveAddress(address: String, model: GalaxyBudsModel): String =
+        cache.values.firstOrNull { it.model == model }?.address ?: address
+
+    fun hasLiveSession(): Boolean = sessions.values.any { it.alive }
+
+    private fun liveSession(address: String, model: GalaxyBudsModel): Session? =
+        sessions[resolveAddress(address, model)]?.takeIf { it.alive }
+
+    /**
+     * Starts (or reuses) the persistent session for a pair.
+     * Returns false when a recent session gave up after repeated
+     * connect failures, so callers may use the short fallback.
+     */
+    fun ensureSession(
+        context: Context,
+        address: String,
+        model: GalaxyBudsModel,
+        onSnapshot: (GalaxyBudsSnapshot?) -> Unit = {}
+    ): Boolean {
+        val target = resolveAddress(address, model)
+        sessions[target]?.let { existing ->
+            if (existing.wanted) {
+                existing.onSnapshot = onSnapshot
+                return true
+            }
+        }
+        val giveUpAt = sessionGiveUpAtElapsedMs[target]
+        if (giveUpAt != null &&
+            SystemClock.elapsedRealtime() - giveUpAt < 60_000L
+        ) {
+            return false
+        }
+        val session = Session(target, model)
+        session.onSnapshot = onSnapshot
+        if (sessions.putIfAbsent(target, session) != null) return true
+        val appContext = context.applicationContext
+        executor.execute { sessionLoop(appContext, session) }
+        return true
+    }
+
+    fun stopSession(address: String) {
+        sessions.remove(address)?.let { session ->
+            session.wanted = false
+            session.alive = false
+            runCatching { session.socket?.close() }
+            session.pendingLatch?.countDown()
+        }
+    }
+
+    /** Stops sessions for pairs no longer connected/enabled. */
+    fun retainSessions(desired: List<Pair<String, GalaxyBudsModel>>) {
+        val keep = desired.mapTo(mutableSetOf()) { (address, model) ->
+            resolveAddress(address, model)
+        }
+        sessions.keys.filter { it !in keep }.forEach { stopSession(it) }
+    }
+
+    fun stopAllSessions() {
+        sessions.keys.toList().forEach { stopSession(it) }
+    }
+
+    private fun sessionLoop(context: Context, session: Session) {
+        while (session.wanted) {
+            try {
+                val socket = connectSocket(context, session.address, session.model)
+                session.socket = socket
+                session.alive = true
+                session.failures = 0
+                sessionGiveUpAtElapsedMs.remove(session.address)
+                Log.i(
+                    TAG,
+                    "Buds SPP session connected to " +
+                        "${session.address.takeLast(5)} model=${session.model}"
+                )
+                synchronized(session.writeLock) {
+                    sendManagerInfo(socket, session.model)
+                }
+                while (session.wanted) {
+                    val frame = readFrame(
+                        socket, session.model, 0L, session.buffer
+                    ) ?: break
+                    handleSessionFrame(session, frame)
+                }
+            } catch (error: Exception) {
+                Log.i(
+                    TAG,
+                    "Buds SPP session ended for " +
+                        "${session.address.takeLast(5)}: ${error.message}"
+                )
+            } finally {
+                session.alive = false
+                runCatching { session.socket?.close() }
+                session.socket = null
+                session.buffer.clear()
+                session.pendingLatch?.countDown()
+            }
+            if (!session.wanted) break
+            session.failures += 1
+            if (session.failures >= 3) {
+                // Wrong scan entry (LE twin) or channel held
+                // elsewhere: stop hammering it. refreshAsync may
+                // use the short fallback; a later sync retries
+                // the session after the give-up window.
+                sessionGiveUpAtElapsedMs[session.address] =
+                    SystemClock.elapsedRealtime()
+                sessions.remove(session.address, session)
+                Log.i(
+                    TAG,
+                    "Buds SPP session gave up for " +
+                        "${session.address.takeLast(5)} after " +
+                        "${session.failures} failures"
+                )
+                break
+            }
+            val backoffMs = minOf(30_000L, 2_000L shl (session.failures - 1))
+            runCatching { Thread.sleep(backoffMs) }
+        }
+        sessions.remove(session.address, session)
+    }
+
+    private fun handleSessionFrame(session: Session, frame: SppFrame) {
+        when (frame.id) {
+            MSG_EXTENDED_STATUS_UPDATED, MSG_STATUS_UPDATED -> {
+                val snapshot = parseStatus(
+                    session.address, session.model, frame,
+                    previous = cache[session.address]
+                ) ?: return
+                cache[session.address] = snapshot
+                persist(snapshot)
+                recordAttempt(session.address, snapshot)
+                if (snapshot.noiseMode != null &&
+                    snapshot.noiseMode == session.pendingMode
+                ) {
+                    session.pendingLatch?.countDown()
+                }
+                session.onSnapshot?.invoke(snapshot)
+            }
+            MSG_NOISE_CONTROLS_UPDATE,
+            MSG_AMBIENT_MODE_UPDATED,
+            MSG_NOISE_REDUCTION_MODE_UPDATE -> {
+                val reported = when (frame.id) {
+                    MSG_NOISE_CONTROLS_UPDATE -> GalaxyBudsNoiseMode.fromCode(
+                        frame.payload.firstOrNull()?.toInt()?.and(0xFF)
+                    )
+                    MSG_AMBIENT_MODE_UPDATED ->
+                        if (frame.payload.firstOrNull()?.toInt() == 1) {
+                            GalaxyBudsNoiseMode.AMBIENT
+                        } else {
+                            GalaxyBudsNoiseMode.OFF
+                        }
+                    else ->
+                        if (frame.payload.firstOrNull()?.toInt() == 1) {
+                            GalaxyBudsNoiseMode.ANC
+                        } else {
+                            GalaxyBudsNoiseMode.OFF
+                        }
+                }
+                val updated = cache[session.address]?.copy(
+                    noiseMode = reported,
+                    readAtElapsedMs = SystemClock.elapsedRealtime()
+                ) ?: return
+                cache[session.address] = updated
+                persist(updated)
+                if (reported != null && reported == session.pendingMode) {
+                    session.pendingLatch?.countDown()
+                }
+                session.onSnapshot?.invoke(updated)
+            }
+            MSG_ACKNOWLEDGEMENT -> {
+                // Same rule as the short path (Round 178/183):
+                // ACK alone is not proof; it only shortens the
+                // wait for the confirming status frame.
+                Log.i(TAG, "Buds SPP noise command ack, awaiting status")
+                session.pendingAckAtElapsedMs = SystemClock.elapsedRealtime()
+                session.pendingMode?.let { mode ->
+                    cache[session.address]?.let { current ->
+                        cache[session.address] = current.copy(noiseMode = mode)
+                    }
+                }
+            }
+            else -> Log.i(
+                TAG,
+                "Buds SPP session frame id=${frame.id} " +
+                    "payload=${frame.payload.size}B"
+            )
+        }
+    }
+
+    private val lastStatusRequestElapsedMs =
+        ConcurrentHashMap<String, Long>()
+
+    private fun requestSessionStatus(session: Session) {
+        val now = SystemClock.elapsedRealtime()
+        val last = lastStatusRequestElapsedMs[session.address] ?: 0L
+        if (now - last < 5_000L) return
+        lastStatusRequestElapsedMs[session.address] = now
+        val socket = session.socket ?: return
+        executor.execute {
+            runCatching {
+                synchronized(session.writeLock) {
+                    sendManagerInfo(socket, session.model)
+                }
+            }.onFailure { error ->
+                Log.i(
+                    TAG,
+                    "Buds SPP session status request failed for " +
+                        "${session.address.takeLast(5)}: ${error.message}"
+                )
+            }
+        }
+    }
+
+    private fun setNoiseModeViaSession(
+        session: Session,
+        mode: GalaxyBudsNoiseMode
+    ): GalaxyBudsSnapshot? {
+        val socket = session.socket ?: return cache[session.address]
+        val latch = CountDownLatch(1)
+        synchronized(session.writeLock) {
+            session.pendingMode = mode
+            session.pendingAckAtElapsedMs = 0L
+            session.pendingLatch = latch
+            val (commandId, commandPayload) = when (session.model.noiseCommand) {
+                GalaxyBudsNoiseCommand.MODERN ->
+                    MSG_NOISE_CONTROLS to byteArrayOf(mode.code.toByte())
+                GalaxyBudsNoiseCommand.LEGACY_AMBIENT ->
+                    MSG_SET_AMBIENT_MODE to byteArrayOf(
+                        if (mode == GalaxyBudsNoiseMode.AMBIENT) 1 else 0
+                    )
+                GalaxyBudsNoiseCommand.LEGACY_ANC ->
+                    MSG_SET_NOISE_REDUCTION to byteArrayOf(
+                        if (mode == GalaxyBudsNoiseMode.ANC) 1 else 0
+                    )
+            }
+            writeFrame(socket, session.model, commandId, commandPayload)
+        }
+        Log.i(
+            TAG,
+            "Buds SPP noise command sent via session: " +
+                "model=${session.model} mode=$mode"
+        )
+        var deadline = SystemClock.elapsedRealtime() + COMMAND_TIMEOUT_MS
+        try {
+            while (SystemClock.elapsedRealtime() < deadline) {
+                if (latch.await(100L, TimeUnit.MILLISECONDS)) break
+                val ackAt = session.pendingAckAtElapsedMs
+                if (ackAt > 0L) {
+                    deadline = minOf(deadline, ackAt + 2_000L)
+                }
+                if (!session.alive) break
+            }
+        } finally {
+            synchronized(session.writeLock) {
+                if (session.pendingLatch === latch) {
+                    session.pendingLatch = null
+                    session.pendingMode = null
+                }
+            }
+        }
+        return cache[session.address]
+    }
 
     private var appContext: Context? = null
     private var loadedPersisted = false
@@ -302,6 +590,22 @@ internal object GalaxyBudsSppClient {
         force: Boolean = false,
         onDone: (GalaxyBudsSnapshot?) -> Unit = {}
     ) {
+        // Round 277: a live session already receives every
+        // status push; never reconnect for a snapshot. Starting
+        // the session replaces the short read. Only when the
+        // session recently gave up does the short fallback run.
+        liveSession(address, model)?.let { session ->
+            session.onSnapshot = onDone
+            // A forced refresh (BLE charging/case change, scan
+            // change) re-asks for status on the same socket:
+            // no reconnect, no channel seizure. Throttled so
+            // BLE advertisement bursts cannot spam the buds.
+            if (force) requestSessionStatus(session)
+            return
+        }
+        if (ensureSession(context, address, model, onDone)) {
+            return
+        }
         // Round 174 (owner report): putting one earbud in the
         // case must update the card (hide that earbud, show
         // charging). The stack battery change is the trigger,
@@ -345,9 +649,27 @@ internal object GalaxyBudsSppClient {
         mode: GalaxyBudsNoiseMode,
         onDone: (GalaxyBudsSnapshot?) -> Unit = {}
     ) {
-        val targetAddress = cache.values.firstOrNull {
-            it.model == model
-        }?.address ?: address
+        val targetAddress = resolveAddress(address, model)
+        liveSession(address, model)?.let { session ->
+            if (!inFlight.add(targetAddress)) {
+                onDone(cache[targetAddress])
+                return
+            }
+            executor.execute {
+                val snapshot = runCatching {
+                    setNoiseModeViaSession(session, mode)
+                }.onFailure { error ->
+                    Log.i(
+                        TAG,
+                        "Buds SPP session noise mode $mode failed " +
+                            "for ${targetAddress.takeLast(5)}: ${error.message}"
+                    )
+                }.getOrNull()
+                inFlight.remove(targetAddress)
+                onDone(snapshot ?: cache[targetAddress])
+            }
+            return
+        }
         if (!inFlight.add(targetAddress)) {
             onDone(cache[targetAddress])
             return
@@ -441,7 +763,7 @@ internal object GalaxyBudsSppClient {
             var deadline = SystemClock.elapsedRealtime() + COMMAND_TIMEOUT_MS
             while (SystemClock.elapsedRealtime() < deadline) {
                 val remaining = deadline - SystemClock.elapsedRealtime()
-                val message = readFrame(socket, model, remaining) ?: break
+                val message = readFrame(socket, model, remaining, readBuffer) ?: break
                 when (message.id) {
                     MSG_EXTENDED_STATUS_UPDATED, MSG_STATUS_UPDATED -> {
                         latest = parseStatus(address, model, message, previous = latest)
@@ -755,7 +1077,7 @@ internal object GalaxyBudsSppClient {
         while (true) {
             val remaining = deadline - SystemClock.elapsedRealtime()
             if (remaining <= 0) return null
-            val frame = readFrame(socket, model, remaining) ?: return null
+            val frame = readFrame(socket, model, remaining, readBuffer) ?: return null
             Log.i(TAG, "Buds SPP frame id=${frame.id} payload=${frame.payload.size}B")
             if (accept(frame)) return frame
         }
@@ -764,17 +1086,27 @@ internal object GalaxyBudsSppClient {
     // Stream reassembly buffer, only touched on the SPP thread.
     private val readBuffer = mutableListOf<Byte>()
 
+    /**
+     * [timeoutMs] <= 0 blocks until a frame arrives or the
+     * socket closes (persistent session reader). Each caller
+     * owns its [buffer]; the session and the short fallback
+     * never share reassembly state.
+     */
     private fun readFrame(
         socket: BluetoothSocket,
         model: GalaxyBudsModel,
-        timeoutMs: Long
+        timeoutMs: Long,
+        buffer: MutableList<Byte>
     ): SppFrame? {
         val deadline = SystemClock.elapsedRealtime() + timeoutMs
         val chunk = ByteArray(512)
         while (true) {
-            extractFrame(model)?.let { return it }
-            val remaining = deadline - SystemClock.elapsedRealtime()
-            if (remaining <= 0) return null
+            extractFrame(model, buffer)?.let { return it }
+            if (timeoutMs > 0 &&
+                SystemClock.elapsedRealtime() >= deadline
+            ) {
+                return null
+            }
             // BluetoothSocket streams have no read timeout; the
             // watchdog in withSocket closes the socket at the
             // session deadline, which unblocks this read.
@@ -785,12 +1117,15 @@ internal object GalaxyBudsSppClient {
             }
             if (read < 0) return null
             for (index in 0 until read) {
-                readBuffer.add(chunk[index])
+                buffer.add(chunk[index])
             }
         }
     }
 
-    private fun extractFrame(model: GalaxyBudsModel): SppFrame? {
+    private fun extractFrame(
+        model: GalaxyBudsModel,
+        readBuffer: MutableList<Byte>
+    ): SppFrame? {
         val som = if (model.legacyFrame) LEGACY_SOM else SOM
         val eom = if (model.legacyFrame) LEGACY_EOM else EOM
         while (readBuffer.isNotEmpty() && readBuffer[0].toInt() and 0xFF != som) {
@@ -807,14 +1142,14 @@ internal object GalaxyBudsSppClient {
         }
         if (size < 3) {
             readBuffer.removeAt(0)
-            return extractFrame(model)
+            return extractFrame(model, readBuffer)
         }
         val total = 1 + 2 + size + 1
         if (readBuffer.size < total) return null
         val raw = ByteArray(total) { readBuffer[it] }
         repeat(total) { readBuffer.removeAt(0) }
         if (raw[raw.lastIndex].toInt() and 0xFF != eom) {
-            return extractFrame(model)
+            return extractFrame(model, readBuffer)
         }
         val id = raw[3].toInt() and 0xFF
         val payload = raw.copyOfRange(4, 4 + size - 3)
@@ -822,7 +1157,7 @@ internal object GalaxyBudsSppClient {
             ((raw[5 + payload.size].toInt() and 0xFF) shl 8)
         if (crc16(byteArrayOf(id.toByte()) + payload) != crcReceived) {
             Log.i(TAG, "Buds SPP frame id=$id dropped: CRC mismatch")
-            return extractFrame(model)
+            return extractFrame(model, readBuffer)
         }
         return SppFrame(id, payload)
     }
@@ -843,12 +1178,16 @@ internal object GalaxyBudsSppClient {
         return crc
     }
 
-    private fun <T> withSocket(
+    /**
+     * Connects one SPP socket, preferred method first (Round
+     * 156/159). Shared by the persistent session and the short
+     * fallback. Throws when every method is refused.
+     */
+    private fun connectSocket(
         context: Context,
         address: String,
-        model: GalaxyBudsModel,
-        block: (BluetoothSocket) -> T
-    ): T? {
+        model: GalaxyBudsModel
+    ): BluetoothSocket {
         if (
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             ContextCompat.checkSelfPermission(
@@ -856,26 +1195,16 @@ internal object GalaxyBudsSppClient {
                 Manifest.permission.BLUETOOTH_CONNECT
             ) != PackageManager.PERMISSION_GRANTED
         ) {
-            Log.i(TAG, "Buds SPP skipped: BLUETOOTH_CONNECT not granted")
-            return null
+            throw IOException("BLUETOOTH_CONNECT not granted")
         }
         val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)
             ?.adapter
-            ?: return null
-        if (!adapter.isEnabled) return null
+            ?: throw IOException("Bluetooth adapter unavailable")
+        if (!adapter.isEnabled) throw IOException("Bluetooth disabled")
         val device = runCatching { adapter.getRemoteDevice(address) }.getOrNull()
-            ?: return null
+            ?: throw IOException("Unknown Bluetooth address")
         runCatching { adapter.cancelDiscovery() }
         val sppUuid = UUID.fromString(model.sppUuid)
-        // Round 156: on the owner's Flip5 + Buds3 the secure
-        // RFCOMM connect was refused on both scan entries
-        // ("read failed, socket might closed or timeout,
-        // read ret: -1" before any frame). Some firmware only
-        // accepts the manager channel without the secure
-        // authentication step, so fall back to the insecure
-        // socket before giving up. Each attempt is logged by
-        // method so the next device log shows which path the
-        // buds accept.
         val allFactories: List<Pair<String, () -> BluetoothSocket>> = listOf(
             "secure" to { device.createRfcommSocketToServiceRecord(sppUuid) },
             "insecure" to {
@@ -891,18 +1220,14 @@ internal object GalaxyBudsSppClient {
         var lastConnectError: Exception? = null
         for ((method, factory) in socketFactories) {
             val socket = runCatching(factory).getOrNull() ?: continue
-            readBuffer.clear()
-            // Watchdog: connect() and stream reads block without
-            // a timeout API, so close the socket from another
-            // thread if the whole session overruns.
-            val sessionDeadlineMs =
-                CONNECT_TIMEOUT_MS + READ_TIMEOUT_MS + COMMAND_TIMEOUT_MS
+            // Watchdog only around connect(), which blocks
+            // without a timeout API.
             val watchdog = Thread {
                 try {
-                    Thread.sleep(sessionDeadlineMs)
+                    Thread.sleep(CONNECT_TIMEOUT_MS)
                     runCatching { socket.close() }
                 } catch (_: InterruptedException) {
-                    // Session finished in time.
+                    // Connected in time.
                 }
             }.apply { isDaemon = true; start() }
             try {
@@ -916,26 +1241,47 @@ internal object GalaxyBudsSppClient {
                     "Buds SPP $method connect refused for " +
                         "${address.takeLast(5)}: ${error.message}"
                 )
-                // Let the L2CAP channel tear down before the
-                // next socket attempt.
                 runCatching { Thread.sleep(500) }
                 continue
             }
+            watchdog.interrupt()
             preferredSocketMethod[address] = method
-            try {
-                Log.i(
-                    TAG,
-                    "Buds SPP connected to ${address.takeLast(5)} " +
-                        "model=$model via $method"
-                )
-                return block(socket)
-            } finally {
-                watchdog.interrupt()
-                runCatching { socket.close() }
-                Log.i(TAG, "Buds SPP disconnected from ${address.takeLast(5)}")
-            }
+            Log.i(
+                TAG,
+                "Buds SPP connected to ${address.takeLast(5)} " +
+                    "model=$model via $method"
+            )
+            return socket
         }
         throw lastConnectError
             ?: IOException("Buds SPP socket could not be created")
+    }
+
+    /** Short connect-read-disconnect fallback (pre-Round 277). */
+    private fun <T> withSocket(
+        context: Context,
+        address: String,
+        model: GalaxyBudsModel,
+        block: (BluetoothSocket) -> T
+    ): T? {
+        readBuffer.clear()
+        val socket = connectSocket(context, address, model)
+        // Watchdog: stream reads block without a timeout API,
+        // so close the socket if the short session overruns.
+        val watchdog = Thread {
+            try {
+                Thread.sleep(READ_TIMEOUT_MS + COMMAND_TIMEOUT_MS)
+                runCatching { socket.close() }
+            } catch (_: InterruptedException) {
+                // Session finished in time.
+            }
+        }.apply { isDaemon = true; start() }
+        try {
+            return block(socket)
+        } finally {
+            watchdog.interrupt()
+            runCatching { socket.close() }
+            Log.i(TAG, "Buds SPP disconnected from ${address.takeLast(5)}")
+        }
     }
 }
