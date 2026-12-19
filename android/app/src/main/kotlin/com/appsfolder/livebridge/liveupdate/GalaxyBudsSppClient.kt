@@ -179,7 +179,9 @@ internal object GalaxyBudsSppClient {
         @Volatile var eqReadAtElapsedMs: Long = 0L
         @Volatile var eqLatch: CountDownLatch? = null
         @Volatile var eqAckAtElapsedMs: Long = 0L
-        @Volatile var eqOwnership: Boolean = false
+        // Ownership is internal/default-on; the EQ screen no
+        // longer exposes a switch for it.
+        @Volatile var eqOwnership: Boolean = true
         @Volatile var eqSavedBands: List<Int>? = null
         @Volatile var eqSavedPreset: Int? = null
         @Volatile var eqSavedEnabled: Boolean = true
@@ -513,7 +515,7 @@ internal object GalaxyBudsSppClient {
     private fun loadEqProfile(session: Session) {
         val prefs = eqPrefs() ?: return
         val key = eqKey(session)
-        session.eqOwnership = prefs.getBoolean("$key|ownership", false)
+        session.eqOwnership = prefs.getBoolean("$key|ownership", true)
         session.eqSavedBands = prefs.getString("$key|bands", null)
             ?.split(",")?.mapNotNull { it.trim().toIntOrNull() }
             ?.takeIf { it.size == 9 }

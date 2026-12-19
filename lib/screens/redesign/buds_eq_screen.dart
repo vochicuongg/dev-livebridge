@@ -6,7 +6,8 @@ import '../../platform/livebridge_platform.dart';
 
 /// Round 278: LiveBridge EQ for Buds3-generation pairs.
 /// Bands shown first come from the buds themselves
-/// (CUSTOM_EQUALIZE_RECV); Apply writes the 9-band table and
+/// (CUSTOM_EQUALIZE_RECV). Dragging a slider automatically
+/// writes and saves the Custom table when released;
 /// the native side confirms by reading it back.
 class BudsEqScreen extends StatefulWidget {
   const BudsEqScreen({super.key});
@@ -42,12 +43,8 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
   BudsEqState? _state;
   List<int> _bands = List<int>.filled(9, 0);
   bool _busy = false;
-  bool _customDirty = false;
   int? _selectedPreset;
-  String? _status;
-
-  bool get _vi =>
-      Localizations.localeOf(context).languageCode == 'vi';
+  bool _customPending = false;
 
   @override
   void initState() {
@@ -58,6 +55,7 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
   }
 
   Future<void> _load({bool refresh = false}) async {
+    _customPending = false;
     setState(() => _busy = true);
     try {
       final BudsEqState state =
@@ -66,38 +64,13 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
       setState(() {
         _state = state;
         _selectedPreset = state.enabled ? state.preset : null;
-        _customDirty = false;
         _bands = _bandsForState(state);
-        _status = _describe(state);
       });
     } catch (_) {
-      if (mounted) {
-        setState(() => _status = _vi ? 'Không đọc được EQ' : 'EQ read failed');
-      }
+      // The clean Samsung-style screen has no status area.
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-  }
-
-  String _describe(BudsEqState state) {
-    if (!state.supported) {
-      return _vi
-          ? 'Chưa thấy Galaxy Buds3/Buds4 đang kết nối'
-          : 'No connected Galaxy Buds3/Buds4 found';
-    }
-    if (!state.connected) {
-      return _vi
-          ? 'Chưa có phiên SPP. Bật thiết bị trên Now Bar rồi thử lại'
-          : 'No SPP session yet. Enable the device on Now Bar and retry';
-    }
-    if (state.bands == null) {
-      return _vi
-          ? 'Buds chưa trả bảng EQ, chưa ghi gì xuống tai nghe'
-          : 'Buds did not return the EQ table; nothing was written';
-    }
-    return _vi
-        ? 'Đã đọc EQ hiện tại từ tai nghe'
-        : 'Current EQ read from the buds';
   }
 
   List<int> _bandsForState(BudsEqState state) {
@@ -122,29 +95,28 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
     return _bands;
   }
 
+  void _finishCustomDrag() {
+    if (!_customPending || _busy) return;
+    _customPending = false;
+    unawaited(_applyBands());
+  }
+
   Future<void> _applyBands() async {
-    setState(() {
-      _busy = true;
-      _status = _vi ? 'Đang ghi EQ xuống tai nghe…' : 'Writing EQ to buds…';
-    });
+    _customPending = false;
+    final List<int> bandsToApply = List<int>.from(_bands);
+    setState(() => _busy = true);
     try {
       final BudsEqState state =
-          await LiveBridgePlatform.applyBudsEq(_bands);
+          await LiveBridgePlatform.applyBudsEq(bandsToApply);
       if (!mounted) return;
       setState(() {
         _state = state;
         _selectedPreset = 6;
-        _customDirty = false;
-        if (state.bands != null && state.bands!.length == 9) {
+        if (state.confirmed &&
+            state.bands != null &&
+            state.bands!.length == 9) {
           _bands = List<int>.from(state.bands!);
         }
-        _status = state.confirmed
-            ? (_vi
-                ? 'Đã ghi và đọc lại khớp, LiveBridge giữ EQ này'
-                : 'Written and read back matching; LiveBridge keeps this EQ')
-            : (_vi
-                ? 'Chưa xác nhận được EQ (${state.error ?? 'timeout'})'
-                : 'EQ not confirmed (${state.error ?? 'timeout'})');
       });
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -152,12 +124,12 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
   }
 
   Future<void> _restoreCustom() async {
+    _customPending = false;
     final List<int>? saved = _state?.savedBands;
     if (saved != null && saved.length == 9) {
       setState(() {
         _bands = List<int>.from(saved);
         _selectedPreset = 6;
-        _customDirty = true;
       });
       await _applyBands();
     } else {
@@ -166,6 +138,7 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
   }
 
   Future<void> _applyPreset(int? preset, bool enabled) async {
+    _customPending = false;
     setState(() => _busy = true);
     try {
       final BudsEqState state =
@@ -174,39 +147,7 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
       setState(() {
         _state = state;
         _selectedPreset = enabled ? preset : null;
-        _customDirty = false;
         _bands = _bandsForState(state);
-        _status = state.confirmed
-            ? (_vi ? 'Đã áp dụng preset' : 'Preset applied')
-            : (_vi
-                ? 'Preset chưa được xác nhận (${state.error ?? 'timeout'})'
-                : 'Preset not confirmed (${state.error ?? 'timeout'})');
-      });
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _setOwnership(bool value) async {
-    setState(() => _busy = true);
-    try {
-      final BudsEqState state =
-          await LiveBridgePlatform.setBudsEqOwnership(value);
-      if (!mounted) return;
-      setState(() {
-        _state = state;
-        if (!value &&
-            state.bands != null &&
-            state.bands!.length == 9) {
-          _bands = List<int>.from(state.bands!);
-        }
-        _status = value
-            ? (_vi
-                ? 'LiveBridge sẽ áp lại EQ đã lưu mỗi lần kết nối'
-                : 'LiveBridge will re-apply the saved EQ on reconnect')
-            : (_vi
-                ? 'Đã nhận EQ hiện tại của tai nghe, không ghi đè nữa'
-                : 'Adopted the buds current EQ; no more overwriting');
       });
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -274,12 +215,17 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
                             label: _bandLabels[i],
                             enabled: ready,
                             onChanged: (int value) {
+                              if (_bands[i] == value &&
+                                  _selectedPreset == 6) {
+                                return;
+                              }
                               setState(() {
                                 _bands[i] = value;
                                 _selectedPreset = 6;
-                                _customDirty = true;
+                                _customPending = true;
                               });
                             },
+                            onChangeEnd: _finishCustomDrag,
                           ),
                         ),
                     ],
@@ -326,58 +272,6 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
                   const Expanded(child: SizedBox()),
                 ],
               ),
-              const SizedBox(height: 20),
-              const Text(
-                'Set the sound just how you like it.',
-                style: TextStyle(color: Colors.white, fontSize: 17),
-              ),
-              const SizedBox(height: 24),
-              Text(
-                _status ?? (_vi ? 'Đang đọc EQ…' : 'Reading EQ…'),
-                style: const TextStyle(
-                  color: Color(0xFF9E9EA7),
-                  fontSize: 13,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: ready && _customDirty
-                          ? () => unawaited(_applyBands())
-                          : null,
-                      child: Text(
-                        _vi ? 'Áp dụng Custom EQ' : 'Apply custom EQ',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  OutlinedButton(
-                    onPressed: _busy
-                        ? null
-                        : () => unawaited(_load(refresh: true)),
-                    child: Text(_vi ? 'Đọc lại' : 'Re-read'),
-                  ),
-                ],
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(
-                  _vi ? 'LiveBridge giữ EQ' : 'LiveBridge keeps EQ',
-                  style: const TextStyle(color: Colors.white),
-                ),
-                subtitle: Text(
-                  _vi
-                      ? 'Áp lại EQ đã lưu sau mỗi lần kết nối. Tắt để nhận EQ chỉnh trong Galaxy Buds3/Customize.'
-                      : 'Re-applies the saved EQ on reconnect. Turn off to adopt EQ edited in Galaxy Buds3/Customize.',
-                  style: const TextStyle(color: Color(0xFF9E9EA7)),
-                ),
-                value: state?.ownership ?? false,
-                onChanged: ready
-                    ? (bool value) => unawaited(_setOwnership(value))
-                    : null,
-              ),
             ],
           ),
         ),
@@ -413,7 +307,6 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
       ),
     );
   }
-
 }
 
 /// Samsung custom EQ seekbar: vertical track, center zero line,
@@ -425,12 +318,14 @@ class _VerticalBandSlider extends StatelessWidget {
     required this.label,
     required this.enabled,
     required this.onChanged,
+    required this.onChangeEnd,
   });
 
   final int value;
   final String label;
   final bool enabled;
   final ValueChanged<int> onChanged;
+  final VoidCallback onChangeEnd;
 
   @override
   Widget build(BuildContext context) {
@@ -461,8 +356,20 @@ class _VerticalBandSlider extends StatelessWidget {
               return GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTapDown: (TapDownDetails d) => update(d.localPosition),
+                onTapUp: (_) {
+                  if (enabled) onChangeEnd();
+                },
+                onTapCancel: () {
+                  if (enabled) onChangeEnd();
+                },
                 onVerticalDragUpdate: (DragUpdateDetails d) =>
                     update(d.localPosition),
+                onVerticalDragEnd: (_) {
+                  if (enabled) onChangeEnd();
+                },
+                onVerticalDragCancel: () {
+                  if (enabled) onChangeEnd();
+                },
                 child: Stack(
                   alignment: Alignment.topCenter,
                   children: <Widget>[
