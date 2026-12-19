@@ -1490,9 +1490,9 @@ object LiveUpdateNotifier {
             // Round 191: both earbuds in the closed case hides
             // the pill even though the stack still lists the
             // pair as connected; it returns on opening the case.
+            .filter { it.hasBudsDetail }
             .filterNot {
-                it.hasBudsDetail &&
-                    it.budsBatteryLeft == null &&
+                it.budsBatteryLeft == null &&
                     it.budsBatteryRight == null
             }
             .groupBy { budsGroupKey(it) }
