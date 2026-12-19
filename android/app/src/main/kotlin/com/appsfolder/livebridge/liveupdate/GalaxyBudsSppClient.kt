@@ -370,8 +370,8 @@ internal object GalaxyBudsSppClient {
                 )
             }.getOrNull()
             recordAttempt(targetAddress, snapshot)
-            inFlight.remove(address)
-            onDone(snapshot ?: cache[address])
+            inFlight.remove(targetAddress)
+            onDone(snapshot ?: cache[targetAddress])
         }
     }
 
