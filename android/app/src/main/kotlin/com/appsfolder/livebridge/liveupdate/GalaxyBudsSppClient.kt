@@ -136,6 +136,7 @@ internal object GalaxyBudsSppClient {
     private var loadedPersisted = false
 
     fun ensureLoaded(context: Context) {
+        Log.i(TAG, "Buds snapshot ensureLoaded loaded=$loadedPersisted cache=${cache.keys}")
         appContext = context.applicationContext
         if (loadedPersisted) return
         loadedPersisted = true

@@ -1503,6 +1503,14 @@ object LiveUpdateNotifier {
                         .thenBy { it.batteryLevel != null }
                 ) ?: group.first()
             }
+        Log.i(
+            TAG,
+            "Buds pill check: visible=" + visibleDevices.joinToString {
+                "${it.name}/${it.budsModel}/detail=${it.hasBudsDetail}" +
+                    "/L=${it.budsBatteryLeft}/R=${it.budsBatteryRight}" +
+                    "/case=${it.budsBatteryCase}/mode=${it.budsNoiseMode}"
+            } + " pairs=" + budsPairs.size
+        )
         val otherDevices = visibleDevices.filter { it.budsModel == null }
         val manager = NotificationManagerCompat.from(context)
         var posted = false
