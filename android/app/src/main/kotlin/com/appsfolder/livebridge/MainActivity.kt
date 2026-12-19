@@ -33,6 +33,9 @@ import com.kakao.taxi.liveupdate.ConversionLogStore
 import com.kakao.taxi.liveupdate.DeviceBlocker
 import com.kakao.taxi.liveupdate.DeviceProps
 import com.kakao.taxi.liveupdate.FlashlightController
+import com.kakao.taxi.liveupdate.GalaxyBudsEqState
+import com.kakao.taxi.liveupdate.GalaxyBudsModel
+import com.kakao.taxi.liveupdate.GalaxyBudsSppClient
 import com.kakao.taxi.liveupdate.FlashlightForegroundService
 import com.kakao.taxi.liveupdate.InstalledAppsRepository
 import com.kakao.taxi.liveupdate.KeepAliveForegroundService
@@ -57,6 +60,62 @@ import java.util.concurrent.Executors
 class MainActivity : FlutterActivity() {
     private var notificationPermissionResult: MethodChannel.Result? = null
     private var bluetoothConnectPermissionResult: MethodChannel.Result? = null
+
+
+    // Round 278: LiveBridge EQ. Finds the connected Buds pair
+    // that supports custom EQ and runs the SPP operation on the
+    // persistent session; result posted back on the main thread.
+    private fun budsEqDevice(): Triple<String, GalaxyBudsModel, String?>? =
+        ConnectedDeviceScanner.scan(applicationContext)
+            .firstOrNull {
+                it.budsModel?.supportsCustomEq == true
+            }?.let {
+                Triple(
+                    it.address,
+                    it.budsModel ?: GalaxyBudsModel.UNKNOWN,
+                    it.name
+                )
+            }
+
+    private fun budsEqResult(
+        res: MethodChannel.Result,
+        state: GalaxyBudsEqState,
+        deviceName: String?
+    ) {
+        runOnUiThread {
+            res.success(
+                mapOf<String, Any?>(
+                    "supported" to state.supported,
+                    "connected" to state.connected,
+                    "bands" to state.bands,
+                    "savedBands" to state.savedBands,
+                    "preset" to state.preset,
+                    "enabled" to state.enabled,
+                    "ownership" to state.ownership,
+                    "confirmed" to state.confirmed,
+                    "error" to state.error,
+                    "deviceName" to deviceName
+                )
+            )
+        }
+    }
+
+    private fun budsEqNoDevice(res: MethodChannel.Result) {
+        res.success(
+            mapOf<String, Any?>(
+                "supported" to false,
+                "connected" to false,
+                "bands" to null,
+                "savedBands" to null,
+                "preset" to null,
+                "enabled" to true,
+                "ownership" to false,
+                "confirmed" to false,
+                "error" to "no_buds",
+                "deviceName" to null
+            )
+        )
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -943,6 +1002,56 @@ class MainActivity : FlutterActivity() {
                     LiveUpdateNotificationListenerService.requestSnapshotSync()
                 }
                 res.success(true)
+            }
+
+            // Round 278: LiveBridge EQ screen.
+            "getBudsEqState" -> {
+                val device = budsEqDevice()
+                if (device == null) {
+                    budsEqNoDevice(res)
+                } else {
+                    GalaxyBudsSppClient.eqState(
+                        applicationContext, device.first, device.second,
+                        refresh = call.argument<Boolean>("refresh") ?: false
+                    ) { state -> budsEqResult(res, state, device.third) }
+                }
+            }
+            "applyBudsEq" -> {
+                val device = budsEqDevice()
+                val bands = call.argument<List<Number>>("bands")
+                    ?.map { it.toInt() } ?: emptyList()
+                if (device == null) {
+                    budsEqNoDevice(res)
+                } else {
+                    GalaxyBudsSppClient.applyCustomEq(
+                        applicationContext, device.first, device.second,
+                        bands
+                    ) { state -> budsEqResult(res, state, null) }
+                }
+            }
+            "applyBudsEqPreset" -> {
+                val device = budsEqDevice()
+                if (device == null) {
+                    budsEqNoDevice(res)
+                } else {
+                    GalaxyBudsSppClient.applyEqPreset(
+                        applicationContext, device.first, device.second,
+                        presetIndex = call.argument<Number>("preset")
+                            ?.toInt(),
+                        enabled = call.argument<Boolean>("enabled") ?: true
+                    ) { state -> budsEqResult(res, state, null) }
+                }
+            }
+            "setBudsEqOwnership" -> {
+                val device = budsEqDevice()
+                if (device == null) {
+                    budsEqNoDevice(res)
+                } else {
+                    GalaxyBudsSppClient.setEqOwnership(
+                        applicationContext, device.first, device.second,
+                        ownership = call.argument<Boolean>("value") ?: false
+                    ) { state -> budsEqResult(res, state, null) }
+                }
             }
             "getSmartExternalDevicesIgnoreDebugging" -> res.success(
                 prefs.getSmartExternalDevicesIgnoreDebugging()

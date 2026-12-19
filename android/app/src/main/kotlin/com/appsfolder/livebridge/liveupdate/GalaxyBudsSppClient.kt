@@ -61,6 +61,18 @@ internal data class GalaxyBudsSnapshot(
     val readAtElapsedMs: Long
 )
 
+internal data class GalaxyBudsEqState(
+    val supported: Boolean,
+    val connected: Boolean,
+    val bands: List<Int>?,
+    val savedBands: List<Int>?,
+    val preset: Int?,
+    val enabled: Boolean,
+    val ownership: Boolean,
+    val confirmed: Boolean,
+    val error: String?
+)
+
 internal object GalaxyBudsSppClient {
 
     // Same tag as the listener so one logcat filter catches both.
@@ -81,6 +93,11 @@ internal object GalaxyBudsSppClient {
     private const val MSG_SET_NOISE_REDUCTION = 152
     private const val MSG_NOISE_REDUCTION_MODE_UPDATE = 155
     private const val MSG_ACKNOWLEDGEMENT = 66
+    private const val MSG_CUSTOM_EQUALIZE_RECV = 105
+    private const val MSG_EQUALIZER = 134
+    private const val MSG_CUSTOM_EQUALIZE_SEND = 137
+    private const val EQ_CUSTOM_INDEX = 6
+    private const val EQ_CUSTOM_WIRE = 7
 
     // A successful snapshot is reused for this long before the
     // capsule monitoring re-reads it; a failed attempt (usually
@@ -153,6 +170,19 @@ internal object GalaxyBudsSppClient {
         @Volatile var pendingAckAtElapsedMs: Long = 0L
         val buffer = mutableListOf<Byte>()
         val writeLock = Any()
+        // Round 278 EQ state, only touched under eqLock / reader.
+        val eqLock = Any()
+        @Volatile var eqBands: List<Int>? = null
+        @Volatile var eqPresetTable: List<List<Int>> = emptyList()
+        @Volatile var eqReadDone: Boolean = false
+        @Volatile var eqReadAtElapsedMs: Long = 0L
+        @Volatile var eqLatch: CountDownLatch? = null
+        @Volatile var eqAckAtElapsedMs: Long = 0L
+        @Volatile var eqOwnership: Boolean = false
+        @Volatile var eqSavedBands: List<Int>? = null
+        @Volatile var eqSavedPreset: Int? = null
+        @Volatile var eqSavedEnabled: Boolean = true
+        @Volatile var eqReapplied: Boolean = false
     }
 
     private val sessions = ConcurrentHashMap<String, Session>()
@@ -232,8 +262,18 @@ internal object GalaxyBudsSppClient {
                     "Buds SPP session connected to " +
                         "${session.address.takeLast(5)} model=${session.model}"
                 )
+                loadEqProfile(session)
+                session.eqReadDone = false
+                session.eqReapplied = false
                 synchronized(session.writeLock) {
                     sendManagerInfo(socket, session.model)
+                    if (session.model.supportsCustomEq) {
+                        writeFrame(
+                            socket, session.model,
+                            MSG_CUSTOM_EQUALIZE_RECV, ByteArray(0)
+                        )
+                        Log.i(TAG, "Buds EQ recv request sent on connect")
+                    }
                 }
                 while (session.wanted) {
                     val frame = readFrame(
@@ -326,7 +366,13 @@ internal object GalaxyBudsSppClient {
                 }
                 session.onSnapshot?.invoke(updated)
             }
+            MSG_CUSTOM_EQUALIZE_RECV -> {
+                if (parseCustomEqFrame(session, frame) != null) {
+                    maybeReapplyEq(session)
+                }
+            }
             MSG_ACKNOWLEDGEMENT -> {
+                session.eqAckAtElapsedMs = SystemClock.elapsedRealtime()
                 // Same rule as the short path (Round 178/183):
                 // ACK alone is not proof; it only shortens the
                 // wait for the confirming status frame.
@@ -419,6 +465,451 @@ internal object GalaxyBudsSppClient {
         }
         return cache[session.address]
     }
+
+    // ---- Round 278: LiveBridge EQ (Buds3 generation) ----
+    // Protocol (GalaxyBudsClient PR #722, hardware-verified on
+    // Buds4 Pro; Buds3 generation shares it, not yet bench-tested
+    // here): CUSTOM_EQUALIZE_RECV (105) request with empty payload
+    // returns [presetCount][bandCount][(presetCount-1)*bandCount
+    // preset table][bandCount signed custom gains -10..+10].
+    // CUSTOM_EQUALIZE_SEND (137) payload is [bandCount][signed
+    // gains]. The custom table only sounds while EQUALIZER (134)
+    // selects it: payload [enabled][presetWire], custom wire = 7
+    // (preset index 6 + 1). Preset wire = index + 1 for
+    // 0=Bass 1=Soft 2=Dynamic 3=Clear 4=Treble.
+    // Safety rules: never write before a successful RECV read on
+    // this connection; confirm a band write by re-reading RECV;
+    // EQ failure never touches noise mode, pill or battery.
+
+    private fun eqPrefs() = appContext?.getSharedPreferences(
+        "buds_eq", Context.MODE_PRIVATE
+    )
+
+    private fun eqKey(session: Session) =
+        "${session.address}|${session.model.name}"
+
+    private fun loadEqProfile(session: Session) {
+        val prefs = eqPrefs() ?: return
+        val key = eqKey(session)
+        session.eqOwnership = prefs.getBoolean("$key|ownership", false)
+        session.eqSavedBands = prefs.getString("$key|bands", null)
+            ?.split(",")?.mapNotNull { it.trim().toIntOrNull() }
+            ?.takeIf { it.size == 9 }
+        session.eqSavedPreset = prefs.getInt("$key|preset", -1)
+            .takeIf { it >= 0 }
+        session.eqSavedEnabled = prefs.getBoolean("$key|enabled", true)
+    }
+
+    private fun saveEqProfile(session: Session) {
+        val prefs = eqPrefs() ?: return
+        val key = eqKey(session)
+        prefs.edit()
+            .putBoolean("$key|ownership", session.eqOwnership)
+            .putString(
+                "$key|bands",
+                session.eqSavedBands?.joinToString(",") ?: ""
+            )
+            .putInt("$key|preset", session.eqSavedPreset ?: -1)
+            .putBoolean("$key|enabled", session.eqSavedEnabled)
+            .apply()
+    }
+
+    private fun parseCustomEqFrame(
+        session: Session,
+        frame: SppFrame
+    ): List<Int>? {
+        val payload = frame.payload
+        if (payload.size < 2) return null
+        val presetCount = payload[0].toInt() and 0xFF
+        val bandCount = payload[1].toInt() and 0xFF
+        if (bandCount != 9 || presetCount < 1) {
+            Log.i(
+                TAG,
+                "Buds EQ recv unexpected presetCount=$presetCount " +
+                    "bandCount=$bandCount payload=${payload.size}B"
+            )
+            return null
+        }
+        val offset = 2 + (presetCount - 1) * bandCount
+        if (offset < 2 || offset + bandCount > payload.size) {
+            Log.i(
+                TAG,
+                "Buds EQ recv malformed offset=$offset " +
+                    "payload=${payload.size}B"
+            )
+            return null
+        }
+        // Preset table (flat first preset omitted on the wire).
+        session.eqPresetTable = (0 until presetCount - 1).map { row ->
+            (0 until bandCount).map { col ->
+                payload[2 + row * bandCount + col].toInt()
+                    .coerceIn(-10, 10)
+            }
+        }
+        val bands = (0 until bandCount).map { index ->
+            payload[offset + index].toInt().coerceIn(-10, 10)
+        }
+        session.eqBands = bands
+        session.eqReadDone = true
+        session.eqReadAtElapsedMs = SystemClock.elapsedRealtime()
+        Log.i(
+            TAG,
+            "Buds EQ recv bands=$bands presetCount=$presetCount " +
+                "for ${session.address.takeLast(5)}"
+        )
+        session.eqLatch?.countDown()
+        return bands
+    }
+
+    /** Sends CUSTOM_EQUALIZE_RECV and waits for the reply. */
+    private fun readCustomEqBlocking(
+        session: Session,
+        timeoutMs: Long = 4_000L
+    ): List<Int>? {
+        val socket = session.socket ?: return null
+        val latch = CountDownLatch(1)
+        session.eqLatch = latch
+        try {
+            synchronized(session.writeLock) {
+                writeFrame(
+                    socket, session.model,
+                    MSG_CUSTOM_EQUALIZE_RECV, ByteArray(0)
+                )
+            }
+            Log.i(TAG, "Buds EQ recv request sent")
+            val deadline = SystemClock.elapsedRealtime() + timeoutMs
+            while (SystemClock.elapsedRealtime() < deadline) {
+                if (latch.await(100L, TimeUnit.MILLISECONDS)) break
+                if (!session.alive) break
+            }
+        } catch (error: Exception) {
+            Log.i(TAG, "Buds EQ recv request failed: ${error.message}")
+            return null
+        } finally {
+            if (session.eqLatch === latch) session.eqLatch = null
+        }
+        return if (session.eqReadDone) session.eqBands else null
+    }
+
+    private fun writeCustomEqBlocking(
+        session: Session,
+        bands: List<Int>
+    ): Boolean {
+        val socket = session.socket ?: return false
+        val gains = bands.map { it.coerceIn(-10, 10) }
+        val payload = ByteArray(1 + gains.size)
+        payload[0] = gains.size.toByte()
+        gains.forEachIndexed { index, gain ->
+            payload[index + 1] = gain.toByte()
+        }
+        synchronized(session.writeLock) {
+            writeFrame(
+                socket, session.model,
+                MSG_CUSTOM_EQUALIZE_SEND, payload
+            )
+            writeFrame(
+                socket, session.model,
+                MSG_EQUALIZER, byteArrayOf(1, EQ_CUSTOM_WIRE.toByte())
+            )
+        }
+        Log.i(TAG, "Buds EQ send bands=$gains + EQUALIZER custom")
+        // Confirm by reading the table back; ACK alone is not proof.
+        session.eqReadDone = false
+        val readBack = readCustomEqBlocking(session)
+        val confirmed = readBack == gains
+        Log.i(
+            TAG,
+            "Buds EQ write confirmed=$confirmed readBack=$readBack"
+        )
+        return confirmed
+    }
+
+    private fun writeEqPresetBlocking(
+        session: Session,
+        presetIndex: Int?,
+        enabled: Boolean
+    ): Boolean {
+        val socket = session.socket ?: return false
+        val wire = if (!enabled || presetIndex == null) {
+            0
+        } else {
+            presetIndex + 1
+        }
+        session.eqAckAtElapsedMs = 0L
+        synchronized(session.writeLock) {
+            writeFrame(
+                socket, session.model,
+                MSG_EQUALIZER,
+                byteArrayOf(if (enabled) 1 else 0, wire.toByte())
+            )
+        }
+        Log.i(
+            TAG,
+            "Buds EQ preset sent enabled=$enabled preset=$presetIndex wire=$wire"
+        )
+        val deadline = SystemClock.elapsedRealtime() + 2_000L
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (session.eqAckAtElapsedMs > 0L) break
+            if (!session.alive) break
+            runCatching { Thread.sleep(50L) }
+        }
+        val acked = session.eqAckAtElapsedMs > 0L
+        Log.i(TAG, "Buds EQ preset ack=$acked")
+        return acked
+    }
+
+    /**
+     * Once per connection, after the first successful EQ read:
+     * if LiveBridge owns the EQ (user applied from the app),
+     * re-push the saved profile because Buds3-generation firmware
+     * drops the custom table on power-cycle. The just-read values
+     * are logged first, so a Customize change is never silently
+     * lost from the record; turning ownership off in the app
+     * adopts whatever the buds report.
+     */
+    private fun maybeReapplyEq(session: Session) {
+        if (!session.model.supportsCustomEq) return
+        if (session.eqReapplied || !session.eqReadDone) return
+        session.eqReapplied = true
+        if (!session.eqOwnership) return
+        executor.execute {
+            synchronized(session.eqLock) {
+                val saved = session.eqSavedBands
+                val preset = session.eqSavedPreset
+                when {
+                    preset != null && preset != EQ_CUSTOM_INDEX -> {
+                        Log.i(
+                            TAG,
+                            "Buds EQ reapply preset=$preset " +
+                                "readBands=${session.eqBands}"
+                        )
+                        writeEqPresetBlocking(
+                            session, preset, session.eqSavedEnabled
+                        )
+                    }
+                    saved != null && saved != session.eqBands -> {
+                        Log.i(
+                            TAG,
+                            "Buds EQ reapply saved=$saved " +
+                                "readBands=${session.eqBands}"
+                        )
+                        writeCustomEqBlocking(session, saved)
+                    }
+                    else -> Log.i(
+                        TAG,
+                        "Buds EQ reapply skipped, buds already match saved"
+                    )
+                }
+            }
+        }
+    }
+
+    private fun eqSession(
+        address: String,
+        model: GalaxyBudsModel
+    ): Session? = liveSession(address, model)
+        ?.takeIf { model.supportsCustomEq }
+
+    /** Current EQ state for the app UI; refresh re-reads RECV. */
+    fun eqState(
+        context: Context,
+        address: String,
+        model: GalaxyBudsModel,
+        refresh: Boolean,
+        onDone: (GalaxyBudsEqState) -> Unit
+    ) {
+        ensureLoaded(context)
+        val session = eqSession(address, model)
+        if (session == null) {
+            onDone(
+                GalaxyBudsEqState(
+                    supported = model.supportsCustomEq,
+                    connected = false,
+                    bands = null,
+                    savedBands = null,
+                    preset = null,
+                    enabled = true,
+                    ownership = false,
+                    confirmed = false,
+                    error = if (model.supportsCustomEq) {
+                        "no_session"
+                    } else {
+                        "unsupported_model"
+                    }
+                )
+            )
+            return
+        }
+        executor.execute {
+            synchronized(session.eqLock) {
+                if (refresh || !session.eqReadDone) {
+                    readCustomEqBlocking(session)
+                }
+                onDone(sessionEqState(session, confirmed = session.eqReadDone))
+            }
+        }
+    }
+
+    fun applyCustomEq(
+        context: Context,
+        address: String,
+        model: GalaxyBudsModel,
+        bands: List<Int>,
+        onDone: (GalaxyBudsEqState) -> Unit
+    ) {
+        ensureLoaded(context)
+        val session = eqSession(address, model)
+        if (session == null || bands.size != 9) {
+            onDone(
+                GalaxyBudsEqState(
+                    supported = model.supportsCustomEq,
+                    connected = session != null,
+                    bands = session?.eqBands,
+                    savedBands = session?.eqSavedBands,
+                    preset = session?.eqSavedPreset,
+                    enabled = true,
+                    ownership = session?.eqOwnership ?: false,
+                    confirmed = false,
+                    error = if (session == null) {
+                        "no_session"
+                    } else {
+                        "bad_bands"
+                    }
+                )
+            )
+            return
+        }
+        executor.execute {
+            synchronized(session.eqLock) {
+                // Never overwrite blindly: read current first.
+                if (!session.eqReadDone &&
+                    readCustomEqBlocking(session) == null
+                ) {
+                    onDone(
+                        sessionEqState(session, confirmed = false)
+                            .copy(error = "read_failed")
+                    )
+                    return@synchronized
+                }
+                val confirmed = writeCustomEqBlocking(session, bands)
+                if (confirmed) {
+                    session.eqSavedBands = bands.map {
+                        it.coerceIn(-10, 10)
+                    }
+                    session.eqSavedPreset = EQ_CUSTOM_INDEX
+                    session.eqSavedEnabled = true
+                    session.eqOwnership = true
+                    saveEqProfile(session)
+                }
+                onDone(sessionEqState(session, confirmed = confirmed))
+            }
+        }
+    }
+
+    fun applyEqPreset(
+        context: Context,
+        address: String,
+        model: GalaxyBudsModel,
+        presetIndex: Int?,
+        enabled: Boolean,
+        onDone: (GalaxyBudsEqState) -> Unit
+    ) {
+        ensureLoaded(context)
+        val session = eqSession(address, model)
+        if (session == null) {
+            onDone(
+                GalaxyBudsEqState(
+                    supported = model.supportsCustomEq,
+                    connected = false,
+                    bands = null,
+                    savedBands = null,
+                    preset = null,
+                    enabled = enabled,
+                    ownership = false,
+                    confirmed = false,
+                    error = "no_session"
+                )
+            )
+            return
+        }
+        executor.execute {
+            synchronized(session.eqLock) {
+                if (!session.eqReadDone &&
+                    readCustomEqBlocking(session) == null
+                ) {
+                    onDone(
+                        sessionEqState(session, confirmed = false)
+                            .copy(error = "read_failed")
+                    )
+                    return@synchronized
+                }
+                val acked = writeEqPresetBlocking(
+                    session, presetIndex, enabled
+                )
+                if (acked) {
+                    session.eqSavedPreset = presetIndex
+                    session.eqSavedEnabled = enabled
+                    session.eqOwnership = true
+                    saveEqProfile(session)
+                }
+                onDone(sessionEqState(session, confirmed = acked))
+            }
+        }
+    }
+
+    fun setEqOwnership(
+        context: Context,
+        address: String,
+        model: GalaxyBudsModel,
+        ownership: Boolean,
+        onDone: (GalaxyBudsEqState) -> Unit
+    ) {
+        ensureLoaded(context)
+        val session = eqSession(address, model)
+        if (session == null) {
+            onDone(
+                GalaxyBudsEqState(
+                    supported = model.supportsCustomEq,
+                    connected = false,
+                    bands = null,
+                    savedBands = null,
+                    preset = null,
+                    enabled = true,
+                    ownership = false,
+                    confirmed = false,
+                    error = "no_session"
+                )
+            )
+            return
+        }
+        executor.execute {
+            synchronized(session.eqLock) {
+                if (!ownership) {
+                    // Adopt what the buds report right now.
+                    readCustomEqBlocking(session)
+                    session.eqSavedBands = session.eqBands
+                }
+                session.eqOwnership = ownership
+                saveEqProfile(session)
+                onDone(sessionEqState(session, confirmed = true))
+            }
+        }
+    }
+
+    private fun sessionEqState(
+        session: Session,
+        confirmed: Boolean
+    ): GalaxyBudsEqState = GalaxyBudsEqState(
+        supported = true,
+        connected = session.alive,
+        bands = session.eqBands,
+        savedBands = session.eqSavedBands,
+        preset = session.eqSavedPreset,
+        enabled = session.eqSavedEnabled,
+        ownership = session.eqOwnership,
+        confirmed = confirmed,
+        error = null
+    )
 
     private var appContext: Context? = null
     private var loadedPersisted = false

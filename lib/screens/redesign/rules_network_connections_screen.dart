@@ -16,6 +16,7 @@ import '../../widgets/redesign/lb_modal_bottom_sheet.dart';
 import '../../widgets/redesign/lb_selection_indicator.dart';
 import '../../widgets/redesign/lb_slider.dart';
 import '../../widgets/redesign/lb_toast.dart';
+import 'buds_eq_screen.dart';
 
 class RulesNetworkConnectionsScreen extends StatefulWidget {
   const RulesNetworkConnectionsScreen({super.key});
@@ -677,6 +678,29 @@ class _RulesNetworkConnectionsScreenState
         LbListComponent(items: primaryItems, extendDividersToEnd: true),
         const SizedBox(height: LbSpacing.detailSectionGap),
         LbListComponent(items: nowBarDeviceItems, extendDividersToEnd: true),
+        const SizedBox(height: LbSpacing.detailSectionGap),
+        LbListComponent(
+          items: <LbListItemData>[
+            LbListItemData(
+              title: 'EQ Galaxy Buds',
+              description: 'Custom EQ 9 band cho Buds3 / Buds4',
+              enabled: _externalDevicesEnabled,
+              onTap: _externalDevicesEnabled
+                  ? () {
+                      unawaited(
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (BuildContext context) =>
+                                const BudsEqScreen(),
+                          ),
+                        ),
+                      );
+                    }
+                  : null,
+            ),
+          ],
+          extendDividersToEnd: true,
+        ),
         const SizedBox(height: LbSpacing.detailSectionGap),
         Container(
           width: double.infinity,

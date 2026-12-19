@@ -77,7 +77,11 @@ internal enum class GalaxyBudsModel(
     /** Bluetooth-name fragments, matched most-specific model first. */
     val nameFragments: List<String> = emptyList(),
     /** Samsung device IDs (colour variants) from the SPP service UUID. */
-    val deviceIds: Set<Int> = emptySet()
+    val deviceIds: Set<Int> = emptySet(),
+    /** Round 278: 9-band custom EQ (Buds3 generation and later,
+     * GalaxyBudsClient PR #722). Pre-Buds3 models and Buds Core
+     * are presets-only; UNKNOWN stays off (never guess). */
+    val supportsCustomEq: Boolean = false
 ) {
     BUDS(
         displayName = "Galaxy Buds",
@@ -152,7 +156,8 @@ internal enum class GalaxyBudsModel(
         sppUuid = SPP_NEW,
         noiseCommand = GalaxyBudsNoiseCommand.MODERN,
         nameFragments = listOf("buds3"),
-        deviceIds = setOf(333, 334)
+        deviceIds = setOf(333, 334),
+        supportsCustomEq = true
     ),
     BUDS3_PRO(
         displayName = "Galaxy Buds3 Pro",
@@ -160,7 +165,8 @@ internal enum class GalaxyBudsModel(
         sppUuid = SPP_NEW,
         noiseCommand = GalaxyBudsNoiseCommand.MODERN,
         nameFragments = listOf("buds3 pro"),
-        deviceIds = setOf(340, 341)
+        deviceIds = setOf(340, 341),
+        supportsCustomEq = true
     ),
     BUDS3_FE(
         displayName = "Galaxy Buds3 FE",
@@ -168,7 +174,8 @@ internal enum class GalaxyBudsModel(
         sppUuid = SPP_NEW,
         noiseCommand = GalaxyBudsNoiseCommand.MODERN,
         nameFragments = listOf("buds3 fe"),
-        deviceIds = setOf(347, 348)
+        deviceIds = setOf(347, 348),
+        supportsCustomEq = true
     ),
     BUDS4(
         displayName = "Galaxy Buds4",
@@ -176,7 +183,8 @@ internal enum class GalaxyBudsModel(
         sppUuid = SPP_NEW,
         noiseCommand = GalaxyBudsNoiseCommand.MODERN,
         nameFragments = listOf("buds4"),
-        deviceIds = setOf(355, 356)
+        deviceIds = setOf(355, 356),
+        supportsCustomEq = true
     ),
     BUDS4_PRO(
         displayName = "Galaxy Buds4 Pro",
@@ -184,7 +192,8 @@ internal enum class GalaxyBudsModel(
         sppUuid = SPP_NEW,
         noiseCommand = GalaxyBudsNoiseCommand.MODERN,
         nameFragments = listOf("buds4 pro"),
-        deviceIds = (359..361).toSet()
+        deviceIds = (359..361).toSet(),
+        supportsCustomEq = true
     ),
 
     /**

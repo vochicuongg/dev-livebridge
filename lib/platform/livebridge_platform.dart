@@ -31,6 +31,54 @@ class NowBarDevice {
   }
 }
 
+/// Round 278: LiveBridge EQ state from the persistent Buds SPP
+/// session. [bands] is what the buds reported on the last
+/// CUSTOM_EQUALIZE_RECV read; null until a read succeeds.
+class BudsEqState {
+  const BudsEqState({
+    required this.supported,
+    required this.connected,
+    required this.bands,
+    required this.savedBands,
+    required this.preset,
+    required this.enabled,
+    required this.ownership,
+    required this.confirmed,
+    required this.error,
+    required this.deviceName,
+  });
+
+  final bool supported;
+  final bool connected;
+  final List<int>? bands;
+  final List<int>? savedBands;
+  final int? preset;
+  final bool enabled;
+  final bool ownership;
+  final bool confirmed;
+  final String? error;
+  final String? deviceName;
+
+  static BudsEqState fromMap(Map<dynamic, dynamic>? map) {
+    List<int>? bandsOf(Object? value) => value is List
+        ? value.whereType<num>().map((num v) => v.toInt()).toList()
+        : null;
+    final Map<dynamic, dynamic> m = map ?? const <dynamic, dynamic>{};
+    return BudsEqState(
+      supported: m['supported'] as bool? ?? false,
+      connected: m['connected'] as bool? ?? false,
+      bands: bandsOf(m['bands']),
+      savedBands: bandsOf(m['savedBands']),
+      preset: (m['preset'] as num?)?.toInt(),
+      enabled: m['enabled'] as bool? ?? true,
+      ownership: m['ownership'] as bool? ?? false,
+      confirmed: m['confirmed'] as bool? ?? false,
+      error: m['error'] as String?,
+      deviceName: m['deviceName'] as String?,
+    );
+  }
+}
+
 class LiveBridgePlatform {
   static const MethodChannel _channel = MethodChannel('livebridge/platform');
   static const Duration _appsTtl = Duration(hours: 24);
@@ -428,6 +476,25 @@ class LiveBridgePlatform {
 
   static Future<bool> setNowBarDeviceEnabled(String key, bool value) =>
       _askBool('setNowBarDeviceEnabled', {'key': key, 'value': value});
+
+  static Future<BudsEqState> _budsEq(
+    String method, [
+    Map<String, dynamic>? args,
+  ]) async {
+    final Object? res = await _channel.invokeMethod<Object?>(method, args);
+    return BudsEqState.fromMap(
+      res is Map ? Map<dynamic, dynamic>.from(res) : null,
+    );
+  }
+
+  static Future<BudsEqState> getBudsEqState({bool refresh = false}) =>
+      _budsEq('getBudsEqState', {'refresh': refresh});
+  static Future<BudsEqState> applyBudsEq(List<int> bands) =>
+      _budsEq('applyBudsEq', {'bands': bands});
+  static Future<BudsEqState> applyBudsEqPreset(int? preset, bool enabled) =>
+      _budsEq('applyBudsEqPreset', {'preset': preset, 'enabled': enabled});
+  static Future<BudsEqState> setBudsEqOwnership(bool value) =>
+      _budsEq('setBudsEqOwnership', {'value': value});
   static Future<bool> getSmartExternalDevicesIgnoreDebugging() =>
       _askBool('getSmartExternalDevicesIgnoreDebugging');
   static Future<bool> setSmartExternalDevicesIgnoreDebugging(bool value) =>
