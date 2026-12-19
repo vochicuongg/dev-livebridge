@@ -333,9 +333,9 @@ internal object GalaxyBudsSppClient {
             }.onFailure { error ->
                 Log.i(TAG, "Buds SPP snapshot failed for ${address.takeLast(5)}: ${error.message}")
             }.getOrNull()
-            recordAttempt(address, snapshot)
-            inFlight.remove(address)
-            onDone(snapshot ?: cache[address])
+            recordAttempt(targetAddress, snapshot)
+            inFlight.remove(targetAddress)
+            onDone(snapshot ?: cache[targetAddress])
         }
     }
 
@@ -351,19 +351,22 @@ internal object GalaxyBudsSppClient {
         mode: GalaxyBudsNoiseMode,
         onDone: (GalaxyBudsSnapshot?) -> Unit = {}
     ) {
-        if (!inFlight.add(address)) {
-            onDone(cache[address])
+        val targetAddress = cache.values.firstOrNull {
+            it.model == model
+        }?.address ?: address
+        if (!inFlight.add(targetAddress)) {
+            onDone(cache[targetAddress])
             return
         }
         val appContext = context.applicationContext
         executor.execute {
             val snapshot = runCatching {
-                setNoiseModeBlocking(appContext, address, model, mode)
+                setNoiseModeBlocking(appContext, targetAddress, model, mode)
             }.onFailure { error ->
                 Log.i(
                     TAG,
                     "Buds SPP noise mode $mode failed " +
-                        "for ${address.takeLast(5)}: ${error.message}"
+                        "for ${targetAddress.takeLast(5)}: ${error.message}"
                 )
             }.getOrNull()
             recordAttempt(address, snapshot)
