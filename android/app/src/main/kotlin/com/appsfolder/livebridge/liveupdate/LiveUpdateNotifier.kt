@@ -1804,10 +1804,9 @@ object LiveUpdateNotifier {
                 .setCustomContentView(collapsedView)
                 .setCustomBigContentView(expandedView)
                 .setStyle(NotificationCompat.DecoratedCustomViewStyle())
-            // Round 222: no visible duplicate actions, but
-            // bridge source still needs action count or pill
-            // disappears while wearing both earbuds.
-            budsActionCount = budsSegmentModes(first).size
+            // Round 225: dummy bridge actions drew blue dot
+            // under pill; segment alone, no actions.
+            budsActionCount = 0
         } else {
             builder.setStyle(NotificationCompat.BigTextStyle().bigText(expandedText))
         }
