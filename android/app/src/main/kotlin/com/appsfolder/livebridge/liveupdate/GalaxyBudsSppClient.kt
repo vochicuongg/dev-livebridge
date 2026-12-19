@@ -210,8 +210,13 @@ internal object GalaxyBudsSppClient {
                     if (GalaxyBudsBleScanner.latestRightCharging) null
                     else (GalaxyBudsBleScanner.latestRight
                         ?: snapshot.batteryRight)?.takeIf { it > 0 },
-                budsBatteryCase = snapshot.batteryCase
-                    ?.takeIf { it > 0 },
+                // Round 215: both earbuds charging means the
+                // case is closed; hide case percent and pill.
+                budsBatteryCase =
+                    if (GalaxyBudsBleScanner.latestLeftCharging &&
+                        GalaxyBudsBleScanner.latestRightCharging
+                    ) null
+                    else snapshot.batteryCase?.takeIf { it > 0 },
                 // Round 197: advertisement mode byte proved
                 // unreliable on device (segment stuck on ANC
                 // after switching off), so the snapshot and
