@@ -308,8 +308,8 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           icon: Icons.equalizer,
           title: 'Equalizer',
           subtitle: customEq
-              ? 'Balanced, Bass boost, Custom EQ 9 band'
-              : 'Preset EQ của ${state.modelName ?? 'Galaxy Buds'}',
+              ? 'Balanced, Bass boost, Custom 9 band'
+              : 'Preset của ${state.modelName ?? 'Galaxy Buds'}',
           // Preset-only models: protocol not wired yet, so the
           // entry is disabled rather than opening a dead page.
           comingSoon: !customEq,

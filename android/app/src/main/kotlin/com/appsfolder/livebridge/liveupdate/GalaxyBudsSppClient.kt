@@ -782,9 +782,19 @@ internal object GalaxyBudsSppClient {
             )
             return
         }
+        // Round 287: entering Equalizer must not queue behind a
+        // fresh CUSTOM_EQUALIZE_RECV every time. The persistent
+        // session already read EQ on connect and owns every
+        // later change, so cached state is authoritative until
+        // reconnect. Only a session that has never read EQ
+        // performs the blocking read, on the executor.
+        if (!refresh || session.eqReadDone) {
+            onDone(sessionEqState(session, confirmed = session.eqReadDone))
+            return
+        }
         executor.execute {
             synchronized(session.eqLock) {
-                if (refresh || !session.eqReadDone) {
+                if (!session.eqReadDone) {
                     readCustomEqBlocking(session)
                 }
                 onDone(sessionEqState(session, confirmed = session.eqReadDone))
