@@ -59,7 +59,7 @@
 
         <TextView
             android:id="@+id/buds_value_left"
-            android:layout_width="52dp"
+            android:layout_width="64dp"
             android:layout_height="wrap_content"
             android:gravity="end"
             android:textSize="14sp"
@@ -92,7 +92,7 @@
 
         <TextView
             android:id="@+id/buds_value_right"
-            android:layout_width="52dp"
+            android:layout_width="64dp"
             android:layout_height="wrap_content"
             android:gravity="end"
             android:textSize="14sp"
@@ -125,7 +125,7 @@
 
         <TextView
             android:id="@+id/buds_value_case"
-            android:layout_width="52dp"
+            android:layout_width="64dp"
             android:layout_height="wrap_content"
             android:gravity="end"
             android:textSize="14sp"

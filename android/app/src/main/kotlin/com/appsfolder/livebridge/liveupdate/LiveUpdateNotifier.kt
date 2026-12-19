@@ -1935,7 +1935,7 @@ object LiveUpdateNotifier {
         val parts = mutableListOf<String>()
         device.budsBatteryLeft?.let { parts.add("L $it%${if (device.budsChargingLeft) " ⚡" else ""}") }
         device.budsBatteryRight?.let { parts.add("R $it%${if (device.budsChargingRight) " ⚡" else ""}") }
-        device.budsBatteryCase?.let { parts.add("${budsCaseLabel(context)} $it%${if (device.budsChargingCase) " ⚡" else ""}") }
+        device.budsBatteryCase?.let { parts.add("${budsCaseLabel(context)} ${if (device.budsChargingCase) "ϟ" else ""}$it%") }
         device.budsNoiseMode?.let { parts.add(budsNoiseModePillLabel(context, device, it)) }
         return parts.joinToString(" · ").takeIf { it.isNotBlank() }
     }
@@ -1950,7 +1950,7 @@ object LiveUpdateNotifier {
         val parts = mutableListOf<String>()
         device.budsBatteryLeft?.let { parts.add("L $it%${if (device.budsChargingLeft) " ⚡" else ""}") }
         device.budsBatteryRight?.let { parts.add("R $it%${if (device.budsChargingRight) " ⚡" else ""}") }
-        device.budsBatteryCase?.let { parts.add("${budsCaseLabel(context)} $it%${if (device.budsChargingCase) " ⚡" else ""}") }
+        device.budsBatteryCase?.let { parts.add("${budsCaseLabel(context)} ${if (device.budsChargingCase) "ϟ" else ""}$it%") }
         // Round 162 (owner question): the pill itself must say
         // whether ANC is on, so the current noise mode rides at
         // the end of the battery title — "L 98% · R 99% · Hộp
@@ -1961,9 +1961,9 @@ object LiveUpdateNotifier {
 
     private fun budsExpandedText(context: Context, device: ConnectedDeviceInfo): String {
         val lines = mutableListOf<String>()
-        device.budsBatteryLeft?.let { lines.add("${budsLeftLabel(context)} $it%${if (device.budsChargingLeft) " ⚡" else ""}") }
-        device.budsBatteryRight?.let { lines.add("${budsRightLabel(context)} $it%${if (device.budsChargingRight) " ⚡" else ""}") }
-        device.budsBatteryCase?.let { lines.add("${budsCaseLongLabel(context)} $it%${if (device.budsChargingCase) " ⚡" else ""}") }
+        device.budsBatteryLeft?.let { lines.add("${budsLeftLabel(context)} ${if (device.budsChargingLeft) "ϟ" else ""}$it%") }
+        device.budsBatteryRight?.let { lines.add("${budsRightLabel(context)} ${if (device.budsChargingRight) "ϟ" else ""}$it%") }
+        device.budsBatteryCase?.let { lines.add("${budsCaseLongLabel(context)} ${if (device.budsChargingCase) "ϟ" else ""}$it%") }
         device.budsNoiseMode?.let { lines.add(budsNoiseModePillLabel(context, device, it)) }
         return lines.joinToString("\n")
     }
@@ -2060,7 +2060,7 @@ object LiveUpdateNotifier {
                 setTextViewText(labelId, label)
                 setTextColor(labelId, primaryText)
                 setProgressBar(barId, 100, level, false)
-                setTextViewText(valueId, "$level%${if (charging) " ⚡" else ""}")
+                setTextViewText(valueId, "${if (charging) "ϟ" else ""}$level%")
                 setTextColor(valueId, primaryText)
             }
             row(
