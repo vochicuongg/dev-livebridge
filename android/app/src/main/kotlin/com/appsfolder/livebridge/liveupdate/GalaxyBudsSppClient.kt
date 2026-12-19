@@ -238,7 +238,7 @@ internal object GalaxyBudsSppClient {
             // the merge drops non-positive levels too.
             val bleFresh = GalaxyBudsBleScanner.latestAtElapsedMs > 0 &&
                 android.os.SystemClock.elapsedRealtime() -
-                    GalaxyBudsBleScanner.latestAtElapsedMs < 30_000L
+                    GalaxyBudsBleScanner.latestAtElapsedMs < 10_000L
             device.copy(
                 // Round 189: passive BLE advertisement levels
                 // override the SPP snapshot so percent stays
@@ -255,15 +255,11 @@ internal object GalaxyBudsSppClient {
                 // that earbud sits in the case; hide it passively
                 // within seconds, no channel seizure, EQ intact.
                 budsBatteryLeft =
-                    if (snapshot.batteryLeft == null &&
-                        snapshot.batteryRight == null
-                    ) null
+                    if (snapshot.batteryLeft == null) null
                     else ((if (bleFresh) GalaxyBudsBleScanner.latestLeft else null)
                         ?: snapshot.batteryLeft)?.takeIf { it > 0 },
                 budsBatteryRight =
-                    if (snapshot.batteryLeft == null &&
-                        snapshot.batteryRight == null
-                    ) null
+                    if (snapshot.batteryRight == null) null
                     else ((if (bleFresh) GalaxyBudsBleScanner.latestRight else null)
                         ?: snapshot.batteryRight)?.takeIf { it > 0 },
                 // Round 215: both earbuds charging means the
