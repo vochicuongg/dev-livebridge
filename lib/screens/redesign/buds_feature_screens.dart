@@ -431,18 +431,12 @@ Widget aboutBody(BudsHomeState state) {
           ],
         ),
       );
-  String pct(int? v, bool charging) =>
-      v == null ? '--' : '${charging ? 'Đang sạc · ' : ''}$v%';
   return BudsCard(
     child: Column(
       children: <Widget>[
         row('Model', state.modelName ?? 'Galaxy Buds'),
         row('Tên thiết bị', state.deviceName ?? '--'),
         row('Kết nối', state.sessionConnected ? 'Đã kết nối' : 'Chưa kết nối'),
-        row('Pin tai trái', pct(state.batteryLeft, state.chargingLeft)),
-        row('Pin tai phải', pct(state.batteryRight, state.chargingRight)),
-        if (state.reportsCaseBattery)
-          row('Pin hộp sạc', pct(state.batteryCase, state.chargingCase)),
       ],
     ),
   );

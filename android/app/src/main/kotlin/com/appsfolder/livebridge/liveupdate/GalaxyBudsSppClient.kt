@@ -329,51 +329,62 @@ internal object GalaxyBudsSppClient {
     }
 
     /**
-     * Round 290 (owner report): putting an earbud into the case
-     * did not update Now Bar charging/% right away. The SPP
-     * status push can lag the placement change, and the BLE
-     * trigger only ran a general sync whose force check compared
-     * against the wrong (LE twin) cache entry, so the request
-     * could be dropped or throttled. Now a BLE advertisement
-     * change is applied optimistically to the live snapshot at
-     * once (charging bolt + % on pill and home immediately) and
-     * a forced status request on the same socket confirms it;
-     * the SPP frame then overwrites with authoritative values.
+     * Round 293 (owner report): false charging 85% returned.
+     * BLE advertisements are stale-prone and case charging was
+     * inferred/sticky, so BLE must never write battery or
+     * charging into the snapshot. It is only an immediate
+     * trigger: force SPP status on the live session (plus one
+     * short retry for placement settling); SPP snapshot wins.
      */
     fun applyBleAdvertisement(
         left: Int?, right: Int?, case: Int?,
         chargingLeft: Boolean, chargingRight: Boolean,
         chargingCase: Boolean
     ) {
+        Log.i(TAG, "Buds BLE trigger only L=$left chg=$chargingLeft " +
+            "R=$right chg=$chargingRight case=$case chg=$chargingCase")
         for (session in sessions.values.filter { it.alive }) {
-            val current = cache[session.address] ?: continue
-            val bothCharging = chargingLeft && chargingRight
-            val updated = current.copy(
-                batteryLeft = if (bothCharging) null
-                    else left ?: current.batteryLeft,
-                batteryRight = if (bothCharging) null
-                    else right ?: current.batteryRight,
-                batteryCase = case ?: current.batteryCase,
-                chargingLeft = chargingLeft,
-                chargingRight = chargingRight,
-                chargingCase = chargingCase,
-                inCaseLeft = chargingLeft || current.inCaseLeft &&
-                    !current.wearingLeft,
-                inCaseRight = chargingRight || current.inCaseRight &&
-                    !current.wearingRight,
-                wearingLeft = if (chargingLeft) false
-                    else current.wearingLeft,
-                wearingRight = if (chargingRight) false
-                    else current.wearingRight,
-                connectedLeft = true,
-                connectedRight = true,
-                connectedCase = true,
-                readAtElapsedMs = SystemClock.elapsedRealtime()
-            )
-            cache[session.address] = updated
-            publishSnapshot(updated, "ble-optimistic", session)
             requestSessionStatus(session, force = true)
+            executor.execute {
+                Thread.sleep(350L)
+                if (session.alive) requestSessionStatus(session, force = true)
+            }
         }
+    }
+
+    // Round 293: FIND_MY_EARBUDS_START is parameter-less in
+    // GalaxyBudsClient/jellymgr evidence; beep loudness follows
+    // phone media (absolute) volume. Samsung ramps to loud;
+    // mirror that: ramp STREAM_MUSIC to max, restore on stop.
+    private fun rampFindVolume() {
+        val audio = appContext?.getSystemService(Context.AUDIO_SERVICE)
+            as? AudioManager ?: return
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        if (findVolumeBefore == null) {
+            findVolumeBefore =
+                audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        }
+        val token = ++findVolumeToken
+        executor.execute {
+            var level = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+            while (level < max && token == findVolumeToken) {
+                level++
+                audio.setStreamVolume(
+                    AudioManager.STREAM_MUSIC, level, 0)
+                Log.i(TAG, "Buds find volume $level/$max")
+                Thread.sleep(250L)
+            }
+        }
+    }
+
+    private fun restoreFindVolume() {
+        findVolumeToken++
+        val before = findVolumeBefore ?: return
+        findVolumeBefore = null
+        val audio = appContext?.getSystemService(Context.AUDIO_SERVICE)
+            as? AudioManager ?: return
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, before, 0)
+        Log.i(TAG, "Buds find volume restored $before")
     }
 
     /** Round 290: one feature command on the live session. */
@@ -404,6 +415,8 @@ internal object GalaxyBudsSppClient {
             synchronized(session.writeLock) {
                 writeFrame(socket, session.model, id, payload)
             }
+            if (command == "findStart") rampFindVolume()
+            if (command == "findStop") restoreFindVolume()
             Log.i(TAG, "Buds feature command=$command id=$id " +
                 "value=$value left=$left right=$right")
             requestSessionStatus(session, force = true)
@@ -1226,6 +1239,8 @@ internal object GalaxyBudsSppClient {
     )
 
     @Volatile private var appContext: Context? = null
+    @Volatile private var findVolumeBefore: Int? = null
+    @Volatile private var findVolumeToken = 0
     private var loadedPersisted = false
 
     fun ensureLoaded(context: Context) {
@@ -1752,8 +1767,14 @@ internal object GalaxyBudsSppClient {
         } else {
             null
         }
-        val chargingLeft = chargingByte?.let { it and 0x10 != 0 } ?: false
-        val chargingRight = chargingByte?.let { it and 0x04 != 0 } ?: false
+        val placeL = wearing?.let { it shr 4 }
+        val placeR = wearing?.let { it and 0x0F }
+        // Round 293: charging must agree with placement; a worn
+        // earbud (1/2) cannot be charging in the case.
+        val chargingLeft = (chargingByte?.let { it and 0x10 != 0 }
+            ?: false) && placeL !in 1..2
+        val chargingRight = (chargingByte?.let { it and 0x04 != 0 }
+            ?: false) && placeR !in 1..2
         val chargingCase = chargingByte?.let { it and 0x01 != 0 } ?: false
         val snapshot = when (message.id) {
             MSG_EXTENDED_STATUS_UPDATED -> when (model) {
@@ -1850,8 +1871,10 @@ internal object GalaxyBudsSppClient {
                     batteryCase = if (model.reportsCaseBattery) level(6) else null,
                     noiseMode = previous?.noiseMode,
                     readAtElapsedMs = SystemClock.elapsedRealtime(),
-                    chargingLeft = previous?.chargingLeft ?: false,
-                    chargingRight = previous?.chargingRight ?: false,
+                    chargingLeft = (previous?.chargingLeft ?: false) &&
+                        placeL !in 1..2,
+                    chargingRight = (previous?.chargingRight ?: false) &&
+                        placeR !in 1..2,
                     chargingCase = previous?.chargingCase ?: false
                 )
             }
