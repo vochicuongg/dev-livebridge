@@ -1803,18 +1803,9 @@ object LiveUpdateNotifier {
                 .setCustomContentView(collapsedView)
                 .setCustomBigContentView(expandedView)
                 .setStyle(NotificationCompat.DecoratedCustomViewStyle())
-            // Round 219: cover screen renders actions, not
-            // the RemoteViews segment, so mode actions return
-            // for that surface.
-            val modes = budsSegmentModes(first).take(3)
-            modes.forEach { mode ->
-                builder.addAction(
-                    0,
-                    budsNoiseModeLabel(context, mode),
-                    budsNoiseModePendingIntent(context, first, mode)
-                )
-            }
-            budsActionCount = modes.size
+            // Round 221: cover screenshot shows segment and
+            // duplicate actions; segment alone is enough.
+            budsActionCount = 0
         } else {
             builder.setStyle(NotificationCompat.BigTextStyle().bigText(expandedText))
         }
