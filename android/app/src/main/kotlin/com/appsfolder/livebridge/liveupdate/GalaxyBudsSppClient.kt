@@ -228,7 +228,6 @@ internal object GalaxyBudsSppClient {
     private val lastEventSignature = ConcurrentHashMap<String, String>()
     private val eventListeners =
         ConcurrentHashMap.newKeySet<(GalaxyBudsSnapshot?) -> Unit>()
-    @Volatile private var appContext: Context? = null
     private val lastWearingAny = ConcurrentHashMap<String, Boolean>()
     private val pausedByInEar = ConcurrentHashMap.newKeySet<String>()
 
@@ -1226,7 +1225,7 @@ internal object GalaxyBudsSppClient {
         error = null
     )
 
-    private var appContext: Context? = null
+    @Volatile private var appContext: Context? = null
     private var loadedPersisted = false
 
     fun ensureLoaded(context: Context) {
