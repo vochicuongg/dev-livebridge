@@ -1237,6 +1237,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             if (scanned.map { it.address }.toSet() != previousAddresses) {
                 scanned.forEach { GalaxyBudsSppClient.invalidate(it.address) }
             }
+            GalaxyBudsSppClient.ensureLoaded(applicationContext)
             val merged = GalaxyBudsSppClient.mergeInto(scanned)
             // Round 186: capture the scan change BEFORE updating
             // connectedDevices. The force check below compared

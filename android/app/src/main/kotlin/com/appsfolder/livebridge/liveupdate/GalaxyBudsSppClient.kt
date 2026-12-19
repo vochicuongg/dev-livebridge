@@ -132,6 +132,51 @@ internal object GalaxyBudsSppClient {
     // method works, it goes first.
     private val preferredSocketMethod = ConcurrentHashMap<String, String>()
 
+    private var appContext: Context? = null
+    private var loadedPersisted = false
+
+    fun ensureLoaded(context: Context) {
+        appContext = context.applicationContext
+        if (loadedPersisted) return
+        loadedPersisted = true
+        val prefs = context.getSharedPreferences(
+            "buds_snapshot", Context.MODE_PRIVATE
+        )
+        prefs.all.forEach { (address, value) ->
+            val parts = (value as? String)?.split("|") ?: return@forEach
+            if (parts.size < 6) return@forEach
+            runCatching {
+                cache[address] = GalaxyBudsSnapshot(
+                    address = address,
+                    model = GalaxyBudsModel.valueOf(parts[0]),
+                    batteryLeft = parts[1].toIntOrNull(),
+                    batteryRight = parts[2].toIntOrNull(),
+                    batteryCase = parts[3].toIntOrNull(),
+                    noiseMode = parts[4].takeIf { it.isNotEmpty() }
+                        ?.let { GalaxyBudsNoiseMode.valueOf(it) },
+                    readAtElapsedMs = parts[5].toLongOrNull() ?: 0L
+                )
+            }
+        }
+    }
+
+    private fun persist(snapshot: GalaxyBudsSnapshot) {
+        val context = appContext ?: return
+        context.getSharedPreferences(
+            "buds_snapshot", Context.MODE_PRIVATE
+        ).edit().putString(
+            snapshot.address,
+            listOf(
+                snapshot.model.name,
+                snapshot.batteryLeft?.toString() ?: "",
+                snapshot.batteryRight?.toString() ?: "",
+                snapshot.batteryCase?.toString() ?: "",
+                snapshot.noiseMode?.name ?: "",
+                snapshot.readAtElapsedMs.toString()
+            ).joinToString("|")
+        ).apply()
+    }
+
     fun cached(address: String): GalaxyBudsSnapshot? = cache[address]
 
     fun invalidate(address: String) {
@@ -336,6 +381,7 @@ internal object GalaxyBudsSppClient {
         lastAttemptSucceeded[address] = snapshot != null
         if (snapshot != null) {
             cache[address] = snapshot
+            persist(snapshot)
         }
     }
 
