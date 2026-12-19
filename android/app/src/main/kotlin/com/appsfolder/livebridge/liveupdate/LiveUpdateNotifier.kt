@@ -85,7 +85,7 @@ object LiveUpdateNotifier {
     // while a watch (or anything else) is also connected. The
     // per-pair id is this base plus a hash of the Bluetooth
     // address, so two pairs never share a notification.
-    private const val BUDS_CAPSULE_ID_BASE = 41245
+    private const val BUDS_CAPSULE_ID_BASE = 42245
     private const val DEVICES_CAPSULE_COLOR = 0xFF2E7CF6.toInt()
 
     // Shade-side color for the devices capsule (round 79): One UI
