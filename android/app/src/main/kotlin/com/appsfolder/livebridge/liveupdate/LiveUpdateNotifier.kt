@@ -1933,9 +1933,9 @@ object LiveUpdateNotifier {
     private fun budsDetailText(context: Context, device: ConnectedDeviceInfo): String? {
         if (!device.hasBudsDetail) return null
         val parts = mutableListOf<String>()
-        device.budsBatteryLeft?.let { parts.add("L ${if (device.budsChargingLeft) "ϟ" else ""}$it%") }
-        device.budsBatteryRight?.let { parts.add("R ${if (device.budsChargingRight) "ϟ" else ""}$it%") }
-        device.budsBatteryCase?.let { parts.add("${budsCaseLabel(context)} ${if (device.budsChargingCase) "ϟ" else ""}$it%") }
+        device.budsBatteryLeft?.let { parts.add("${if (device.budsChargingLeft) "ϟ" else ""}L $it%") }
+        device.budsBatteryRight?.let { parts.add("${if (device.budsChargingRight) "ϟ" else ""}R $it%") }
+        device.budsBatteryCase?.let { parts.add("${if (device.budsChargingCase) "ϟ" else ""}${budsCaseLabel(context)} $it%") }
         device.budsNoiseMode?.let { parts.add(budsNoiseModePillLabel(context, device, it)) }
         return parts.joinToString(" · ").takeIf { it.isNotBlank() }
     }
@@ -1948,9 +1948,9 @@ object LiveUpdateNotifier {
         device: ConnectedDeviceInfo
     ): String? {
         val parts = mutableListOf<String>()
-        device.budsBatteryLeft?.let { parts.add("L ${if (device.budsChargingLeft) "ϟ" else ""}$it%") }
-        device.budsBatteryRight?.let { parts.add("R ${if (device.budsChargingRight) "ϟ" else ""}$it%") }
-        device.budsBatteryCase?.let { parts.add("${budsCaseLabel(context)} ${if (device.budsChargingCase) "ϟ" else ""}$it%") }
+        device.budsBatteryLeft?.let { parts.add("${if (device.budsChargingLeft) "ϟ" else ""}L $it%") }
+        device.budsBatteryRight?.let { parts.add("${if (device.budsChargingRight) "ϟ" else ""}R $it%") }
+        device.budsBatteryCase?.let { parts.add("${if (device.budsChargingCase) "ϟ" else ""}${budsCaseLabel(context)} $it%") }
         // Round 162 (owner question): the pill itself must say
         // whether ANC is on, so the current noise mode rides at
         // the end of the battery title — "L 98% · R 99% · Hộp
