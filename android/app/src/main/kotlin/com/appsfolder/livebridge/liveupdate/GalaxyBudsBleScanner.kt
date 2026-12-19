@@ -64,6 +64,20 @@ internal object GalaxyBudsBleScanner {
         }
         val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE)
             as? BluetoothManager)?.adapter ?: return
+        if (ContextCompat.checkSelfPermission(
+                context, Manifest.permission.BLUETOOTH_CONNECT
+            ) == PackageManager.PERMISSION_GRANTED
+        ) {
+            runCatching {
+                adapter.bondedDevices
+                    .filter { it.name?.contains("Buds", true) == true }
+                    .forEach {
+                        if (gattProbed.add(it.address)) {
+                            probeGatt(context, it)
+                        }
+                    }
+            }
+        }
         val scanner = adapter.bluetoothLeScanner ?: return
         val cb = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
