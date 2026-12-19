@@ -1778,7 +1778,8 @@ object LiveUpdateNotifier {
             val expandedView = buildBudsExpandedRemoteViews(
                 context,
                 first,
-                first.name ?: connectedDevicesKindLabel(context, first.kind)
+                title,
+                collapsedText
             )
             budsExpandedView = expandedView
             // Round 174 (owner screenshot): the duplicate name
@@ -1889,7 +1890,6 @@ object LiveUpdateNotifier {
             // expanded Buds card either.
             showSecondaryInNowBar = collapsedText.isNotBlank(),
             disableNowBarRemoteView = budsExpandedView == null,
-            preferCompactNowBarRemoteView = budsCapsule,
             reuseNotificationRemoteViews = false,
             lockscreenOnly = false
         )
@@ -2017,7 +2017,8 @@ object LiveUpdateNotifier {
     private fun buildBudsExpandedRemoteViews(
         context: Context,
         device: ConnectedDeviceInfo,
-        title: String
+        title: String,
+        subtitle: String
     ): RemoteViews {
         val nightMode = context.resources.configuration.uiMode and
             Configuration.UI_MODE_NIGHT_MASK
@@ -2034,11 +2035,7 @@ object LiveUpdateNotifier {
         return RemoteViews(context.packageName, R.layout.notification_buds_expanded).apply {
             setTextViewText(R.id.buds_title, title)
             setTextColor(R.id.buds_title, primaryText)
-            setTextViewText(
-                R.id.buds_subtitle,
-                "${connectedDevicesKindLabel(context, device.kind)} · " +
-                    connectedDevicesConnectedText(context)
-            )
+            setTextViewText(R.id.buds_subtitle, subtitle)
             setTextColor(R.id.buds_subtitle, secondaryText)
 
             fun row(
