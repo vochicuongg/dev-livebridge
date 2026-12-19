@@ -399,6 +399,7 @@ object LiveUpdateNotifier {
     // feature being switched off) cancels exactly its own pill.
     private val postedBudsCapsuleIds = mutableSetOf<Int>()
     private var lastBudsPair: ConnectedDeviceInfo? = null
+    private var lastBudsSignature: String? = null
     private var chargingInfoDelayScheduled = false
     private var chargingInfoDelayGeneration = 0L
     private var chargingInfoTickScheduled = false
@@ -1539,6 +1540,13 @@ object LiveUpdateNotifier {
         }
         val desiredBudsIds = mutableSetOf<Int>()
         for (buds in budsPairs) {
+            val signature = buds.toString()
+            if (signature == lastBudsSignature) {
+                desiredBudsIds.add(budsCapsuleId(buds))
+                posted = true
+                continue
+            }
+            lastBudsSignature = signature
             val capsuleId = budsCapsuleId(buds)
             desiredBudsIds.add(capsuleId)
             val budsPosted = runCatching {
