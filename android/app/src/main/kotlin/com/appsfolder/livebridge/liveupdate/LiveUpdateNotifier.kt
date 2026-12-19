@@ -1822,7 +1822,9 @@ object LiveUpdateNotifier {
             // Round 161: the expanded Buds view becomes the Now
             // Bar card body (name title, battery rows, mode
             // segment) instead of the percent text title.
-            budsExpandedView?.let { bigContentView = it }
+            // Round 205: bridge RemoteViews made Samsung title
+            // the lock pill with the card header (device name).
+            // Text fields own the pill; shade keeps the card.
             if (budsActionCount > 0) {
                 actions = Array(budsActionCount) {
                     Notification.Action.Builder(
@@ -1862,7 +1864,7 @@ object LiveUpdateNotifier {
             nowBarIcon = icon,
             rightIcon = null,
             suppressSourceRemoteViews = true,
-            suppressSourceNowBarRemoteView = budsExpandedView == null,
+            suppressSourceNowBarRemoteView = true,
             // Round 172 (owner screenshot): the standby chip
             // arc showed 96 while the card showed L 97 / R 98.
             // Feed the arc the same snapshot: the lower earbud
@@ -1875,7 +1877,7 @@ object LiveUpdateNotifier {
             // Round 168: no duplicate secondary line under the
             // expanded Buds card either.
             showSecondaryInNowBar = collapsedText.isNotBlank(),
-            disableNowBarRemoteView = budsExpandedView == null,
+            disableNowBarRemoteView = true,
             reuseNotificationRemoteViews = false,
             lockscreenOnly = false
         )
