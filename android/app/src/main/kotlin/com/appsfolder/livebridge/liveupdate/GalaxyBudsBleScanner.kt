@@ -88,7 +88,9 @@ internal object GalaxyBudsBleScanner {
                     val rightCharging =
                         (samsung[samsung.size - 4].toInt() and 0xFF) > 100
                     val caseCharging =
-                        (samsung[samsung.size - 6].toInt() and 0xFF) > 100
+                        (samsung[samsung.size - 6].toInt() and 0xFF) > 100 ||
+                            (latestCase != null && case > latestCase!!) ||
+                            (latestCaseCharging && case == latestCase)
                     if (case in 1..100 && left in 1..100 && right in 1..100 &&
                         (case != latestCase || left != latestLeft ||
                             right != latestRight ||
