@@ -1803,11 +1803,18 @@ object LiveUpdateNotifier {
                 .setCustomContentView(collapsedView)
                 .setCustomBigContentView(expandedView)
                 .setStyle(NotificationCompat.DecoratedCustomViewStyle())
-            // Round 168 (owner screenshot): the expanded card
-            // already carries the mode segment, so the duplicate
-            // action buttons under it (circled in his screenshot)
-            // are gone. The segment is the one control.
-            budsActionCount = 0
+            // Round 219: cover screen renders actions, not
+            // the RemoteViews segment, so mode actions return
+            // for that surface.
+            val modes = budsSegmentModes(first).take(3)
+            modes.forEach { mode ->
+                builder.addAction(
+                    0,
+                    budsNoiseModeLabel(context, mode),
+                    budsNoiseModePendingIntent(context, first, mode)
+                )
+            }
+            budsActionCount = modes.size
         } else {
             builder.setStyle(NotificationCompat.BigTextStyle().bigText(expandedText))
         }
