@@ -546,7 +546,7 @@ internal object GalaxyBudsSppClient {
             val worn = if (wearing == null) true else {
                 val placement = if (isLeft) wearing shr 4
                     else wearing and 0x0F
-                placement == 1
+                placement == 1 || placement == 2
             }
             return if (worn) level(index) else null
         }
