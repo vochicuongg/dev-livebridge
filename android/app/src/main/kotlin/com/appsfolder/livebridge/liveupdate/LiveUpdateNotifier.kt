@@ -1491,7 +1491,8 @@ object LiveUpdateNotifier {
             // the pill even though the stack still lists the
             // pair as connected; it returns on opening the case.
             .filterNot {
-                it.budsBatteryLeft == null &&
+                it.hasBudsDetail &&
+                    it.budsBatteryLeft == null &&
                     it.budsBatteryRight == null
             }
             .groupBy { budsGroupKey(it) }
