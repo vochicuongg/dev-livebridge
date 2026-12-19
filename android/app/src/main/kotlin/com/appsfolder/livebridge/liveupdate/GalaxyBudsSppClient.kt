@@ -203,11 +203,17 @@ internal object GalaxyBudsSppClient {
                 // that earbud sits in the case; hide it passively
                 // within seconds, no channel seizure, EQ intact.
                 budsBatteryLeft =
-                    if (GalaxyBudsBleScanner.latestLeftCharging) null
+                    if (snapshot.batteryLeft == null &&
+                        snapshot.batteryRight == null
+                    ) null
+                    else if (GalaxyBudsBleScanner.latestLeftCharging) null
                     else (GalaxyBudsBleScanner.latestLeft
                         ?: snapshot.batteryLeft)?.takeIf { it > 0 },
                 budsBatteryRight =
-                    if (GalaxyBudsBleScanner.latestRightCharging) null
+                    if (snapshot.batteryLeft == null &&
+                        snapshot.batteryRight == null
+                    ) null
+                    else if (GalaxyBudsBleScanner.latestRightCharging) null
                     else (GalaxyBudsBleScanner.latestRight
                         ?: snapshot.batteryRight)?.takeIf { it > 0 },
                 // Round 215: both earbuds charging means the
