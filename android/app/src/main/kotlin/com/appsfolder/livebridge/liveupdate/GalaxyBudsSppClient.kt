@@ -284,12 +284,9 @@ internal object GalaxyBudsSppClient {
                 // after switching off), so the snapshot and
                 // optimistic button state own the segment.
                 budsNoiseMode = snapshot.noiseMode,
-                budsChargingLeft = snapshot.chargingLeft ||
-                    (bleFresh && GalaxyBudsBleScanner.latestLeftCharging),
-                budsChargingRight = snapshot.chargingRight ||
-                    (bleFresh && GalaxyBudsBleScanner.latestRightCharging),
-                budsChargingCase = snapshot.chargingCase ||
-                    (bleFresh && GalaxyBudsBleScanner.latestCaseCharging)
+                budsChargingLeft = snapshot.chargingLeft,
+                budsChargingRight = snapshot.chargingRight,
+                budsChargingCase = snapshot.chargingCase
             )
         }
 
