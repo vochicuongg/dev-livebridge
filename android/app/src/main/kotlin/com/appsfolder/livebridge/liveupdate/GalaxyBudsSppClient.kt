@@ -373,7 +373,18 @@ internal object GalaxyBudsSppClient {
                 }
             }
             MSG_ACKNOWLEDGEMENT -> {
-                session.eqAckAtElapsedMs = SystemClock.elapsedRealtime()
+                // ACK payload[0] echoes the acknowledged msg id.
+                // Only EQUALIZER/CUSTOM_EQUALIZE_SEND ACKs prove
+                // an EQ command; generic ACKs do not.
+                val ackedId = frame.payload.firstOrNull()
+                    ?.toInt()?.and(0xFF)
+                if (ackedId == MSG_EQUALIZER ||
+                    ackedId == MSG_CUSTOM_EQUALIZE_SEND
+                ) {
+                    session.eqAckAtElapsedMs =
+                        SystemClock.elapsedRealtime()
+                    Log.i(TAG, "Buds EQ ack for msg=$ackedId")
+                }
                 // Same rule as the short path (Round 178/183):
                 // ACK alone is not proof; it only shortens the
                 // wait for the confirming status frame.
@@ -475,8 +486,13 @@ internal object GalaxyBudsSppClient {
     // preset table][bandCount signed custom gains -10..+10].
     // CUSTOM_EQUALIZE_SEND (137) payload is [bandCount][signed
     // gains]. The custom table only sounds while EQUALIZER (134)
-    // selects it: payload [enabled][presetWire], custom wire = 7
-    // (preset index 6 + 1). Preset wire = index + 1; Samsung
+    // selects it. GalaxyBudsClient SetEqualizerEncoder (verified
+    // 2026-12-20): modern Buds payload is ONE mode byte, not
+    // [enabled][wire]. Wire 0=flat/Balanced, 1=Bass boost,
+    // 2=Smooth, 3=Dynamic, 4=Clear, 5=Treble boost, 7=Custom
+    // on Buds3/4. Round 278-283 sent [1][wire], which the buds
+    // ACKed generically but did not apply audibly, and shifted
+    // every preset by one. Samsung
     // jellymgr 8.5 EqualizerActivity order (APK-verified
     // 2026-12-20, btn_balanced..btn_custom): 0=Balanced
     // 1=Bass boost 2=Smooth 3=Dynamic 4=Clear 5=Treble boost
@@ -616,7 +632,7 @@ internal object GalaxyBudsSppClient {
             )
             writeFrame(
                 socket, session.model,
-                MSG_EQUALIZER, byteArrayOf(1, EQ_CUSTOM_WIRE.toByte())
+                MSG_EQUALIZER, byteArrayOf(EQ_CUSTOM_WIRE.toByte())
             )
         }
         Log.i(TAG, "Buds EQ send bands=$gains + EQUALIZER custom")
@@ -639,15 +655,19 @@ internal object GalaxyBudsSppClient {
         val socket = session.socket ?: return false
         val wire = if (!enabled || presetIndex == null) {
             0
+        } else if (presetIndex == EQ_CUSTOM_INDEX) {
+            EQ_CUSTOM_WIRE
         } else {
-            presetIndex + 1
+            // UI 0=Balanced(flat wire 0), 1..5 = Bass..Treble
+            // wire 1..5. Do not add 1: that shifted presets.
+            presetIndex.coerceIn(0, 5)
         }
         session.eqAckAtElapsedMs = 0L
         synchronized(session.writeLock) {
             writeFrame(
                 socket, session.model,
                 MSG_EQUALIZER,
-                byteArrayOf(if (enabled) 1 else 0, wire.toByte())
+                byteArrayOf(wire.toByte())
             )
         }
         Log.i(
