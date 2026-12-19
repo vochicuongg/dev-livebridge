@@ -1327,6 +1327,8 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                             GalaxyBudsSppClient.cached(device.address)?.chargingLeft ||
                         GalaxyBudsBleScanner.latestRightCharging !=
                             GalaxyBudsSppClient.cached(device.address)?.chargingRight ||
+                        GalaxyBudsBleScanner.latestCase !=
+                            GalaxyBudsSppClient.cached(device.address)?.batteryCase ||
                         GalaxyBudsSppClient.cached(device.address)?.let {
                             it.batteryLeft == null &&
                                 it.batteryRight == null
