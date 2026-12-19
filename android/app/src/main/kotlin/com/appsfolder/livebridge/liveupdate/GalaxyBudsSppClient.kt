@@ -225,7 +225,10 @@ internal object GalaxyBudsSppClient {
 
     fun mergeInto(devices: List<ConnectedDeviceInfo>): List<ConnectedDeviceInfo> =
         devices.map { device ->
-            val snapshot = cache[device.address] ?: return@map device
+            val snapshot = cache[device.address]
+                ?: cache.values.firstOrNull {
+                    it.model == device.budsModel
+                } ?: return@map device
             // Round 167 (owner report): putting the R earbud
             // away still showed R 0% and case 0% instead of
             // hiding them. Round 164 filtered 0 at parse time,
