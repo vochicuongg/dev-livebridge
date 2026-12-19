@@ -557,14 +557,21 @@ internal object GalaxyBudsSppClient {
         }
         // Round 169: charging status byte in extended status,
         // offset by model generation (GalaxyBudsClient decoder):
-        // Buds2 [36], Buds2 Pro/Buds3/Buds3 Pro [42],
+        // Buds2 [36], Buds2 Pro/Buds3 Pro [42],
         // Buds FE/Core/Buds3 FE/Buds4/Buds4 Pro [43]. Bits:
         // 0x10 left, 0x04 right, 0x01 case.
+        // Round 269: Buds3 moves to [43] on device evidence.
+        // Byte [42] was 0 in every logged Buds3 snapshot, while
+        // [43] read 0x04 with only R in the case, 0x14 with both
+        // earbuds in the closed case, and 0x01 while the case
+        // itself was charging. Other models keep their offsets;
+        // only Buds3 has device logs proving the shift.
         val chargingByte = if (message.id == MSG_EXTENDED_STATUS_UPDATED) {
             when (model) {
                 GalaxyBudsModel.BUDS2 -> byteAt(36)
-                GalaxyBudsModel.BUDS2_PRO, GalaxyBudsModel.BUDS3,
+                GalaxyBudsModel.BUDS2_PRO,
                 GalaxyBudsModel.BUDS3_PRO -> byteAt(42)
+                GalaxyBudsModel.BUDS3,
                 GalaxyBudsModel.BUDS_FE, GalaxyBudsModel.BUDS_CORE,
                 GalaxyBudsModel.BUDS3_FE, GalaxyBudsModel.BUDS4,
                 GalaxyBudsModel.BUDS4_PRO -> byteAt(43)
