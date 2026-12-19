@@ -475,8 +475,13 @@ internal object GalaxyBudsSppClient {
     // CUSTOM_EQUALIZE_SEND (137) payload is [bandCount][signed
     // gains]. The custom table only sounds while EQUALIZER (134)
     // selects it: payload [enabled][presetWire], custom wire = 7
-    // (preset index 6 + 1). Preset wire = index + 1 for
-    // 0=Bass 1=Soft 2=Dynamic 3=Clear 4=Treble.
+    // (preset index 6 + 1). Preset wire = index + 1; Samsung
+    // jellymgr 8.5 EqualizerActivity order (APK-verified
+    // 2026-12-20, btn_balanced..btn_custom): 0=Balanced
+    // 1=Bass boost 2=Smooth 3=Dynamic 4=Clear 5=Treble boost
+    // 6=Custom. Custom SEND is msg 137 (byte -119 in jellymgr),
+    // payload [9][9 signed gains], seekbar progress - 10 gives
+    // -10..+10 step 1, matching the UI sliders.
     // Safety rules: never write before a successful RECV read on
     // this connection; confirm a band write by re-reading RECV;
     // EQ failure never touches noise mode, pill or battery.

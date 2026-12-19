@@ -29,9 +29,13 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
     '8 kHz',
     '16 kHz',
   ];
+  // Samsung jellymgr 8.5 EqualizerActivity order (APK-verified
+  // 2026-12-20): Balanced, Bass boost, Smooth, Dynamic, Clear,
+  // Treble boost, Custom (index 6).
   static const List<String> _presetLabels = <String>[
+    'Balanced',
     'Bass boost',
-    'Soft',
+    'Smooth',
     'Dynamic',
     'Clear',
     'Treble boost',
