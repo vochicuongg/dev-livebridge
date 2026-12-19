@@ -256,12 +256,10 @@ internal object GalaxyBudsSppClient {
                 // within seconds, no channel seizure, EQ intact.
                 budsBatteryLeft =
                     if (snapshot.batteryLeft == null) null
-                    else ((if (bleFresh) GalaxyBudsBleScanner.latestLeft else null)
-                        ?: snapshot.batteryLeft)?.takeIf { it > 0 },
+                    else snapshot.batteryLeft?.takeIf { it > 0 },
                 budsBatteryRight =
                     if (snapshot.batteryRight == null) null
-                    else ((if (bleFresh) GalaxyBudsBleScanner.latestRight else null)
-                        ?: snapshot.batteryRight)?.takeIf { it > 0 },
+                    else snapshot.batteryRight?.takeIf { it > 0 },
                 // Round 215: both earbuds charging means the
                 // case is closed; hide case percent and pill.
                 budsBatteryCase =
@@ -276,9 +274,7 @@ internal object GalaxyBudsSppClient {
                     else if ((bleFresh && GalaxyBudsBleScanner.latestLeftCharging) &&
                         (bleFresh && GalaxyBudsBleScanner.latestRightCharging)
                     ) null
-                    else (if (bleFresh)
-                        GalaxyBudsBleScanner.latestCase else null)
-                        ?.takeIf { it > 0 },
+                    else snapshot.batteryCase?.takeIf { it > 0 },
                 // Round 197: advertisement mode byte proved
                 // unreliable on device (segment stuck on ANC
                 // after switching off), so the snapshot and
