@@ -65,6 +65,7 @@ internal data class GalaxyBudsEqState(
     val supported: Boolean,
     val connected: Boolean,
     val bands: List<Int>?,
+    val presetBands: List<List<Int>> = emptyList(),
     val savedBands: List<Int>?,
     val preset: Int?,
     val enabled: Boolean,
@@ -559,7 +560,8 @@ internal object GalaxyBudsSppClient {
         session.eqReadAtElapsedMs = SystemClock.elapsedRealtime()
         Log.i(
             TAG,
-            "Buds EQ recv bands=$bands presetCount=$presetCount " +
+            "Buds EQ recv bands=$bands presets=${session.eqPresetTable} " +
+                "presetCount=$presetCount " +
                 "for ${session.address.takeLast(5)}"
         )
         session.eqLatch?.countDown()
@@ -852,6 +854,13 @@ internal object GalaxyBudsSppClient {
                     session, presetIndex, enabled
                 )
                 if (acked) {
+                    session.eqSavedBands = when {
+                        !enabled || presetIndex == null -> List(9) { 0 }
+                        presetIndex == 0 -> List(9) { 0 }
+                        else -> session.eqPresetTable
+                            .getOrNull(presetIndex - 1)
+                            ?: session.eqSavedBands
+                    }
                     session.eqSavedPreset = presetIndex
                     session.eqSavedEnabled = enabled
                     session.eqOwnership = true
@@ -908,6 +917,13 @@ internal object GalaxyBudsSppClient {
         supported = true,
         connected = session.alive,
         bands = session.eqBands,
+        // RECV omits flat Balanced; prepend it so index matches
+        // Samsung preset order 0=Balanced..5=Treble boost.
+        presetBands = if (session.eqPresetTable.isEmpty()) {
+            emptyList()
+        } else {
+            listOf(List(9) { 0 }) + session.eqPresetTable
+        },
         savedBands = session.eqSavedBands,
         preset = session.eqSavedPreset,
         enabled = session.eqSavedEnabled,

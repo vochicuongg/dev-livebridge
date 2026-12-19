@@ -39,6 +39,7 @@ class BudsEqState {
     required this.supported,
     required this.connected,
     required this.bands,
+    required this.presetBands,
     required this.savedBands,
     required this.preset,
     required this.enabled,
@@ -51,6 +52,7 @@ class BudsEqState {
   final bool supported;
   final bool connected;
   final List<int>? bands;
+  final List<List<int>> presetBands;
   final List<int>? savedBands;
   final int? preset;
   final bool enabled;
@@ -68,6 +70,11 @@ class BudsEqState {
       supported: m['supported'] as bool? ?? false,
       connected: m['connected'] as bool? ?? false,
       bands: bandsOf(m['bands']),
+      presetBands: m['presetBands'] is List
+          ? (m['presetBands'] as List)
+              .map((Object? row) => bandsOf(row) ?? const <int>[])
+              .toList()
+          : const <List<int>>[],
       savedBands: bandsOf(m['savedBands']),
       preset: (m['preset'] as num?)?.toInt(),
       enabled: m['enabled'] as bool? ?? true,

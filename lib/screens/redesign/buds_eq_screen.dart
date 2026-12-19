@@ -44,6 +44,8 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
   BudsEqState? _state;
   List<int> _bands = List<int>.filled(9, 0);
   bool _busy = false;
+  bool _customDirty = false;
+  int? _selectedPreset;
   String? _status;
 
   bool get _vi =>
@@ -65,9 +67,9 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
       if (!mounted) return;
       setState(() {
         _state = state;
-        if (state.bands != null && state.bands!.length == 9) {
-          _bands = List<int>.from(state.bands!);
-        }
+        _selectedPreset = state.enabled ? state.preset : null;
+        _customDirty = false;
+        _bands = _bandsForState(state);
         _status = _describe(state);
       });
     } catch (_) {
@@ -100,6 +102,23 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
         : 'Current EQ read from the buds';
   }
 
+  List<int> _bandsForState(BudsEqState state) {
+    final int? preset = state.enabled ? state.preset : null;
+    if (preset != null &&
+        preset >= 0 &&
+        preset < state.presetBands.length &&
+        state.presetBands[preset].length == 9) {
+      return List<int>.from(state.presetBands[preset]);
+    }
+    if (!state.enabled || preset == 0) {
+      return List<int>.filled(9, 0);
+    }
+    if (state.bands != null && state.bands!.length == 9) {
+      return List<int>.from(state.bands!);
+    }
+    return _bands;
+  }
+
   Future<void> _applyBands() async {
     setState(() {
       _busy = true;
@@ -111,6 +130,8 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
       if (!mounted) return;
       setState(() {
         _state = state;
+        _selectedPreset = 6;
+        _customDirty = false;
         if (state.bands != null && state.bands!.length == 9) {
           _bands = List<int>.from(state.bands!);
         }
@@ -135,6 +156,9 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
       if (!mounted) return;
       setState(() {
         _state = state;
+        _selectedPreset = enabled ? preset : null;
+        _customDirty = false;
+        _bands = _bandsForState(state);
         _status = state.confirmed
             ? (_vi ? 'Đã áp dụng preset' : 'Preset applied')
             : (_vi
@@ -197,7 +221,7 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
           children: <Widget>[
             ChoiceChip(
               label: Text(_vi ? 'Tắt' : 'Off'),
-              selected: state != null && !state.enabled,
+              selected: _selectedPreset == null && state != null && !state.enabled,
               onSelected: ready
                   ? (_) => unawaited(_applyPreset(null, false))
                   : null,
@@ -205,15 +229,17 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
             for (int i = 0; i < _presetLabels.length; i++)
               ChoiceChip(
                 label: Text(_presetLabels[i]),
-                selected: state?.preset == i && (state?.enabled ?? false),
+                selected: _selectedPreset == i,
                 onSelected: ready
                     ? (_) => unawaited(_applyPreset(i, true))
                     : null,
               ),
             ChoiceChip(
               label: const Text('Custom'),
-              selected: state?.preset == 6 && (state?.enabled ?? false),
-              onSelected: ready ? (_) => unawaited(_applyBands()) : null,
+              selected: _selectedPreset == 6,
+              onSelected: ready
+                  ? (_) => setState(() => _selectedPreset = 6)
+                  : null,
             ),
           ],
         ),
@@ -238,7 +264,11 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
                   label: '${_bands[i]}',
                   onChanged: ready
                       ? (double value) {
-                          setState(() => _bands[i] = value.round());
+                          setState(() {
+                            _bands[i] = value.round();
+                            _selectedPreset = 6;
+                            _customDirty = true;
+                          });
                         }
                       : null,
                 ),
@@ -259,7 +289,9 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
           children: <Widget>[
             Expanded(
               child: FilledButton(
-                onPressed: ready ? () => unawaited(_applyBands()) : null,
+                onPressed: ready && _customDirty
+                    ? () => unawaited(_applyBands())
+                    : null,
                 child: Text(
                   _vi ? 'Áp dụng Custom EQ' : 'Apply custom EQ',
                 ),

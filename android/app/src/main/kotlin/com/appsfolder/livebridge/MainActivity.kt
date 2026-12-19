@@ -88,6 +88,7 @@ class MainActivity : FlutterActivity() {
                     "supported" to state.supported,
                     "connected" to state.connected,
                     "bands" to state.bands,
+                    "presetBands" to state.presetBands,
                     "savedBands" to state.savedBands,
                     "preset" to state.preset,
                     "enabled" to state.enabled,
