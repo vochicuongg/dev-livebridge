@@ -219,7 +219,10 @@ internal object GalaxyBudsSppClient {
                 // Round 215: both earbuds charging means the
                 // case is closed; hide case percent and pill.
                 budsBatteryCase =
-                    if (GalaxyBudsBleScanner.latestLeftCharging &&
+                    if (!GalaxyBudsBleScanner.latestLeftCharging &&
+                        !GalaxyBudsBleScanner.latestRightCharging
+                    ) null
+                    else if (GalaxyBudsBleScanner.latestLeftCharging &&
                         GalaxyBudsBleScanner.latestRightCharging
                     ) null
                     else (GalaxyBudsBleScanner.latestCase
