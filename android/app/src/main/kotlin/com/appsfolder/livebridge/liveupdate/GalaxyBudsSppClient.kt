@@ -116,7 +116,7 @@ internal object GalaxyBudsSppClient {
     // to Tắt on the card while Customize showed ANC on.
     private const val COMMAND_TIMEOUT_MS = 8_000L
 
-    private val executor = Executors.newSingleThreadExecutor { runnable ->
+    private val executor = Executors.newCachedThreadPool { runnable ->
         Thread(runnable, "galaxy-buds-spp").apply { isDaemon = true }
     }
     private val cache = ConcurrentHashMap<String, GalaxyBudsSnapshot>()
