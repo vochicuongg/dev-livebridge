@@ -1803,9 +1803,10 @@ object LiveUpdateNotifier {
                 .setCustomContentView(collapsedView)
                 .setCustomBigContentView(expandedView)
                 .setStyle(NotificationCompat.DecoratedCustomViewStyle())
-            // Round 221: cover screenshot shows segment and
-            // duplicate actions; segment alone is enough.
-            budsActionCount = 0
+            // Round 222: no visible duplicate actions, but
+            // bridge source still needs action count or pill
+            // disappears while wearing both earbuds.
+            budsActionCount = budsSegmentModes(first).size
         } else {
             builder.setStyle(NotificationCompat.BigTextStyle().bigText(expandedText))
         }
