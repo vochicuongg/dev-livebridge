@@ -236,6 +236,9 @@ internal object GalaxyBudsSppClient {
             // but a snapshot cached before that (or any future
             // 0 source) must never reach the pill either, so
             // the merge drops non-positive levels too.
+            val bleFresh = GalaxyBudsBleScanner.latestAtElapsedMs > 0 &&
+                android.os.SystemClock.elapsedRealtime() -
+                    GalaxyBudsBleScanner.latestAtElapsedMs < 30_000L
             device.copy(
                 // Round 189: passive BLE advertisement levels
                 // override the SPP snapshot so percent stays
@@ -255,13 +258,13 @@ internal object GalaxyBudsSppClient {
                     if (snapshot.batteryLeft == null &&
                         snapshot.batteryRight == null
                     ) null
-                    else (GalaxyBudsBleScanner.latestLeft
+                    else ((if (bleFresh) GalaxyBudsBleScanner.latestLeft else null)
                         ?: snapshot.batteryLeft)?.takeIf { it > 0 },
                 budsBatteryRight =
                     if (snapshot.batteryLeft == null &&
                         snapshot.batteryRight == null
                     ) null
-                    else (GalaxyBudsBleScanner.latestRight
+                    else ((if (bleFresh) GalaxyBudsBleScanner.latestRight else null)
                         ?: snapshot.batteryRight)?.takeIf { it > 0 },
                 // Round 215: both earbuds charging means the
                 // case is closed; hide case percent and pill.
@@ -271,13 +274,14 @@ internal object GalaxyBudsSppClient {
                     ) null
                     else if (snapshot.batteryLeft != null &&
                         snapshot.batteryRight != null &&
-                        !GalaxyBudsBleScanner.latestLeftCharging &&
-                        !GalaxyBudsBleScanner.latestRightCharging
+                        !(bleFresh && GalaxyBudsBleScanner.latestLeftCharging) &&
+                        !(bleFresh && GalaxyBudsBleScanner.latestRightCharging)
                     ) null
-                    else if (GalaxyBudsBleScanner.latestLeftCharging &&
-                        GalaxyBudsBleScanner.latestRightCharging
+                    else if ((bleFresh && GalaxyBudsBleScanner.latestLeftCharging) &&
+                        (bleFresh && GalaxyBudsBleScanner.latestRightCharging)
                     ) null
-                    else GalaxyBudsBleScanner.latestCase
+                    else (if (bleFresh)
+                        GalaxyBudsBleScanner.latestCase else null)
                         ?.takeIf { it > 0 },
                 // Round 197: advertisement mode byte proved
                 // unreliable on device (segment stuck on ANC
@@ -285,11 +289,11 @@ internal object GalaxyBudsSppClient {
                 // optimistic button state own the segment.
                 budsNoiseMode = snapshot.noiseMode,
                 budsChargingLeft = snapshot.chargingLeft ||
-                    GalaxyBudsBleScanner.latestLeftCharging,
+                    (bleFresh && GalaxyBudsBleScanner.latestLeftCharging),
                 budsChargingRight = snapshot.chargingRight ||
-                    GalaxyBudsBleScanner.latestRightCharging,
+                    (bleFresh && GalaxyBudsBleScanner.latestRightCharging),
                 budsChargingCase = snapshot.chargingCase ||
-                    GalaxyBudsBleScanner.latestCaseCharging
+                    (bleFresh && GalaxyBudsBleScanner.latestCaseCharging)
             )
         }
 

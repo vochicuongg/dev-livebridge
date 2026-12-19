@@ -42,6 +42,7 @@ internal object GalaxyBudsBleScanner {
     @Volatile var latestLeftCharging: Boolean = false
     @Volatile var latestRightCharging: Boolean = false
     @Volatile var latestCaseCharging: Boolean = false
+    @Volatile var latestAtElapsedMs: Long = 0L
     @Volatile var onLevelsChanged: (() -> Unit)? = null
     // Round 194: advertisement byte 14 tracked the noise mode
     // in device logs (6 = OFF, 5 = ANC), so Customize changes
@@ -104,6 +105,8 @@ internal object GalaxyBudsBleScanner {
                         latestLeftCharging = leftCharging
                         latestRightCharging = rightCharging
                         latestCaseCharging = caseCharging
+                        latestAtElapsedMs =
+                            android.os.SystemClock.elapsedRealtime()
                         onLevelsChanged?.invoke()
                     }
                     if (samsung.size > 14) {
