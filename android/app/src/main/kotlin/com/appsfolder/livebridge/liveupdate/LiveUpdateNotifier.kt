@@ -1828,28 +1828,21 @@ object LiveUpdateNotifier {
         // nowbarPrimaryInfo/nowbarSecondaryInfo, so those two
         // swap for the Buds pill; other capsules keep title +
         // collapsed line as before.
-        val nowBarPrimary = if (budsBatteryTitle != null) {
-            first.name ?: connectedDevicesKindLabel(context, first.kind)
-        } else {
-            title
-        }
+        // Round 201: unopened pill title is percent + mode,
+        // content is device name. Expanded card title stays
+        // device name inside its RemoteViews.
+        val nowBarPrimary = title
         // Round 171 (owner report): the duplicate name line
         // still rendered under the expanded card. Empty every
         // secondary text source when the RemoteViews card is
         // present so Samsung has nothing left to draw there.
-        val nowBarSecondary = if (budsExpandedView != null) {
-            ""
-        } else if (budsBatteryTitle != null) {
-            budsDetail ?: budsBatteryTitle
-        } else {
-            collapsedText
-        }
+        val nowBarSecondary = collapsedText
         SamsungLiveUpdateReparser(context).applyNowBarBridge(
             builder = builder,
             source = bridgeSource,
             sourcePackageName = context.packageName,
             primaryText = title,
-            secondaryText = if (budsExpandedView != null) "" else expandedText,
+            secondaryText = collapsedText,
             nowBarPrimaryText = nowBarPrimary,
             nowBarSecondaryText = nowBarSecondary,
             chipText = chipText,
@@ -1869,8 +1862,7 @@ object LiveUpdateNotifier {
             progressMax = 100,
             // Round 168: no duplicate secondary line under the
             // expanded Buds card either.
-            showSecondaryInNowBar = budsExpandedView == null &&
-                collapsedText.isNotBlank(),
+            showSecondaryInNowBar = collapsedText.isNotBlank(),
             disableNowBarRemoteView = budsExpandedView == null,
             reuseNotificationRemoteViews = false,
             lockscreenOnly = false
