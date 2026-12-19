@@ -208,7 +208,7 @@ internal object GalaxyBudsBleScanner {
                         }
                         gatt.disconnect()
                     }
-                }, android.bluetooth.BluetoothDevice.TRANSPORT_LE
+                }, android.bluetooth.BluetoothDevice.TRANSPORT_AUTO
             )
         }.onFailure {
             Log.i(TAG, "Buds GATT probe failed: ${it.message}")
