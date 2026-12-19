@@ -1292,9 +1292,17 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                 }
             }
             GalaxyBudsBleScanner.ensureScanning(applicationContext)
-            val budsToRead = scanned
+            val budsScanned = scanned
                 .filter { it.kind == ConnectedDeviceKind.BUDS }
-                .distinctBy { it.capsuleKey }
+            val budsToRead = if (
+                budsScanned.any {
+                    GalaxyBudsSppClient.cached(it.address) != null
+                }
+            ) {
+                budsScanned.distinctBy { it.capsuleKey }
+            } else {
+                budsScanned
+            }
             for (device in budsToRead) {
                 // Round 157: a pair switched off in the app is
                 // not read at all.
