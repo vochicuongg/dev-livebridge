@@ -1823,6 +1823,18 @@ object LiveUpdateNotifier {
             // Bar card body (name title, battery rows, mode
             // segment) instead of the percent text title.
             budsExpandedView?.let { bigContentView = it }
+            // Round 207: compact Now Bar view carries percent
+            // title and device-name content; expanded card
+            // keeps its own header in the shade.
+            contentView = RemoteViews(
+                context.packageName,
+                R.layout.notification_buds_collapsed
+            ).apply {
+                setTextViewText(R.id.buds_collapsed_title, title)
+                setTextViewText(
+                    R.id.buds_collapsed_subtitle, collapsedText
+                )
+            }
             if (budsActionCount > 0) {
                 actions = Array(budsActionCount) {
                     Notification.Action.Builder(
@@ -1876,6 +1888,7 @@ object LiveUpdateNotifier {
             // expanded Buds card either.
             showSecondaryInNowBar = collapsedText.isNotBlank(),
             disableNowBarRemoteView = budsExpandedView == null,
+            preferCompactNowBarRemoteView = budsCapsule,
             reuseNotificationRemoteViews = false,
             lockscreenOnly = false
         )
