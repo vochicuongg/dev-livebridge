@@ -196,6 +196,19 @@ internal object GalaxyBudsSppClient {
 
     fun hasLiveSession(): Boolean = sessions.values.any { it.alive }
 
+    /** Cache/session address for a scan entry (LE twin safe). */
+    fun resolvedAddress(address: String, model: GalaxyBudsModel): String =
+        resolveAddress(address, model)
+
+    /**
+     * Round 286: Buds home refresh. Asks the live session for a
+     * fresh status frame without replacing the listener's
+     * onSnapshot callback, so Now Bar updates keep flowing.
+     */
+    fun requestStatus(address: String, model: GalaxyBudsModel) {
+        liveSession(address, model)?.let { requestSessionStatus(it) }
+    }
+
     private fun liveSession(address: String, model: GalaxyBudsModel): Session? =
         sessions[resolveAddress(address, model)]?.takeIf { it.alive }
 

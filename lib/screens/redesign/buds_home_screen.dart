@@ -1,0 +1,500 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../../platform/livebridge_platform.dart';
+import 'buds_eq_screen.dart';
+
+/// Round 286: Galaxy Buds home, Samsung One UI style.
+///
+/// One home for the whole Buds line: the native model
+/// capability catalog decides which entries exist, so a model
+/// never shows a control its firmware does not have. Buds3 is
+/// wired end to end (battery, ANC/Tắt, Equalizer); supported
+/// entries whose protocol is not implemented yet are shown
+/// disabled with a "Sắp có" badge instead of a fake action.
+class BudsHomeScreen extends StatefulWidget {
+  const BudsHomeScreen({super.key});
+
+  @override
+  State<BudsHomeScreen> createState() => _BudsHomeScreenState();
+}
+
+class _BudsHomeScreenState extends State<BudsHomeScreen> {
+  BudsHomeState? _state;
+  bool _noiseBusy = false;
+  Timer? _poll;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_load(refresh: true));
+    });
+    // Battery/noise follow the SPP session pushes via the
+    // native snapshot cache; poll it while the page is open.
+    _poll = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (!_noiseBusy) unawaited(_load());
+    });
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load({bool refresh = false}) async {
+    try {
+      final BudsHomeState state =
+          await LiveBridgePlatform.getBudsHomeState(refresh: refresh);
+      if (mounted) setState(() => _state = state);
+    } catch (_) {
+      // Keep the last known state on a transient channel error.
+    }
+  }
+
+  Future<void> _setNoiseMode(String mode) async {
+    if (_noiseBusy || _state?.noiseMode == mode) return;
+    setState(() {
+      _noiseBusy = true;
+      final BudsHomeState? s = _state;
+      if (s != null) {
+        _state = BudsHomeState(
+          connected: s.connected,
+          deviceName: s.deviceName,
+          model: s.model,
+          modelName: s.modelName,
+          batteryLeft: s.batteryLeft,
+          batteryRight: s.batteryRight,
+          batteryCase: s.batteryCase,
+          chargingLeft: s.chargingLeft,
+          chargingRight: s.chargingRight,
+          chargingCase: s.chargingCase,
+          reportsCaseBattery: s.reportsCaseBattery,
+          noiseMode: mode,
+          noiseModes: s.noiseModes,
+          features: s.features,
+        );
+      }
+    });
+    try {
+      final BudsHomeState state =
+          await LiveBridgePlatform.setBudsNoiseMode(mode);
+      if (mounted) setState(() => _state = state);
+    } finally {
+      if (mounted) setState(() => _noiseBusy = false);
+    }
+  }
+
+  static String _noiseLabel(String mode) => switch (mode) {
+        'ANC' => 'ANC',
+        'AMBIENT' => 'Ambient',
+        'ADAPTIVE' => 'Adaptive',
+        _ => 'Tắt',
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final BudsHomeState? state = _state;
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: SafeArea(
+        child: SingleChildScrollView(
+          physics: const BouncingScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  GestureDetector(
+                    onTap: () => Navigator.of(context).maybePop(),
+                    behavior: HitTestBehavior.opaque,
+                    child: const SizedBox(
+                      width: 40,
+                      height: 40,
+                      child: Icon(
+                        Icons.arrow_back_ios_new,
+                        color: Colors.white,
+                        size: 22,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      state?.modelName ?? 'Galaxy Buds',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 28,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  GestureDetector(
+                    onTap: () => unawaited(_load(refresh: true)),
+                    behavior: HitTestBehavior.opaque,
+                    child: const SizedBox(
+                      width: 40,
+                      height: 40,
+                      child: Icon(
+                        Icons.refresh,
+                        color: Colors.white,
+                        size: 22,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 24),
+              if (state == null || !state.connected)
+                const _Card(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: 32),
+                    child: Center(
+                      child: Text(
+                        'Chưa kết nối Galaxy Buds',
+                        style: TextStyle(
+                          color: Color(0xFF9E9EA7),
+                          fontSize: 16,
+                        ),
+                      ),
+                    ),
+                  ),
+                )
+              else ...<Widget>[
+                _hero(state),
+                if (state.hasFeature('NOISE_CONTROL')) ...<Widget>[
+                  const SizedBox(height: 16),
+                  _noiseCard(state),
+                ],
+                const SizedBox(height: 16),
+                _entries(state),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _hero(BudsHomeState state) {
+    return _Card(
+      child: Column(
+        children: <Widget>[
+          const Icon(
+            Icons.earbuds,
+            color: Colors.white,
+            size: 72,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            state.deviceName ?? state.modelName ?? 'Galaxy Buds',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 20,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Đã kết nối',
+            style: TextStyle(color: Color(0xFF2E7CF6), fontSize: 14),
+          ),
+          const SizedBox(height: 20),
+          Row(
+            children: <Widget>[
+              _battery('Trái', state.batteryLeft, state.chargingLeft),
+              _battery('Phải', state.batteryRight, state.chargingRight),
+              if (state.reportsCaseBattery)
+                _battery('Hộp', state.batteryCase, state.chargingCase),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _battery(String label, int? level, bool charging) {
+    return Expanded(
+      child: Column(
+        children: <Widget>[
+          Text(
+            label,
+            style: const TextStyle(
+              color: Color(0xFF9E9EA7),
+              fontSize: 13,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            level == null
+                ? '--'
+                : '${charging ? '⚡︎ ' : ''}$level%',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 18,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _noiseCard(BudsHomeState state) {
+    // Samsung order on the card: Tắt first, then the model's
+    // isolating modes (Buds3: Tắt | ANC, as on Now Bar).
+    final List<String> modes = <String>[
+      if (state.noiseModes.contains('OFF')) 'OFF',
+      ...state.noiseModes.where((String m) => m != 'OFF'),
+    ];
+    return _Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const Text(
+            'Điều khiển tiếng ồn',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 17,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: <Widget>[
+              for (final String mode in modes) ...<Widget>[
+                Expanded(
+                  child: GestureDetector(
+                    onTap: _noiseBusy
+                        ? null
+                        : () => unawaited(_setNoiseMode(mode)),
+                    child: Container(
+                      height: 48,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: state.noiseMode == mode
+                            ? const Color(0xFF2E7CF6)
+                            : const Color(0xFF3A3A3C),
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                      child: Text(
+                        _noiseLabel(mode),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                if (mode != modes.last) const SizedBox(width: 10),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _entries(BudsHomeState state) {
+    final bool customEq = state.hasFeature('CUSTOM_EQUALIZER');
+    final List<Widget> rows = <Widget>[
+      if (state.hasFeature('EQUALIZER'))
+        _entry(
+          icon: Icons.equalizer,
+          title: 'Equalizer',
+          subtitle: customEq
+              ? 'Balanced, Bass boost, Custom EQ 9 band'
+              : 'Preset EQ của ${state.modelName ?? 'Galaxy Buds'}',
+          // Preset-only models: protocol not wired yet, so the
+          // entry is disabled rather than opening a dead page.
+          comingSoon: !customEq,
+          onTap: customEq
+              ? () {
+                  unawaited(
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (BuildContext context) =>
+                            const BudsEqScreen(),
+                      ),
+                    ),
+                  );
+                }
+              : null,
+        ),
+      if (state.hasFeature('TOUCH_CONTROLS'))
+        _entry(
+          icon: Icons.touch_app_outlined,
+          title: 'Điều khiển cảm ứng',
+          subtitle: 'Pinch, vuốt âm lượng, khóa cảm ứng',
+          comingSoon: true,
+        ),
+      if (state.hasFeature('IN_EAR_DETECTION'))
+        _entry(
+          icon: Icons.hearing_outlined,
+          title: 'Nhận diện đeo tai',
+          subtitle: 'Tự tạm dừng / phát nhạc',
+          comingSoon: true,
+        ),
+      if (state.hasFeature('FIND_EARBUDS'))
+        _entry(
+          icon: Icons.ring_volume_outlined,
+          title: 'Tìm tai nghe',
+          subtitle: 'Phát tiếng tai trái / phải',
+          comingSoon: true,
+        ),
+      if (state.hasFeature('AUDIO'))
+        _entry(
+          icon: Icons.spatial_audio_outlined,
+          title: 'Âm thanh',
+          subtitle: '360 audio, Voice detect, cân bằng trái / phải',
+          comingSoon: true,
+        ),
+      if (state.hasFeature('GAMING_MODE'))
+        _entry(
+          icon: Icons.sports_esports_outlined,
+          title: 'Chế độ chơi game',
+          subtitle: 'Giảm độ trễ âm thanh',
+          comingSoon: true,
+        ),
+      if (state.hasFeature('NOTIFICATIONS'))
+        _entry(
+          icon: Icons.notifications_outlined,
+          title: 'Thông báo',
+          subtitle: 'Đọc thông báo qua tai nghe',
+          comingSoon: true,
+        ),
+      if (state.hasFeature('EARBUD_LIGHTS'))
+        _entry(
+          icon: Icons.lightbulb_outline,
+          title: 'Đèn tai nghe',
+          subtitle: 'Kiểu sáng đèn blade',
+          comingSoon: true,
+        ),
+      if (state.hasFeature('ABOUT'))
+        _entry(
+          icon: Icons.info_outline,
+          title: 'Thông tin tai nghe',
+          subtitle: state.modelName ?? 'Galaxy Buds',
+          comingSoon: true,
+        ),
+    ];
+    return _Card(
+      padding: EdgeInsets.zero,
+      child: Column(
+        children: <Widget>[
+          for (int i = 0; i < rows.length; i++) ...<Widget>[
+            rows[i],
+            if (i != rows.length - 1)
+              const Divider(
+                height: 1,
+                indent: 68,
+                color: Color(0xFF2C2C2E),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _entry({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    bool comingSoon = false,
+    VoidCallback? onTap,
+  }) {
+    final bool enabled = !comingSoon && onTap != null;
+    return GestureDetector(
+      onTap: enabled ? onTap : null,
+      behavior: HitTestBehavior.opaque,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        child: Row(
+          children: <Widget>[
+            Icon(
+              icon,
+              color: enabled ? Colors.white : const Color(0xFF636366),
+              size: 26,
+            ),
+            const SizedBox(width: 22),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    title,
+                    style: TextStyle(
+                      color:
+                          enabled ? Colors.white : const Color(0xFF9E9EA7),
+                      fontSize: 16,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(
+                      color: Color(0xFF636366),
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (comingSoon)
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF3A3A3C),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Text(
+                  'Sắp có',
+                  style: TextStyle(
+                    color: Color(0xFF9E9EA7),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              )
+            else
+              const Icon(
+                Icons.chevron_right,
+                color: Color(0xFF636366),
+                size: 22,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Card extends StatelessWidget {
+  const _Card({
+    required this.child,
+    this.padding = const EdgeInsets.all(20),
+  });
+
+  final Widget child;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: padding,
+      decoration: BoxDecoration(
+        color: const Color(0xFF1C1C1E),
+        borderRadius: BorderRadius.circular(28),
+      ),
+      child: child,
+    );
+  }
+}

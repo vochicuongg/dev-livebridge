@@ -86,6 +86,68 @@ class BudsEqState {
   }
 }
 
+/// Round 286: Galaxy Buds home state. [features] is the native
+/// model capability catalog; the home UI shows only listed
+/// features, so unsupported entries never appear.
+class BudsHomeState {
+  const BudsHomeState({
+    required this.connected,
+    required this.deviceName,
+    required this.model,
+    required this.modelName,
+    required this.batteryLeft,
+    required this.batteryRight,
+    required this.batteryCase,
+    required this.chargingLeft,
+    required this.chargingRight,
+    required this.chargingCase,
+    required this.reportsCaseBattery,
+    required this.noiseMode,
+    required this.noiseModes,
+    required this.features,
+  });
+
+  final bool connected;
+  final String? deviceName;
+  final String? model;
+  final String? modelName;
+  final int? batteryLeft;
+  final int? batteryRight;
+  final int? batteryCase;
+  final bool chargingLeft;
+  final bool chargingRight;
+  final bool chargingCase;
+  final bool reportsCaseBattery;
+  final String? noiseMode;
+  final List<String> noiseModes;
+  final Set<String> features;
+
+  bool hasFeature(String feature) => features.contains(feature);
+
+  static BudsHomeState fromMap(Map<dynamic, dynamic>? map) {
+    final Map<dynamic, dynamic> m = map ?? const <dynamic, dynamic>{};
+    List<String> stringsOf(Object? value) => value is List
+        ? value.whereType<String>().toList()
+        : const <String>[];
+    return BudsHomeState(
+      connected: m['connected'] as bool? ?? false,
+      deviceName: m['deviceName'] as String?,
+      model: m['model'] as String?,
+      modelName: m['modelName'] as String?,
+      batteryLeft: (m['batteryLeft'] as num?)?.toInt(),
+      batteryRight: (m['batteryRight'] as num?)?.toInt(),
+      batteryCase: (m['batteryCase'] as num?)?.toInt(),
+      chargingLeft: m['chargingLeft'] as bool? ?? false,
+      chargingRight: m['chargingRight'] as bool? ?? false,
+      chargingCase: m['chargingCase'] as bool? ?? false,
+      reportsCaseBattery: m['reportsCaseBattery'] as bool? ?? true,
+      noiseMode: m['noiseMode'] as String?,
+      noiseModes: stringsOf(m['noiseModes']),
+      features: stringsOf(m['features']).toSet(),
+    );
+  }
+}
+
 class LiveBridgePlatform {
   static const MethodChannel _channel = MethodChannel('livebridge/platform');
   static const Duration _appsTtl = Duration(hours: 24);
@@ -483,6 +545,21 @@ class LiveBridgePlatform {
 
   static Future<bool> setNowBarDeviceEnabled(String key, bool value) =>
       _askBool('setNowBarDeviceEnabled', {'key': key, 'value': value});
+
+  static Future<BudsHomeState> _budsHome(
+    String method, [
+    Map<String, dynamic>? args,
+  ]) async {
+    final Object? res = await _channel.invokeMethod<Object?>(method, args);
+    return BudsHomeState.fromMap(
+      res is Map ? Map<dynamic, dynamic>.from(res) : null,
+    );
+  }
+
+  static Future<BudsHomeState> getBudsHomeState({bool refresh = false}) =>
+      _budsHome('getBudsHomeState', {'refresh': refresh});
+  static Future<BudsHomeState> setBudsNoiseMode(String mode) =>
+      _budsHome('setBudsNoiseMode', {'mode': mode});
 
   static Future<BudsEqState> _budsEq(
     String method, [

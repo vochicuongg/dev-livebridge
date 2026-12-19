@@ -35,6 +35,8 @@ import com.kakao.taxi.liveupdate.DeviceProps
 import com.kakao.taxi.liveupdate.FlashlightController
 import com.kakao.taxi.liveupdate.GalaxyBudsEqState
 import com.kakao.taxi.liveupdate.GalaxyBudsModel
+import com.kakao.taxi.liveupdate.GalaxyBudsNoiseMode
+import com.kakao.taxi.liveupdate.ConnectedDeviceInfo
 import com.kakao.taxi.liveupdate.GalaxyBudsSppClient
 import com.kakao.taxi.liveupdate.FlashlightForegroundService
 import com.kakao.taxi.liveupdate.InstalledAppsRepository
@@ -99,6 +101,44 @@ class MainActivity : FlutterActivity() {
                 )
             )
         }
+    }
+
+    // Round 286: Galaxy Buds home. Capability catalog on the
+    // model drives which entries the UI shows; battery/noise
+    // come from the same SPP snapshot Now Bar uses.
+    private fun budsHomeDevice(): ConnectedDeviceInfo? {
+        val devices = GalaxyBudsSppClient.mergeInto(
+            ConnectedDeviceScanner.scan(applicationContext)
+        ).filter { it.budsModel != null }
+        // Prefer the entry already carrying SPP detail (the
+        // classic twin), then a known model over UNKNOWN.
+        return devices.firstOrNull { it.hasBudsDetail }
+            ?: devices.firstOrNull {
+                it.budsModel != GalaxyBudsModel.UNKNOWN
+            }
+            ?: devices.firstOrNull()
+    }
+
+    private fun budsHomeMap(device: ConnectedDeviceInfo?): Map<String, Any?> {
+        val model = device?.budsModel
+        return mapOf<String, Any?>(
+            "connected" to (device != null),
+            "deviceName" to device?.name,
+            "model" to model?.name,
+            "modelName" to model?.displayName,
+            "batteryLeft" to device?.budsBatteryLeft,
+            "batteryRight" to device?.budsBatteryRight,
+            "batteryCase" to device?.budsBatteryCase,
+            "chargingLeft" to (device?.budsChargingLeft ?: false),
+            "chargingRight" to (device?.budsChargingRight ?: false),
+            "chargingCase" to (device?.budsChargingCase ?: false),
+            "reportsCaseBattery" to (model?.reportsCaseBattery ?: true),
+            "noiseMode" to device?.budsNoiseMode?.name,
+            "noiseModes" to (model?.noiseModes?.map { it.name }
+                ?: emptyList<String>()),
+            "features" to (model?.features?.map { it.name }
+                ?: emptyList<String>())
+        )
     }
 
     private fun budsEqNoDevice(res: MethodChannel.Result) {
@@ -1003,6 +1043,57 @@ class MainActivity : FlutterActivity() {
                     LiveUpdateNotificationListenerService.requestSnapshotSync()
                 }
                 res.success(true)
+            }
+
+            // Round 286: Galaxy Buds home screen.
+            "getBudsHomeState" -> {
+                val device = budsHomeDevice()
+                if (device != null &&
+                    call.argument<Boolean>("refresh") == true
+                ) {
+                    GalaxyBudsSppClient.requestStatus(
+                        device.address,
+                        device.budsModel ?: GalaxyBudsModel.UNKNOWN
+                    )
+                }
+                res.success(budsHomeMap(device))
+            }
+            "setBudsNoiseMode" -> {
+                val device = budsHomeDevice()
+                val mode = GalaxyBudsNoiseMode.entries.firstOrNull {
+                    it.name == call.argument<String>("mode")
+                }
+                val model = device?.budsModel
+                if (device == null || mode == null || model == null ||
+                    mode !in model.noiseModes
+                ) {
+                    res.success(budsHomeMap(device))
+                } else {
+                    val target = GalaxyBudsSppClient.resolvedAddress(
+                        device.address, model
+                    )
+                    GalaxyBudsSppClient.applyOptimisticMode(target, mode)
+                    GalaxyBudsSppClient.setNoiseModeAsync(
+                        applicationContext, device.address, model, mode
+                    ) {
+                        GalaxyBudsSppClient.clearPendingMode(target)
+                        runCatching {
+                            LiveUpdateNotifier
+                                .refreshConnectedDevicesCapsule(
+                                    applicationContext,
+                                    ConverterPrefs(applicationContext),
+                                    GalaxyBudsSppClient.mergeInto(
+                                        ConnectedDeviceScanner
+                                            .scan(applicationContext)
+                                    )
+                                )
+                        }
+                        val updated = budsHomeDevice()
+                        runOnUiThread {
+                            res.success(budsHomeMap(updated))
+                        }
+                    }
+                }
             }
 
             // Round 278: LiveBridge EQ screen.

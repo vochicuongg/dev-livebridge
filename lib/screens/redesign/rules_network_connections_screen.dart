@@ -16,7 +16,7 @@ import '../../widgets/redesign/lb_modal_bottom_sheet.dart';
 import '../../widgets/redesign/lb_selection_indicator.dart';
 import '../../widgets/redesign/lb_slider.dart';
 import '../../widgets/redesign/lb_toast.dart';
-import 'buds_eq_screen.dart';
+import 'buds_home_screen.dart';
 
 class RulesNetworkConnectionsScreen extends StatefulWidget {
   const RulesNetworkConnectionsScreen({super.key});
@@ -682,8 +682,8 @@ class _RulesNetworkConnectionsScreenState
         LbListComponent(
           items: <LbListItemData>[
             LbListItemData(
-              title: 'EQ Galaxy Buds',
-              description: 'Custom EQ 9 band cho Buds3 / Buds4',
+              title: 'Galaxy Buds',
+              description: 'Pin, ANC, Equalizer và cài đặt tai nghe',
               enabled: _externalDevicesEnabled,
               onTap: _externalDevicesEnabled
                   ? () {
@@ -691,7 +691,7 @@ class _RulesNetworkConnectionsScreenState
                         Navigator.of(context).push(
                           MaterialPageRoute<void>(
                             builder: (BuildContext context) =>
-                                const BudsEqScreen(),
+                                const BudsHomeScreen(),
                           ),
                         ),
                       );
