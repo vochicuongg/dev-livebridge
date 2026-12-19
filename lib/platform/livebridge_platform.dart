@@ -101,6 +101,14 @@ class BudsHomeState {
     required this.chargingLeft,
     required this.chargingRight,
     required this.chargingCase,
+    this.connectedLeft = false,
+    this.connectedRight = false,
+    this.connectedCase = false,
+    this.wearingLeft = false,
+    this.wearingRight = false,
+    this.inCaseLeft = false,
+    this.inCaseRight = false,
+    this.sessionConnected = false,
     required this.reportsCaseBattery,
     required this.noiseMode,
     required this.noiseModes,
@@ -117,6 +125,14 @@ class BudsHomeState {
   final bool chargingLeft;
   final bool chargingRight;
   final bool chargingCase;
+  final bool connectedLeft;
+  final bool connectedRight;
+  final bool connectedCase;
+  final bool wearingLeft;
+  final bool wearingRight;
+  final bool inCaseLeft;
+  final bool inCaseRight;
+  final bool sessionConnected;
   final bool reportsCaseBattery;
   final String? noiseMode;
   final List<String> noiseModes;
@@ -140,6 +156,14 @@ class BudsHomeState {
       chargingLeft: m['chargingLeft'] as bool? ?? false,
       chargingRight: m['chargingRight'] as bool? ?? false,
       chargingCase: m['chargingCase'] as bool? ?? false,
+      connectedLeft: m['connectedLeft'] as bool? ?? false,
+      connectedRight: m['connectedRight'] as bool? ?? false,
+      connectedCase: m['connectedCase'] as bool? ?? false,
+      wearingLeft: m['wearingLeft'] as bool? ?? false,
+      wearingRight: m['wearingRight'] as bool? ?? false,
+      inCaseLeft: m['inCaseLeft'] as bool? ?? false,
+      inCaseRight: m['inCaseRight'] as bool? ?? false,
+      sessionConnected: m['sessionConnected'] as bool? ?? false,
       reportsCaseBattery: m['reportsCaseBattery'] as bool? ?? true,
       noiseMode: m['noiseMode'] as String?,
       noiseModes: stringsOf(m['noiseModes']),
@@ -558,6 +582,11 @@ class LiveBridgePlatform {
 
   static Future<BudsHomeState> getBudsHomeState({bool refresh = false}) =>
       _budsHome('getBudsHomeState', {'refresh': refresh});
+  static Stream<BudsHomeState> budsHomeEvents() =>
+      const EventChannel('livebridge/buds_events')
+          .receiveBroadcastStream()
+          .map((Object? e) => BudsHomeState.fromMap(
+              e is Map ? e.cast<dynamic, dynamic>() : null));
   static Future<BudsHomeState> setBudsNoiseMode(String mode) =>
       _budsHome('setBudsNoiseMode', {'mode': mode});
 

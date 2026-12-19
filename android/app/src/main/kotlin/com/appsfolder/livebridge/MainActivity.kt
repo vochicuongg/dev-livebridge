@@ -54,6 +54,7 @@ import com.kakao.taxi.liveupdate.networkspeed.NetworkSpeedController
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import org.json.JSONObject
 import java.util.Locale
@@ -132,6 +133,14 @@ class MainActivity : FlutterActivity() {
             "chargingLeft" to (device?.budsChargingLeft ?: false),
             "chargingRight" to (device?.budsChargingRight ?: false),
             "chargingCase" to (device?.budsChargingCase ?: false),
+            "connectedLeft" to (device?.budsConnectedLeft ?: false),
+            "connectedRight" to (device?.budsConnectedRight ?: false),
+            "connectedCase" to (device?.budsConnectedCase ?: false),
+            "wearingLeft" to (device?.budsWearingLeft ?: false),
+            "wearingRight" to (device?.budsWearingRight ?: false),
+            "inCaseLeft" to (device?.budsInCaseLeft ?: false),
+            "inCaseRight" to (device?.budsInCaseRight ?: false),
+            "sessionConnected" to (device?.budsSessionConnected ?: false),
             "reportsCaseBattery" to (model?.reportsCaseBattery ?: true),
             "noiseMode" to device?.budsNoiseMode?.name,
             "noiseModes" to (model?.noiseModes?.map { it.name }
@@ -188,6 +197,23 @@ class MainActivity : FlutterActivity() {
         ).setMethodCallHandler { call, result ->
             handleMethodCall(call, result)
         }
+
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "livebridge/buds_events")
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                private var listener: ((com.kakao.taxi.liveupdate.GalaxyBudsSnapshot?) -> Unit)? = null
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    val cb: (com.kakao.taxi.liveupdate.GalaxyBudsSnapshot?) -> Unit = {
+                        runOnUiThread { events?.success(budsHomeMap(budsHomeDevice())) }
+                    }
+                    listener = cb
+                    GalaxyBudsSppClient.addEventListener(cb)
+                    events?.success(budsHomeMap(budsHomeDevice()))
+                }
+                override fun onCancel(arguments: Any?) {
+                    listener?.let { GalaxyBudsSppClient.removeEventListener(it) }
+                    listener = null
+                }
+            })
 
         val prefs = ConverterPrefs(applicationContext)
         initializeKeepAliveDefaultIfNeeded(prefs)

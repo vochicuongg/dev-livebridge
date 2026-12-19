@@ -80,6 +80,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
 
     private val deviceConnectionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            Log.i(TAG, "Buds event source=acl/profile action=${intent?.action}")
             // The broadcast is only a trigger: the scan re-reads the
             // stack's own state, which also settles profile-specific
             // events this receiver does not subscribe to.
@@ -1258,7 +1259,17 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                     budsBatteryCase = null, budsNoiseMode = null,
                     budsChargingLeft = false,
                     budsChargingRight = false,
-                    budsChargingCase = false
+                    budsChargingCase = false,
+                    budsConnectedLeft = false,
+                    budsConnectedRight = false,
+                    budsConnectedCase = false,
+                    budsWearingLeft = false,
+                    budsWearingRight = false,
+                    budsInCaseLeft = false,
+                    budsInCaseRight = false,
+                    budsSessionConnected = false,
+                    budsDetailKnown = false,
+                    budsEventAtElapsedMs = 0L
                 )
             }
             // Round 157: also re-post when a capsule the owner
@@ -1294,6 +1305,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             // addresses every 5s made the owner's Buds3 cycle
             // disconnect/connect. Read one entry per pair.
             GalaxyBudsBleScanner.onLevelsChanged = {
+                Log.i(TAG, "Buds event source=ble-advertisement")
                 mainHandler.post {
                     if (!destroyed) syncConnectedDevicesMonitoring()
                 }

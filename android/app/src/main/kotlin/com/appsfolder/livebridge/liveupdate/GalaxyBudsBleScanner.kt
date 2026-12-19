@@ -107,6 +107,12 @@ internal object GalaxyBudsBleScanner {
                         latestCaseCharging = caseCharging
                         latestAtElapsedMs =
                             android.os.SystemClock.elapsedRealtime()
+                        Log.i(
+                            TAG,
+                            "Buds event source=ble L=$left chg=$leftCharging " +
+                                "R=$right chg=$rightCharging " +
+                                "case=$case chg=$caseCharging"
+                        )
                         onLevelsChanged?.invoke()
                     }
                     if (samsung.size > 14) {

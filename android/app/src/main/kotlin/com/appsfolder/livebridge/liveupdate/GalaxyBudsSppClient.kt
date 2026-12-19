@@ -58,8 +58,32 @@ internal data class GalaxyBudsSnapshot(
     val chargingLeft: Boolean = false,
     val chargingRight: Boolean = false,
     val chargingCase: Boolean = false,
-    val readAtElapsedMs: Long
-)
+    val readAtElapsedMs: Long,
+    // Round 288: continuous per-component event state. Battery
+    // fields above are display levels (an in-case earbud may be
+    // hidden); these fields say what actually happened, so Now
+    // Bar can drop/show L, R and case the moment SPP/BLE/ACL
+    // reports it instead of waiting for a poll.
+    val connectedLeft: Boolean = batteryLeft != null,
+    val connectedRight: Boolean = batteryRight != null,
+    val connectedCase: Boolean = batteryCase != null,
+    val wearingLeft: Boolean = false,
+    val wearingRight: Boolean = false,
+    val inCaseLeft: Boolean = false,
+    val inCaseRight: Boolean = false,
+    val placementLeft: Int? = null,
+    val placementRight: Int? = null,
+    val sessionConnected: Boolean = false,
+    val detailKnown: Boolean = false
+) {
+    fun eventSignature(): String = listOf(
+        model.name, batteryLeft, batteryRight, batteryCase,
+        noiseMode, chargingLeft, chargingRight, chargingCase,
+        connectedLeft, connectedRight, connectedCase,
+        wearingLeft, wearingRight, inCaseLeft, inCaseRight,
+        placementLeft, placementRight, sessionConnected, detailKnown
+    ).joinToString("|")
+}
 
 internal data class GalaxyBudsEqState(
     val supported: Boolean,
@@ -190,6 +214,57 @@ internal object GalaxyBudsSppClient {
 
     private val sessions = ConcurrentHashMap<String, Session>()
     private val sessionGiveUpAtElapsedMs = ConcurrentHashMap<String, Long>()
+    private val lastEventSignature = ConcurrentHashMap<String, String>()
+    private val eventListeners =
+        ConcurrentHashMap.newKeySet<(GalaxyBudsSnapshot?) -> Unit>()
+
+    fun addEventListener(listener: (GalaxyBudsSnapshot?) -> Unit) {
+        eventListeners.add(listener)
+    }
+
+    fun removeEventListener(listener: (GalaxyBudsSnapshot?) -> Unit) {
+        eventListeners.remove(listener)
+    }
+
+    /**
+     * Round 288: one event gate for SPP pushes, session
+     * connect/disconnect and fallback reads. Identical state is
+     * debounced; any L/R/case connected, wearing, in-case,
+     * charging, battery or ANC change logs and reaches Now Bar
+     * (session callback) and Buds home (event listeners) at once.
+     */
+    private fun publishSnapshot(
+        snapshot: GalaxyBudsSnapshot?,
+        source: String,
+        session: Session? = null
+    ): Boolean {
+        if (snapshot == null) {
+            Log.i(TAG, "Buds event source=$source state=unknown")
+            session?.onSnapshot?.invoke(null)
+            eventListeners.forEach { runCatching { it(null) } }
+            return true
+        }
+        val signature = snapshot.eventSignature()
+        if (lastEventSignature.put(snapshot.address, signature) == signature) {
+            return false
+        }
+        Log.i(
+            TAG,
+            "Buds event source=$source addr=${snapshot.address.takeLast(5)} " +
+                "model=${snapshot.model} session=${snapshot.sessionConnected} " +
+                "L=${snapshot.batteryLeft} conn=${snapshot.connectedLeft} " +
+                "worn=${snapshot.wearingLeft} inCase=${snapshot.inCaseLeft} " +
+                "chg=${snapshot.chargingLeft} place=${snapshot.placementLeft} | " +
+                "R=${snapshot.batteryRight} conn=${snapshot.connectedRight} " +
+                "worn=${snapshot.wearingRight} inCase=${snapshot.inCaseRight} " +
+                "chg=${snapshot.chargingRight} place=${snapshot.placementRight} | " +
+                "case=${snapshot.batteryCase} conn=${snapshot.connectedCase} " +
+                "chg=${snapshot.chargingCase} mode=${snapshot.noiseMode}"
+        )
+        session?.onSnapshot?.invoke(snapshot)
+        eventListeners.forEach { runCatching { it(snapshot) } }
+        return true
+    }
 
     private fun resolveAddress(address: String, model: GalaxyBudsModel): String =
         cache.values.firstOrNull { it.model == model }?.address ?: address
@@ -250,6 +325,19 @@ internal object GalaxyBudsSppClient {
             session.alive = false
             runCatching { session.socket?.close() }
             session.pendingLatch?.countDown()
+            cache[address]?.let { current ->
+                val disconnected = current.copy(
+                    sessionConnected = false,
+                    connectedLeft = false,
+                    connectedRight = false,
+                    connectedCase = false,
+                    wearingLeft = false,
+                    wearingRight = false,
+                    readAtElapsedMs = SystemClock.elapsedRealtime()
+                )
+                cache[address] = disconnected
+                publishSnapshot(disconnected, "session-stop", session)
+            } ?: publishSnapshot(null, "session-stop", session)
         }
     }
 
@@ -278,6 +366,14 @@ internal object GalaxyBudsSppClient {
                     "Buds SPP session connected to " +
                         "${session.address.takeLast(5)} model=${session.model}"
                 )
+                cache[session.address]?.let { current ->
+                    val connected = current.copy(
+                        sessionConnected = true,
+                        readAtElapsedMs = SystemClock.elapsedRealtime()
+                    )
+                    cache[session.address] = connected
+                    publishSnapshot(connected, "spp-connected", session)
+                } ?: publishSnapshot(null, "spp-connected", session)
                 loadEqProfile(session)
                 session.eqReadDone = false
                 session.eqReapplied = false
@@ -309,6 +405,21 @@ internal object GalaxyBudsSppClient {
                 session.socket = null
                 session.buffer.clear()
                 session.pendingLatch?.countDown()
+            }
+            if (session.wanted) {
+                cache[session.address]?.let { current ->
+                    val disconnected = current.copy(
+                        sessionConnected = false,
+                        connectedLeft = false,
+                        connectedRight = false,
+                        connectedCase = false,
+                        wearingLeft = false,
+                        wearingRight = false,
+                        readAtElapsedMs = SystemClock.elapsedRealtime()
+                    )
+                    cache[session.address] = disconnected
+                    publishSnapshot(disconnected, "spp-disconnected", session)
+                } ?: publishSnapshot(null, "spp-disconnected", session)
             }
             if (!session.wanted) break
             session.failures += 1
@@ -349,7 +460,7 @@ internal object GalaxyBudsSppClient {
                 ) {
                     session.pendingLatch?.countDown()
                 }
-                session.onSnapshot?.invoke(snapshot)
+                publishSnapshot(snapshot, "spp-status", session)
             }
             MSG_NOISE_CONTROLS_UPDATE,
             MSG_AMBIENT_MODE_UPDATED,
@@ -380,7 +491,7 @@ internal object GalaxyBudsSppClient {
                 if (reported != null && reported == session.pendingMode) {
                     session.pendingLatch?.countDown()
                 }
-                session.onSnapshot?.invoke(updated)
+                publishSnapshot(updated, "spp-noise", session)
             }
             MSG_CUSTOM_EQUALIZE_RECV -> {
                 if (parseCustomEqFrame(session, frame) != null) {
@@ -425,7 +536,7 @@ internal object GalaxyBudsSppClient {
     private fun requestSessionStatus(session: Session) {
         val now = SystemClock.elapsedRealtime()
         val last = lastStatusRequestElapsedMs[session.address] ?: 0L
-        if (now - last < 5_000L) return
+        if (now - last < 250L) return
         lastStatusRequestElapsedMs[session.address] = now
         val socket = session.socket ?: return
         executor.execute {
@@ -996,7 +1107,25 @@ internal object GalaxyBudsSppClient {
                     batteryCase = parts[3].toIntOrNull(),
                     noiseMode = parts[4].takeIf { it.isNotEmpty() }
                         ?.let { GalaxyBudsNoiseMode.valueOf(it) },
-                    readAtElapsedMs = parts[5].toLongOrNull() ?: 0L
+                    readAtElapsedMs = parts[5].toLongOrNull() ?: 0L,
+                    chargingLeft = parts.getOrNull(6)?.toBoolean() ?: false,
+                    chargingRight = parts.getOrNull(7)?.toBoolean() ?: false,
+                    chargingCase = parts.getOrNull(8)?.toBoolean() ?: false,
+                    connectedLeft = parts.getOrNull(9)?.toBoolean()
+                        ?: (parts[1].toIntOrNull() != null),
+                    connectedRight = parts.getOrNull(10)?.toBoolean()
+                        ?: (parts[2].toIntOrNull() != null),
+                    connectedCase = parts.getOrNull(11)?.toBoolean()
+                        ?: (parts[3].toIntOrNull() != null),
+                    wearingLeft = parts.getOrNull(12)?.toBoolean() ?: false,
+                    wearingRight = parts.getOrNull(13)?.toBoolean() ?: false,
+                    inCaseLeft = parts.getOrNull(14)?.toBoolean() ?: false,
+                    inCaseRight = parts.getOrNull(15)?.toBoolean() ?: false,
+                    placementLeft = parts.getOrNull(16)?.toIntOrNull(),
+                    placementRight = parts.getOrNull(17)?.toIntOrNull(),
+                    // A persisted snapshot is never a live session.
+                    sessionConnected = false,
+                    detailKnown = parts.getOrNull(18)?.toBoolean() ?: false
                 )
             }
         }
@@ -1014,7 +1143,20 @@ internal object GalaxyBudsSppClient {
                 snapshot.batteryRight?.toString() ?: "",
                 snapshot.batteryCase?.toString() ?: "",
                 snapshot.noiseMode?.name ?: "",
-                snapshot.readAtElapsedMs.toString()
+                snapshot.readAtElapsedMs.toString(),
+                snapshot.chargingLeft.toString(),
+                snapshot.chargingRight.toString(),
+                snapshot.chargingCase.toString(),
+                snapshot.connectedLeft.toString(),
+                snapshot.connectedRight.toString(),
+                snapshot.connectedCase.toString(),
+                snapshot.wearingLeft.toString(),
+                snapshot.wearingRight.toString(),
+                snapshot.inCaseLeft.toString(),
+                snapshot.inCaseRight.toString(),
+                snapshot.placementLeft?.toString() ?: "",
+                snapshot.placementRight?.toString() ?: "",
+                snapshot.detailKnown.toString()
             ).joinToString("|")
         ).apply()
     }
@@ -1124,7 +1266,17 @@ internal object GalaxyBudsSppClient {
                 budsNoiseMode = snapshot.noiseMode,
                 budsChargingLeft = snapshot.chargingLeft,
                 budsChargingRight = snapshot.chargingRight,
-                budsChargingCase = snapshot.chargingCase
+                budsChargingCase = snapshot.chargingCase,
+                budsConnectedLeft = snapshot.connectedLeft,
+                budsConnectedRight = snapshot.connectedRight,
+                budsConnectedCase = snapshot.connectedCase,
+                budsWearingLeft = snapshot.wearingLeft,
+                budsWearingRight = snapshot.wearingRight,
+                budsInCaseLeft = snapshot.inCaseLeft,
+                budsInCaseRight = snapshot.inCaseRight,
+                budsSessionConnected = snapshot.sessionConnected,
+                budsDetailKnown = snapshot.detailKnown,
+                budsEventAtElapsedMs = snapshot.readAtElapsedMs
             )
         }
 
@@ -1151,8 +1303,9 @@ internal object GalaxyBudsSppClient {
             session.onSnapshot = onDone
             // A forced refresh (BLE charging/case change, scan
             // change) re-asks for status on the same socket:
-            // no reconnect, no channel seizure. Throttled so
-            // BLE advertisement bursts cannot spam the buds.
+            // no reconnect, no channel seizure. Round 288:
+            // only a 250ms duplicate window remains; a real
+            // BLE/ACL event is never held back for seconds.
             if (force) requestSessionStatus(session)
             return
         }
@@ -1186,7 +1339,9 @@ internal object GalaxyBudsSppClient {
             }.getOrNull()
             recordAttempt(address, snapshot)
             inFlight.remove(address)
-            onDone(snapshot ?: cache[address])
+            val result = snapshot ?: cache[address]
+            if (result != null) publishSnapshot(result, "spp-fallback")
+            onDone(result)
         }
     }
 
@@ -1561,6 +1716,37 @@ internal object GalaxyBudsSppClient {
             }
             else -> return previous
         }
+        val placementLeft = wearing?.let { it shr 4 }
+        val placementRight = wearing?.let { it and 0x0F }
+        val rawLeft = when (message.id) {
+            MSG_EXTENDED_STATUS_UPDATED -> level(2)
+            MSG_STATUS_UPDATED -> level(1)
+            else -> null
+        }
+        val rawRight = when (message.id) {
+            MSG_EXTENDED_STATUS_UPDATED -> level(3)
+            MSG_STATUS_UPDATED -> level(2)
+            else -> null
+        }
+        val enriched = snapshot.copy(
+            connectedLeft = rawLeft != null ||
+                placementLeft?.let { it in 1..4 } == true || chargingLeft,
+            connectedRight = rawRight != null ||
+                placementRight?.let { it in 1..4 } == true || chargingRight,
+            connectedCase = snapshot.batteryCase != null ||
+                chargingCase || placementLeft?.let { it in 3..4 } == true ||
+                placementRight?.let { it in 3..4 } == true,
+            wearingLeft = placementLeft == 1 || placementLeft == 2,
+            wearingRight = placementRight == 1 || placementRight == 2,
+            inCaseLeft = placementLeft == 3 || placementLeft == 4 ||
+                chargingLeft,
+            inCaseRight = placementRight == 3 || placementRight == 4 ||
+                chargingRight,
+            placementLeft = placementLeft,
+            placementRight = placementRight,
+            sessionConnected = true,
+            detailKnown = true
+        )
         Log.i(
             TAG,
             "Buds SPP snapshot ${address.takeLast(5)}: model=$model " +
@@ -1573,7 +1759,7 @@ internal object GalaxyBudsSppClient {
                 "tail=" + message.payload.drop(34)
                     .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
         )
-        return snapshot
+        return enriched
     }
 
     private data class SppFrame(val id: Int, val payload: ByteArray)

@@ -24,6 +24,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
   BudsHomeState? _state;
   bool _noiseBusy = false;
   Timer? _poll;
+  StreamSubscription<BudsHomeState>? _events;
 
   @override
   void initState() {
@@ -31,15 +32,22 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_load(refresh: true));
     });
-    // Battery/noise follow the SPP session pushes via the
-    // native snapshot cache; poll it while the page is open.
-    _poll = Timer.periodic(const Duration(seconds: 3), (_) {
+    // Round 288: SPP/BLE/ACL events push straight to this page;
+    // the slow poll is only a safety net if the stream drops.
+    _events = LiveBridgePlatform.budsHomeEvents().listen(
+      (BudsHomeState state) {
+        if (mounted && !_noiseBusy) setState(() => _state = state);
+      },
+      onError: (_) {},
+    );
+    _poll = Timer.periodic(const Duration(seconds: 10), (_) {
       if (!_noiseBusy) unawaited(_load());
     });
   }
 
   @override
   void dispose() {
+    _events?.cancel();
     _poll?.cancel();
     super.dispose();
   }
@@ -71,6 +79,14 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           chargingLeft: s.chargingLeft,
           chargingRight: s.chargingRight,
           chargingCase: s.chargingCase,
+          connectedLeft: s.connectedLeft,
+          connectedRight: s.connectedRight,
+          connectedCase: s.connectedCase,
+          wearingLeft: s.wearingLeft,
+          wearingRight: s.wearingRight,
+          inCaseLeft: s.inCaseLeft,
+          inCaseRight: s.inCaseRight,
+          sessionConnected: s.sessionConnected,
           reportsCaseBattery: s.reportsCaseBattery,
           noiseMode: mode,
           noiseModes: s.noiseModes,
@@ -205,10 +221,16 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           const SizedBox(height: 20),
           Row(
             children: <Widget>[
-              _battery('Trái', state.batteryLeft, state.chargingLeft),
-              _battery('Phải', state.batteryRight, state.chargingRight),
+              _battery('Trái', state.batteryLeft, state.chargingLeft,
+                  _status(state.connectedLeft, state.wearingLeft,
+                      state.inCaseLeft, state.chargingLeft)),
+              _battery('Phải', state.batteryRight, state.chargingRight,
+                  _status(state.connectedRight, state.wearingRight,
+                      state.inCaseRight, state.chargingRight)),
               if (state.reportsCaseBattery)
-                _battery('Hộp', state.batteryCase, state.chargingCase),
+                _battery('Hộp', state.batteryCase, state.chargingCase,
+                    _status(state.connectedCase, false, false,
+                        state.chargingCase)),
             ],
           ),
         ],
@@ -216,7 +238,19 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
     );
   }
 
-  Widget _battery(String label, int? level, bool charging) {
+  static String _status(
+          bool connected, bool wearing, bool inCase, bool charging) =>
+      charging
+          ? 'Đang sạc'
+          : wearing
+              ? 'Đã kết nối · Đang đeo'
+              : inCase
+                  ? 'Trong hộp'
+                  : connected
+                      ? 'Đã kết nối'
+                      : 'Đã ngắt kết nối';
+
+  Widget _battery(String label, int? level, bool charging, String status) {
     return Expanded(
       child: Column(
         children: <Widget>[
@@ -237,6 +271,12 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
               fontSize: 18,
               fontWeight: FontWeight.w600,
             ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            status,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Color(0xFF9E9EA7), fontSize: 11),
           ),
         ],
       ),

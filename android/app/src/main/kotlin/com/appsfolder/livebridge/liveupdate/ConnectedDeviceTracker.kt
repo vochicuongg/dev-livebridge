@@ -53,7 +53,18 @@ internal data class ConnectedDeviceInfo(
     val budsNoiseMode: GalaxyBudsNoiseMode? = null,
     val budsChargingLeft: Boolean = false,
     val budsChargingRight: Boolean = false,
-    val budsChargingCase: Boolean = false
+    val budsChargingCase: Boolean = false,
+    // Round 288: continuous per-component event state for Now Bar.
+    val budsConnectedLeft: Boolean = false,
+    val budsConnectedRight: Boolean = false,
+    val budsConnectedCase: Boolean = false,
+    val budsWearingLeft: Boolean = false,
+    val budsWearingRight: Boolean = false,
+    val budsInCaseLeft: Boolean = false,
+    val budsInCaseRight: Boolean = false,
+    val budsSessionConnected: Boolean = false,
+    val budsDetailKnown: Boolean = false,
+    val budsEventAtElapsedMs: Long = 0L
 ) {
     val hasBudsDetail: Boolean
         get() = budsBatteryLeft != null || budsBatteryRight != null ||

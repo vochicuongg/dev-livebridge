@@ -1506,9 +1506,17 @@ object LiveUpdateNotifier {
             }
         if (budsPairs.isNotEmpty()) {
             lastBudsPair = budsPairs.first()
+        } else if (visibleDevices.any {
+                it.budsModel != null && it.budsDetailKnown
+            }) {
+            // Round 288: SPP has spoken and both earbuds are
+            // disconnected or in the closed case. Hide the pill
+            // now; keeping the last pair here was the stale
+            // Connected/charging state the owner reported.
+            lastBudsPair = null
         } else if (visibleDevices.any { it.budsModel != null }) {
-            // Keep the last pill during the brief detail gap
-            // when one earbud goes into the closed case.
+            // No event detail yet: keep the last pill only for
+            // the brief gap before the first SPP status frame.
             lastBudsPair?.let { budsPairs = listOf(it) }
         } else {
             lastBudsPair = null
@@ -1518,7 +1526,14 @@ object LiveUpdateNotifier {
             "Buds pill check: visible=" + visibleDevices.joinToString {
                 "${it.name}/${it.budsModel}/detail=${it.hasBudsDetail}" +
                     "/L=${it.budsBatteryLeft}/R=${it.budsBatteryRight}" +
-                    "/case=${it.budsBatteryCase}/mode=${it.budsNoiseMode}"
+                    "/case=${it.budsBatteryCase}/mode=${it.budsNoiseMode}" +
+                    "/connL=${it.budsConnectedLeft}/connR=${it.budsConnectedRight}" +
+                    "/connCase=${it.budsConnectedCase}" +
+                    "/chgL=${it.budsChargingLeft}/chgR=${it.budsChargingRight}" +
+                    "/chgCase=${it.budsChargingCase}" +
+                    "/wornL=${it.budsWearingLeft}/wornR=${it.budsWearingRight}" +
+                    "/inCaseL=${it.budsInCaseLeft}/inCaseR=${it.budsInCaseRight}" +
+                    "/session=${it.budsSessionConnected}/known=${it.budsDetailKnown}"
             } + " pairs=" + budsPairs.size
         )
         val otherDevices = visibleDevices.filter { it.budsModel == null }
@@ -1970,10 +1985,32 @@ object LiveUpdateNotifier {
     }
 
     private fun budsExpandedText(context: Context, device: ConnectedDeviceInfo): String {
+        val vi = appLocale(context) == AppLocale.VI
+        fun status(connected: Boolean, wearing: Boolean, inCase: Boolean, charging: Boolean): String = when {
+            charging -> if (vi) "Đang sạc" else "Charging"
+            wearing -> if (vi) "Đã kết nối · Đang đeo" else "Connected · Wearing"
+            inCase -> if (vi) "Trong hộp" else "In case"
+            connected -> if (vi) "Đã kết nối" else "Connected"
+            else -> if (vi) "Đã ngắt kết nối" else "Disconnected"
+        }
         val lines = mutableListOf<String>()
-        device.budsBatteryLeft?.let { lines.add("${budsLeftLabel(context)} ${if (device.budsChargingLeft) "⚡︎ " else ""}$it%") }
-        device.budsBatteryRight?.let { lines.add("${budsRightLabel(context)} ${if (device.budsChargingRight) "⚡︎ " else ""}$it%") }
-        device.budsBatteryCase?.let { lines.add("${budsCaseLongLabel(context)} ${if (device.budsChargingCase) "⚡︎ " else ""}$it%") }
+        lines.add(
+            "${budsLeftLabel(context)} " +
+                (device.budsBatteryLeft?.let { "${if (device.budsChargingLeft) "⚡︎ " else ""}$it% · " } ?: "") +
+                status(device.budsConnectedLeft, device.budsWearingLeft, device.budsInCaseLeft, device.budsChargingLeft)
+        )
+        lines.add(
+            "${budsRightLabel(context)} " +
+                (device.budsBatteryRight?.let { "${if (device.budsChargingRight) "⚡︎ " else ""}$it% · " } ?: "") +
+                status(device.budsConnectedRight, device.budsWearingRight, device.budsInCaseRight, device.budsChargingRight)
+        )
+        if (device.budsModel?.reportsCaseBattery != false) {
+            lines.add(
+                "${budsCaseLongLabel(context)} " +
+                    (device.budsBatteryCase?.let { "${if (device.budsChargingCase) "⚡︎ " else ""}$it% · " } ?: "") +
+                    status(device.budsConnectedCase, false, false, device.budsChargingCase)
+            )
+        }
         device.budsNoiseMode?.let { lines.add(budsNoiseModePillLabel(context, device, it)) }
         return lines.joinToString("\n")
     }
