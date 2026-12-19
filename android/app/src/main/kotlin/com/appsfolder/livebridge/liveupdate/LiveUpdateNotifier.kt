@@ -85,7 +85,7 @@ object LiveUpdateNotifier {
     // while a watch (or anything else) is also connected. The
     // per-pair id is this base plus a hash of the Bluetooth
     // address, so two pairs never share a notification.
-    private const val BUDS_CAPSULE_ID_BASE = 42245
+    private const val BUDS_CAPSULE_ID_BASE = 41245
     private const val DEVICES_CAPSULE_COLOR = 0xFF2E7CF6.toInt()
 
     // Shade-side color for the devices capsule (round 79): One UI
@@ -399,13 +399,6 @@ object LiveUpdateNotifier {
     // feature being switched off) cancels exactly its own pill.
     private val postedBudsCapsuleIds = mutableSetOf<Int>()
     private var lastBudsPair: ConnectedDeviceInfo? = null
-    // Round 260: last successfully posted Buds pill per capsule
-    // id (signature to post time). Dedupe must not strand a pill
-    // Samsung dropped or the owner swiped: an unchanged pill is
-    // skipped only while it is still active, or for 10s after
-    // posting so a missing pill retries at most that often
-    // instead of every sync.
-    private val lastBudsPost = mutableMapOf<Int, Pair<String, Long>>()
     private var chargingInfoDelayScheduled = false
     private var chargingInfoDelayGeneration = 0L
     private var chargingInfoTickScheduled = false
@@ -1546,17 +1539,8 @@ object LiveUpdateNotifier {
         }
         val desiredBudsIds = mutableSetOf<Int>()
         for (buds in budsPairs) {
-            val signature = buds.toString()
             val capsuleId = budsCapsuleId(buds)
             desiredBudsIds.add(capsuleId)
-            val previous = lastBudsPost[capsuleId]
-            if (previous?.first == signature &&
-                (capsuleId in activeBudsCapsuleIds(context) ||
-                    System.currentTimeMillis() - previous.second < 10_000)
-            ) {
-                posted = true
-                continue
-            }
             val budsPosted = runCatching {
                 manager.notify(
                     capsuleId,
@@ -1570,15 +1554,8 @@ object LiveUpdateNotifier {
             }.onFailure { error ->
                 Log.e(TAG, "Failed to post Galaxy Buds capsule", error)
             }.getOrDefault(false)
-            if (budsPosted) {
-                lastBudsPost[capsuleId] =
-                    signature to System.currentTimeMillis()
-            } else {
-                lastBudsPost.remove(capsuleId)
-            }
             posted = posted || budsPosted
         }
-        lastBudsPost.keys.retainAll(desiredBudsIds)
         // Cancel pills of pairs that are no longer connected.
         // Active notifications are included because the posted-id
         // set is empty after a process restart, while the pill
@@ -1634,7 +1611,6 @@ object LiveUpdateNotifier {
             }
             postedBudsCapsuleIds.clear()
         }
-        lastBudsPost.clear()
     }
 
     /**
