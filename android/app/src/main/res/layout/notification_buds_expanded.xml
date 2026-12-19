@@ -21,6 +21,7 @@
         android:ellipsize="end"
         android:maxLines="1"
         android:textSize="16sp"
+        android:textColor="#FFFFFF"
         android:textStyle="bold" />
 
     <TextView
@@ -30,6 +31,7 @@
         android:layout_marginTop="2dp"
         android:ellipsize="end"
         android:maxLines="1"
+        android:textColor="#FFFFFF"
         android:textSize="13sp" />
 
     <LinearLayout
@@ -61,7 +63,8 @@
             android:layout_height="wrap_content"
             android:gravity="end"
             android:textSize="14sp"
-            android:textStyle="bold" />
+            android:textColor="#FFFFFF"
+        android:textStyle="bold" />
     </LinearLayout>
 
     <LinearLayout
@@ -93,7 +96,8 @@
             android:layout_height="wrap_content"
             android:gravity="end"
             android:textSize="14sp"
-            android:textStyle="bold" />
+            android:textColor="#FFFFFF"
+        android:textStyle="bold" />
     </LinearLayout>
 
     <LinearLayout
@@ -125,7 +129,8 @@
             android:layout_height="wrap_content"
             android:gravity="end"
             android:textSize="14sp"
-            android:textStyle="bold" />
+            android:textColor="#FFFFFF"
+        android:textStyle="bold" />
     </LinearLayout>
 
     <LinearLayout
@@ -146,7 +151,8 @@
             android:gravity="center"
             android:maxLines="1"
             android:textSize="13sp"
-            android:textStyle="bold" />
+            android:textColor="#FFFFFF"
+        android:textStyle="bold" />
 
         <TextView
             android:id="@+id/buds_mode_2"
@@ -157,7 +163,8 @@
             android:gravity="center"
             android:maxLines="1"
             android:textSize="13sp"
-            android:textStyle="bold" />
+            android:textColor="#FFFFFF"
+        android:textStyle="bold" />
 
         <TextView
             android:id="@+id/buds_mode_3"
@@ -168,7 +175,8 @@
             android:gravity="center"
             android:maxLines="1"
             android:textSize="13sp"
-            android:textStyle="bold" />
+            android:textColor="#FFFFFF"
+        android:textStyle="bold" />
 
         <TextView
             android:id="@+id/buds_mode_4"
@@ -179,6 +187,7 @@
             android:gravity="center"
             android:maxLines="1"
             android:textSize="13sp"
-            android:textStyle="bold" />
+            android:textColor="#FFFFFF"
+        android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>
