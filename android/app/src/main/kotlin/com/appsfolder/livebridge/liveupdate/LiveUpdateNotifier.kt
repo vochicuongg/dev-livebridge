@@ -1823,7 +1823,8 @@ object LiveUpdateNotifier {
             // Round 161: the expanded Buds view becomes the Now
             // Bar card body (name title, battery rows, mode
             // segment) instead of the percent text title.
-            budsExpandedView?.let { bigContentView = it }
+            // Round 228: bridge big view is pill surface;
+            // expanded card stays on builder below.
             // Round 207: compact Now Bar view carries percent
             // title and device-name content; expanded card
             // keeps its own header in the shade.
@@ -1836,6 +1837,7 @@ object LiveUpdateNotifier {
                     R.id.buds_collapsed_subtitle, collapsedText
                 )
             }
+            bigContentView = contentView
             if (budsActionCount > 0) {
                 actions = Array(budsActionCount) {
                     Notification.Action.Builder(
