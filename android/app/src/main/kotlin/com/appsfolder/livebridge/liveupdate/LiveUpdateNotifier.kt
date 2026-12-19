@@ -1880,7 +1880,7 @@ object LiveUpdateNotifier {
             // arc showed 96 while the card showed L 97 / R 98.
             // Feed the arc the same snapshot: the lower earbud
             // level, so chip and card always agree.
-            hasProgress = budsCapsule,
+            hasProgress = false,
             progressValue = listOfNotNull(
                 first.budsBatteryLeft, first.budsBatteryRight
             ).minOrNull() ?: first.batteryLevel ?: 0,
