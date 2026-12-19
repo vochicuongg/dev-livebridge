@@ -98,7 +98,7 @@ internal object GalaxyBudsSppClient {
     // backstop. The percent still tracks the buds; it just
     // updates when the stack says it changed instead of on a
     // timer.
-    private const val SUCCESS_COOLDOWN_MS = 15_000L
+    private const val SUCCESS_COOLDOWN_MS = 600_000L
     // Round 163 (owner report): reading every 5s while the
     // screen is on steals the single SPP manager channel from
     // the Galaxy Buds / Galaxy Buds3 customize apps, which then
@@ -107,7 +107,7 @@ internal object GalaxyBudsSppClient {
     // the screen off; with the screen on (when the owner may
     // be inside the customize app) reads space out to a minute
     // and forced reads on connect/battery change still apply.
-    private const val SCREEN_ON_SUCCESS_COOLDOWN_MS = 15_000L
+    private const val SCREEN_ON_SUCCESS_COOLDOWN_MS = 600_000L
     private const val FAILURE_COOLDOWN_MS = 5_000L
     private const val CONNECT_TIMEOUT_MS = 8_000L
     private const val READ_TIMEOUT_MS = 6_000L
@@ -199,10 +199,15 @@ internal object GalaxyBudsSppClient {
                 // closed), which invalidates the snapshot in
                 // the listener. A timed expiry made the pill
                 // return while the case stayed closed.
-                budsBatteryLeft = if (snapshot.batteryLeft == null) null
+                // Round 214: advertisement charging flag means
+                // that earbud sits in the case; hide it passively
+                // within seconds, no channel seizure, EQ intact.
+                budsBatteryLeft =
+                    if (GalaxyBudsBleScanner.latestLeftCharging) null
                     else (GalaxyBudsBleScanner.latestLeft
                         ?: snapshot.batteryLeft)?.takeIf { it > 0 },
-                budsBatteryRight = if (snapshot.batteryRight == null) null
+                budsBatteryRight =
+                    if (GalaxyBudsBleScanner.latestRightCharging) null
                     else (GalaxyBudsBleScanner.latestRight
                         ?: snapshot.batteryRight)?.takeIf { it > 0 },
                 budsBatteryCase = snapshot.batteryCase
