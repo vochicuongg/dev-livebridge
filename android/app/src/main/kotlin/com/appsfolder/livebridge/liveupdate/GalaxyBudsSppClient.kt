@@ -241,7 +241,7 @@ internal object GalaxyBudsSppClient {
         if (force) {
             val last = lastAttemptElapsedMs[address]
             if (last != null &&
-                SystemClock.elapsedRealtime() - last < 3_000L
+                SystemClock.elapsedRealtime() - last < 1_000L
             ) {
                 return
             }
