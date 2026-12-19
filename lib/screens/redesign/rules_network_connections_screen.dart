@@ -690,6 +690,9 @@ class _RulesNetworkConnectionsScreenState
                       unawaited(
                         Navigator.of(context).push(
                           MaterialPageRoute<void>(
+                            settings: const RouteSettings(
+                              name: '/galaxy-buds',
+                            ),
                             builder: (BuildContext context) =>
                                 const BudsHomeScreen(),
                           ),

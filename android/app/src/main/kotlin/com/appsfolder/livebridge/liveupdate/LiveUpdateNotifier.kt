@@ -12,7 +12,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.provider.Settings
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -54,6 +53,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
 import androidx.core.app.RemoteInput as RemoteInputCompat
 import androidx.core.graphics.drawable.IconCompat
+import com.kakao.taxi.MainActivity
 import com.kakao.taxi.R
 import java.util.Locale
 import kotlin.math.abs
@@ -1780,9 +1780,8 @@ object LiveUpdateNotifier {
             .setShortCriticalText(chipText)
 
         samsungBitmap?.let(builder::setLargeIcon)
-        // Round 158 (owner report): tapping the Buds pill landed
-        // in Galaxy Wearable (the Watch FE app); Buds3 settings
-        // live in the Buds plugin / Bluetooth settings instead.
+        // Round 289: Buds tap opens LiveBridge Galaxy Buds;
+        // Watch/other devices keep their existing destination.
         val contentIntent = if (budsCapsule) {
             budsSettingsContentIntent(context, first)
         } else {
@@ -2308,144 +2307,28 @@ object LiveUpdateNotifier {
     }
 
     /**
-     * Round 158: where tapping the Buds pill lands — the Buds
-     * settings, not Galaxy Wearable. Buds3 and later keep their
-     * settings in a per-model plugin package (codename + "mgr")
-     * or the unified Galaxy Buds app; probe those launch
-     * intents first and fall back to Bluetooth settings, where
-     * the pair's own settings page lives.
+     * Round 289 (owner request): tapping the Buds pill/card
+     * opens LiveBridge's own Galaxy Buds home directly. LiveBridge
+     * now owns the SPP control channel, so Samsung Customize /
+     * jellymgr is no longer the destination. The Watch FE and
+     * other devices keep connectedDevicesContentIntent above,
+     * and the ANC/Tắt segment actions are untouched.
      */
     private fun budsSettingsContentIntent(
         context: Context,
         device: ConnectedDeviceInfo
-    ): PendingIntent? {
-        // Round 163 (owner request): tapping the active Buds
-        // card opens the Galaxy Buds / Galaxy Buds3 customize
-        // app itself. Those plugin packages are probed first;
-        // the Settings detail page below is only the fallback
-        // when no customize app is installed.
-        // Round 170: the owner's phone has BOTH the unified
-        // budsunitemgr and jellymgr (the Buds3 plugin, verified
-        // via pm list packages 2026-12-19). Probing the unified
-        // package first opened the wrong place, so the
-        // model-specific plugin for this pair goes first.
-        val modelPluginPackage = when (device.budsModel) {
-            GalaxyBudsModel.BUDS3 -> "com.samsung.accessory.jellymgr"
-            GalaxyBudsModel.BUDS3_PRO -> "com.samsung.accessory.paranmgr"
-            GalaxyBudsModel.BUDS2_PRO -> "com.samsung.accessory.gemstonemgr"
-            GalaxyBudsModel.BUDS2 -> "com.samsung.accessory.berrymgr"
-            GalaxyBudsModel.BUDS_FE -> "com.samsung.accessory.atticmgr"
-            GalaxyBudsModel.BUDS_CORE -> "com.samsung.accessory.coremgr"
-            GalaxyBudsModel.BUDS3_FE -> "com.samsung.accessory.neobeanmgr"
-            else -> null
-        }
-        val pluginPackages = listOfNotNull(modelPluginPackage) + listOf(
-            "com.samsung.accessory.budsunitemgr",
-            "com.samsung.android.app.buds",
-            "com.samsung.accessory.hearablemgr",
-            "com.samsung.accessory.jelly",
-            "com.samsung.accessory.buds3mgr",
-            "com.samsung.accessory.jellymgr",
-            "com.samsung.accessory.paranmgr",
-            "com.samsung.accessory.gemstonemgr",
-            "com.samsung.accessory.berrymgr",
-            "com.samsung.accessory.neobeanmgr",
-            "com.samsung.accessory.atticmgr",
-            "com.samsung.accessory.coremgr"
-        )
-        // Round 165: the owner's phone has
-        // com.samsung.accessory.budsunitemgr installed (verified
-        // via pm list packages 2026-12-19), but plugin packages
-        // often expose no launcher activity, so
-        // getLaunchIntentForPackage returns null and the tap
-        // fell through to Settings. Query the package's
-        // activities directly: MAIN/LAUNCHER first, then any
-        // exported activity.
-        val pluginIntent = pluginPackages.firstNotNullOfOrNull { pkg ->
-            val pm = context.packageManager
-            // Round 178: dumpsys on the owner's phone shows the
-            // customize entry is hearablemgr LaunchActivity.
-            runCatching {
-                pm.getActivityInfo(
-                    android.content.ComponentName(
-                        pkg,
-                        "com.samsung.accessory.hearablemgr.module.LaunchActivity"
-                    ),
-                    0
-                )
-                Intent(Intent.ACTION_MAIN).setClassName(
-                    pkg,
-                    "com.samsung.accessory.hearablemgr.module.LaunchActivity"
-                )
-            }.getOrNull()
-                ?: pm.getLaunchIntentForPackage(pkg)
-                ?: runCatching {
-                    val mainIntent = Intent(Intent.ACTION_MAIN)
-                        .addCategory(Intent.CATEGORY_LAUNCHER)
-                        .setPackage(pkg)
-                    pm.queryIntentActivities(mainIntent, 0)
-                        .firstOrNull()
-                        ?.activityInfo
-                        ?.let { info ->
-                            Intent(Intent.ACTION_MAIN).apply {
-                                setClassName(info.packageName, info.name)
-                            }
-                        }
-                }.getOrNull()
-                ?: runCatching {
-                    @Suppress("DEPRECATION")
-                    pm.getPackageInfo(pkg, PackageManager.GET_ACTIVITIES)
-                        .activities
-                        ?.firstOrNull { it.exported }
-                        ?.let { info ->
-                            Intent(Intent.ACTION_MAIN).apply {
-                                setClassName(info.packageName, info.name)
-                            }
-                        }
-                }.getOrNull()
-        }?.apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            // Round 176: plugin customize screens key off the
-            // pair address; without it jellymgr exits straight
-            // back out of the Now Bar.
+    ): PendingIntent {
+        val target = Intent(context, MainActivity::class.java).apply {
+            action = MainActivity.ACTION_OPEN_GALAXY_BUDS
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            )
+            putExtra(MainActivity.EXTRA_DESTINATION, MainActivity.DESTINATION_GALAXY_BUDS)
             putExtra("device_address", device.address)
-            putExtra("bt_address", device.address)
-            putExtra("address", device.address)
-            putExtra("mac_address", device.address)
         }
-        // Round 161 (owner screenshot): the fallback landed on
-        // the Settings home page, one tap away from the Buds3
-        // entry at the top. One UI 8 keeps Buds settings inside
-        // Settings, so deep-link the Bluetooth device detail
-        // fragment for this pair's address; Samsung and AOSP
-        // fragment names are both tried, then plain Bluetooth
-        // settings as the last resort.
-        val detailIntents = listOf(
-            "com.samsung.android.settings.bluetooth.BluetoothDeviceDetailsFragment",
-            "com.android.settings.bluetooth.BluetoothDeviceDetailsFragment"
-        ).map { fragment ->
-            Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                putExtra(":settings:show_fragment", fragment)
-                putExtra(
-                    ":settings:fragment_args",
-                    Bundle().apply { putString("device_address", device.address) }
-                )
-                putExtra("device_address", device.address)
-            }
-        }
-        val bluetoothIntent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        val target = pluginIntent
-            ?: detailIntents.firstOrNull {
-                it.resolveActivity(context.packageManager) != null
-            }
-            ?: bluetoothIntent.takeIf {
-                it.resolveActivity(context.packageManager) != null
-            }
-            ?: return null
-        Log.i(TAG, "Buds pill tap target: ${target.component ?: target.action}")
+        Log.i(TAG, "Buds pill tap target: LiveBridge Galaxy Buds")
         return PendingIntent.getActivity(
             context,
             budsCapsuleId(device),

@@ -206,6 +206,23 @@ class LiveBridgePlatform {
     return res is num ? res.toInt() : 0;
   }
 
+  static Future<String?> consumeInitialDestination() async {
+    final Object? res = await _channel.invokeMethod<Object?>(
+      'consumeInitialDestination',
+    );
+    return res is String ? res : null;
+  }
+
+  static void setDestinationHandler(
+    Future<void> Function(String destination) handler,
+  ) {
+    _channel.setMethodCallHandler((MethodCall call) async {
+      if (call.method == 'openDestination' && call.arguments is String) {
+        await handler(call.arguments as String);
+      }
+    });
+  }
+
   static Future<bool> isNotificationListenerEnabled() =>
       _askBool('isNotificationListenerEnabled');
   static Future<bool> openNotificationListenerSettings() =>

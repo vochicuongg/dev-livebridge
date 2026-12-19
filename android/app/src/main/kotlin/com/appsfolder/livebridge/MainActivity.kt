@@ -61,6 +61,8 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
+    private var platformChannel: MethodChannel? = null
+    private var pendingDestination: String? = null
     private var notificationPermissionResult: MethodChannel.Result? = null
     private var bluetoothConnectPermissionResult: MethodChannel.Result? = null
 
@@ -169,7 +171,32 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        captureDestination(intent)
         syncRecentsVisibility()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        captureDestination(intent)
+        // Warm start: Dart is already running, route immediately.
+        val channel = platformChannel
+        if (channel != null) {
+            pendingDestination?.let { destination ->
+                pendingDestination = null
+                channel.invokeMethod("openDestination", destination)
+            }
+        }
+    }
+
+    private fun captureDestination(intent: Intent?) {
+        val destination = intent?.getStringExtra(EXTRA_DESTINATION)
+            ?: if (intent?.action == ACTION_OPEN_GALAXY_BUDS) {
+                DESTINATION_GALAXY_BUDS
+            } else {
+                null
+            }
+        if (destination != null) pendingDestination = destination
     }
 
     override fun onResume() {
@@ -191,11 +218,13 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
-        MethodChannel(
+        platformChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             METHOD_CHANNEL
-        ).setMethodCallHandler { call, result ->
-            handleMethodCall(call, result)
+        ).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                handleMethodCall(call, result)
+            }
         }
 
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, "livebridge/buds_events")
@@ -248,6 +277,13 @@ class MainActivity : FlutterActivity() {
         val prefs = ConverterPrefs(applicationContext)
 
         when (call.method) {
+            // Cold start from the Buds Now Bar card: Dart asks
+            // once after its navigator is ready.
+            "consumeInitialDestination" -> {
+                val destination = pendingDestination
+                pendingDestination = null
+                res.success(destination)
+            }
             "isDeviceBlocked" -> res.success(
                 DeviceBlocker.isBlockedDevice()
             )
@@ -1855,6 +1891,10 @@ class MainActivity : FlutterActivity() {
     }
 
     companion object {
+        const val ACTION_OPEN_GALAXY_BUDS =
+            "com.kakao.taxi.action.OPEN_GALAXY_BUDS"
+        const val EXTRA_DESTINATION = "livebridge_destination"
+        const val DESTINATION_GALAXY_BUDS = "galaxy_buds"
         private const val METHOD_CHANNEL = "livebridge/platform"
         private const val REQUEST_POST_NOTIFICATIONS = 2406
         private const val REQUEST_BLUETOOTH_CONNECT = 2407
