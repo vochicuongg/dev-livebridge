@@ -285,7 +285,8 @@ internal object GalaxyBudsSppClient {
                     GalaxyBudsBleScanner.latestLeftCharging,
                 budsChargingRight = snapshot.chargingRight ||
                     GalaxyBudsBleScanner.latestRightCharging,
-                budsChargingCase = snapshot.chargingCase
+                budsChargingCase = snapshot.chargingCase ||
+                    GalaxyBudsBleScanner.latestCaseCharging
             )
         }
 

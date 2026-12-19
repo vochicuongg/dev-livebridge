@@ -41,6 +41,7 @@ internal object GalaxyBudsBleScanner {
     @Volatile var latestRight: Int? = null
     @Volatile var latestLeftCharging: Boolean = false
     @Volatile var latestRightCharging: Boolean = false
+    @Volatile var latestCaseCharging: Boolean = false
     @Volatile var onLevelsChanged: (() -> Unit)? = null
     // Round 194: advertisement byte 14 tracked the noise mode
     // in device logs (6 = OFF, 5 = ANC), so Customize changes
@@ -86,17 +87,21 @@ internal object GalaxyBudsBleScanner {
                         (samsung[samsung.size - 5].toInt() and 0xFF) > 100
                     val rightCharging =
                         (samsung[samsung.size - 4].toInt() and 0xFF) > 100
+                    val caseCharging =
+                        (samsung[samsung.size - 6].toInt() and 0xFF) > 100
                     if (case in 1..100 && left in 1..100 && right in 1..100 &&
                         (case != latestCase || left != latestLeft ||
                             right != latestRight ||
                             leftCharging != latestLeftCharging ||
-                            rightCharging != latestRightCharging)
+                            rightCharging != latestRightCharging ||
+                            caseCharging != latestCaseCharging)
                     ) {
                         latestCase = case
                         latestLeft = left
                         latestRight = right
                         latestLeftCharging = leftCharging
                         latestRightCharging = rightCharging
+                        latestCaseCharging = caseCharging
                         onLevelsChanged?.invoke()
                     }
                     if (samsung.size > 14) {
