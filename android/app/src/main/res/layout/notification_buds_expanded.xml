@@ -34,7 +34,7 @@
         android:textColor="#FFFFFF"
         android:textSize="12sp" />
 
-    <View
+    <TextView
         android:id="@+id/buds_row_spacer"
         android:layout_width="match_parent"
         android:layout_height="14dp"
