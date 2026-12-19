@@ -255,14 +255,12 @@ internal object GalaxyBudsSppClient {
                     if (snapshot.batteryLeft == null &&
                         snapshot.batteryRight == null
                     ) null
-                    else if (GalaxyBudsBleScanner.latestLeftCharging) null
                     else (GalaxyBudsBleScanner.latestLeft
                         ?: snapshot.batteryLeft)?.takeIf { it > 0 },
                 budsBatteryRight =
                     if (snapshot.batteryLeft == null &&
                         snapshot.batteryRight == null
                     ) null
-                    else if (GalaxyBudsBleScanner.latestRightCharging) null
                     else (GalaxyBudsBleScanner.latestRight
                         ?: snapshot.batteryRight)?.takeIf { it > 0 },
                 // Round 215: both earbuds charging means the
@@ -283,8 +281,10 @@ internal object GalaxyBudsSppClient {
                 // after switching off), so the snapshot and
                 // optimistic button state own the segment.
                 budsNoiseMode = snapshot.noiseMode,
-                budsChargingLeft = snapshot.chargingLeft,
-                budsChargingRight = snapshot.chargingRight,
+                budsChargingLeft = snapshot.chargingLeft ||
+                    GalaxyBudsBleScanner.latestLeftCharging,
+                budsChargingRight = snapshot.chargingRight ||
+                    GalaxyBudsBleScanner.latestRightCharging,
                 budsChargingCase = snapshot.chargingCase
             )
         }
