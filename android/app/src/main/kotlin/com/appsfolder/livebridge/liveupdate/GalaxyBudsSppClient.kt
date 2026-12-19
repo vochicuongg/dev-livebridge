@@ -6,6 +6,8 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.Context
 import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.view.KeyEvent
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
@@ -121,6 +123,15 @@ internal object GalaxyBudsSppClient {
     private const val MSG_CUSTOM_EQUALIZE_RECV = 105
     private const val MSG_EQUALIZER = 134
     private const val MSG_CUSTOM_EQUALIZE_SEND = 137
+    // Round 290 feature commands (GalaxyBudsClient / Budsy IDs):
+    private const val MSG_TOUCH_HOLD_NOISE_CYCLE = 121
+    private const val MSG_GAME_MODE = 135
+    private const val MSG_LOCK_TOUCHPAD = 144
+    private const val MSG_SET_TOUCHPAD_OPTION = 146
+    private const val MSG_FIND_MY_EARBUDS_START = 160
+    private const val MSG_FIND_MY_EARBUDS_STOP = 161
+    private const val MSG_MUTE_EARBUD = 162
+    private const val MSG_VOICE_NOTI_STATUS = 164
     private const val EQ_CUSTOM_INDEX = 6
     private const val EQ_CUSTOM_WIRE = 7
 
@@ -217,6 +228,39 @@ internal object GalaxyBudsSppClient {
     private val lastEventSignature = ConcurrentHashMap<String, String>()
     private val eventListeners =
         ConcurrentHashMap.newKeySet<(GalaxyBudsSnapshot?) -> Unit>()
+    @Volatile private var appContext: Context? = null
+    private val lastWearingAny = ConcurrentHashMap<String, Boolean>()
+    private val pausedByInEar = ConcurrentHashMap.newKeySet<String>()
+
+    // Round 290: in-ear detection. LiveBridge owns the session,
+    // so it pauses media when both earbuds leave the ears and
+    // resumes only if it was the one that paused.
+    private fun applyInEarDetection(snapshot: GalaxyBudsSnapshot) {
+        val context = appContext ?: return
+        val enabled = context.getSharedPreferences(
+            "buds_feature_settings", Context.MODE_PRIVATE
+        ).getBoolean(snapshot.model.name + "_inEar", true)
+        val wearingAny = snapshot.wearingLeft || snapshot.wearingRight
+        val previous = lastWearingAny.put(snapshot.address, wearingAny)
+        if (!enabled || previous == null || previous == wearingAny) return
+        val audio = context.getSystemService(Context.AUDIO_SERVICE)
+            as? AudioManager ?: return
+        fun key(code: Int) {
+            audio.dispatchMediaKeyEvent(
+                KeyEvent(KeyEvent.ACTION_DOWN, code))
+            audio.dispatchMediaKeyEvent(
+                KeyEvent(KeyEvent.ACTION_UP, code))
+        }
+        if (!wearingAny && audio.isMusicActive) {
+            key(KeyEvent.KEYCODE_MEDIA_PAUSE)
+            pausedByInEar.add(snapshot.address)
+            Log.i(TAG, "Buds in-ear: paused media")
+        } else if (wearingAny &&
+            pausedByInEar.remove(snapshot.address)) {
+            key(KeyEvent.KEYCODE_MEDIA_PLAY)
+            Log.i(TAG, "Buds in-ear: resumed media")
+        }
+    }
 
     fun addEventListener(listener: (GalaxyBudsSnapshot?) -> Unit) {
         eventListeners.add(listener)
@@ -261,6 +305,7 @@ internal object GalaxyBudsSppClient {
                 "case=${snapshot.batteryCase} conn=${snapshot.connectedCase} " +
                 "chg=${snapshot.chargingCase} mode=${snapshot.noiseMode}"
         )
+        applyInEarDetection(snapshot)
         session?.onSnapshot?.invoke(snapshot)
         eventListeners.forEach { runCatching { it(snapshot) } }
         return true
@@ -284,6 +329,91 @@ internal object GalaxyBudsSppClient {
         liveSession(address, model)?.let { requestSessionStatus(it) }
     }
 
+    /**
+     * Round 290 (owner report): putting an earbud into the case
+     * did not update Now Bar charging/% right away. The SPP
+     * status push can lag the placement change, and the BLE
+     * trigger only ran a general sync whose force check compared
+     * against the wrong (LE twin) cache entry, so the request
+     * could be dropped or throttled. Now a BLE advertisement
+     * change is applied optimistically to the live snapshot at
+     * once (charging bolt + % on pill and home immediately) and
+     * a forced status request on the same socket confirms it;
+     * the SPP frame then overwrites with authoritative values.
+     */
+    fun applyBleAdvertisement(
+        left: Int?, right: Int?, case: Int?,
+        chargingLeft: Boolean, chargingRight: Boolean,
+        chargingCase: Boolean
+    ) {
+        for (session in sessions.values.filter { it.alive }) {
+            val current = cache[session.address] ?: continue
+            val bothCharging = chargingLeft && chargingRight
+            val updated = current.copy(
+                batteryLeft = if (bothCharging) null
+                    else left ?: current.batteryLeft,
+                batteryRight = if (bothCharging) null
+                    else right ?: current.batteryRight,
+                batteryCase = case ?: current.batteryCase,
+                chargingLeft = chargingLeft,
+                chargingRight = chargingRight,
+                chargingCase = chargingCase,
+                inCaseLeft = chargingLeft || current.inCaseLeft &&
+                    !current.wearingLeft,
+                inCaseRight = chargingRight || current.inCaseRight &&
+                    !current.wearingRight,
+                wearingLeft = if (chargingLeft) false
+                    else current.wearingLeft,
+                wearingRight = if (chargingRight) false
+                    else current.wearingRight,
+                connectedLeft = true,
+                connectedRight = true,
+                connectedCase = true,
+                readAtElapsedMs = SystemClock.elapsedRealtime()
+            )
+            cache[session.address] = updated
+            publishSnapshot(updated, "ble-optimistic", session)
+            requestSessionStatus(session, force = true)
+        }
+    }
+
+    /** Round 290: one feature command on the live session. */
+    fun sendFeatureCommand(
+        address: String, model: GalaxyBudsModel,
+        command: String, value: Int, left: Int, right: Int
+    ): Boolean {
+        val session = liveSession(address, model) ?: return false
+        val socket = session.socket ?: return false
+        val (id, payload) = when (command) {
+            "touchLock" -> MSG_LOCK_TOUCHPAD to
+                byteArrayOf(if (value != 0) 1 else 0)
+            "touchHold" -> MSG_SET_TOUCHPAD_OPTION to
+                byteArrayOf(left.toByte(), right.toByte())
+            "touchNoiseCycle" -> MSG_TOUCH_HOLD_NOISE_CYCLE to
+                byteArrayOf(value.toByte())
+            "gaming" -> MSG_GAME_MODE to
+                byteArrayOf(if (value != 0) 2 else 0)
+            "findStart" -> MSG_FIND_MY_EARBUDS_START to ByteArray(0)
+            "findStop" -> MSG_FIND_MY_EARBUDS_STOP to ByteArray(0)
+            "findMute" -> MSG_MUTE_EARBUD to
+                byteArrayOf(left.toByte(), right.toByte())
+            "voiceNoti" -> MSG_VOICE_NOTI_STATUS to
+                byteArrayOf(if (value != 0) 1 else 0)
+            else -> return false
+        }
+        return runCatching {
+            synchronized(session.writeLock) {
+                writeFrame(socket, session.model, id, payload)
+            }
+            Log.i(TAG, "Buds feature command=$command id=$id " +
+                "value=$value left=$left right=$right")
+            requestSessionStatus(session, force = true)
+            true
+        }.onFailure {
+            Log.i(TAG, "Buds feature command=$command failed: ${it.message}")
+        }.getOrDefault(false)
+    }
+
     private fun liveSession(address: String, model: GalaxyBudsModel): Session? =
         sessions[resolveAddress(address, model)]?.takeIf { it.alive }
 
@@ -298,6 +428,7 @@ internal object GalaxyBudsSppClient {
         model: GalaxyBudsModel,
         onSnapshot: (GalaxyBudsSnapshot?) -> Unit = {}
     ): Boolean {
+        appContext = context.applicationContext
         val target = resolveAddress(address, model)
         sessions[target]?.let { existing ->
             if (existing.wanted) {
@@ -522,21 +653,32 @@ internal object GalaxyBudsSppClient {
                     }
                 }
             }
-            else -> Log.i(
-                TAG,
-                "Buds SPP session frame id=${frame.id} " +
-                    "payload=${frame.payload.size}B"
-            )
+            else -> {
+                Log.i(
+                    TAG,
+                    "Buds SPP session frame id=${frame.id} " +
+                        "payload=${frame.payload.size}B"
+                )
+                // Round 290: placement/charging changes can
+                // arrive as frames we do not decode; ask for a
+                // fresh status immediately instead of waiting
+                // for the next push or scan sync.
+                requestSessionStatus(session, force = true)
+            }
         }
     }
 
     private val lastStatusRequestElapsedMs =
         ConcurrentHashMap<String, Long>()
 
-    private fun requestSessionStatus(session: Session) {
+    private fun requestSessionStatus(
+        session: Session, force: Boolean = false
+    ) {
         val now = SystemClock.elapsedRealtime()
         val last = lastStatusRequestElapsedMs[session.address] ?: 0L
-        if (now - last < 250L) return
+        // Round 290: a placement/charging event must never be
+        // swallowed by the duplicate window; force bypasses it.
+        if (!force && now - last < 250L) return
         lastStatusRequestElapsedMs[session.address] = now
         val socket = session.socket ?: return
         executor.execute {

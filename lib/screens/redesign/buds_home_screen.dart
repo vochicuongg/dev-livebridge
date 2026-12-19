@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../platform/livebridge_platform.dart';
 import 'buds_eq_screen.dart';
+import 'buds_feature_screens.dart';
 
 /// Round 286: Galaxy Buds home, Samsung One UI style.
 ///
@@ -91,6 +92,12 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           noiseMode: mode,
           noiseModes: s.noiseModes,
           features: s.features,
+          touchLocked: s.touchLocked,
+          touchHoldLeft: s.touchHoldLeft,
+          touchHoldRight: s.touchHoldRight,
+          inEarDetection: s.inEarDetection,
+          gamingMode: s.gamingMode,
+          voiceNotifications: s.voiceNotifications,
         );
       }
     });
@@ -262,15 +269,22 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
             ),
           ),
           const SizedBox(height: 4),
-          Text(
-            level == null
-                ? '--'
-                : '${charging ? '⚡︎ ' : ''}$level%',
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 18,
-              fontWeight: FontWeight.w600,
-            ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: <Widget>[
+              // Round 290: white bolt icon, never the colored
+              // emoji glyph, matching the Now Bar bolt.
+              if (charging && level != null)
+                const Icon(Icons.bolt, color: Colors.white, size: 16),
+              Text(
+                level == null ? '--' : '$level%',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 2),
           Text(
@@ -340,6 +354,28 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
     );
   }
 
+  void _openFeature(
+    String title,
+    Widget Function(
+      BudsHomeState,
+      Future<void> Function(String, {int value, int left, int right}),
+    ) builder,
+  ) {
+    final BudsHomeState? state = _state;
+    if (state == null) return;
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (BuildContext context) => BudsFeatureScreen(
+            title: title,
+            initial: state,
+            builder: builder,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _entries(BudsHomeState state) {
     final bool customEq = state.hasFeature('CUSTOM_EQUALIZER');
     final List<Widget> rows = <Widget>[
@@ -370,22 +406,28 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
         _entry(
           icon: Icons.touch_app_outlined,
           title: 'Điều khiển cảm ứng',
-          subtitle: 'Pinch, vuốt âm lượng, khóa cảm ứng',
-          comingSoon: true,
+          subtitle: 'Pinch giữ trái / phải, khóa cảm ứng',
+          onTap: () => _openFeature(
+            'Điều khiển cảm ứng',
+            touchControlsBody,
+          ),
         ),
       if (state.hasFeature('IN_EAR_DETECTION'))
         _entry(
           icon: Icons.hearing_outlined,
           title: 'Nhận diện đeo tai',
           subtitle: 'Tự tạm dừng / phát nhạc',
-          comingSoon: true,
+          onTap: () => _openFeature('Nhận diện đeo tai', inEarBody),
         ),
       if (state.hasFeature('FIND_EARBUDS'))
         _entry(
           icon: Icons.ring_volume_outlined,
           title: 'Tìm tai nghe',
           subtitle: 'Phát tiếng tai trái / phải',
-          comingSoon: true,
+          onTap: () => _openFeature(
+            'Tìm tai nghe',
+            (BudsHomeState s, send) => FindEarbudsBody(send: send),
+          ),
         ),
       if (state.hasFeature('AUDIO'))
         _entry(
@@ -399,14 +441,14 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           icon: Icons.sports_esports_outlined,
           title: 'Chế độ chơi game',
           subtitle: 'Giảm độ trễ âm thanh',
-          comingSoon: true,
+          onTap: () => _openFeature('Chế độ chơi game', gamingBody),
         ),
       if (state.hasFeature('NOTIFICATIONS'))
         _entry(
           icon: Icons.notifications_outlined,
           title: 'Thông báo',
-          subtitle: 'Đọc thông báo qua tai nghe',
-          comingSoon: true,
+          subtitle: 'Thông báo giọng nói qua tai nghe',
+          onTap: () => _openFeature('Thông báo', notificationsBody),
         ),
       if (state.hasFeature('EARBUD_LIGHTS'))
         _entry(
@@ -420,7 +462,10 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           icon: Icons.info_outline,
           title: 'Thông tin tai nghe',
           subtitle: state.modelName ?? 'Galaxy Buds',
-          comingSoon: true,
+          onTap: () => _openFeature(
+            'Thông tin tai nghe',
+            (BudsHomeState s, send) => aboutBody(s),
+          ),
         ),
     ];
     return _Card(

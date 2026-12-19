@@ -1306,6 +1306,22 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             // disconnect/connect. Read one entry per pair.
             GalaxyBudsBleScanner.onLevelsChanged = {
                 Log.i(TAG, "Buds event source=ble-advertisement")
+                // Round 290: apply the advertisement to the live
+                // snapshot and force an SPP status request right
+                // away, so an earbud dropped into the case shows
+                // its charging bolt and % on Now Bar immediately
+                // instead of after the next scan sync.
+                GalaxyBudsSppClient.applyBleAdvertisement(
+                    left = GalaxyBudsBleScanner.latestLeft,
+                    right = GalaxyBudsBleScanner.latestRight,
+                    case = GalaxyBudsBleScanner.latestCase,
+                    chargingLeft =
+                        GalaxyBudsBleScanner.latestLeftCharging,
+                    chargingRight =
+                        GalaxyBudsBleScanner.latestRightCharging,
+                    chargingCase =
+                        GalaxyBudsBleScanner.latestCaseCharging
+                )
                 mainHandler.post {
                     if (!destroyed) syncConnectedDevicesMonitoring()
                 }

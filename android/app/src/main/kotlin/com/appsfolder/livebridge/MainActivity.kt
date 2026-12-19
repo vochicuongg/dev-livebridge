@@ -148,9 +148,35 @@ class MainActivity : FlutterActivity() {
             "noiseModes" to (model?.noiseModes?.map { it.name }
                 ?: emptyList<String>()),
             "features" to (model?.features?.map { it.name }
-                ?: emptyList<String>())
+                ?: emptyList<String>()),
+            // Round 290: per-model feature settings, persisted
+            // so Buds3 / Buds3 Pro / FE each keep their own.
+            "touchLocked" to budsSetting(model, "touchLocked", false),
+            "touchHoldLeft" to budsSetting(model, "touchHoldLeft", 2),
+            "touchHoldRight" to budsSetting(model, "touchHoldRight", 2),
+            "inEarDetection" to budsSetting(model, "inEar", true),
+            "gamingMode" to budsSetting(model, "gaming", false),
+            "voiceNotifications" to
+                budsSetting(model, "voiceNoti", false)
         )
     }
+
+    private fun budsSettings() =
+        getSharedPreferences("buds_feature_settings", MODE_PRIVATE)
+
+    private fun budsSetting(
+        model: com.kakao.taxi.liveupdate.GalaxyBudsModel?,
+        key: String, fallback: Boolean
+    ): Boolean = budsSettings().getBoolean(
+        "${model?.name ?: "UNKNOWN"}_$key", fallback
+    )
+
+    private fun budsSetting(
+        model: com.kakao.taxi.liveupdate.GalaxyBudsModel?,
+        key: String, fallback: Int
+    ): Int = budsSettings().getInt(
+        "${model?.name ?: "UNKNOWN"}_$key", fallback
+    )
 
     private fun budsEqNoDevice(res: MethodChannel.Result) {
         res.success(
@@ -1155,6 +1181,43 @@ class MainActivity : FlutterActivity() {
                             res.success(budsHomeMap(updated))
                         }
                     }
+                }
+            }
+
+            // Round 290: unlocked Buds feature commands.
+            "budsFeatureCommand" -> {
+                val device = budsHomeDevice()
+                val model = device?.budsModel
+                val command = call.argument<String>("command") ?: ""
+                val value = call.argument<Number>("value")?.toInt() ?: 0
+                val left = call.argument<Number>("left")?.toInt() ?: 0
+                val right = call.argument<Number>("right")?.toInt() ?: 0
+                if (device == null || model == null) {
+                    res.success(budsHomeMap(device))
+                } else {
+                    val sent = GalaxyBudsSppClient.sendFeatureCommand(
+                        device.address, model, command, value, left, right
+                    )
+                    if (sent || command == "inEar") {
+                        val e = budsSettings().edit()
+                        val prefix = "${model.name}_"
+                        when (command) {
+                            "touchLock" -> e.putBoolean(
+                                prefix + "touchLocked", value != 0)
+                            "touchHold" -> {
+                                e.putInt(prefix + "touchHoldLeft", left)
+                                e.putInt(prefix + "touchHoldRight", right)
+                            }
+                            "gaming" -> e.putBoolean(
+                                prefix + "gaming", value != 0)
+                            "voiceNoti" -> e.putBoolean(
+                                prefix + "voiceNoti", value != 0)
+                            "inEar" -> e.putBoolean(
+                                prefix + "inEar", value != 0)
+                        }
+                        e.apply()
+                    }
+                    res.success(budsHomeMap(budsHomeDevice()))
                 }
             }
 

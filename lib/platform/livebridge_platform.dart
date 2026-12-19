@@ -113,6 +113,12 @@ class BudsHomeState {
     required this.noiseMode,
     required this.noiseModes,
     required this.features,
+    this.touchLocked = false,
+    this.touchHoldLeft = 2,
+    this.touchHoldRight = 2,
+    this.inEarDetection = true,
+    this.gamingMode = false,
+    this.voiceNotifications = false,
   });
 
   final bool connected;
@@ -137,6 +143,12 @@ class BudsHomeState {
   final String? noiseMode;
   final List<String> noiseModes;
   final Set<String> features;
+  final bool touchLocked;
+  final int touchHoldLeft;
+  final int touchHoldRight;
+  final bool inEarDetection;
+  final bool gamingMode;
+  final bool voiceNotifications;
 
   bool hasFeature(String feature) => features.contains(feature);
 
@@ -168,6 +180,12 @@ class BudsHomeState {
       noiseMode: m['noiseMode'] as String?,
       noiseModes: stringsOf(m['noiseModes']),
       features: stringsOf(m['features']).toSet(),
+      touchLocked: m['touchLocked'] as bool? ?? false,
+      touchHoldLeft: (m['touchHoldLeft'] as num?)?.toInt() ?? 2,
+      touchHoldRight: (m['touchHoldRight'] as num?)?.toInt() ?? 2,
+      inEarDetection: m['inEarDetection'] as bool? ?? true,
+      gamingMode: m['gamingMode'] as bool? ?? false,
+      voiceNotifications: m['voiceNotifications'] as bool? ?? false,
     );
   }
 }
@@ -606,6 +624,18 @@ class LiveBridgePlatform {
               e is Map ? e.cast<dynamic, dynamic>() : null));
   static Future<BudsHomeState> setBudsNoiseMode(String mode) =>
       _budsHome('setBudsNoiseMode', {'mode': mode});
+  static Future<BudsHomeState> budsFeatureCommand(
+    String command, {
+    int value = 0,
+    int left = 0,
+    int right = 0,
+  }) =>
+      _budsHome('budsFeatureCommand', {
+        'command': command,
+        'value': value,
+        'left': left,
+        'right': right,
+      });
 
   static Future<BudsEqState> _budsEq(
     String method, [
