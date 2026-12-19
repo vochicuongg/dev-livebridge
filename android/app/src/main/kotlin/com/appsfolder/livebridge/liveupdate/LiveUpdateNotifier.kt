@@ -1785,8 +1785,20 @@ object LiveUpdateNotifier {
             // texts — it is the notification content text
             // Samsung draws under the RemoteViews. Clear it;
             // the pill title rides in primaryInfo/chip instead.
-            builder.setContentText("")
+            builder.setContentText(collapsedText)
+            // Round 202: collapsed pill gets its own view:
+            // title percent + mode, content device name.
+            val collapsedView = RemoteViews(
+                context.packageName,
+                R.layout.notification_buds_collapsed
+            ).apply {
+                setTextViewText(R.id.buds_collapsed_title, title)
+                setTextViewText(
+                    R.id.buds_collapsed_subtitle, collapsedText
+                )
+            }
             builder
+                .setCustomContentView(collapsedView)
                 .setCustomBigContentView(expandedView)
                 .setStyle(NotificationCompat.DecoratedCustomViewStyle())
             // Round 168 (owner screenshot): the expanded card
