@@ -592,8 +592,8 @@ internal object GalaxyBudsSppClient {
                     GalaxyBudsSnapshot(
                         address = address,
                         model = model,
-                        batteryLeft = wornLevel(2, wearing, isLeft = true),
-                        batteryRight = wornLevel(3, wearing, isLeft = false),
+                        batteryLeft = wornLevel(2, wearing, isLeft = true) ?: if (chargingLeft) previous?.batteryLeft else null,
+                        batteryRight = wornLevel(3, wearing, isLeft = false) ?: if (chargingRight) previous?.batteryRight else null,
                         batteryCase = null,
                         noiseMode = if (byteAt(7) == 1) {
                             GalaxyBudsNoiseMode.AMBIENT
@@ -613,8 +613,8 @@ internal object GalaxyBudsSppClient {
                     GalaxyBudsSnapshot(
                         address = address,
                         model = model,
-                        batteryLeft = wornLevel(2, wearing, isLeft = true),
-                        batteryRight = wornLevel(3, wearing, isLeft = false),
+                        batteryLeft = wornLevel(2, wearing, isLeft = true) ?: if (chargingLeft) previous?.batteryLeft else null,
+                        batteryRight = wornLevel(3, wearing, isLeft = false) ?: if (chargingRight) previous?.batteryRight else null,
                         batteryCase = level(7),
                         noiseMode = if (byteAt(8) == 1) {
                             GalaxyBudsNoiseMode.AMBIENT
@@ -633,8 +633,8 @@ internal object GalaxyBudsSppClient {
                     GalaxyBudsSnapshot(
                         address = address,
                         model = model,
-                        batteryLeft = wornLevel(2, wearing, isLeft = true),
-                        batteryRight = wornLevel(3, wearing, isLeft = false),
+                        batteryLeft = wornLevel(2, wearing, isLeft = true) ?: if (chargingLeft) previous?.batteryLeft else null,
+                        batteryRight = wornLevel(3, wearing, isLeft = false) ?: if (chargingRight) previous?.batteryRight else null,
                         batteryCase = level(7),
                         noiseMode = if (byteAt(12) == 1) {
                             GalaxyBudsNoiseMode.ANC
@@ -654,8 +654,8 @@ internal object GalaxyBudsSppClient {
                     GalaxyBudsSnapshot(
                         address = address,
                         model = model,
-                        batteryLeft = wornLevel(2, wearing, isLeft = true),
-                        batteryRight = wornLevel(3, wearing, isLeft = false),
+                        batteryLeft = wornLevel(2, wearing, isLeft = true) ?: if (chargingLeft) previous?.batteryLeft else null,
+                        batteryRight = wornLevel(3, wearing, isLeft = false) ?: if (chargingRight) previous?.batteryRight else null,
                         batteryCase = level(7),
                         noiseMode = GalaxyBudsNoiseMode.fromCode(byteAt(12)),
                         readAtElapsedMs = SystemClock.elapsedRealtime(),
