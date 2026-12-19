@@ -1,7 +1,10 @@
 package com.kakao.taxi.liveupdate
 
 import android.Manifest
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCallback
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
@@ -31,6 +34,7 @@ internal object GalaxyBudsBleScanner {
     private var scanning = false
     private var callback: ScanCallback? = null
     private val lastLoggedByAddress = mutableMapOf<String, String>()
+    private val gattProbed = mutableSetOf<String>()
 
     // Round 189: decoded from the owner's Buds3 advertisement
     // 42098102...8000315 while L=86 R=88 case=86: the three
@@ -126,6 +130,11 @@ internal object GalaxyBudsBleScanner {
                         }
                     }
                 }
+                if (record.deviceName?.contains("Buds", true) == true &&
+                    gattProbed.add(address)
+                ) {
+                    probeGatt(context, result.device)
+                }
                 if (lastLoggedByAddress[address] == payload) return
                 lastLoggedByAddress[address] = payload
                 Log.i(
@@ -157,6 +166,53 @@ internal object GalaxyBudsBleScanner {
             scanning = true
             Log.i(TAG, "Buds BLE scan started")
         }.onFailure { Log.i(TAG, "Buds BLE scan start failed: ${it.message}") }
+    }
+
+    private fun probeGatt(
+        context: Context,
+        device: android.bluetooth.BluetoothDevice
+    ) {
+        if (ContextCompat.checkSelfPermission(
+                context, Manifest.permission.BLUETOOTH_CONNECT
+            ) != PackageManager.PERMISSION_GRANTED
+        ) return
+        Log.i(TAG, "Buds GATT probe start ${device.address.takeLast(5)}")
+        runCatching {
+            device.connectGatt(
+                context, false, object : BluetoothGattCallback() {
+                    override fun onConnectionStateChange(
+                        gatt: BluetoothGatt, status: Int, newState: Int
+                    ) {
+                        Log.i(TAG, "Buds GATT state status=$status state=$newState")
+                        if (newState == BluetoothProfile.STATE_CONNECTED) {
+                            gatt.discoverServices()
+                        } else if (newState ==
+                            BluetoothProfile.STATE_DISCONNECTED
+                        ) {
+                            gatt.close()
+                        }
+                    }
+                    override fun onServicesDiscovered(
+                        gatt: BluetoothGatt, status: Int
+                    ) {
+                        Log.i(TAG, "Buds GATT discovered status=$status")
+                        for (service in gatt.services) {
+                            Log.i(TAG, "Buds GATT service ${service.uuid}")
+                            for (ch in service.characteristics) {
+                                Log.i(
+                                    TAG,
+                                    "Buds GATT char ${ch.uuid} " +
+                                        "props=${ch.properties}"
+                                )
+                            }
+                        }
+                        gatt.disconnect()
+                    }
+                }, android.bluetooth.BluetoothDevice.TRANSPORT_LE
+            )
+        }.onFailure {
+            Log.i(TAG, "Buds GATT probe failed: ${it.message}")
+        }
     }
 
     fun stop(context: Context) {
