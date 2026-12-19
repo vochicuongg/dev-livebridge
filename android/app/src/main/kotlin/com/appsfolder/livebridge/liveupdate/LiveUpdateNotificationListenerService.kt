@@ -1322,7 +1322,11 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                     // never updated. Force a throttled re-read
                     // when the scanned list itself changes.
                     force = device.address !in previousAddresses ||
-                        scanChanged
+                        scanChanged ||
+                        GalaxyBudsSppClient.cached(device.address)?.let {
+                            it.batteryLeft == null &&
+                                it.batteryRight == null
+                        } == true
                 ) {
                     mainHandler.post {
                         if (!destroyed) syncConnectedDevicesMonitoring()
