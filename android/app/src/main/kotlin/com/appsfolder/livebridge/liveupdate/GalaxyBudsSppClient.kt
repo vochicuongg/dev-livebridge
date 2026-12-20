@@ -2381,12 +2381,20 @@ internal object GalaxyBudsSppClient {
 
     /**
      * Round 314: one animation driver for both surfaces. The
-     * thumb (and the blue fill transmitted through the grey
-     * track behind it) eases to the 87% confirmation hold at
-     * the display refresh rate, clamped 60-120Hz, in either
-     * direction. A reverse tap accepted after the cooldown
-     * resumes from the thumb's actual position. 100% is set
-     * only by [finishPendingNoiseMode] on real confirmation.
+     * thumb eases to the 87% confirmation hold with home's
+     * 400ms curve in either direction. A reverse tap accepted
+     * after the cooldown resumes from the thumb's actual
+     * position. 100% is set only by [finishPendingNoiseMode]
+     * on real confirmation.
+     *
+     * Round 322: progress still advances at the display
+     * refresh rate (60-120Hz), but Now Bar is a notification
+     * and Android silently drops excess notification updates.
+     * Posting every display frame (26-51 posts per switch)
+     * lost the final confirmed frame while home stayed
+     * correct. Capsule frames are therefore coalesced to the
+     * safe post cadence; LiveUpdateNotifier also trails the
+     * latest state after any burst from ACK/finish/events.
      */
     fun drivePendingNoiseAnimation(
         context: Context,
@@ -2411,9 +2419,12 @@ internal object GalaxyBudsSppClient {
             Log.i(
                 TAG,
                 "Buds noise slide fps=$fps frame=${frameMs}ms " +
+                    "postInterval=" +
+                    "${GalaxyBudsCapsulePostPolicy.MIN_POST_INTERVAL_MS}ms " +
                     "start=$startProgress"
             )
             val startMs = SystemClock.elapsedRealtime()
+            var lastCapsuleFrameAtMs = 0L
             while (true) {
                 Thread.sleep(frameMs)
                 if (!isPendingNoiseGeneration(
@@ -2443,7 +2454,14 @@ internal object GalaxyBudsSppClient {
                     address, model, generation,
                     startProgress + (0.87f - startProgress) * eased
                 )
-                refreshNoiseCapsuleFrame(appContext)
+                val nowMs = SystemClock.elapsedRealtime()
+                if (t >= 1f ||
+                    nowMs - lastCapsuleFrameAtMs >=
+                    GalaxyBudsCapsulePostPolicy.MIN_POST_INTERVAL_MS
+                ) {
+                    lastCapsuleFrameAtMs = nowMs
+                    refreshNoiseCapsuleFrame(appContext)
+                }
                 if (t >= 1f) break
             }
         }.apply { isDaemon = true }.start()
@@ -2654,24 +2672,20 @@ internal object GalaxyBudsSppClient {
                 // the closed case (both charging, levels null).
                 budsBatteryCase =
                     if (!liveDetail || snapshot.lidClosed) null
-                    // Round 304: case % shows only for an open
-                    // case holding an earbud. Neither earbud in
-                    // the case (both worn, or the in-case earbud
+                    // Round 304/320/321: case % shows only for
+                    // an open case holding an earbud with a
+                    // shown level. Neither earbud in the case
+                    // (both worn, or the in-case earbud
                     // vanished from the status frame when the
-                    // lid closed over it) hides it at once.
-                    else if (!snapshot.inCaseLeft &&
-                        !snapshot.inCaseRight
-                    ) null
-                    // Round 320: both earbuds inside the OPEN
-                    // case show both charging levels plus case
-                    // %; only a closed lid (above) hides it.
-                    else if (snapshot.batteryLeft == null &&
-                        snapshot.batteryRight == null
-                    ) null
-                    else if (snapshot.batteryLeft != null &&
-                        snapshot.batteryRight != null &&
-                        !snapshot.chargingLeft &&
-                        !snapshot.chargingRight
+                    // lid closed over it) hides it at once; a
+                    // full in-case earbud keeps case % even
+                    // though it derives no charging bolt.
+                    else if (!GalaxyBudsChargingPolicy.showsCaseLevel(
+                            snapshot.inCaseLeft,
+                            snapshot.inCaseRight,
+                            snapshot.batteryLeft,
+                            snapshot.batteryRight
+                        )
                     ) null
                     else snapshot.batteryCase?.takeIf { it > 0 },
                 // Round 197: advertisement mode byte proved

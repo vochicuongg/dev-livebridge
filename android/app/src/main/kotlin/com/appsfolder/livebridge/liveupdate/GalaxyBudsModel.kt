@@ -71,6 +71,46 @@ internal object GalaxyBudsNoiseFramePolicy {
 }
 
 /**
+ * Round 322: Now Bar is a notification, not a Flutter surface.
+ * Android rate-limits notification enqueueing (about five
+ * updates per second per package) and silently drops excess
+ * updates. The old 60-120Hz bitmap flipbook therefore lost
+ * intermediate and, critically, final confirmed frames; the
+ * signature cache then believed that final state had posted,
+ * so nothing repainted it while Galaxy Buds home (local
+ * AnimatedContainer) already showed the real mode. Capsule
+ * posts are coalesced to a safe cadence and the latest state
+ * is always trailed after the window.
+ */
+internal object GalaxyBudsCapsulePostPolicy {
+    const val MIN_POST_INTERVAL_MS = 250L
+
+    enum class Decision { POST, DEFER, DEDUPE }
+
+    fun decision(
+        lastPostAtElapsedMs: Long?,
+        nowElapsedMs: Long,
+        signatureChanged: Boolean,
+        forceRepost: Boolean = false
+    ): Decision = when {
+        !signatureChanged && !forceRepost -> Decision.DEDUPE
+        lastPostAtElapsedMs == null -> Decision.POST
+        nowElapsedMs - lastPostAtElapsedMs >= MIN_POST_INTERVAL_MS ->
+            Decision.POST
+        else -> Decision.DEFER
+    }
+
+    fun delayRemainingMs(
+        lastPostAtElapsedMs: Long?,
+        nowElapsedMs: Long
+    ): Long {
+        val last = lastPostAtElapsedMs ?: return 0L
+        return (MIN_POST_INTERVAL_MS - (nowElapsedMs - last))
+            .coerceAtLeast(0L)
+    }
+}
+
+/**
  * Round 320: an earbud dropped into the open case must show
  * its white bolt and % beside the case % at once. The old
  * parse only kept a charging earbud's level when the other
@@ -97,6 +137,21 @@ internal object GalaxyBudsChargingPolicy {
         placement: Int?
     ): Boolean = wornLevel != null || charging ||
         placement in 3..4
+
+    // Round 321: case % follows the open case holding an
+    // earbud, not the charging flags. A full (100%) in-case
+    // earbud derives no charging, so the old merge rule
+    // "both levels shown and neither charging hides case"
+    // dropped case % exactly when the in-case earbud was
+    // full, beside a worn earbud or with both inside.
+    // Both worn means neither in case, so case still hides.
+    fun showsCaseLevel(
+        inCaseLeft: Boolean,
+        inCaseRight: Boolean,
+        batteryLeft: Int?,
+        batteryRight: Int?
+    ): Boolean = (inCaseLeft || inCaseRight) &&
+        (batteryLeft != null || batteryRight != null)
 }
 
 /**

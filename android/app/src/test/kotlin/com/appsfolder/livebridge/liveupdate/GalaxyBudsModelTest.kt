@@ -224,6 +224,63 @@ class GalaxyBudsModelTest {
         assertEquals(1L, remaining(1_000L, 2_500L, duplicate = true))
     }
 
+    // Round 322: Now Bar posts coalesce under Android's
+    // notification enqueue rate limit; the latest/final
+    // ANC/Tắt frame is trailed, never silently dropped.
+    @Test fun capsulePostsCoalesceAndTrailFinalNoiseState() {
+        val post = GalaxyBudsCapsulePostPolicy.Decision.POST
+        val defer = GalaxyBudsCapsulePostPolicy.Decision.DEFER
+        val dedupe = GalaxyBudsCapsulePostPolicy.Decision.DEDUPE
+        fun decision(
+            lastPostAt: Long?,
+            now: Long,
+            changed: Boolean = true,
+            force: Boolean = false
+        ) = GalaxyBudsCapsulePostPolicy.decision(
+            lastPostAt, now, changed, force
+        )
+        // First frame of either direction posts at once.
+        assertEquals(post, decision(null, 1_000L))
+        // 60-120Hz animation burst inside the window defers
+        // and coalesces instead of flooding notify().
+        assertEquals(defer, decision(1_000L, 1_008L))
+        assertEquals(defer, decision(1_000L, 1_249L))
+        assertEquals(
+            242L,
+            GalaxyBudsCapsulePostPolicy.delayRemainingMs(
+                1_000L, 1_008L
+            )
+        )
+        // Trailing latest/final frame posts at the boundary.
+        assertEquals(post, decision(1_000L, 1_250L))
+        assertEquals(
+            0L,
+            GalaxyBudsCapsulePostPolicy.delayRemainingMs(
+                1_000L, 1_250L
+            )
+        )
+        // Identical content dedupes; forced verification of
+        // the final noise state still posts after the window.
+        assertEquals(
+            dedupe,
+            decision(1_000L, 2_000L, changed = false)
+        )
+        assertEquals(
+            post,
+            decision(
+                1_000L, 2_000L,
+                changed = false, force = true
+            )
+        )
+        assertEquals(
+            defer,
+            decision(
+                1_000L, 1_100L,
+                changed = false, force = true
+            )
+        )
+    }
+
     // Round 320: earbud dropped into the open case shows
     // bolt + % beside case %, one or both earbuds.
     @Test fun inCaseEarbudChargesAndShowsLevelImmediately() {
@@ -239,5 +296,37 @@ class GalaxyBudsModelTest {
         // Worn earbud never derives charging.
         assertFalse(GalaxyBudsChargingPolicy.isCharging(false, 1, 90))
         assertFalse(GalaxyBudsChargingPolicy.isCharging(false, 2, 90))
+    }
+
+    // Round 321: case % stays beside a full in-case earbud.
+    @Test fun caseLevelFollowsOpenCaseNotCharging() {
+        // One worn, one full in the open case: case shows.
+        assertTrue(
+            GalaxyBudsChargingPolicy.showsCaseLevel(
+                inCaseLeft = false, inCaseRight = true,
+                batteryLeft = 98, batteryRight = 100
+            )
+        )
+        // Both full inside the open case: case shows.
+        assertTrue(
+            GalaxyBudsChargingPolicy.showsCaseLevel(
+                inCaseLeft = true, inCaseRight = true,
+                batteryLeft = 100, batteryRight = 100
+            )
+        )
+        // Both worn: case hides.
+        assertFalse(
+            GalaxyBudsChargingPolicy.showsCaseLevel(
+                inCaseLeft = false, inCaseRight = false,
+                batteryLeft = 98, batteryRight = 97
+            )
+        )
+        // In case but no level reported: case hides.
+        assertFalse(
+            GalaxyBudsChargingPolicy.showsCaseLevel(
+                inCaseLeft = true, inCaseRight = true,
+                batteryLeft = null, batteryRight = null
+            )
+        )
     }
 }

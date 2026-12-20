@@ -410,6 +410,21 @@ object LiveUpdateNotifier {
     // confirmed mode inside the lock, so a late frame either
     // renders the final state or dedupes against it.
     private val capsulePostLock = Any()
+    // Round 322: notification enqueue rate-limit guard. All
+    // fields below are guarded by capsulePostLock. A deferred
+    // refresh is coalesced into one trailing refresh that
+    // re-reads the latest devices/pending/confirmed mode, so
+    // the final ANC/Tắt state can never be the frame Android
+    // silently dropped. Noise transitions also schedule one
+    // forced verification repost after the safe window.
+    private var lastCapsuleNotifyAtElapsedMs: Long? = null
+    private var capsuleTrailingScheduled = false
+    private var capsuleTrailingForceBudsRepost = false
+    private var capsuleTrailingGeneration = 0L
+    private val lastPostedBudsNoiseMode =
+        mutableMapOf<Int, GalaxyBudsNoiseMode?>()
+    private val lastPostedBudsPendingMode =
+        mutableMapOf<Int, GalaxyBudsNoiseMode?>()
     private var lastBudsPair: ConnectedDeviceInfo? = null
     private var chargingInfoDelayScheduled = false
     private var chargingInfoDelayGeneration = 0L
@@ -1489,10 +1504,65 @@ object LiveUpdateNotifier {
         refreshConnectedDevicesCapsuleLocked(context, prefs, devices)
     }
 
+    /**
+     * Round 322: schedule one coalesced trailing capsule
+     * refresh. Caller must hold [capsulePostLock]. The runnable
+     * re-reads [lastConnectedDevices] plus live pending /
+     * confirmed noise state at execution time, never a stale
+     * captured frame. [forceBudsRepost] is the verification
+     * pass for a noise transition: even if the signature is
+     * unchanged, the final state is posted once more after
+     * the rate-limit window, in case Android dropped the
+     * first final frame.
+     */
+    private fun scheduleCapsuleTrailingRefreshLocked(
+        context: Context,
+        delayMs: Long,
+        forceBudsRepost: Boolean
+    ) {
+        if (forceBudsRepost) {
+            capsuleTrailingForceBudsRepost = true
+        }
+        if (capsuleTrailingScheduled) return
+        capsuleTrailingScheduled = true
+        val generation = ++capsuleTrailingGeneration
+        val appContext = context.applicationContext
+        mainHandler.postDelayed({
+            synchronized(capsulePostLock) {
+                if (generation != capsuleTrailingGeneration) {
+                    return@synchronized
+                }
+                capsuleTrailingScheduled = false
+                val force = capsuleTrailingForceBudsRepost
+                capsuleTrailingForceBudsRepost = false
+                Log.i(
+                    TAG,
+                    "Buds capsule trailing refresh force=$force"
+                )
+                refreshConnectedDevicesCapsuleLocked(
+                    appContext,
+                    ConverterPrefs(appContext),
+                    lastConnectedDevices,
+                    forceBudsRepost = force,
+                    isTrailingVerification = force
+                )
+            }
+        }, delayMs.coerceAtLeast(1L))
+    }
+
+    /** Caller must hold [capsulePostLock]. */
+    private fun cancelCapsuleTrailingRefreshLocked() {
+        capsuleTrailingGeneration += 1
+        capsuleTrailingScheduled = false
+        capsuleTrailingForceBudsRepost = false
+    }
+
     private fun refreshConnectedDevicesCapsuleLocked(
         context: Context,
         prefs: ConverterPrefs,
-        devices: List<ConnectedDeviceInfo>
+        devices: List<ConnectedDeviceInfo>,
+        forceBudsRepost: Boolean = false,
+        isTrailingVerification: Boolean = false
     ): Boolean {
         lastConnectedDevices = devices
         if (
@@ -1584,12 +1654,45 @@ object LiveUpdateNotifier {
             budsCapsule: Boolean
         ): Boolean {
             val signature = capsuleSignature(devices)
-            synchronized(stateLock) {
-                if (postedCapsuleSignatures[id] == signature &&
-                    id in activeIds
-                ) {
+            val signatureChanged = synchronized(stateLock) {
+                postedCapsuleSignatures[id] != signature ||
+                    id !in activeIds
+            }
+            val force = budsCapsule && forceBudsRepost
+            val nowElapsedMs = SystemClock.elapsedRealtime()
+            when (
+                GalaxyBudsCapsulePostPolicy.decision(
+                    lastCapsuleNotifyAtElapsedMs,
+                    nowElapsedMs,
+                    signatureChanged,
+                    forceRepost = force
+                )
+            ) {
+                GalaxyBudsCapsulePostPolicy.Decision.DEDUPE ->
+                    return true
+                GalaxyBudsCapsulePostPolicy.Decision.DEFER -> {
+                    // Round 322: do not store this signature.
+                    // The frame has not posted; one trailing
+                    // refresh will post the latest state after
+                    // the enqueue window instead of Android
+                    // silently dropping this update.
+                    scheduleCapsuleTrailingRefreshLocked(
+                        context,
+                        GalaxyBudsCapsulePostPolicy
+                            .delayRemainingMs(
+                                lastCapsuleNotifyAtElapsedMs,
+                                nowElapsedMs
+                            ),
+                        forceBudsRepost = force
+                    )
+                    Log.i(
+                        TAG,
+                        "Buds capsule post deferred id=$id " +
+                            "buds=$budsCapsule"
+                    )
                     return true
                 }
+                GalaxyBudsCapsulePostPolicy.Decision.POST -> Unit
             }
             val ok = runCatching {
                 manager.notify(
@@ -1602,8 +1705,56 @@ object LiveUpdateNotifier {
             }.onFailure { error ->
                 Log.e(TAG, "Failed to post devices capsule", error)
             }.getOrDefault(false)
-            if (ok) synchronized(stateLock) {
-                postedCapsuleSignatures[id] = signature
+            if (ok) {
+                lastCapsuleNotifyAtElapsedMs =
+                    SystemClock.elapsedRealtime()
+                synchronized(stateLock) {
+                    postedCapsuleSignatures[id] = signature
+                }
+                // Round 322: a noise transition gets one
+                // forced verification repost after the safe
+                // window. If Android dropped this frame
+                // because other package notifications filled
+                // the enqueue budget, the verification frame
+                // still lands the real ANC/Tắt state; the
+                // verification itself does not chain another.
+                if (budsCapsule) {
+                    val device = devices.firstOrNull()
+                    val confirmedMode = device?.let {
+                        GalaxyBudsSppClient.confirmedNoiseMode(
+                            it.address, it.budsModel
+                        ) ?: it.budsNoiseMode
+                    }
+                    val pendingMode = device?.let {
+                        GalaxyBudsSppClient.pendingMode(
+                            it.address, it.budsModel
+                        )
+                    }
+                    val previousMode = lastPostedBudsNoiseMode[id]
+                    val previousPendingMode =
+                        lastPostedBudsPendingMode[id]
+                    val hadPreviousMode =
+                        lastPostedBudsNoiseMode.containsKey(id)
+                    lastPostedBudsNoiseMode[id] = confirmedMode
+                    lastPostedBudsPendingMode[id] = pendingMode
+                    val noiseTransition = device != null && (
+                        pendingMode != null ||
+                            (hadPreviousMode && (
+                                previousMode != confirmedMode ||
+                                    previousPendingMode != pendingMode
+                                ))
+                        )
+                    if (!isTrailingVerification &&
+                        noiseTransition
+                    ) {
+                        scheduleCapsuleTrailingRefreshLocked(
+                            context,
+                            GalaxyBudsCapsulePostPolicy
+                                .MIN_POST_INTERVAL_MS,
+                            forceBudsRepost = true
+                        )
+                    }
+                }
             }
             return ok
         }
@@ -1636,6 +1787,8 @@ object LiveUpdateNotifier {
             for (staleId in staleIds) {
                 runCatching { manager.cancel(staleId) }
                 postedCapsuleSignatures.remove(staleId)
+                lastPostedBudsNoiseMode.remove(staleId)
+                lastPostedBudsPendingMode.remove(staleId)
             }
             postedBudsCapsuleIds.clear()
             postedBudsCapsuleIds.addAll(desiredBudsIds)
@@ -1748,6 +1901,9 @@ object LiveUpdateNotifier {
         }
 
     private fun cancelConnectedDevicesCapsuleLocked(context: Context) {
+        cancelCapsuleTrailingRefreshLocked()
+        lastPostedBudsNoiseMode.clear()
+        lastPostedBudsPendingMode.clear()
         val manager = NotificationManagerCompat.from(context)
         runCatching {
             manager.cancel(DEVICES_CAPSULE_ID)

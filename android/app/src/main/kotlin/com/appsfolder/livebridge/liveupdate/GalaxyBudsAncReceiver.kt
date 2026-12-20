@@ -43,6 +43,16 @@ class GalaxyBudsAncReceiver : BroadcastReceiver() {
             ?.let { name -> GalaxyBudsModel.entries.firstOrNull { it.name == name } }
             ?: GalaxyBudsModel.UNKNOWN
         val appContext = context.applicationContext
+        // Round 322: tapping the already-confirmed mode (with
+        // no switch in flight) is a no-op, exactly like home.
+        // The old path started a pointless overlay, resent the
+        // SPP command and flooded Now Bar with bitmap posts.
+        if (GalaxyBudsSppClient.pendingMode(address, model) == null &&
+            GalaxyBudsSppClient.confirmedNoiseMode(address, model) == mode
+        ) {
+            Log.i(TAG, "Buds noise tap ignored same mode=$mode")
+            return
+        }
         // Round 309/314: shared rest interval between switches.
         // Ignore taps inside the cooldown so the mode cannot be
         // flipped rapidly back and forth on either surface.
@@ -61,7 +71,11 @@ class GalaxyBudsAncReceiver : BroadcastReceiver() {
         // Pending overlay only; cache.noiseMode stays confirmed.
         val generation =
             GalaxyBudsSppClient.beginPendingNoiseMode(address, model, mode)
-        refreshCapsule(appContext)
+        // Round 322: beginPendingNoiseMode already wakes the
+        // listener fast-path, which repaints Now Bar from the
+        // last scan. The old synchronous full Bluetooth scan
+        // here delayed the effect and added another post to
+        // the notification burst before animation/SPP write.
         val pending = goAsync()
         // Round 310/312/314: the slide eases toward the target
         // in either direction at the display refresh rate
@@ -89,20 +103,6 @@ class GalaxyBudsAncReceiver : BroadcastReceiver() {
             ) {
                 pending.finish()
             }
-        }
-    }
-
-    private fun refreshCapsule(appContext: Context) {
-        runCatching {
-            val prefs = ConverterPrefs(appContext)
-            val devices = GalaxyBudsSppClient.mergeInto(
-                ConnectedDeviceScanner.scan(appContext)
-            )
-            LiveUpdateNotifier.refreshConnectedDevicesCapsule(
-                appContext,
-                prefs,
-                devices
-            )
         }
     }
 
