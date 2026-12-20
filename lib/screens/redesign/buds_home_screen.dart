@@ -390,152 +390,178 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
 
   Widget _noiseCard(BudsHomeState state) {
     // Samsung One UI 8 (REA jellymgr): no visible title, a
-    // two-stop slider for Buds3 — Tắt left, Loại bỏ tiếng ồn
-    // chủ động right, 44dp ticks, 6dp track, 12sp labels.
-    // Multi-mode models keep pills until their slider layout
-    // is REA-proven.
+    // stop slider — Tắt left, Loại bỏ tiếng ồn chủ động
+    // right, 44dp ticks, 6dp track, 12sp labels.
+    // Round 324: spread the stops across nearly the full
+    // card width like the Now Bar (Round 323) instead of
+    // Expanded-slot centres, so the track is longer now and
+    // four-mode Buds models get wide, even spacing (~88dp
+    // apart on a phone-width card) with the same design and
+    // cross-fade effect instead of pills.
     final List<String> modes = <String>[
       if (state.noiseModes.contains('OFF')) 'OFF',
       ...state.noiseModes.where((String m) => m != 'OFF'),
     ];
-    if (modes.length == 2) {
-      Widget stop(String mode, String label) {
-        // Pending target from either surface drives the same
-        // cross-fade effect; confirmed mode takes over after.
-        final bool selected =
-            (state.noisePendingMode ?? state.noiseMode) == mode;
-        return Expanded(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: _noiseBusy
-                ? null
-                : () => unawaited(_setNoiseMode(mode)),
-            child: Column(
-              children: <Widget>[
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 400),
-                  curve: const Cubic(0.33, 0, 0.67, 1),
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: selected
-                        ? const Color(0xFF387AFF)
-                        : const Color(0xFF3E3E3E),
-                  ),
-                  child: Icon(
-                    Icons.person,
-                    color: Colors.white.withValues(
-                      alpha: mode == 'OFF' && !selected ? 0.4 : 1,
-                    ),
-                    size: 26,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: selected
-                        ? const Color(0xFF387AFF)
-                        : const Color(0xFFFAFAFF),
-                    fontSize: 12,
-                    fontWeight:
-                        selected ? FontWeight.w600 : FontWeight.w400,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      }
-
-      return Semantics(
-        label: 'Kiểm soát tiếng ồn',
-        child: _Card(
-          child: Padding(
-            padding: const EdgeInsets.only(top: 8, bottom: 2),
-            child: Stack(
-              alignment: Alignment.topCenter,
-              children: <Widget>[
-                Positioned(
-                  top: 19,
-                  left: 70,
-                  right: 70,
-                  child: Container(
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF3E3E3E),
-                      borderRadius: BorderRadius.circular(3),
-                    ),
-                  ),
-                ),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    stop(modes[0], 'Tắt'),
-                    stop(
-                      modes[1],
-                      modes[1] == 'ANC'
-                          ? 'Loại bỏ tiếng ồn chủ động'
-                          : _noiseLabel(modes[1]),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
+    if (modes.length < 2 || modes.length > 4) {
+      return const SizedBox.shrink();
     }
-    return _Card(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          const Text(
-            'Kiểm soát tiếng ồn',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 17,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: <Widget>[
-              for (final String mode in modes) ...<Widget>[
-                Expanded(
-                  child: GestureDetector(
-                    onTap: _noiseBusy
-                        ? null
-                        : () => unawaited(_setNoiseMode(mode)),
-                    child: Container(
-                      height: 48,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: (state.noisePendingMode ??
-                                    state.noiseMode) ==
-                                mode
-                            ? const Color(0xFF387AFF)
-                            : const Color(0xFF3A3A3C),
-                        borderRadius: BorderRadius.circular(24),
-                      ),
-                      child: Text(
-                        _noiseLabel(mode),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
+    String labelFor(String mode) {
+      if (modes.length == 2 && mode == 'ANC') {
+        return 'Loại bỏ tiếng ồn chủ động';
+      }
+      return _noiseLabel(mode);
+    }
+
+    return Semantics(
+      label: 'Kiểm soát tiếng ồn',
+      child: _Card(
+        child: Padding(
+          padding: const EdgeInsets.only(top: 8, bottom: 2),
+          child: LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints constraints) {
+              final double width = constraints.maxWidth;
+              // Same 34dp edge inset as the Now Bar bitmap: the
+              // 44dp circles sit near the card edges and the
+              // track runs centre to centre.
+              final double edgeInset =
+                  width / 4 < 34 ? width / 4 : 34;
+              final double spacing =
+                  (width - 2 * edgeInset) / (modes.length - 1);
+              final List<double> centers = <double>[
+                for (int i = 0; i < modes.length; i++)
+                  edgeInset + i * spacing,
+              ];
+              // Label box: wide enough for the long two-mode
+              // ANC label, clamped inside the card; narrower
+              // for three/four short labels.
+              final double labelWidth = modes.length == 2
+                  ? (width < 176 ? width : 176)
+                  : (spacing + 24 > 96 ? 96 : spacing + 24);
+              double clampD(double v, double lo, double hi) =>
+                  v < lo ? lo : (v > hi ? hi : v);
+              return SizedBox(
+                height: 44 + 8 + 18,
+                child: Stack(
+                  children: <Widget>[
+                    Positioned(
+                      top: 19,
+                      left: centers.first,
+                      right: width - centers.last,
+                      child: Container(
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF3E3E3E),
+                          borderRadius: BorderRadius.circular(3),
                         ),
                       ),
                     ),
-                  ),
+                    for (int i = 0; i < modes.length; i++) ...<Widget>[
+                      Positioned(
+                        left: clampD(centers[i] - labelWidth / 2, 0,
+                            width - labelWidth),
+                        width: labelWidth,
+                        child: IgnorePointer(
+                          child: Column(
+                            children: <Widget>[
+                              SizedBox(
+                                width: labelWidth,
+                                height: 44,
+                                child: Stack(
+                                  children: <Widget>[
+                                    Positioned(
+                                      left: centers[i] -
+                                          clampD(
+                                              centers[i] - labelWidth / 2,
+                                              0,
+                                              width - labelWidth) -
+                                          22,
+                                      child: AnimatedContainer(
+                                        duration:
+                                            const Duration(milliseconds: 400),
+                                        curve: const Cubic(0.33, 0, 0.67, 1),
+                                        width: 44,
+                                        height: 44,
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color: (state.noisePendingMode ??
+                                                      state.noiseMode) ==
+                                                  modes[i]
+                                              ? const Color(0xFF387AFF)
+                                              : const Color(0xFF3E3E3E),
+                                        ),
+                                        child: Icon(
+                                          Icons.person,
+                                          color: Colors.white.withValues(
+                                            alpha: modes[i] == 'OFF' &&
+                                                    (state.noisePendingMode ??
+                                                            state.noiseMode) !=
+                                                        modes[i]
+                                                ? 0.4
+                                                : 1,
+                                          ),
+                                          size: 26,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  labelFor(modes[i]),
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: (state.noisePendingMode ??
+                                                state.noiseMode) ==
+                                            modes[i]
+                                        ? const Color(0xFF387AFF)
+                                        : const Color(0xFFFAFAFF),
+                                    fontSize: 12,
+                                    fontWeight: (state.noisePendingMode ??
+                                                state.noiseMode) ==
+                                            modes[i]
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      // Tap zone: partition the card at the
+                      // midpoints between stops, full height,
+                      // so wider spacing also means wider,
+                      // unambiguous tap targets.
+                      Positioned(
+                        left: i == 0
+                            ? 0
+                            : (centers[i - 1] + centers[i]) / 2,
+                        right: i == modes.length - 1
+                            ? 0
+                            : width - (centers[i] + centers[i + 1]) / 2,
+                        top: 0,
+                        bottom: 0,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: _noiseBusy
+                              ? null
+                              : () => unawaited(
+                                    _setNoiseMode(modes[i]),
+                                  ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
-                if (mode != modes.last) const SizedBox(width: 10),
-              ],
-            ],
+              );
+            },
           ),
-        ],
+        ),
       ),
     );
   }
