@@ -139,61 +139,272 @@
         android:textStyle="bold" />
     </LinearLayout>
 
-    <LinearLayout
+    <!-- Round 311: Galaxy Buds-style single thumb. A 24-cell
+         thumb row sits behind transparent labels; exactly one
+         solid blue pill slides across the dark track, so the
+         two buttons can never both show a stuck gradient. -->
+    <FrameLayout
         android:id="@+id/buds_mode_segment"
         android:layout_width="match_parent"
         android:layout_height="34dp"
         android:layout_marginTop="6dp"
         android:background="@drawable/bg_buds_segment_track"
-        android:orientation="horizontal"
         android:padding="3dp">
 
-        <TextView
-            android:id="@+id/buds_mode_1"
-            android:layout_width="0dp"
+        <LinearLayout
+            android:id="@+id/buds_mode_thumb_track"
+            android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:gravity="center"
-            android:maxLines="1"
-            android:textSize="13sp"
-            android:textColor="#FFFFFF"
-        android:textStyle="bold" />
+            android:orientation="horizontal">
+            <TextView
+                android:id="@+id/buds_mode_thumb_1"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_buds_segment_unselected"
+                android:padding="0dp" />
 
-        <TextView
-            android:id="@+id/buds_mode_2"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:gravity="center"
-            android:maxLines="1"
-            android:textSize="13sp"
-            android:textColor="#FFFFFF"
-        android:textStyle="bold" />
+            <TextView
+                android:id="@+id/buds_mode_thumb_2"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_buds_segment_unselected"
+                android:padding="0dp" />
 
-        <TextView
-            android:id="@+id/buds_mode_3"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:gravity="center"
-            android:maxLines="1"
-            android:textSize="13sp"
-            android:textColor="#FFFFFF"
-        android:textStyle="bold" />
+            <TextView
+                android:id="@+id/buds_mode_thumb_3"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_buds_segment_unselected"
+                android:padding="0dp" />
 
-        <TextView
-            android:id="@+id/buds_mode_4"
-            android:layout_width="0dp"
+            <TextView
+                android:id="@+id/buds_mode_thumb_4"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_buds_segment_unselected"
+                android:padding="0dp" />
+
+            <TextView
+                android:id="@+id/buds_mode_thumb_5"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_buds_segment_unselected"
+                android:padding="0dp" />
+
+            <TextView
+                android:id="@+id/buds_mode_thumb_6"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_buds_segment_unselected"
+                android:padding="0dp" />
+
+            <TextView
+                android:id="@+id/buds_mode_thumb_7"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_buds_segment_unselected"
+                android:padding="0dp" />
+
+            <TextView
+                android:id="@+id/buds_mode_thumb_8"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_buds_segment_unselected"
+                android:padding="0dp" />
+
+            <TextView
+                android:id="@+id/buds_mode_thumb_9"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_buds_segment_unselected"
+                android:padding="0dp" />
+
+            <TextView
+                android:id="@+id/buds_mode_thumb_10"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_buds_segment_unselected"
+                android:padding="0dp" />
+
+            <TextView
+                android:id="@+id/buds_mode_thumb_11"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_buds_segment_unselected"
+                android:padding="0dp" />
+
+            <TextView
+                android:id="@+id/buds_mode_thumb_12"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_buds_segment_unselected"
+                android:padding="0dp" />
+
+            <TextView
+                android:id="@+id/buds_mode_thumb_13"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_buds_segment_unselected"
+                android:padding="0dp" />
+
+            <TextView
+                android:id="@+id/buds_mode_thumb_14"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_buds_segment_unselected"
+                android:padding="0dp" />
+
+            <TextView
+                android:id="@+id/buds_mode_thumb_15"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_buds_segment_unselected"
+                android:padding="0dp" />
+
+            <TextView
+                android:id="@+id/buds_mode_thumb_16"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_buds_segment_unselected"
+                android:padding="0dp" />
+
+            <TextView
+                android:id="@+id/buds_mode_thumb_17"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_buds_segment_unselected"
+                android:padding="0dp" />
+
+            <TextView
+                android:id="@+id/buds_mode_thumb_18"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_buds_segment_unselected"
+                android:padding="0dp" />
+
+            <TextView
+                android:id="@+id/buds_mode_thumb_19"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_buds_segment_unselected"
+                android:padding="0dp" />
+
+            <TextView
+                android:id="@+id/buds_mode_thumb_20"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_buds_segment_unselected"
+                android:padding="0dp" />
+
+            <TextView
+                android:id="@+id/buds_mode_thumb_21"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_buds_segment_unselected"
+                android:padding="0dp" />
+
+            <TextView
+                android:id="@+id/buds_mode_thumb_22"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_buds_segment_unselected"
+                android:padding="0dp" />
+
+            <TextView
+                android:id="@+id/buds_mode_thumb_23"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_buds_segment_unselected"
+                android:padding="0dp" />
+
+            <TextView
+                android:id="@+id/buds_mode_thumb_24"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_buds_segment_unselected"
+                android:padding="0dp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/buds_mode_labels"
+            android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:gravity="center"
-            android:maxLines="1"
-            android:textSize="13sp"
-            android:textColor="#FFFFFF"
-        android:textStyle="bold" />
-    </LinearLayout>
+            android:orientation="horizontal">
+            <TextView
+                android:id="@+id/buds_mode_1"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_buds_segment_unselected"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:textSize="13sp"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/buds_mode_2"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_buds_segment_unselected"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:textSize="13sp"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/buds_mode_3"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_buds_segment_unselected"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:textSize="13sp"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/buds_mode_4"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_buds_segment_unselected"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:textSize="13sp"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </FrameLayout>
 </LinearLayout>

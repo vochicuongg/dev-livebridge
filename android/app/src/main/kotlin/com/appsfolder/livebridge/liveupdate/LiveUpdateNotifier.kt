@@ -2230,14 +2230,20 @@ object LiveUpdateNotifier {
                     R.id.buds_mode_4
                 )
                 val modes = budsSegmentModes(device)
-                // Round 308: sliding blue thumb. While a switch
-                // is pending, the confirmed segment drains
-                // 100..0% and the tapped segment fills 0..100%
-                // from the shared edge in one continuous slide,
-                // with no hold at 75%. At 100% the target is
-                // the solid selected drawable, identical to
-                // the confirmed state after the overlay clears
-                // (Round 306 ACK commit underneath).
+                // Round 311 (owner screenshot): the old
+                // drain+fill gradients left BOTH buttons blue
+                // while confirmation was pending, so the
+                // segment looked stuck mid-effect. Galaxy
+                // Buds uses one thumb instead: a single solid
+                // blue pill slides across a dark track and
+                // only the selected side is blue at rest.
+                // RemoteViews cannot move a view, so the pill
+                // is drawn on a 24-cell row behind transparent
+                // labels; contiguous blue cells with rounded
+                // end caps form the one thumb. Round 310
+                // timing is unchanged: travel stops at 87%
+                // and reaches the target only on real Buds
+                // confirmation; cooldown is unchanged.
                 val pendingTarget = GalaxyBudsSppClient.pendingMode(
                     device.address, device.budsModel
                 )
@@ -2249,87 +2255,93 @@ object LiveUpdateNotifier {
                 ).coerceIn(0, 8)
                 val targetIndex = modes.indexOf(pendingTarget)
                 val fromIndex = modes.indexOf(pendingFrom)
+                val selectedIndex = modes.indexOf(currentMode)
+                    .coerceAtLeast(0)
                 val sliding = pendingTarget != null &&
                     pendingTarget != pendingFrom &&
                     targetIndex >= 0 && fromIndex >= 0
-                // Blue enters the target from the source side
-                // and leaves the source toward the target side.
-                val targetFromLeft = targetIndex > fromIndex
-                fun slideDrawable(fromLeft: Boolean, percent: Int): Int =
-                    when (percent) {
-                        0 -> R.drawable.bg_buds_segment_unselected
-                        12 -> if (fromLeft) R.drawable.bg_buds_segment_slide_l12
-                            else R.drawable.bg_buds_segment_slide_r12
-                        25 -> if (fromLeft) R.drawable.bg_buds_segment_slide_l25
-                            else R.drawable.bg_buds_segment_slide_r25
-                        37 -> if (fromLeft) R.drawable.bg_buds_segment_slide_l37
-                            else R.drawable.bg_buds_segment_slide_r37
-                        50 -> if (fromLeft) R.drawable.bg_buds_segment_slide_l50
-                            else R.drawable.bg_buds_segment_slide_r50
-                        62 -> if (fromLeft) R.drawable.bg_buds_segment_slide_l62
-                            else R.drawable.bg_buds_segment_slide_r62
-                        75 -> if (fromLeft) R.drawable.bg_buds_segment_slide_l75
-                            else R.drawable.bg_buds_segment_slide_r75
-                        87 -> if (fromLeft) R.drawable.bg_buds_segment_slide_l87
-                            else R.drawable.bg_buds_segment_slide_r87
-                        else -> R.drawable.bg_buds_segment_selected
-                    }
-                val targetPercents =
-                    listOf(0, 12, 25, 37, 50, 62, 75, 87, 100)
-                val sourcePercents =
-                    listOf(100, 87, 75, 62, 50, 37, 25, 12, 0)
+                val thumbCellIds = listOf(
+                    R.id.buds_mode_thumb_1,
+                    R.id.buds_mode_thumb_2,
+                    R.id.buds_mode_thumb_3,
+                    R.id.buds_mode_thumb_4,
+                    R.id.buds_mode_thumb_5,
+                    R.id.buds_mode_thumb_6,
+                    R.id.buds_mode_thumb_7,
+                    R.id.buds_mode_thumb_8,
+                    R.id.buds_mode_thumb_9,
+                    R.id.buds_mode_thumb_10,
+                    R.id.buds_mode_thumb_11,
+                    R.id.buds_mode_thumb_12,
+                    R.id.buds_mode_thumb_13,
+                    R.id.buds_mode_thumb_14,
+                    R.id.buds_mode_thumb_15,
+                    R.id.buds_mode_thumb_16,
+                    R.id.buds_mode_thumb_17,
+                    R.id.buds_mode_thumb_18,
+                    R.id.buds_mode_thumb_19,
+                    R.id.buds_mode_thumb_20,
+                    R.id.buds_mode_thumb_21,
+                    R.id.buds_mode_thumb_22,
+                    R.id.buds_mode_thumb_23,
+                    R.id.buds_mode_thumb_24
+                )
+                val thumbCells = thumbCellIds.size / modes.size
+                val travel = listOf(
+                    0f, 0.12f, 0.25f, 0.37f, 0.50f,
+                    0.62f, 0.75f, 0.87f, 1f
+                )[slideStep]
+                val thumbStart = if (sliding) {
+                    val startCell = fromIndex * thumbCells +
+                        (targetIndex - fromIndex) * thumbCells * travel
+                    kotlin.math.round(startCell).toInt()
+                } else {
+                    selectedIndex * thumbCells
+                }.coerceIn(0, thumbCellIds.size - thumbCells)
+                thumbCellIds.forEachIndexed { cellIndex, cellId ->
+                    setInt(
+                        cellId,
+                        "setBackgroundResource",
+                        when {
+                            cellIndex == thumbStart ->
+                                R.drawable.bg_buds_segment_thumb_left
+                            cellIndex == thumbStart + thumbCells - 1 ->
+                                R.drawable.bg_buds_segment_thumb_right
+                            cellIndex in thumbStart until
+                                thumbStart + thumbCells ->
+                                R.drawable.bg_buds_segment_thumb_middle
+                            else ->
+                                R.drawable.bg_buds_segment_unselected
+                        }
+                    )
+                }
+                // Exactly one label sits on the thumb: the
+                // segment nearest its centre. The other label
+                // stays on the dark track.
+                val highlightedIndex = (
+                    (thumbStart + thumbCells / 2) / thumbCells
+                    ).coerceIn(0, modes.lastIndex)
                 segmentIds.forEachIndexed { index, segmentId ->
                     val mode = modes.getOrNull(index)
                     if (mode == null) {
                         setViewVisibility(segmentId, View.GONE)
                     } else {
-                        val selected = mode == currentMode
-                        val pending = mode == pendingTarget
                         setViewVisibility(segmentId, View.VISIBLE)
                         setTextViewText(
                             segmentId,
                             budsNoiseModeLabel(context, mode)
                         )
-                        // Visible blue coverage of this segment;
-                        // drives both background and label colour
-                        // so a drained source label stays readable
-                        // at 0% and the target label turns white
-                        // as the blue passes halfway.
-                        val slidePercent = when {
-                            sliding && pending ->
-                                targetPercents[slideStep]
-                            sliding && mode == pendingFrom ->
-                                sourcePercents[slideStep]
-                            pending -> targetPercents[slideStep]
-                            selected -> 100
-                            else -> 0
-                        }
                         setInt(
                             segmentId,
                             "setBackgroundResource",
-                            when {
-                                sliding && pending -> slideDrawable(
-                                    targetFromLeft, slidePercent
-                                )
-                                sliding && mode == pendingFrom ->
-                                    slideDrawable(
-                                        !targetFromLeft, slidePercent
-                                    )
-                                pending -> slideDrawable(
-                                    true, slidePercent
-                                )
-                                selected ->
-                                    R.drawable.bg_buds_segment_selected
-                                else ->
-                                    R.drawable.bg_buds_segment_unselected
-                            }
+                            R.drawable.bg_buds_segment_unselected
                         )
                         setTextColor(
                             segmentId,
-                            if (slidePercent >= 50) {
+                            if (index == highlightedIndex) {
                                 0xFFFFFFFF.toInt()
                             } else {
-                                primaryText
+                                secondaryText
                             }
                         )
                         setOnClickPendingIntent(
