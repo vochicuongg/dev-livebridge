@@ -1701,7 +1701,7 @@ object LiveUpdateNotifier {
             d.budsInCaseLeft, d.budsInCaseRight, d.budsLidClosed,
             GalaxyBudsSppClient.pendingMode(d.address, d.budsModel),
             GalaxyBudsSppClient.pendingFromMode(d.address, d.budsModel),
-            kotlin.math.round(GalaxyBudsSppClient.pendingProgress(d.address, d.budsModel) * 96f).toInt()
+            kotlin.math.round(GalaxyBudsSppClient.pendingProgress(d.address, d.budsModel) * 192f).toInt()
         ).joinToString(",")
     }
 
@@ -2249,20 +2249,18 @@ object LiveUpdateNotifier {
                     R.id.buds_mode_4
                 )
                 val modes = budsSegmentModes(device)
-                // Round 311 (owner screenshot): the old
-                // drain+fill gradients left BOTH buttons blue
-                // while confirmation was pending, so the
-                // segment looked stuck mid-effect. Galaxy
-                // Buds uses one thumb instead: a single solid
-                // blue pill slides across a dark track and
-                // only the selected side is blue at rest.
-                // RemoteViews cannot move a view, so the pill
-                // is drawn on a 96-cell row behind transparent
-                // labels; contiguous blue cells with rounded
-                // end caps form the one thumb. Round 310
-                // timing is unchanged: travel stops at 87%
-                // and reaches the target only on real Buds
-                // confirmation; cooldown is unchanged.
+                // Round 313 (owner screenshot): replace the
+                // two buttons with Samsung's Galaxy Buds noise
+                // slider — endpoint circles joined by a track,
+                // person icons, labels below, and ONE blue
+                // thumb circle sliding between the endpoints.
+                // The whole slider is one bitmap per frame, so
+                // a stuck two-button effect is impossible in
+                // either direction. Round 310/312 timing is
+                // unchanged: travel eases to 87% at the display
+                // refresh rate (60-120Hz), holds there, and
+                // reaches the endpoint only on real Buds
+                // confirmation; the 1s cooldown is unchanged.
                 val pendingTarget = GalaxyBudsSppClient.pendingMode(
                     device.address, device.budsModel
                 )
@@ -2279,158 +2277,26 @@ object LiveUpdateNotifier {
                 val sliding = pendingTarget != null &&
                     pendingTarget != pendingFrom &&
                     targetIndex >= 0 && fromIndex >= 0
-                val thumbCellIds = listOf(
-                    R.id.buds_mode_thumb_1,
-                    R.id.buds_mode_thumb_2,
-                    R.id.buds_mode_thumb_3,
-                    R.id.buds_mode_thumb_4,
-                    R.id.buds_mode_thumb_5,
-                    R.id.buds_mode_thumb_6,
-                    R.id.buds_mode_thumb_7,
-                    R.id.buds_mode_thumb_8,
-                    R.id.buds_mode_thumb_9,
-                    R.id.buds_mode_thumb_10,
-                    R.id.buds_mode_thumb_11,
-                    R.id.buds_mode_thumb_12,
-                    R.id.buds_mode_thumb_13,
-                    R.id.buds_mode_thumb_14,
-                    R.id.buds_mode_thumb_15,
-                    R.id.buds_mode_thumb_16,
-                    R.id.buds_mode_thumb_17,
-                    R.id.buds_mode_thumb_18,
-                    R.id.buds_mode_thumb_19,
-                    R.id.buds_mode_thumb_20,
-                    R.id.buds_mode_thumb_21,
-                    R.id.buds_mode_thumb_22,
-                    R.id.buds_mode_thumb_23,
-                    R.id.buds_mode_thumb_24,
-                    R.id.buds_mode_thumb_25,
-                    R.id.buds_mode_thumb_26,
-                    R.id.buds_mode_thumb_27,
-                    R.id.buds_mode_thumb_28,
-                    R.id.buds_mode_thumb_29,
-                    R.id.buds_mode_thumb_30,
-                    R.id.buds_mode_thumb_31,
-                    R.id.buds_mode_thumb_32,
-                    R.id.buds_mode_thumb_33,
-                    R.id.buds_mode_thumb_34,
-                    R.id.buds_mode_thumb_35,
-                    R.id.buds_mode_thumb_36,
-                    R.id.buds_mode_thumb_37,
-                    R.id.buds_mode_thumb_38,
-                    R.id.buds_mode_thumb_39,
-                    R.id.buds_mode_thumb_40,
-                    R.id.buds_mode_thumb_41,
-                    R.id.buds_mode_thumb_42,
-                    R.id.buds_mode_thumb_43,
-                    R.id.buds_mode_thumb_44,
-                    R.id.buds_mode_thumb_45,
-                    R.id.buds_mode_thumb_46,
-                    R.id.buds_mode_thumb_47,
-                    R.id.buds_mode_thumb_48,
-                    R.id.buds_mode_thumb_49,
-                    R.id.buds_mode_thumb_50,
-                    R.id.buds_mode_thumb_51,
-                    R.id.buds_mode_thumb_52,
-                    R.id.buds_mode_thumb_53,
-                    R.id.buds_mode_thumb_54,
-                    R.id.buds_mode_thumb_55,
-                    R.id.buds_mode_thumb_56,
-                    R.id.buds_mode_thumb_57,
-                    R.id.buds_mode_thumb_58,
-                    R.id.buds_mode_thumb_59,
-                    R.id.buds_mode_thumb_60,
-                    R.id.buds_mode_thumb_61,
-                    R.id.buds_mode_thumb_62,
-                    R.id.buds_mode_thumb_63,
-                    R.id.buds_mode_thumb_64,
-                    R.id.buds_mode_thumb_65,
-                    R.id.buds_mode_thumb_66,
-                    R.id.buds_mode_thumb_67,
-                    R.id.buds_mode_thumb_68,
-                    R.id.buds_mode_thumb_69,
-                    R.id.buds_mode_thumb_70,
-                    R.id.buds_mode_thumb_71,
-                    R.id.buds_mode_thumb_72,
-                    R.id.buds_mode_thumb_73,
-                    R.id.buds_mode_thumb_74,
-                    R.id.buds_mode_thumb_75,
-                    R.id.buds_mode_thumb_76,
-                    R.id.buds_mode_thumb_77,
-                    R.id.buds_mode_thumb_78,
-                    R.id.buds_mode_thumb_79,
-                    R.id.buds_mode_thumb_80,
-                    R.id.buds_mode_thumb_81,
-                    R.id.buds_mode_thumb_82,
-                    R.id.buds_mode_thumb_83,
-                    R.id.buds_mode_thumb_84,
-                    R.id.buds_mode_thumb_85,
-                    R.id.buds_mode_thumb_86,
-                    R.id.buds_mode_thumb_87,
-                    R.id.buds_mode_thumb_88,
-                    R.id.buds_mode_thumb_89,
-                    R.id.buds_mode_thumb_90,
-                    R.id.buds_mode_thumb_91,
-                    R.id.buds_mode_thumb_92,
-                    R.id.buds_mode_thumb_93,
-                    R.id.buds_mode_thumb_94,
-                    R.id.buds_mode_thumb_95,
-                    R.id.buds_mode_thumb_96
-                )
-                val thumbCells = thumbCellIds.size / modes.size
-                val thumbStart = if (sliding) {
-                    val startCell = fromIndex * thumbCells +
-                        (targetIndex - fromIndex) * thumbCells * travel
-                    kotlin.math.round(startCell).toInt()
+                val thumbPosition = if (sliding) {
+                    fromIndex + (targetIndex - fromIndex) * travel
                 } else {
-                    selectedIndex * thumbCells
-                }.coerceIn(0, thumbCellIds.size - thumbCells)
-                thumbCellIds.forEachIndexed { cellIndex, cellId ->
-                    setInt(
-                        cellId,
-                        "setBackgroundResource",
-                        when {
-                            cellIndex == thumbStart ->
-                                R.drawable.bg_buds_segment_thumb_left
-                            cellIndex == thumbStart + thumbCells - 1 ->
-                                R.drawable.bg_buds_segment_thumb_right
-                            cellIndex in thumbStart until
-                                thumbStart + thumbCells ->
-                                R.drawable.bg_buds_segment_thumb_middle
-                            else ->
-                                R.drawable.bg_buds_segment_unselected
-                        }
-                    )
+                    selectedIndex.toFloat()
                 }
-                // Exactly one label sits on the thumb: the
-                // segment nearest its centre. The other label
-                // stays on the dark track.
-                val highlightedIndex = (
-                    (thumbStart + thumbCells / 2) / thumbCells
-                    ).coerceIn(0, modes.lastIndex)
+                setImageViewBitmap(
+                    R.id.buds_mode_slider_image,
+                    budsNoiseSliderBitmap(
+                        context,
+                        modes,
+                        thumbPosition,
+                        nightMode == Configuration.UI_MODE_NIGHT_YES
+                    )
+                )
                 segmentIds.forEachIndexed { index, segmentId ->
                     val mode = modes.getOrNull(index)
                     if (mode == null) {
                         setViewVisibility(segmentId, View.GONE)
                     } else {
                         setViewVisibility(segmentId, View.VISIBLE)
-                        setTextViewText(
-                            segmentId,
-                            budsNoiseModeLabel(context, mode)
-                        )
-                        setInt(
-                            segmentId,
-                            "setBackgroundResource",
-                            R.drawable.bg_buds_segment_unselected
-                        )
-                        setTextColor(
-                            segmentId,
-                            if (index == highlightedIndex) {
-                                0xFFFFFFFF.toInt()
-                            } else {
-                                secondaryText
-                            }
-                        )
                         setOnClickPendingIntent(
                             segmentId,
                             budsNoiseModePendingIntent(context, device, mode)
@@ -2439,6 +2305,124 @@ object LiveUpdateNotifier {
                 }
             }
         }
+    }
+
+    /**
+     * Slider label: the two-mode Buds3 pair uses Samsung's full
+     * wording from the owner's screenshot ("Tắt" /
+     * "Loại bỏ tiếng ồn chủ động"); three- and four-mode models
+     * keep the short labels so they cannot overlap.
+     */
+    private fun budsNoiseSliderLabel(
+        context: Context,
+        mode: GalaxyBudsNoiseMode,
+        modeCount: Int
+    ): String = if (mode == GalaxyBudsNoiseMode.ANC && modeCount == 2) {
+        when (appLocale(context)) {
+            AppLocale.VI -> "Loại bỏ tiếng ồn chủ động"
+            AppLocale.EN -> "Active noise cancelling"
+            else -> "ANC"
+        }
+    } else {
+        budsNoiseModeLabel(context, mode)
+    }
+
+    /**
+     * Draws the Samsung noise slider as one bitmap: grey track,
+     * dark endpoint circles with person icons, labels below
+     * (selected label blue, as in Galaxy Buds), and a single
+     * blue thumb circle at [thumbPosition] in mode-index units.
+     * At rest the thumb covers the selected endpoint exactly;
+     * mid-travel both endpoints stay dark, so neither side can
+     * look stuck blue.
+     */
+    private fun budsNoiseSliderBitmap(
+        context: Context,
+        modes: List<GalaxyBudsNoiseMode>,
+        thumbPosition: Float,
+        night: Boolean
+    ): Bitmap {
+        val width = 1000
+        val height = 256
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val centerY = 80f
+        val radius = 62f
+        val marginX = 84f
+        val centers = modes.indices.map { index ->
+            if (modes.size == 1) {
+                width / 2f
+            } else {
+                marginX + index * (width - 2f * marginX) / (modes.size - 1)
+            }
+        }
+        val blue = 0xFF2E7CF6.toInt()
+        val trackColor = if (night) 0xFF4A4D52.toInt() else 0xFFC9CED6.toInt()
+        val circleColor = if (night) 0xFF34373B.toInt() else 0xFFD8DCE2.toInt()
+        val iconColor = if (night) 0xFFF5F7FA.toInt() else 0xFF5A6472.toInt()
+        val labelColor = if (night) 0xFFF5F7FA.toInt() else 0xFF1A1C20.toInt()
+
+        fun person(cx: Float, color: Int) {
+            paint.style = Paint.Style.FILL
+            paint.color = color
+            canvas.drawCircle(cx, centerY - 17f, 15f, paint)
+            val shoulders = Path().apply {
+                moveTo(cx - 31f, centerY + 36f)
+                quadTo(cx, centerY - 4f, cx + 31f, centerY + 36f)
+                close()
+            }
+            canvas.drawPath(shoulders, paint)
+        }
+
+        // Track behind the circles.
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 14f
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.color = trackColor
+        if (centers.size > 1) {
+            canvas.drawLine(centers.first(), centerY, centers.last(), centerY, paint)
+        }
+        // Dark endpoint circles with person icons.
+        centers.forEach { cx ->
+            paint.style = Paint.Style.FILL
+            paint.color = circleColor
+            canvas.drawCircle(cx, centerY, radius, paint)
+            person(cx, iconColor)
+        }
+        // The one blue thumb, interpolated between endpoints.
+        val clamped = thumbPosition.coerceIn(0f, (modes.size - 1).toFloat())
+        val lower = clamped.toInt().coerceIn(0, modes.lastIndex)
+        val upper = (lower + 1).coerceAtMost(modes.lastIndex)
+        val thumbX = centers[lower] +
+            (centers[upper] - centers[lower]) * (clamped - lower)
+        paint.style = Paint.Style.FILL
+        paint.color = blue
+        canvas.drawCircle(thumbX, centerY, radius + 3f, paint)
+        person(thumbX, 0xFFFFFFFF.toInt())
+
+        // Labels below, centred under their circle and clamped
+        // inside the bitmap; the label nearest the thumb is
+        // blue like Galaxy Buds, the rest stay plain.
+        val highlighted = kotlin.math.round(clamped).toInt()
+            .coerceIn(0, modes.lastIndex)
+        paint.style = Paint.Style.FILL
+        paint.textAlign = Paint.Align.LEFT
+        modes.forEachIndexed { index, mode ->
+            val label = budsNoiseSliderLabel(context, mode, modes.size)
+            paint.textSize = 41f
+            val available = width.toFloat() / modes.size + 190f
+            val measured = paint.measureText(label)
+            if (measured > available) {
+                paint.textSize = (41f * available / measured).coerceAtLeast(27f)
+            }
+            paint.color = if (index == highlighted) blue else labelColor
+            val textWidth = paint.measureText(label)
+            val x = (centers[index] - textWidth / 2f)
+                .coerceIn(4f, width - textWidth - 4f)
+            canvas.drawText(label, x, 212f, paint)
+        }
+        return bitmap
     }
 
     private fun budsLeftLabel(context: Context): String = when (appLocale(context)) {
