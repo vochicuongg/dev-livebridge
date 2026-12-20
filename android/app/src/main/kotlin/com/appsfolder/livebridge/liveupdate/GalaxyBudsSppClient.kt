@@ -957,6 +957,15 @@ internal object GalaxyBudsSppClient {
             return false
         }
         if (command == "fitTest") {
+            // Round 333: Buds3 firmware ignores msg 157 (no
+            // ACK, no result; Samsung: fit test is Buds3
+            // Pro/FE only). Never send it to a model whose
+            // catalog does not list FIT_TEST.
+            if (GalaxyBudsFeature.FIT_TEST !in session.model.features) {
+                Log.i(TAG, "Buds fit test command refused: " +
+                    "unsupported model=${session.model} value=$value")
+                return false
+            }
             return if (value != 0) startFitTest(session)
             else stopFitTest(session)
         }

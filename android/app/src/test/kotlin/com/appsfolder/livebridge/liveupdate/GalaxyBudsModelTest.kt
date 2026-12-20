@@ -29,6 +29,32 @@ class GalaxyBudsModelTest {
         }
     }
 
+    @Test fun fitTestOnlyOnBuds3ProAndFe() {
+        // Round 333: Samsung fit test is not available on
+        // open-type Buds3 (firmware ignores msg 157, proven
+        // on device 21/12/2026); Buds3 Pro/FE only here.
+        assertFalse(
+            GalaxyBudsFeature.FIT_TEST in
+                GalaxyBudsModel.BUDS3.features
+        )
+        assertTrue(
+            GalaxyBudsFeature.FIT_TEST in
+                GalaxyBudsModel.BUDS3_PRO.features
+        )
+        assertTrue(
+            GalaxyBudsFeature.FIT_TEST in
+                GalaxyBudsModel.BUDS3_FE.features
+        )
+        assertFalse(
+            GalaxyBudsFeature.FIT_TEST in
+                GalaxyBudsModel.BUDS4.features
+        )
+        assertFalse(
+            GalaxyBudsFeature.FIT_TEST in
+                GalaxyBudsModel.UNKNOWN.features
+        )
+    }
+
     @Test fun proAndFeNamesNeverMatchTheBaseModel() {
         assertEquals(
             GalaxyBudsModel.BUDS3_PRO,

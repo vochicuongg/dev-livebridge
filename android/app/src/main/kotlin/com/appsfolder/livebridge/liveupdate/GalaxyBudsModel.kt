@@ -231,18 +231,30 @@ private val BUDS_AUDIO_FEATURES =
     BUDS_GAMING_FEATURES + GalaxyBudsFeature.AUDIO
 private val BUDS_CUSTOM_EQ_FEATURES =
     BUDS_AUDIO_FEATURES + GalaxyBudsFeature.CUSTOM_EQUALIZER
-// Round 295 REA (jellymgr = Buds3 SM-R530 only): fit test,
-// seamless, voice-controls entry and tips are proven for
-// Buds3 non-Pro. Pro/FE use other manager APKs, so these
-// stay off their catalog until audited there. Earbud lights
-// are absent from the Buds3 manager and unproven elsewhere,
-// so no model lists them (no fake button).
+// Round 295 REA (jellymgr): seamless, voice-controls entry
+// and tips are proven for Buds3. Earbud lights are absent
+// from the Buds3 manager and unproven elsewhere, so no
+// model lists them (no fake button).
+//
+// Round 333: FIT_TEST is NOT a Buds3 feature. jellymgr
+// ships FitTestActivity (msg 157 [1/0], result 158) because
+// it also manages Buds3 Pro, and Samsung states the earbud
+// fit test is not available for the open-type Buds3, only
+// Buds3 Pro / Buds3 FE. Device log 21/12/2026 proved it:
+// 157 written twice with both earbuds worn and ANC on, no
+// ACK (66/157) and no result (158) ever returned, while
+// the ANC command itself was ACKed (66 payload 7801).
+// Buds2/Buds2 Pro/Buds4 Pro also offer a fit test per
+// Samsung, but their manager protocol is unaudited here
+// (budsunitemgr has no FitTest class), so they stay off
+// until proven (no fake button).
 private val BUDS3_FEATURES = BUDS_CUSTOM_EQ_FEATURES + setOf(
-    GalaxyBudsFeature.FIT_TEST,
     GalaxyBudsFeature.SEAMLESS_CONNECTION,
     GalaxyBudsFeature.VOICE_CONTROLS,
     GalaxyBudsFeature.TIPS
 )
+private val BUDS3_FIT_TEST_FEATURES =
+    BUDS_CUSTOM_EQ_FEATURES + GalaxyBudsFeature.FIT_TEST
 
 /** How a model accepts a noise-mode command over SPP. */
 internal enum class GalaxyBudsNoiseCommand {
@@ -408,7 +420,7 @@ internal enum class GalaxyBudsModel(
         deviceIds = setOf(340, 341),
         colorByDeviceId = mapOf(340 to "Silver", 341 to "White"),
         supportsCustomEq = true,
-        features = BUDS_CUSTOM_EQ_FEATURES
+        features = BUDS3_FIT_TEST_FEATURES
     ),
     BUDS3_FE(
         displayName = "Galaxy Buds3 FE",
@@ -418,7 +430,7 @@ internal enum class GalaxyBudsModel(
         nameFragments = listOf("buds3 fe"),
         deviceIds = setOf(347, 348),
         supportsCustomEq = true,
-        features = BUDS_CUSTOM_EQ_FEATURES
+        features = BUDS3_FIT_TEST_FEATURES
     ),
     BUDS4(
         displayName = "Galaxy Buds4",
