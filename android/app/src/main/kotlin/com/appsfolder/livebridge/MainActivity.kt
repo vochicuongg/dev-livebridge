@@ -180,6 +180,12 @@ class MainActivity : FlutterActivity() {
             return method.invoke(device, *args)
         }
         var lastError: String? = null
+        // Round 305: remember which source was written so the
+        // readback checks that same source. The metadata path
+        // writes the remote name; reading the alias afterwards
+        // always showed the old name and reported false failure.
+        var wroteMetadata = false
+        var expectedName = newName
         // Metadata path first (Samsung order).
         runCatching {
             val probe = callHidden(
@@ -203,6 +209,8 @@ class MainActivity : FlutterActivity() {
                     0x08, 0x03, utf8.size.toByte()
                 ) + utf8
                 callHidden("semSetMetadata", payload)
+                wroteMetadata = true
+                expectedName = trimmed
                 Log.i("LiveUpdateListener",
                     "Buds rename metadata maxByte=$maxByte")
             } else {
@@ -232,27 +240,51 @@ class MainActivity : FlutterActivity() {
             }
             lastError = null
         }
-        // Readback verification; never report fake success.
-        val readback = runCatching {
-            callHidden("semGetAlias") as? String
-        }.getOrNull() ?: runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                device.alias
-            } else {
-                null
-            }
-        }.getOrNull() ?: runCatching { device.name }.getOrNull()
+        // Readback verification from the source just written;
+        // never report fake success, never false-fail by
+        // reading a different source than the write.
+        val readback = if (wroteMetadata) {
+            runCatching {
+                val raw = callHidden(
+                    "semGetMetadata", byteArrayOf(0x08, 0x03)
+                ) as? ByteArray ?: return@runCatching null
+                // Reply mirrors the write payload:
+                // [0x08, 0x03, len, utf8...]. Parse that shape,
+                // else fall back to the whole buffer trimmed.
+                val body = if (raw.size >= 3 &&
+                    raw[0] == 0x08.toByte() &&
+                    raw[1] == 0x03.toByte()
+                ) {
+                    val len = raw[2].toInt() and 0xFF
+                    raw.copyOfRange(
+                        3, minOf(raw.size, 3 + len)
+                    )
+                } else {
+                    raw
+                }
+                String(body, Charsets.UTF_8)
+                    .trim('\u0000', ' ')
+                    .takeIf { it.isNotEmpty() }
+            }.getOrNull()
+        } else {
+            expectedName = newName.take(51)
+            runCatching {
+                callHidden("semGetAlias") as? String
+            }.getOrNull() ?: runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    device.alias
+                } else {
+                    null
+                }
+            }.getOrNull()
+        }
         Log.i("LiveUpdateListener",
-            "Buds rename readback=$readback")
-        return if (readback?.trim() == newName ||
-            readback?.trim() == newName.take(51)
-        ) {
+            "Buds rename readback=$readback " +
+                "expected=$expectedName metadata=$wroteMetadata")
+        return if (readback?.trim() == expectedName) {
             result(true, "Đã đổi tên tai nghe")
         } else {
-            result(
-                false,
-                "Tên chưa thay đổi. Hãy mở ứng dụng Samsung để đổi tên."
-            )
+            result(false, "Tên chưa thay đổi, thử lại sau.")
         }
     }
 

@@ -593,12 +593,11 @@ Future<void> _renameBuds(
   final ({bool ok, String message}) result =
       await LiveBridgePlatform.renameBuds(name);
   if (!context.mounted) return;
+  // Round 305: a rename failure only reports; it must not
+  // yank the user into the Samsung app unasked.
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(content: Text(result.message)),
   );
-  if (!result.ok) {
-    await _openSamsung(context);
-  }
 }
 
 Widget aboutBody(

@@ -1642,7 +1642,16 @@ object LiveUpdateNotifier {
             return false
         }
         if (!device.budsDetailKnown) return true
-        if (!device.budsSessionConnected) return false
+        // Round 305: a session flap/restart inside the grace
+        // window keeps the pill; only a real disconnect (or
+        // grace expiry) hides it. The grace flag was computed
+        // in mergeInto but never consulted here, so the pill
+        // hid on every flap despite the 15s window.
+        if (!device.budsSessionConnected &&
+            !device.budsSessionGrace
+        ) {
+            return false
+        }
         return device.budsBatteryLeft != null ||
             device.budsBatteryRight != null
     }

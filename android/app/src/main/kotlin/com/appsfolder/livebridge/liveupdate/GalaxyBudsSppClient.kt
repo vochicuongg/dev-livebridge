@@ -84,6 +84,11 @@ internal data class GalaxyBudsSnapshot(
     // while the scan still lists the pair). Never persisted: a
     // restored snapshot is provisional, not disconnected.
     val explicitDisconnect: Boolean = false,
+    // Round 305: when the SPP session last dropped while the
+    // pair stayed wanted (flap/restart at Connected). The pill
+    // grace window runs from this moment, not from the last
+    // status frame, which may be minutes old. Never persisted.
+    val sessionLostAtElapsedMs: Long = 0L,
     // Round 304: lid closed over at least one in-case earbud,
     // proven by BLE advertisement silence + an unanswered SPP
     // probe, or by the LE-twin ACL drop while earbuds are in
@@ -897,6 +902,15 @@ internal object GalaxyBudsSppClient {
                 // provisional only when none was ever read.
                 detailKnown = current.detailKnown,
                 explicitDisconnect = false,
+                // Round 305: grace runs from the restart, so a
+                // known-detail pill survives the reconnect gap
+                // instead of hiding at once.
+                sessionLostAtElapsedMs =
+                    if (current.sessionLostAtElapsedMs > 0L) {
+                        current.sessionLostAtElapsedMs
+                    } else {
+                        SystemClock.elapsedRealtime()
+                    },
                 findRinging = false,
                 readAtElapsedMs = SystemClock.elapsedRealtime()
             )
@@ -928,6 +942,7 @@ internal object GalaxyBudsSppClient {
                     sessionConnected = false,
                     detailKnown = true,
                     explicitDisconnect = true,
+                    sessionLostAtElapsedMs = 0L,
                     connectedLeft = false,
                     connectedRight = false,
                     connectedCase = false,
@@ -997,6 +1012,7 @@ internal object GalaxyBudsSppClient {
             sessionConnected = false,
             detailKnown = true,
             explicitDisconnect = true,
+            sessionLostAtElapsedMs = 0L,
             connectedLeft = false,
             connectedRight = false,
             connectedCase = false,
@@ -1050,6 +1066,7 @@ internal object GalaxyBudsSppClient {
                         sessionConnected = true,
                         detailKnown = current.detailKnown,
                         explicitDisconnect = false,
+                        sessionLostAtElapsedMs = 0L,
                         findRinging = false,
                         readAtElapsedMs = SystemClock.elapsedRealtime()
                     )
@@ -1105,6 +1122,12 @@ internal object GalaxyBudsSppClient {
                     val disconnected = current.copy(
                         sessionConnected = false,
                         explicitDisconnect = false,
+                        // Round 305: stamp the flap moment; the
+                        // 15s grace in mergeInto runs from here.
+                        // readAtElapsedMs is the last status frame
+                        // and can already be older than the grace.
+                        sessionLostAtElapsedMs =
+                            SystemClock.elapsedRealtime(),
                         findRinging = false
                     )
                     cache[session.address] = disconnected
@@ -1393,6 +1416,14 @@ internal object GalaxyBudsSppClient {
                 "model=${session.model} mode=$mode gen=$generation"
         )
         var deadline = SystemClock.elapsedRealtime() + COMMAND_TIMEOUT_MS
+        // Round 305: the status requested immediately after the
+        // write (and on ACK) can be generated before the buds
+        // apply the mode; that stale reply is swallowed by the
+        // pending guard and nothing asked again, so ANC applied
+        // audibly but the segment reverted to Off. Keep asking
+        // while pending until a frame confirms or we time out.
+        var nextStatusRetryAtMs =
+            SystemClock.elapsedRealtime() + 350L
         try {
             while (SystemClock.elapsedRealtime() < deadline) {
                 if (latch.await(100L, TimeUnit.MILLISECONDS)) break
@@ -1401,6 +1432,15 @@ internal object GalaxyBudsSppClient {
                     deadline = minOf(deadline, ackAt + 2_000L)
                 }
                 if (!session.alive) break
+                val nowMs = SystemClock.elapsedRealtime()
+                if (!session.pendingConfirmed &&
+                    nowMs >= nextStatusRetryAtMs
+                ) {
+                    nextStatusRetryAtMs = nowMs + 400L
+                    requestSessionStatus(
+                        session, force = true, urgent = true
+                    )
+                }
             }
         } finally {
             synchronized(session.writeLock) {
@@ -2146,11 +2186,22 @@ internal object GalaxyBudsSppClient {
             // detail no longer poses as current. Fit/find and
             // the lifecycle flags always fold, so Buds home
             // still receives them.
+            // Round 305: grace is measured from the session
+            // flap/restart moment. Falling back to the last
+            // status time made the window already expired for
+            // any pair connected longer than 15s.
+            val graceBaseMs = if (snapshot.sessionLostAtElapsedMs > 0L) {
+                snapshot.sessionLostAtElapsedMs
+            } else {
+                snapshot.readAtElapsedMs
+            }
+            val sessionGrace = snapshot.detailKnown &&
+                !snapshot.explicitDisconnect &&
+                !snapshot.sessionConnected &&
+                SystemClock.elapsedRealtime() - graceBaseMs < 15_000L
             val liveDetail = snapshot.detailKnown &&
                 !snapshot.explicitDisconnect &&
-                (snapshot.sessionConnected ||
-                    SystemClock.elapsedRealtime() -
-                        snapshot.readAtElapsedMs < 15_000L)
+                (snapshot.sessionConnected || sessionGrace)
             // Round 167 (owner report): putting the R earbud
             // away still showed R 0% and case 0% instead of
             // hiding them. Round 164 filtered 0 at parse time,
@@ -2240,6 +2291,7 @@ internal object GalaxyBudsSppClient {
                 budsInCaseRight = (liveDetail || snapshot.lidClosed) &&
                     snapshot.inCaseRight,
                 budsSessionConnected = snapshot.sessionConnected,
+                budsSessionGrace = sessionGrace,
                 budsDetailKnown = snapshot.detailKnown,
                 budsExplicitDisconnect = snapshot.explicitDisconnect,
                 budsLidClosed = snapshot.lidClosed,
