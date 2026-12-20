@@ -2662,12 +2662,9 @@ internal object GalaxyBudsSppClient {
                     else if (!snapshot.inCaseLeft &&
                         !snapshot.inCaseRight
                     ) null
-                    // Both earbuds inside: hide case % entirely.
-                    else if (snapshot.inCaseLeft &&
-                        snapshot.inCaseRight &&
-                        !snapshot.wearingLeft &&
-                        !snapshot.wearingRight
-                    ) null
+                    // Round 320: both earbuds inside the OPEN
+                    // case show both charging levels plus case
+                    // %; only a closed lid (above) hides it.
                     else if (snapshot.batteryLeft == null &&
                         snapshot.batteryRight == null
                     ) null
@@ -3207,10 +3204,19 @@ internal object GalaxyBudsSppClient {
         val placeR = wearing?.let { it and 0x0F }
         // Round 293: charging must agree with placement; a worn
         // earbud (1/2) cannot be charging in the case.
-        val chargingLeft = (chargingByte?.let { it and 0x10 != 0 }
-            ?: false) && placeL !in 1..2
-        val chargingRight = (chargingByte?.let { it and 0x04 != 0 }
-            ?: false) && placeR !in 1..2
+        // Round 320: placement in-case derives charging at
+        // once (see GalaxyBudsChargingPolicy); a worn earbud
+        // still can never be charging.
+        val chargingLeft = placeL !in 1..2 &&
+            GalaxyBudsChargingPolicy.isCharging(
+                chargingByte?.let { it and 0x10 != 0 } ?: false,
+                placeL, level(2)
+            )
+        val chargingRight = placeR !in 1..2 &&
+            GalaxyBudsChargingPolicy.isCharging(
+                chargingByte?.let { it and 0x04 != 0 } ?: false,
+                placeR, level(3)
+            )
         val chargingCase = chargingByte?.let { it and 0x01 != 0 } ?: false
         val snapshot = when (message.id) {
             MSG_EXTENDED_STATUS_UPDATED -> when (model) {
@@ -3221,8 +3227,8 @@ internal object GalaxyBudsSppClient {
                     GalaxyBudsSnapshot(
                         address = address,
                         model = model,
-                        batteryLeft = wornLevel(2, wearing, isLeft = true) ?: if (chargingLeft && !chargingRight) level(2) ?: previous?.batteryLeft else null,
-                        batteryRight = wornLevel(3, wearing, isLeft = false) ?: if (chargingRight && !chargingLeft) level(3) ?: previous?.batteryRight else null,
+                        batteryLeft = wornLevel(2, wearing, isLeft = true) ?: if (GalaxyBudsChargingPolicy.showsLevel(null, chargingLeft, placeL)) level(2) ?: previous?.batteryLeft else null,
+                        batteryRight = wornLevel(3, wearing, isLeft = false) ?: if (GalaxyBudsChargingPolicy.showsLevel(null, chargingRight, placeR)) level(3) ?: previous?.batteryRight else null,
                         batteryCase = null,
                         noiseMode = if (byteAt(7) == 1) {
                             GalaxyBudsNoiseMode.AMBIENT
@@ -3242,8 +3248,8 @@ internal object GalaxyBudsSppClient {
                     GalaxyBudsSnapshot(
                         address = address,
                         model = model,
-                        batteryLeft = wornLevel(2, wearing, isLeft = true) ?: if (chargingLeft && !chargingRight) level(2) ?: previous?.batteryLeft else null,
-                        batteryRight = wornLevel(3, wearing, isLeft = false) ?: if (chargingRight && !chargingLeft) level(3) ?: previous?.batteryRight else null,
+                        batteryLeft = wornLevel(2, wearing, isLeft = true) ?: if (GalaxyBudsChargingPolicy.showsLevel(null, chargingLeft, placeL)) level(2) ?: previous?.batteryLeft else null,
+                        batteryRight = wornLevel(3, wearing, isLeft = false) ?: if (GalaxyBudsChargingPolicy.showsLevel(null, chargingRight, placeR)) level(3) ?: previous?.batteryRight else null,
                         batteryCase = level(7),
                         noiseMode = if (byteAt(8) == 1) {
                             GalaxyBudsNoiseMode.AMBIENT
@@ -3262,8 +3268,8 @@ internal object GalaxyBudsSppClient {
                     GalaxyBudsSnapshot(
                         address = address,
                         model = model,
-                        batteryLeft = wornLevel(2, wearing, isLeft = true) ?: if (chargingLeft && !chargingRight) level(2) ?: previous?.batteryLeft else null,
-                        batteryRight = wornLevel(3, wearing, isLeft = false) ?: if (chargingRight && !chargingLeft) level(3) ?: previous?.batteryRight else null,
+                        batteryLeft = wornLevel(2, wearing, isLeft = true) ?: if (GalaxyBudsChargingPolicy.showsLevel(null, chargingLeft, placeL)) level(2) ?: previous?.batteryLeft else null,
+                        batteryRight = wornLevel(3, wearing, isLeft = false) ?: if (GalaxyBudsChargingPolicy.showsLevel(null, chargingRight, placeR)) level(3) ?: previous?.batteryRight else null,
                         batteryCase = level(7),
                         noiseMode = if (byteAt(12) == 1) {
                             GalaxyBudsNoiseMode.ANC
@@ -3283,8 +3289,8 @@ internal object GalaxyBudsSppClient {
                     GalaxyBudsSnapshot(
                         address = address,
                         model = model,
-                        batteryLeft = wornLevel(2, wearing, isLeft = true) ?: if (chargingLeft && !chargingRight) level(2) ?: previous?.batteryLeft else null,
-                        batteryRight = wornLevel(3, wearing, isLeft = false) ?: if (chargingRight && !chargingLeft) level(3) ?: previous?.batteryRight else null,
+                        batteryLeft = wornLevel(2, wearing, isLeft = true) ?: if (GalaxyBudsChargingPolicy.showsLevel(null, chargingLeft, placeL)) level(2) ?: previous?.batteryLeft else null,
+                        batteryRight = wornLevel(3, wearing, isLeft = false) ?: if (GalaxyBudsChargingPolicy.showsLevel(null, chargingRight, placeR)) level(3) ?: previous?.batteryRight else null,
                         batteryCase = level(7),
                         noiseMode = GalaxyBudsNoiseMode.fromCode(byteAt(12)),
                         readAtElapsedMs = SystemClock.elapsedRealtime(),
@@ -3306,21 +3312,27 @@ internal object GalaxyBudsSppClient {
             // earbud and dropped its in-case/connected state.
             MSG_STATUS_UPDATED -> {
                 if (payload.size < 3) return previous
-                val carriedChargingLeft =
-                    (previous?.chargingLeft ?: false) && placeL !in 1..2
-                val carriedChargingRight =
-                    (previous?.chargingRight ?: false) && placeR !in 1..2
+                val carriedChargingLeft = placeL !in 1..2 &&
+                    GalaxyBudsChargingPolicy.isCharging(
+                        previous?.chargingLeft ?: false,
+                        placeL, level(1)
+                    )
+                val carriedChargingRight = placeR !in 1..2 &&
+                    GalaxyBudsChargingPolicy.isCharging(
+                        previous?.chargingRight ?: false,
+                        placeR, level(2)
+                    )
                 GalaxyBudsSnapshot(
                     address = address,
                     model = model,
                     batteryLeft = wornLevel(1, wearing, isLeft = true)
-                        ?: if (carriedChargingLeft && !carriedChargingRight) {
+                        ?: if (GalaxyBudsChargingPolicy.showsLevel(null, carriedChargingLeft, placeL)) {
                             level(1) ?: previous?.batteryLeft
                         } else {
                             null
                         },
                     batteryRight = wornLevel(2, wearing, isLeft = false)
-                        ?: if (carriedChargingRight && !carriedChargingLeft) {
+                        ?: if (GalaxyBudsChargingPolicy.showsLevel(null, carriedChargingRight, placeR)) {
                             level(2) ?: previous?.batteryRight
                         } else {
                             null

@@ -223,4 +223,21 @@ class GalaxyBudsModelTest {
         assertEquals(500L, remaining(1_000L, 1_500L, duplicate = true))
         assertEquals(1L, remaining(1_000L, 2_500L, duplicate = true))
     }
+
+    // Round 320: earbud dropped into the open case shows
+    // bolt + % beside case %, one or both earbuds.
+    @Test fun inCaseEarbudChargesAndShowsLevelImmediately() {
+        // Placement frame before charging byte settles.
+        assertTrue(GalaxyBudsChargingPolicy.isCharging(false, 3, 90))
+        assertTrue(GalaxyBudsChargingPolicy.isCharging(false, 4, 90))
+        assertTrue(GalaxyBudsChargingPolicy.showsLevel(null, true, 3))
+        // Both charging: neither hides the other.
+        assertTrue(GalaxyBudsChargingPolicy.showsLevel(null, true, 4))
+        // Full earbud in case: level shows, no derived bolt.
+        assertFalse(GalaxyBudsChargingPolicy.isCharging(false, 3, 100))
+        assertTrue(GalaxyBudsChargingPolicy.showsLevel(null, false, 3))
+        // Worn earbud never derives charging.
+        assertFalse(GalaxyBudsChargingPolicy.isCharging(false, 1, 90))
+        assertFalse(GalaxyBudsChargingPolicy.isCharging(false, 2, 90))
+    }
 }

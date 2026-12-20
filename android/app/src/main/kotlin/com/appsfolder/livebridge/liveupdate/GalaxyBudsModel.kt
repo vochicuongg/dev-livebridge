@@ -71,6 +71,35 @@ internal object GalaxyBudsNoiseFramePolicy {
 }
 
 /**
+ * Round 320: an earbud dropped into the open case must show
+ * its white bolt and % beside the case % at once. The old
+ * parse only kept a charging earbud's level when the other
+ * earbud was NOT charging, so both earbuds in the open case
+ * vanished and Now Bar showed case % alone; and a plain
+ * status frame arriving before the charging byte settled
+ * hid the in-case earbud the same way. Placement in-case
+ * (3/4) with a real SPP level below full is charging in the
+ * open case; the level itself is always the SPP raw level,
+ * never BLE, so no stale percent can return. A closed lid
+ * still hides everything via lidClosed in mergeInto.
+ */
+internal object GalaxyBudsChargingPolicy {
+    fun isCharging(
+        chargingByteFlag: Boolean,
+        placement: Int?,
+        level: Int?
+    ): Boolean = chargingByteFlag ||
+        (placement in 3..4 && level != null && level in 1..99)
+
+    fun showsLevel(
+        wornLevel: Int?,
+        charging: Boolean,
+        placement: Int?
+    ): Boolean = wornLevel != null || charging ||
+        placement in 3..4
+}
+
+/**
  * User-facing Galaxy Buds features (Round 286). The home UI is
  * driven only by this catalog: a feature a model does not list
  * is hidden, never shown as a dead button. UNKNOWN lists only
