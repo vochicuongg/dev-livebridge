@@ -12,6 +12,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.provider.Settings
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -1869,7 +1873,9 @@ object LiveUpdateNotifier {
             d.budsNoiseMode,
             GalaxyBudsSppClient.confirmedNoiseMode(d.address, d.budsModel),
             d.budsChargingLeft, d.budsChargingRight,
-            d.budsChargingCase, d.budsConnectedLeft,
+            d.budsChargingCase,
+            d.budsEtaLeftMinutes, d.budsEtaRightMinutes,
+            d.budsEtaCaseMinutes, d.budsConnectedLeft,
             d.budsConnectedRight, d.budsConnectedCase,
             d.budsWearingLeft, d.budsWearingRight,
             d.budsInCaseLeft, d.budsInCaseRight, d.budsLidClosed,
@@ -2282,22 +2288,29 @@ object LiveUpdateNotifier {
             connected -> if (vi) "Đã kết nối" else "Connected"
             else -> if (vi) "Đã ngắt kết nối" else "Disconnected"
         }
+        fun eta(etaMinutes: Int?, charging: Boolean): String =
+            etaMinutes?.let {
+                " · " + GalaxyBudsBatteryEta.formatCompact(it, charging, vi)
+            } ?: ""
         val lines = mutableListOf<String>()
         lines.add(
             "${budsLeftLabel(context)} " +
                 (device.budsBatteryLeft?.let { "${if (device.budsChargingLeft) "⚡︎ " else ""}$it% · " } ?: "") +
-                status(device.budsConnectedLeft, device.budsWearingLeft, device.budsInCaseLeft, device.budsChargingLeft)
+                status(device.budsConnectedLeft, device.budsWearingLeft, device.budsInCaseLeft, device.budsChargingLeft) +
+                eta(device.budsEtaLeftMinutes, device.budsChargingLeft)
         )
         lines.add(
             "${budsRightLabel(context)} " +
                 (device.budsBatteryRight?.let { "${if (device.budsChargingRight) "⚡︎ " else ""}$it% · " } ?: "") +
-                status(device.budsConnectedRight, device.budsWearingRight, device.budsInCaseRight, device.budsChargingRight)
+                status(device.budsConnectedRight, device.budsWearingRight, device.budsInCaseRight, device.budsChargingRight) +
+                eta(device.budsEtaRightMinutes, device.budsChargingRight)
         )
         if (device.budsModel?.reportsCaseBattery != false) {
             lines.add(
                 "${budsCaseLabel(context)} " +
                     (device.budsBatteryCase?.let { "${if (device.budsChargingCase) "⚡︎ " else ""}$it% · " } ?: "") +
-                    status(device.budsConnectedCase, false, false, device.budsChargingCase)
+                    status(device.budsConnectedCase, false, false, device.budsChargingCase) +
+                    eta(device.budsEtaCaseMinutes, device.budsChargingCase)
             )
         }
         device.budsNoiseMode?.let { lines.add(budsNoiseModePillLabel(context, device, it)) }
@@ -2389,7 +2402,8 @@ object LiveUpdateNotifier {
                 valueId: Int,
                 label: String,
                 level: Int?,
-                charging: Boolean = false
+                charging: Boolean = false,
+                etaMinutes: Int? = null
             ) {
                 if (level == null) {
                     setViewVisibility(rowId, View.GONE)
@@ -2411,7 +2425,29 @@ object LiveUpdateNotifier {
                 } else {
                     setImageViewResource(iconId, iconRes)
                 }
-                setTextViewText(labelId, label)
+                // Round 342: ETA rides inside the existing
+                // 66dp label column ("Trái ~2g30", ETA span
+                // smaller + secondary) so card geometry,
+                // battery bar length, value column, slider
+                // and the pill title/content are untouched.
+                if (etaMinutes != null) {
+                    val etaText = " " + GalaxyBudsBatteryEta.formatCompact(
+                        etaMinutes, charging,
+                        appLocale(context) == AppLocale.VI
+                    )
+                    val spanned = SpannableString(label + etaText)
+                    spanned.setSpan(
+                        RelativeSizeSpan(0.75f), label.length,
+                        spanned.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    )
+                    spanned.setSpan(
+                        ForegroundColorSpan(secondaryText), label.length,
+                        spanned.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    )
+                    setTextViewText(labelId, spanned)
+                } else {
+                    setTextViewText(labelId, label)
+                }
                 setTextColor(labelId, primaryText)
                 setProgressBar(barId, 100, level, false)
                 setTextViewText(valueId, "${if (charging) "⚡︎ " else ""}$level%")
@@ -2428,7 +2464,8 @@ object LiveUpdateNotifier {
                 else R.drawable.ic_buds_left_dark,
                 R.id.buds_label_left,
                 R.id.buds_bar_left, R.id.buds_value_left,
-                budsLeftLabel(context), device.budsBatteryLeft, device.budsChargingLeft
+                budsLeftLabel(context), device.budsBatteryLeft, device.budsChargingLeft,
+                device.budsEtaLeftMinutes
             )
             row(
                 R.id.buds_row_right, R.id.buds_icon_right,
@@ -2437,7 +2474,8 @@ object LiveUpdateNotifier {
                 else R.drawable.ic_buds_right_dark,
                 R.id.buds_label_right,
                 R.id.buds_bar_right, R.id.buds_value_right,
-                budsRightLabel(context), device.budsBatteryRight, device.budsChargingRight
+                budsRightLabel(context), device.budsBatteryRight, device.budsChargingRight,
+                device.budsEtaRightMinutes
             )
             row(
                 R.id.buds_row_case, R.id.buds_icon_case,
@@ -2446,7 +2484,8 @@ object LiveUpdateNotifier {
                 else R.drawable.ic_buds_case_dark,
                 R.id.buds_label_case,
                 R.id.buds_bar_case, R.id.buds_value_case,
-                budsCaseLabel(context), device.budsBatteryCase, device.budsChargingCase
+                budsCaseLabel(context), device.budsBatteryCase, device.budsChargingCase,
+                device.budsEtaCaseMinutes
             )
 
             // Round 317: render the shared confirmed mode, not

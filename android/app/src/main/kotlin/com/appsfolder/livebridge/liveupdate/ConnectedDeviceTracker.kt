@@ -56,6 +56,15 @@ internal data class ConnectedDeviceInfo(
     val budsChargingLeft: Boolean = false,
     val budsChargingRight: Boolean = false,
     val budsChargingCase: Boolean = false,
+    // Round 342: estimated battery minutes per part (time
+    // left discharging, time to full charging; case not
+    // charging = extra listening time in the case). Null
+    // when no honest estimate exists. Computed once in
+    // GalaxyBudsSppClient.mergeInto so Now Bar and Galaxy
+    // Buds home always show the same number.
+    val budsEtaLeftMinutes: Int? = null,
+    val budsEtaRightMinutes: Int? = null,
+    val budsEtaCaseMinutes: Int? = null,
     // Round 288: continuous per-component event state for Now Bar.
     val budsConnectedLeft: Boolean = false,
     val budsConnectedRight: Boolean = false,

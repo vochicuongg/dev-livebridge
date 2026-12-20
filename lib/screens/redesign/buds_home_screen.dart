@@ -22,6 +22,20 @@ List<double> budsNoiseSliderCenters(double width, int modeCount) {
   ];
 }
 
+/// Round 342: compact battery ETA, mirroring native
+/// GalaxyBudsBatteryEta.formatCompact rounding (discharge
+/// 15 min, charging 5 min) so home and Now Bar agree.
+String budsEtaCompact(int minutes, {required bool charging}) {
+  final int step = (charging || minutes < 60) ? 5 : 15;
+  int rounded = ((minutes + step ~/ 2) ~/ step) * step;
+  if (rounded < step) rounded = step;
+  final int hours = rounded ~/ 60;
+  final int rest = rounded % 60;
+  if (hours == 0) return '~${rest}p';
+  if (rest == 0) return '~${hours}g';
+  return '~${hours}g${rest.toString().padLeft(2, '0')}';
+}
+
 /// Round 286: Galaxy Buds home, Samsung One UI style.
 ///
 /// One home for the whole Buds line: the native model
@@ -101,6 +115,9 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           chargingLeft: s.chargingLeft,
           chargingRight: s.chargingRight,
           chargingCase: s.chargingCase,
+          etaLeftMinutes: s.etaLeftMinutes,
+          etaRightMinutes: s.etaRightMinutes,
+          etaCaseMinutes: s.etaCaseMinutes,
           connectedLeft: s.connectedLeft,
           connectedRight: s.connectedRight,
           connectedCase: s.connectedCase,
@@ -257,14 +274,14 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
             // label and % up out of line with the others.
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              _battery(state.model, BudsPart.left, 'Trái', state.batteryLeft, state.chargingLeft,
+              _battery(state.model, BudsPart.left, 'Trái', state.batteryLeft, state.chargingLeft, state.etaLeftMinutes,
                   _status(state.connectedLeft, state.wearingLeft,
                       state.inCaseLeft, state.chargingLeft)),
-              _battery(state.model, BudsPart.right, 'Phải', state.batteryRight, state.chargingRight,
+              _battery(state.model, BudsPart.right, 'Phải', state.batteryRight, state.chargingRight, state.etaRightMinutes,
                   _status(state.connectedRight, state.wearingRight,
                       state.inCaseRight, state.chargingRight)),
               if (state.reportsCaseBattery)
-                _battery(state.model, BudsPart.chargingCase, 'Hộp', state.batteryCase, state.chargingCase,
+                _battery(state.model, BudsPart.chargingCase, 'Hộp', state.batteryCase, state.chargingCase, state.etaCaseMinutes,
                     _status(state.connectedCase, false, false,
                         state.chargingCase)),
             ],
@@ -279,7 +296,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
       charging
           ? 'Đang sạc'
           : wearing
-              ? 'Đã kết nối · Đang đeo'
+              ? 'Đang đeo'
               : inCase
                   ? 'Trong hộp'
                   : connected
@@ -287,7 +304,13 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                       : 'Đã ngắt kết nối';
 
   Widget _battery(String? model, BudsPart part, String label, int? level,
-      bool charging, String status) {
+      bool charging, int? etaMinutes, String status) {
+    // Round 342: ETA is the second line of the existing
+    // fixed-height status block; column geometry unchanged.
+    final String statusText = etaMinutes == null
+        ? status
+        : '$status\n${charging ? 'Đầy sau' : part == BudsPart.chargingCase ? 'Nghe thêm' : 'Còn'} '
+            '${budsEtaCompact(etaMinutes, charging: charging)}';
     // Fixed-height rows so Trái/Phải/Hộp labels, % values and
     // status lines sit on the same horizontal lines even when
     // one earbud is disconnected ('--') or a status wraps to
@@ -339,7 +362,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
             // the same block height as a wrapped one.
             height: 28,
             child: Text(
-              status,
+              statusText,
               textAlign: TextAlign.center,
               maxLines: 2,
               style: const TextStyle(

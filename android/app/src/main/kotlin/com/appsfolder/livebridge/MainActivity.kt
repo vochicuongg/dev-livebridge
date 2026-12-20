@@ -304,6 +304,10 @@ class MainActivity : FlutterActivity() {
             "chargingLeft" to (device?.budsChargingLeft ?: false),
             "chargingRight" to (device?.budsChargingRight ?: false),
             "chargingCase" to (device?.budsChargingCase ?: false),
+            // Round 342: same ETA minutes Now Bar shows.
+            "etaLeftMinutes" to device?.budsEtaLeftMinutes,
+            "etaRightMinutes" to device?.budsEtaRightMinutes,
+            "etaCaseMinutes" to device?.budsEtaCaseMinutes,
             "connectedLeft" to (device?.budsConnectedLeft ?: false),
             "connectedRight" to (device?.budsConnectedRight ?: false),
             "connectedCase" to (device?.budsConnectedCase ?: false),

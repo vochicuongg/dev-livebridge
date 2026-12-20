@@ -403,6 +403,16 @@ internal object GalaxyBudsSppClient {
                 "mute=${snapshot.findMuteLeft}/${snapshot.findMuteRight}"
         )
         applyInEarDetection(snapshot)
+        // Round 342: feed ETA history learning from live
+        // detail only; restored/stale snapshots must never
+        // teach it a rate.
+        if (snapshot.detailKnown && snapshot.sessionConnected &&
+            !snapshot.lidClosed && !snapshot.explicitDisconnect
+        ) {
+            appContext?.let {
+                runCatching { GalaxyBudsBatteryHistory.record(it, snapshot) }
+            }
+        }
         if ((snapshot.inCaseLeft || snapshot.inCaseRight) &&
             !snapshot.lidClosed && !snapshot.explicitDisconnect
         ) {
@@ -2885,6 +2895,54 @@ internal object GalaxyBudsSppClient {
             val liveDetail = snapshot.detailKnown &&
                 !snapshot.explicitDisconnect &&
                 (snapshot.sessionConnected || sessionGrace)
+            // Round 342: shown levels/charging first, so the
+            // ETA below follows exactly the same visibility
+            // rules as the percent it sits beside.
+            val shownLeft =
+                if (!liveDetail || snapshot.batteryLeft == null ||
+                    (snapshot.lidClosed && !snapshot.wearingLeft)
+                ) null
+                else snapshot.batteryLeft?.takeIf { it > 0 }
+            val shownRight =
+                if (!liveDetail || snapshot.batteryRight == null ||
+                    (snapshot.lidClosed && !snapshot.wearingRight)
+                ) null
+                else snapshot.batteryRight?.takeIf { it > 0 }
+            val shownCase =
+                if (!liveDetail || snapshot.lidClosed) null
+                else if (!GalaxyBudsChargingPolicy.showsCaseLevel(
+                        snapshot.inCaseLeft,
+                        snapshot.inCaseRight,
+                        snapshot.batteryLeft,
+                        snapshot.batteryRight
+                    )
+                ) null
+                else snapshot.batteryCase?.takeIf { it > 0 }
+            val chargingLeft = liveDetail && snapshot.chargingLeft &&
+                !(snapshot.lidClosed && !snapshot.wearingLeft)
+            val chargingRight = liveDetail && snapshot.chargingRight &&
+                !(snapshot.lidClosed && !snapshot.wearingRight)
+            val chargingCase = liveDetail && snapshot.chargingCase &&
+                !snapshot.lidClosed
+            fun eta(
+                part: GalaxyBudsBatteryEta.Part,
+                level: Int?,
+                charging: Boolean,
+                active: Boolean
+            ): Int? {
+                if (!active || level == null) return null
+                val learned = GalaxyBudsBatteryHistory.learned(
+                    appContext, snapshot.address, part,
+                    GalaxyBudsBatteryHistory.bucket(
+                        part, charging, snapshot.noiseMode
+                    )
+                )
+                return GalaxyBudsBatteryEta.estimateMinutes(
+                    snapshot.model, part, level, charging,
+                    snapshot.noiseMode, learned?.first,
+                    learned?.second ?: 0.0
+                )
+            }
             // Round 167 (owner report): putting the R earbud
             // away still showed R 0% and case 0% instead of
             // hiding them. Round 164 filtered 0 at parse time,
@@ -2906,16 +2964,8 @@ internal object GalaxyBudsSppClient {
                 // Round 214: advertisement charging flag means
                 // that earbud sits in the case; hide it passively
                 // within seconds, no channel seizure, EQ intact.
-                budsBatteryLeft =
-                    if (!liveDetail || snapshot.batteryLeft == null ||
-                        (snapshot.lidClosed && !snapshot.wearingLeft)
-                    ) null
-                    else snapshot.batteryLeft?.takeIf { it > 0 },
-                budsBatteryRight =
-                    if (!liveDetail || snapshot.batteryRight == null ||
-                        (snapshot.lidClosed && !snapshot.wearingRight)
-                    ) null
-                    else snapshot.batteryRight?.takeIf { it > 0 },
+                budsBatteryLeft = shownLeft,
+                budsBatteryRight = shownRight,
                 // Round 215: both earbuds charging means the
                 // case is closed; hide case percent and pill.
                 // Round 272: one earbud charging in the open
@@ -2925,36 +2975,41 @@ internal object GalaxyBudsSppClient {
                 // decide: hide the case only when both earbuds
                 // are worn (neither charging) or both are in
                 // the closed case (both charging, levels null).
-                budsBatteryCase =
-                    if (!liveDetail || snapshot.lidClosed) null
-                    // Round 304/320/321: case % shows only for
-                    // an open case holding an earbud with a
-                    // shown level. Neither earbud in the case
-                    // (both worn, or the in-case earbud
-                    // vanished from the status frame when the
-                    // lid closed over it) hides it at once; a
-                    // full in-case earbud keeps case % even
-                    // though it derives no charging bolt.
-                    else if (!GalaxyBudsChargingPolicy.showsCaseLevel(
-                            snapshot.inCaseLeft,
-                            snapshot.inCaseRight,
-                            snapshot.batteryLeft,
-                            snapshot.batteryRight
-                        )
-                    ) null
-                    else snapshot.batteryCase?.takeIf { it > 0 },
+                // Round 304/320/321: case % shows only for
+                // an open case holding an earbud with a
+                // shown level (shownCase above). Neither
+                // earbud in the case (both worn, or the
+                // in-case earbud vanished from the status
+                // frame when the lid closed over it) hides
+                // it at once; a full in-case earbud keeps
+                // case % even though it derives no bolt.
+                budsBatteryCase = shownCase,
                 // Round 197: advertisement mode byte proved
                 // unreliable on device (segment stuck on ANC
                 // after switching off), so the confirmed
                 // snapshot mode owns the segment; the pending
                 // overlay (Round 296) only animates the fill.
                 budsNoiseMode = snapshot.noiseMode,
-                budsChargingLeft = liveDetail && snapshot.chargingLeft &&
-                    !(snapshot.lidClosed && !snapshot.wearingLeft),
-                budsChargingRight = liveDetail && snapshot.chargingRight &&
-                    !(snapshot.lidClosed && !snapshot.wearingRight),
-                budsChargingCase = liveDetail && snapshot.chargingCase &&
-                    !snapshot.lidClosed,
+                budsChargingLeft = chargingLeft,
+                budsChargingRight = chargingRight,
+                budsChargingCase = chargingCase,
+                // Round 342: ETA beside each shown percent.
+                // An earbud sitting in the case not charging
+                // (full/idle) gets none; the case estimate is
+                // time-to-full while plugged in, else extra
+                // listening time it still holds.
+                budsEtaLeftMinutes = eta(
+                    GalaxyBudsBatteryEta.Part.LEFT, shownLeft,
+                    chargingLeft, chargingLeft || !snapshot.inCaseLeft
+                ),
+                budsEtaRightMinutes = eta(
+                    GalaxyBudsBatteryEta.Part.RIGHT, shownRight,
+                    chargingRight, chargingRight || !snapshot.inCaseRight
+                ),
+                budsEtaCaseMinutes = eta(
+                    GalaxyBudsBatteryEta.Part.CASE, shownCase,
+                    chargingCase, true
+                ),
                 budsConnectedLeft = liveDetail && snapshot.connectedLeft,
                 budsConnectedRight = liveDetail && snapshot.connectedRight,
                 budsConnectedCase = liveDetail && snapshot.connectedCase,
