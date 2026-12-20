@@ -2284,6 +2284,15 @@ internal object GalaxyBudsSppClient {
         overlay.fillStep = step.coerceIn(0, 8)
     }
 
+    /** Confirmed cache mode for [address]/[model], twin-aware. */
+    fun confirmedNoiseMode(
+        address: String,
+        model: GalaxyBudsModel? = null
+    ): GalaxyBudsNoiseMode? =
+        (cache[pendingKey(address, model)] ?: cache[address]
+            ?: cache.values.firstOrNull { it.model == model })
+            ?.noiseMode
+
     /** Clears only the overlay of [generation], never a newer tap. */
     fun clearPendingNoiseMode(
         address: String,

@@ -61,24 +61,26 @@ class GalaxyBudsAncReceiver : BroadcastReceiver() {
             GalaxyBudsSppClient.beginPendingNoiseMode(address, model, mode)
         refreshCapsule(appContext)
         val pending = goAsync()
-        // Round 308/309: slide the blue thumb continuously
-        // from 0% to 100% on the tapped segment (eight 50ms
-        // frames = Samsung's 400ms transition, no hold at
-        // 75%); 100% is the completed slide and is identical
-        // to the confirmed solid segment, so the Round 306
-        // ACK commit lands seamlessly underneath. The rest
-        // of the 1s cooldown then rests the buttons. On
-        // failure the overlay still clears and the thumb
-        // reverts to the confirmed segment.
+        // Round 310 (owner report): the fixed 400ms slide
+        // finished before the buds really applied ANC, the
+        // overlay cleared, and the thumb fell back to Tắt
+        // while ANC was actually on. The slide now eases
+        // toward the target in either direction (Tắt->ANC
+        // and ANC->Tắt alike), slowing as it nears the end,
+        // and stops at 87%: 100% is shown only when the
+        // buds confirm the mode (ACK commit / status frame),
+        // so a completed slide always means the mode is
+        // really on. Cooldown rest is unchanged.
         Thread {
-            for (step in 1..8) {
-                Thread.sleep(50)
+            val stepDelaysMs = longArrayOf(40, 50, 60, 80, 110, 160, 240)
+            for ((index, delayMs) in stepDelaysMs.withIndex()) {
+                Thread.sleep(delayMs)
                 if (!GalaxyBudsSppClient.isPendingNoiseGeneration(
                         address, model, generation
                     )
                 ) break
                 GalaxyBudsSppClient.setPendingFillStep(
-                    address, model, generation, step
+                    address, model, generation, index + 1
                 )
                 refreshCapsule(appContext)
             }
@@ -90,25 +92,78 @@ class GalaxyBudsAncReceiver : BroadcastReceiver() {
         GalaxyBudsSppClient.setNoiseModeAsync(
             appContext, address, model, mode, generation
         ) { outcome ->
-            // Clear only this tap's overlay; a queued newer tap
-            // keeps its own. On Confirmed the cache already
-            // holds the mode (solid); otherwise the segment
-            // reverts to the confirmed mode.
-            GalaxyBudsSppClient.clearPendingNoiseMode(
-                address, model, generation
-            )
-            try {
-                Log.i(
-                    TAG,
-                    "Buds noise button: model=$model mode=$mode " +
-                        "result=${outcome.result} " +
-                        "result mode=${outcome.snapshot?.noiseMode} " +
-                        "gen=$generation"
-                )
-                refreshCapsule(appContext)
-            } finally {
-                pending.finish()
-            }
+            // Round 310: never clear the overlay into a
+            // revert while confirmation may still land. If
+            // the outcome did not confirm, keep the thumb at
+            // 87%, ask for fresh status and watch the shared
+            // cache briefly; the final 100% frame runs only
+            // once the confirmed mode equals the target, in
+            // both directions. Only a genuine failure after
+            // that window reverts to the confirmed segment.
+            Thread {
+                try {
+                    var confirmed =
+                        outcome.result ==
+                            GalaxyBudsNoiseResult.Confirmed ||
+                            outcome.snapshot?.noiseMode == mode ||
+                            GalaxyBudsSppClient.confirmedNoiseMode(
+                                address, model
+                            ) == mode
+                    if (!confirmed &&
+                        outcome.result != GalaxyBudsNoiseResult.Busy
+                    ) {
+                        GalaxyBudsSppClient.refreshAsync(
+                            appContext, address, model, force = true
+                        )
+                        var waitedMs = 0L
+                        while (!confirmed && waitedMs < 3_000L &&
+                            GalaxyBudsSppClient
+                                .isPendingNoiseGeneration(
+                                    address, model, generation
+                                )
+                        ) {
+                            Thread.sleep(200)
+                            waitedMs += 200
+                            confirmed =
+                                GalaxyBudsSppClient
+                                    .confirmedNoiseMode(
+                                        address, model
+                                    ) == mode
+                        }
+                    }
+                    if (confirmed &&
+                        GalaxyBudsSppClient.isPendingNoiseGeneration(
+                            address, model, generation
+                        )
+                    ) {
+                        GalaxyBudsSppClient.setPendingFillStep(
+                            address, model, generation, 8
+                        )
+                        refreshCapsule(appContext)
+                        Thread.sleep(90)
+                    }
+                    // Clear only this tap's overlay; a queued
+                    // newer tap keeps its own. On Confirmed
+                    // the cache already holds the mode, so
+                    // clearing lands on the identical solid
+                    // segment with no revert.
+                    GalaxyBudsSppClient.clearPendingNoiseMode(
+                        address, model, generation
+                    )
+                    Log.i(
+                        TAG,
+                        "Buds noise button: model=$model mode=$mode " +
+                            "result=${outcome.result} " +
+                            "confirmed=$confirmed " +
+                            "result mode=" +
+                            "${outcome.snapshot?.noiseMode} " +
+                            "gen=$generation"
+                    )
+                    refreshCapsule(appContext)
+                } finally {
+                    pending.finish()
+                }
+            }.apply { isDaemon = true }.start()
         }
     }
 
