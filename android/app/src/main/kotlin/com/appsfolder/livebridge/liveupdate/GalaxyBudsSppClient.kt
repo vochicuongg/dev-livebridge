@@ -281,6 +281,11 @@ internal object GalaxyBudsSppClient {
         // frame matching an older tap cannot confirm a newer one.
         @Volatile var pendingGeneration: Long = 0L
         @Volatile var pendingConfirmed: Boolean = false
+        // Round 306: mode committed on the noise-command ACK,
+        // guarded briefly against stale status frames generated
+        // before the buds applied it.
+        @Volatile var ackConfirmedMode: GalaxyBudsNoiseMode? = null
+        @Volatile var ackConfirmedUntilElapsedMs: Long = 0L
         val buffer = mutableListOf<Byte>()
         val writeLock = Any()
         // Round 278 EQ state, only touched under eqLock / reader.
@@ -1170,14 +1175,32 @@ internal object GalaxyBudsSppClient {
                 ) ?: return
                 // A status reply generated before a pending ANC
                 // command must not rewrite the confirmed mode.
-                val snapshot = if (session.pendingMode != null &&
-                    parsed.noiseMode != null &&
-                    parsed.noiseMode != session.pendingMode
+                val ackGuardMode = session.ackConfirmedMode?.takeIf {
+                    SystemClock.elapsedRealtime() <
+                        session.ackConfirmedUntilElapsedMs
+                }
+                val snapshot = if (parsed.noiseMode != null &&
+                    ((session.pendingMode != null &&
+                        parsed.noiseMode != session.pendingMode) ||
+                        (ackGuardMode != null &&
+                            parsed.noiseMode != ackGuardMode))
                 ) {
+                    // Round 306: stale frame generated before the
+                    // ACK-confirmed mode applied; keep cache mode.
                     parsed.copy(
                         noiseMode = cache[session.address]?.noiseMode
                     )
                 } else {
+                    // Only a frame that actually carries a mode
+                    // clears the guard; plain status (96) carries
+                    // the cache mode forward and would clear it
+                    // within a second (Round 306 REA review).
+                    if (frame.id == MSG_EXTENDED_STATUS_UPDATED &&
+                        parsed.noiseMode != null &&
+                        parsed.noiseMode == ackGuardMode
+                    ) {
+                        session.ackConfirmedMode = null
+                    }
                     parsed
                 }
                 cache[session.address] = snapshot
@@ -1217,11 +1240,19 @@ internal object GalaxyBudsSppClient {
                     Log.i(TAG, "Buds SPP noise frame undecodable, keeping mode")
                     return
                 }
-                if (session.pendingMode != null &&
-                    reported != session.pendingMode
+                val ackGuardMode = session.ackConfirmedMode?.takeIf {
+                    SystemClock.elapsedRealtime() <
+                        session.ackConfirmedUntilElapsedMs
+                }
+                if ((session.pendingMode != null &&
+                        reported != session.pendingMode) ||
+                    (ackGuardMode != null && reported != ackGuardMode)
                 ) {
                     Log.i(TAG, "Buds SPP stale noise frame ignored")
                     return
+                }
+                if (reported == ackGuardMode) {
+                    session.ackConfirmedMode = null
                 }
                 val updated = cache[session.address]?.copy(
                     noiseMode = reported,
@@ -1253,22 +1284,64 @@ internal object GalaxyBudsSppClient {
                         SystemClock.elapsedRealtime()
                     Log.i(TAG, "Buds EQ ack for msg=$ackedId")
                 }
-                // Round 296 confirmation-gated ANC: only a
-                // noise-command ACK shortens the wait, and an
-                // ACK never mutates cache.noiseMode. The cached
-                // mode changes only when a status/noise frame
-                // reports it, so AckOnly reverts the segment.
+                // Round 306 (owner-confirmed on Buds3): the
+                // noise command works and ANC really turns on,
+                // but the buds answer status requests with plain
+                // status (96, no mode) or a stale extended frame,
+                // so waiting for a mode frame left cache OFF and
+                // both Now Bar and Buds home showed Off. An ACK
+                // echoing the exact noise-command id is the buds
+                // confirming that command: commit it to the one
+                // cache both surfaces read, publish at once
+                // (segment solid only now, after the fill), guard
+                // 5s against stale frames, then reconcile with a
+                // fresh status once the guard expires so a later
+                // real change still wins.
                 if ((ackedId == MSG_NOISE_CONTROLS ||
                         ackedId == MSG_SET_AMBIENT_MODE ||
                         ackedId == MSG_SET_NOISE_REDUCTION) &&
                     session.pendingMode != null
                 ) {
-                    Log.i(TAG, "Buds SPP noise command ack, awaiting status")
+                    val ackMode = session.pendingMode!!
+                    Log.i(TAG, "Buds SPP noise command ack confirms $ackMode")
                     session.pendingAckAtElapsedMs =
                         SystemClock.elapsedRealtime()
-                    requestSessionStatus(
-                        session, force = true, urgent = true
-                    )
+                    session.ackConfirmedMode = ackMode
+                    session.ackConfirmedUntilElapsedMs =
+                        SystemClock.elapsedRealtime() + 5_000L
+                    cache[session.address]?.let { current ->
+                        val updated = current.copy(
+                            noiseMode = ackMode,
+                            readAtElapsedMs =
+                                SystemClock.elapsedRealtime()
+                        )
+                        cache[session.address] = updated
+                        persist(updated)
+                        publishSnapshot(
+                            updated, "spp-noise-ack", session,
+                            forcePublish = true
+                        )
+                    }
+                    session.pendingConfirmed = true
+                    session.pendingLatch?.countDown()
+                    val guardUntilMs =
+                        session.ackConfirmedUntilElapsedMs
+                    executor.execute {
+                        runCatching { Thread.sleep(5_200L) }
+                        // Deadline token: a newer tap same mode
+                        // extends the guard; this timer must not
+                        // clear the newer tap's guard early.
+                        if (session.alive &&
+                            session.ackConfirmedMode == ackMode &&
+                            session.ackConfirmedUntilElapsedMs ==
+                                guardUntilMs
+                        ) {
+                            session.ackConfirmedMode = null
+                            requestSessionStatus(
+                                session, force = true, urgent = true
+                            )
+                        }
+                    }
                 }
             }
             // Round 296 REA fit result: payload [left, right],
@@ -2689,16 +2762,19 @@ internal object GalaxyBudsSppClient {
                             ackedId == MSG_SET_AMBIENT_MODE ||
                             ackedId == MSG_SET_NOISE_REDUCTION
                         ) {
+                            // Round 306 parity with the session
+                            // path: exact noise-command ACK
+                            // confirms the mode; plain status
+                            // replies carry no mode to wait for.
                             ackSeen = true
-                            Log.i(TAG, "Buds SPP noise command ack, awaiting status")
-                            // Round 183: holding the channel the
-                            // full wait churns Customize and desyncs
-                            // the buttons. After ACK, give the
-                            // confirming status 2s, then release.
-                            deadline = minOf(
-                                deadline,
-                                SystemClock.elapsedRealtime() + 2_000L
+                            confirmed = true
+                            latest = (latest ?: cache[address])?.copy(
+                                noiseMode = mode,
+                                readAtElapsedMs =
+                                    SystemClock.elapsedRealtime()
                             )
+                            Log.i(TAG, "Buds SPP noise ack confirms $mode")
+                            break
                         }
                     }
                 }
