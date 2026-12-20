@@ -2249,23 +2249,18 @@ object LiveUpdateNotifier {
                     R.id.buds_mode_4
                 )
                 val modes = budsSegmentModes(device)
-                // Round 313 (owner screenshot): replace the
-                // two buttons with Samsung's Galaxy Buds noise
-                // slider — endpoint circles joined by a track,
-                // person icons, labels below, and ONE blue
-                // thumb circle sliding between the endpoints.
-                // The whole slider is one bitmap per frame, so
-                // a stuck two-button effect is impossible in
-                // either direction. Round 310/312 timing is
+                // Round 316: same design/effect as the restored
+                // Galaxy Buds home slider — endpoint circles
+                // joined by a fixed grey track, person icons,
+                // labels below, and endpoint/label colours
+                // cross-fading between dark and blue. No sliding
+                // thumb and no blue track fill. The whole slider
+                // is one bitmap per frame, so a stuck effect is
+                // impossible in either direction. Timing is
                 // unchanged: travel eases to 87% at the display
                 // refresh rate (60-120Hz), holds there, and
-                // reaches the endpoint only on real Buds
-                // confirmation; the 1s cooldown is unchanged.
-                // Round 314: blue fill transmits through the
-                // grey track with the thumb — the track behind
-                // the thumb (from the Tắt end) is blue, ahead
-                // stays grey, filling toward ANC and draining
-                // back toward Tắt.
+                // completes only on real Buds confirmation; the
+                // 1s cooldown is unchanged.
                 val pendingTarget = GalaxyBudsSppClient.pendingMode(
                     device.address, device.budsModel
                 )
@@ -2333,16 +2328,13 @@ object LiveUpdateNotifier {
     }
 
     /**
-     * Draws the Samsung noise slider as one bitmap: grey track
-     * with blue fill transmitted through it behind the thumb,
-     * dark endpoint circles with person icons, labels below
-     * (selected label blue, as in Galaxy Buds), and a single
-     * blue thumb circle at [thumbPosition] in mode-index units.
-     * At rest the thumb covers the selected endpoint exactly
-     * (track fully blue at ANC, fully grey at Tắt); mid-travel
-     * both endpoints stay dark, so neither side can look stuck
-     * blue, and the blue/grey boundary rides with the thumb in
-     * both directions.
+     * Draws the restored Galaxy Buds home noise slider as one
+     * bitmap: fixed grey track, endpoint circles with person
+     * icons and labels below. [thumbPosition] is selection
+     * progress in mode-index units; endpoint and label colours
+     * cross-fade dark<->blue with it, exactly like home's
+     * AnimatedContainer. No sliding thumb, no blue track fill,
+     * so neither direction can look stuck.
      */
     private fun budsNoiseSliderBitmap(
         context: Context,
@@ -2357,19 +2349,28 @@ object LiveUpdateNotifier {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         val centerY = 80f
         val radius = 62f
-        val marginX = 84f
+        // Home stops are Expanded halves: centres at 1/4 and
+        // 3/4 width for two modes, evenly inset otherwise.
         val centers = modes.indices.map { index ->
-            if (modes.size == 1) {
-                width / 2f
-            } else {
-                marginX + index * (width - 2f * marginX) / (modes.size - 1)
-            }
+            width * (index + 0.5f) / modes.size
         }
-        val blue = 0xFF2E7CF6.toInt()
-        val trackColor = if (night) 0xFF4A4D52.toInt() else 0xFFC9CED6.toInt()
-        val circleColor = if (night) 0xFF34373B.toInt() else 0xFFD8DCE2.toInt()
-        val iconColor = if (night) 0xFFF5F7FA.toInt() else 0xFF5A6472.toInt()
-        val labelColor = if (night) 0xFFF5F7FA.toInt() else 0xFF1A1C20.toInt()
+        // Restored home colours: selected #387AFF, unselected
+        // circle/track #3E3E3E, unselected label #FAFAFF.
+        val blue = 0xFF387AFF.toInt()
+        val trackColor = if (night) 0xFF3E3E3E.toInt() else 0xFFC9CED6.toInt()
+        val circleColor = if (night) 0xFF3E3E3E.toInt() else 0xFFD8DCE2.toInt()
+        val labelColor = if (night) 0xFFFAFAFF.toInt() else 0xFF1A1C20.toInt()
+
+        fun lerpColor(from: Int, to: Int, fraction: Float): Int {
+            val f = fraction.coerceIn(0f, 1f)
+            fun channel(shift: Int): Int {
+                val a = (from shr shift) and 0xFF
+                val b = (to shr shift) and 0xFF
+                return (a + (b - a) * f).toInt().coerceIn(0, 255)
+            }
+            return (channel(24) shl 24) or (channel(16) shl 16) or
+                (channel(8) shl 8) or channel(0)
+        }
 
         fun person(cx: Float, color: Int) {
             paint.style = Paint.Style.FILL
@@ -2383,63 +2384,64 @@ object LiveUpdateNotifier {
             canvas.drawPath(shoulders, paint)
         }
 
-        // Thumb geometry first: the blue track fill ends
-        // exactly under the thumb centre every frame.
         val clamped = thumbPosition.coerceIn(0f, (modes.size - 1).toFloat())
-        val lower = clamped.toInt().coerceIn(0, modes.lastIndex)
-        val upper = (lower + 1).coerceAtMost(modes.lastIndex)
-        val thumbX = centers[lower] +
-            (centers[upper] - centers[lower]) * (clamped - lower)
-        // Grey track behind the circles, then the blue fill
-        // transmitted through it from the Tắt end up to the
-        // thumb. Ahead of the thumb the track stays grey;
-        // sliding back toward Tắt drains the blue with the
-        // thumb, so the fill always matches travel progress.
+        fun selectionWeight(index: Int): Float =
+            (1f - kotlin.math.abs(clamped - index)).coerceIn(0f, 1f)
+
+        // Fixed grey track behind the circles, as on home.
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 14f
+        paint.strokeWidth = 17f
         paint.strokeCap = Paint.Cap.ROUND
         paint.color = trackColor
         if (centers.size > 1) {
             canvas.drawLine(centers.first(), centerY, centers.last(), centerY, paint)
-            if (thumbX > centers.first()) {
-                paint.color = blue
-                canvas.drawLine(centers.first(), centerY, thumbX, centerY, paint)
-            }
         }
-        // Dark endpoint circles with person icons.
-        centers.forEach { cx ->
+        // Endpoint circles cross-fading dark<->blue. Home dims
+        // the unselected Tắt person icon to 40% white.
+        modes.forEachIndexed { index, mode ->
+            val weight = selectionWeight(index)
             paint.style = Paint.Style.FILL
-            paint.color = circleColor
-            canvas.drawCircle(cx, centerY, radius, paint)
-            person(cx, iconColor)
+            paint.color = lerpColor(circleColor, blue, weight)
+            canvas.drawCircle(centers[index], centerY, radius, paint)
+            val iconAlpha = if (mode == GalaxyBudsNoiseMode.OFF) {
+                0.4f + 0.6f * weight
+            } else {
+                1f
+            }
+            val iconBase = if (night || weight > 0.5f) {
+                0xFFFFFFFF.toInt()
+            } else {
+                0xFF5A6472.toInt()
+            }
+            person(
+                centers[index],
+                (iconBase and 0x00FFFFFF) or
+                    ((iconAlpha * 255f).toInt() shl 24)
+            )
         }
-        // The one blue thumb, interpolated between endpoints.
-        paint.style = Paint.Style.FILL
-        paint.color = blue
-        canvas.drawCircle(thumbX, centerY, radius + 3f, paint)
-        person(thumbX, 0xFFFFFFFF.toInt())
 
         // Labels below, centred under their circle and clamped
-        // inside the bitmap; the label nearest the thumb is
-        // blue like Galaxy Buds, the rest stay plain.
-        val highlighted = kotlin.math.round(clamped).toInt()
-            .coerceIn(0, modes.lastIndex)
+        // inside the bitmap; colour cross-fades to blue and
+        // weight turns semibold as selection arrives, as home.
         paint.style = Paint.Style.FILL
         paint.textAlign = Paint.Align.LEFT
         modes.forEachIndexed { index, mode ->
+            val weight = selectionWeight(index)
             val label = budsNoiseSliderLabel(context, mode, modes.size)
+            paint.isFakeBoldText = weight > 0.5f
             paint.textSize = 41f
             val available = width.toFloat() / modes.size + 190f
             val measured = paint.measureText(label)
             if (measured > available) {
                 paint.textSize = (41f * available / measured).coerceAtLeast(27f)
             }
-            paint.color = if (index == highlighted) blue else labelColor
+            paint.color = lerpColor(labelColor, blue, weight)
             val textWidth = paint.measureText(label)
             val x = (centers[index] - textWidth / 2f)
                 .coerceIn(4f, width - textWidth - 4f)
             canvas.drawText(label, x, 212f, paint)
         }
+        paint.isFakeBoldText = false
         return bitmap
     }
 

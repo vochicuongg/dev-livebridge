@@ -139,11 +139,12 @@
         android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Round 313: Samsung Galaxy Buds noise-control slider.
-         One bitmap draws the track, endpoint circles, person
-         icons, labels and the single blue thumb, so no stuck
-         two-button effect can remain. Transparent tap areas
-         cover each mode across the full slider height. -->
+    <!-- Round 316: restored Galaxy Buds home noise slider.
+         One bitmap draws the fixed grey track, endpoint
+         circles, person icons and labels, cross-fading
+         endpoint colours, so no stuck effect can remain.
+         Transparent tap areas cover each mode across the
+         full slider height. -->
     <FrameLayout
         android:id="@+id/buds_mode_segment"
         android:layout_width="match_parent"
