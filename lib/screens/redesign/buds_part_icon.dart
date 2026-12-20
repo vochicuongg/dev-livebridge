@@ -1,0 +1,145 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+
+import '../../platform/livebridge_platform.dart';
+
+/// Which Buds part a battery row/column describes.
+enum BudsPart { left, right, chargingCase }
+
+/// Round 335: exact Samsung left earbud / right earbud /
+/// charging case battery icons. The bitmap is loaded
+/// natively at runtime from SystemUI or the Samsung Buds
+/// manager package (jellymgr ic_battery_left/right/case_
+/// buds3, REA-proven), tinted white for the dark home card;
+/// the vector painter below is only the fallback when no
+/// Samsung package answers. Same icon set as Now Bar.
+class BudsPartIcon extends StatefulWidget {
+  const BudsPartIcon({
+    super.key,
+    required this.part,
+    this.model,
+    this.size = 26,
+    this.color = Colors.white,
+  });
+
+  final BudsPart part;
+
+  /// Native GalaxyBudsModel name (e.g. BUDS3), picks the
+  /// exact Samsung generation icon set.
+  final String? model;
+  final double size;
+  final Color color;
+
+  @override
+  State<BudsPartIcon> createState() => _BudsPartIconState();
+}
+
+class _BudsPartIconState extends State<BudsPartIcon> {
+  Uint8List? _bytes;
+
+  String get _nativePart => switch (widget.part) {
+        BudsPart.left => 'LEFT',
+        BudsPart.right => 'RIGHT',
+        BudsPart.chargingCase => 'CASE',
+      };
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(BudsPartIcon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.part != widget.part || oldWidget.model != widget.model) {
+      _bytes = null;
+      _load();
+    }
+  }
+
+  Future<void> _load() async {
+    final Uint8List? bytes =
+        await LiveBridgePlatform.getBudsPartIcon(_nativePart, widget.model);
+    if (mounted && bytes != null) {
+      setState(() => _bytes = bytes);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Uint8List? bytes = _bytes;
+    if (bytes != null) {
+      return Image.memory(
+        bytes,
+        width: widget.size,
+        height: widget.size,
+        fit: BoxFit.contain,
+      );
+    }
+    return SizedBox(
+      width: widget.size,
+      height: widget.size,
+      child: CustomPaint(
+        size: Size(widget.size, widget.size),
+        painter: _BudsPartPainter(part: widget.part, color: widget.color),
+      ),
+    );
+  }
+}
+
+/// Shapes in a 24x24 box, matching the Android vector
+/// drawables: earbud bulb + stem (stem on the inner side,
+/// mirrored per ear), case rounded box with lid slit and
+/// LED dot cut out.
+class _BudsPartPainter extends CustomPainter {
+  const _BudsPartPainter({required this.part, required this.color});
+
+  final BudsPart part;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final double s = size.width / 24;
+    canvas.scale(s, s);
+    final Paint paint = Paint()..color = color;
+    switch (part) {
+      case BudsPart.left:
+        canvas.drawCircle(const Offset(9, 7), 4.2, paint);
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            const Rect.fromLTWH(10.6, 8.2, 3.2, 11),
+            const Radius.circular(1.6),
+          ),
+          paint,
+        );
+      case BudsPart.right:
+        canvas.drawCircle(const Offset(15, 7), 4.2, paint);
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            const Rect.fromLTWH(10.2, 8.2, 3.2, 11),
+            const Radius.circular(1.6),
+          ),
+          paint,
+        );
+      case BudsPart.chargingCase:
+        canvas.saveLayer(const Rect.fromLTWH(0, 0, 24, 24), Paint());
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            const Rect.fromLTWH(4, 4.5, 16, 16),
+            const Radius.circular(4),
+          ),
+          paint,
+        );
+        final Paint clear = Paint()..blendMode = BlendMode.clear;
+        canvas.drawRect(const Rect.fromLTWH(4, 10.8, 16, 1.3), clear);
+        canvas.drawCircle(const Offset(12, 16.3), 1.1, clear);
+        canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_BudsPartPainter oldDelegate) =>
+      oldDelegate.part != part || oldDelegate.color != color;
+}

@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:flutter/services.dart';
 import '../models/app_models.dart';
 import '../models/promoted_notification_access.dart';
@@ -717,6 +718,19 @@ class LiveBridgePlatform {
     return BudsHomeState.fromMap(
       res is Map ? Map<dynamic, dynamic>.from(res) : null,
     );
+  }
+
+  /// Round 335: exact Samsung left/right/case battery icon
+  /// PNG bytes loaded natively from SystemUI / the Samsung
+  /// Buds manager package; null keeps the fallback painter.
+  static Future<Uint8List?> getBudsPartIcon(
+      String part, String? model) async {
+    try {
+      return await _channel.invokeMethod<Uint8List>(
+          'getBudsPartIcon', {'part': part, 'model': model});
+    } catch (_) {
+      return null;
+    }
   }
 
   static Future<BudsHomeState> getBudsHomeState({bool refresh = false}) =>

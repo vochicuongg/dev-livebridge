@@ -4,6 +4,7 @@ import '../../platform/livebridge_platform.dart';
 import 'buds_eq_screen.dart';
 import 'buds_feature_screens.dart';
 import 'buds_official_image.dart';
+import 'buds_part_icon.dart';
 
 /// Round 329: noise-slider stop centres, mirrored by
 /// GalaxyBudsNoiseSliderGeometry for the Now Bar bitmap.
@@ -256,14 +257,14 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
             // label and % up out of line with the others.
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              _battery('Trái', state.batteryLeft, state.chargingLeft,
+              _battery(state.model, BudsPart.left, 'Trái', state.batteryLeft, state.chargingLeft,
                   _status(state.connectedLeft, state.wearingLeft,
                       state.inCaseLeft, state.chargingLeft)),
-              _battery('Phải', state.batteryRight, state.chargingRight,
+              _battery(state.model, BudsPart.right, 'Phải', state.batteryRight, state.chargingRight,
                   _status(state.connectedRight, state.wearingRight,
                       state.inCaseRight, state.chargingRight)),
               if (state.reportsCaseBattery)
-                _battery('Hộp', state.batteryCase, state.chargingCase,
+                _battery(state.model, BudsPart.chargingCase, 'Hộp', state.batteryCase, state.chargingCase,
                     _status(state.connectedCase, false, false,
                         state.chargingCase)),
             ],
@@ -285,7 +286,8 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                       ? 'Đã kết nối'
                       : 'Đã ngắt kết nối';
 
-  Widget _battery(String label, int? level, bool charging, String status) {
+  Widget _battery(String? model, BudsPart part, String label, int? level,
+      bool charging, String status) {
     // Fixed-height rows so Trái/Phải/Hộp labels, % values and
     // status lines sit on the same horizontal lines even when
     // one earbud is disconnected ('--') or a status wraps to
@@ -293,6 +295,10 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
     return Expanded(
       child: Column(
         children: <Widget>[
+          // Round 335: exact Samsung left/right/case icons,
+          // same runtime icon set as the Now Bar rows.
+          BudsPartIcon(part: part, model: model),
+          const SizedBox(height: 4),
           SizedBox(
             height: 18,
             child: Text(

@@ -53,6 +53,7 @@ import com.kakao.taxi.liveupdate.NetworkSpeedForegroundService
 import com.kakao.taxi.liveupdate.WearOsLiveUpdatesPolicy
 import com.kakao.taxi.liveupdate.PromotedAccessPolicy
 import com.kakao.taxi.liveupdate.NativeAppStrings
+import com.kakao.taxi.liveupdate.SamsungDeviceIcons
 import com.kakao.taxi.liveupdate.networkspeed.NetworkSpeedController
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -1375,6 +1376,30 @@ class MainActivity : FlutterActivity() {
                 res.success(true)
             }
 
+            // Round 335: exact Samsung left/right/case battery
+            // icon (SystemUI / jellymgr / budsunitemgr runtime
+            // lookup) as PNG bytes for the Galaxy Buds home;
+            // null lets Dart keep its fallback painter.
+            "getBudsPartIcon" -> {
+                val part = SamsungDeviceIcons.BudsPart.entries.firstOrNull {
+                    it.name == call.argument<String>("part")
+                }
+                val model = GalaxyBudsModel.entries.firstOrNull {
+                    it.name == call.argument<String>("model")
+                }
+                val bitmap = part?.let {
+                    SamsungDeviceIcons.budsPartIconBitmap(
+                        applicationContext, it, model, 0xFFFFFFFF.toInt()
+                    )
+                }
+                res.success(bitmap?.let {
+                    val stream = java.io.ByteArrayOutputStream()
+                    it.compress(
+                        android.graphics.Bitmap.CompressFormat.PNG, 100, stream
+                    )
+                    stream.toByteArray()
+                })
+            }
             // Round 286: Galaxy Buds home screen.
             "getBudsHomeState" -> {
                 val device = budsHomeDevice()

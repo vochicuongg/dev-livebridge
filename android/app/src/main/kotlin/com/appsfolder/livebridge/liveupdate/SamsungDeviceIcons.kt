@@ -3,6 +3,9 @@ package com.kakao.taxi.liveupdate
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.util.Log
 import java.util.concurrent.ConcurrentHashMap
 
@@ -165,5 +168,107 @@ internal object SamsungDeviceIcons {
         } catch (error: Exception) {
             null
         }
+    }
+
+    // Round 335 (owner request): exact Samsung left/right/case
+    // battery icons, not hand-drawn shapes. REA evidence:
+    // jellymgr (com.samsung.accessory.jellymgr, Galaxy Buds3
+    // Manager) resources.arsc maps drawable
+    // ic_battery_left_buds3 / ic_battery_right_buds3 (24dp
+    // white vectors) and ic_battery_case_buds3 (72px white
+    // PNG); budsunitemgr carries ic_battery_left_buds3 plus
+    // the Buds4 set ic_battery_left/right/case_buds4. No
+    // SystemUI APK is available offline, so SystemUI is
+    // probed first at runtime with the same names (plus
+    // generic variants), then the two Samsung manager
+    // packages installed on the phone. Nothing is copied
+    // into this app; the glyph is loaded from Samsung's
+    // package and tinted to the card text colour (Samsung
+    // draws them white / #252528, a single-colour mask).
+    enum class BudsPart { LEFT, RIGHT, CASE }
+
+    private val partIconCache = ConcurrentHashMap<String, Bitmap>()
+    private val partIconMissing = ConcurrentHashMap.newKeySet<String>()
+
+    fun budsPartIconBitmap(
+        context: Context,
+        part: BudsPart,
+        model: GalaxyBudsModel?,
+        tintColor: Int
+    ): Bitmap? {
+        val key = "${part.name}|${model?.name}|$tintColor"
+        partIconCache[key]?.let { return it }
+        if (key in partIconMissing) return null
+        val appContext = context.applicationContext
+        for ((sourcePackage, resourceName) in partIconCandidates(part, model)) {
+            val raw = loadBitmap(appContext, sourcePackage, resourceName)
+                ?: continue
+            val tinted = tintBitmap(raw, tintColor)
+            Log.i(
+                TAG,
+                "SamsungIcons: Buds part icon $part from " +
+                    "$sourcePackage $resourceName"
+            )
+            partIconCache[key] = tinted
+            return tinted
+        }
+        Log.i(TAG, "SamsungIcons: no Samsung Buds part icon for $part")
+        partIconMissing.add(key)
+        return null
+    }
+
+    private fun partIconCandidates(
+        part: BudsPart,
+        model: GalaxyBudsModel?
+    ): List<Pair<String, String>> {
+        val stem = when (part) {
+            BudsPart.LEFT -> "left"
+            BudsPart.RIGHT -> "right"
+            BudsPart.CASE -> "case"
+        }
+        // Exact generation first (Buds4 line -> buds4 set,
+        // everything else -> buds3 set, the only sets Samsung
+        // ships), then the other generation.
+        val generations = if (
+            model == GalaxyBudsModel.BUDS4 ||
+            model == GalaxyBudsModel.BUDS4_PRO
+        ) {
+            listOf("buds4", "buds3")
+        } else {
+            listOf("buds3", "buds4")
+        }
+        val candidates = mutableListOf<Pair<String, String>>()
+        for (generation in generations) {
+            val exact = "ic_battery_${stem}_$generation"
+            candidates += SYSTEMUI_PACKAGE to exact
+            candidates += "com.samsung.accessory.jellymgr" to exact
+            candidates += "com.samsung.accessory.budsunitemgr" to exact
+        }
+        // Generic SystemUI / Wearable variants, if a One UI
+        // build names them without the generation suffix.
+        for (name in listOf(
+            "ic_battery_$stem",
+            "ic_buds_$stem",
+            "buds_$stem",
+            "ic_earbud_$stem",
+            "stat_sys_buds_$stem"
+        )) {
+            candidates += SYSTEMUI_PACKAGE to name
+            candidates += SOURCE_PACKAGE to name
+        }
+        return candidates
+    }
+
+    private fun tintBitmap(source: Bitmap, tintColor: Int): Bitmap {
+        val out = Bitmap.createBitmap(
+            source.width, source.height, Bitmap.Config.ARGB_8888
+        )
+        val paint = Paint().apply {
+            colorFilter = PorterDuffColorFilter(
+                tintColor, PorterDuff.Mode.SRC_IN
+            )
+        }
+        Canvas(out).drawBitmap(source, 0f, 0f, paint)
+        return out
     }
 }

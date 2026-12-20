@@ -2381,6 +2381,9 @@ object LiveUpdateNotifier {
 
             fun row(
                 rowId: Int,
+                iconId: Int,
+                part: SamsungDeviceIcons.BudsPart,
+                iconRes: Int,
                 labelId: Int,
                 barId: Int,
                 valueId: Int,
@@ -2393,6 +2396,21 @@ object LiveUpdateNotifier {
                     return
                 }
                 setViewVisibility(rowId, View.VISIBLE)
+                // Round 335: exact Samsung left/right/case
+                // battery icon loaded at runtime from SystemUI
+                // or the Samsung Buds manager package, tinted
+                // to the card text colour; the built-in vector
+                // (same Samsung path data for the earbuds) is
+                // only the fallback when no Samsung package
+                // answers.
+                val partIcon = SamsungDeviceIcons.budsPartIconBitmap(
+                    context, part, device.budsModel, primaryText
+                )
+                if (partIcon != null) {
+                    setImageViewBitmap(iconId, partIcon)
+                } else {
+                    setImageViewResource(iconId, iconRes)
+                }
                 setTextViewText(labelId, label)
                 setTextColor(labelId, primaryText)
                 setProgressBar(barId, 100, level, false)
@@ -2404,17 +2422,29 @@ object LiveUpdateNotifier {
                 if (device.budsBatteryLeft == null) View.VISIBLE else View.GONE
             )
             row(
-                R.id.buds_row_left, R.id.buds_label_left,
+                R.id.buds_row_left, R.id.buds_icon_left,
+                SamsungDeviceIcons.BudsPart.LEFT,
+                if (nightMode == Configuration.UI_MODE_NIGHT_YES) R.drawable.ic_buds_left
+                else R.drawable.ic_buds_left_dark,
+                R.id.buds_label_left,
                 R.id.buds_bar_left, R.id.buds_value_left,
                 budsLeftLabel(context), device.budsBatteryLeft, device.budsChargingLeft
             )
             row(
-                R.id.buds_row_right, R.id.buds_label_right,
+                R.id.buds_row_right, R.id.buds_icon_right,
+                SamsungDeviceIcons.BudsPart.RIGHT,
+                if (nightMode == Configuration.UI_MODE_NIGHT_YES) R.drawable.ic_buds_right
+                else R.drawable.ic_buds_right_dark,
+                R.id.buds_label_right,
                 R.id.buds_bar_right, R.id.buds_value_right,
                 budsRightLabel(context), device.budsBatteryRight, device.budsChargingRight
             )
             row(
-                R.id.buds_row_case, R.id.buds_label_case,
+                R.id.buds_row_case, R.id.buds_icon_case,
+                SamsungDeviceIcons.BudsPart.CASE,
+                if (nightMode == Configuration.UI_MODE_NIGHT_YES) R.drawable.ic_buds_case
+                else R.drawable.ic_buds_case_dark,
+                R.id.buds_label_case,
                 R.id.buds_bar_case, R.id.buds_value_case,
                 budsCaseLongLabel(context), device.budsBatteryCase, device.budsChargingCase
             )
