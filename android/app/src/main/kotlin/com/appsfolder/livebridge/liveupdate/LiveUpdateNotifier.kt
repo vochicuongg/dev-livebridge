@@ -2545,10 +2545,20 @@ object LiveUpdateNotifier {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         val centerY = 30f * scale
         val radius = 22f * scale
-        // Home stops are Expanded halves: centres at 1/4 and
-        // 3/4 width for two modes, evenly inset otherwise.
+        // Round 323: spread the stops across nearly the full
+        // card width instead of Expanded-slot centres, so the
+        // track is longer now and four-mode Buds models get
+        // wide, even spacing later. The 34dp edge inset keeps
+        // the 44dp circles and their labels inside the card;
+        // with four modes the centres sit ~87dp apart.
+        val edgeInset = 34f * scale
         val centers = modes.indices.map { index ->
-            width * (index + 0.5f) / modes.size
+            if (modes.size == 1) {
+                width / 2f
+            } else {
+                edgeInset + index * (width - 2f * edgeInset) /
+                    (modes.size - 1)
+            }
         }
         // Home colours exactly, day and night: selected
         // #387AFF, unselected circle/track #3E3E3E,
@@ -2637,7 +2647,12 @@ object LiveUpdateNotifier {
             val label = budsNoiseSliderLabel(context, mode, modes.size)
             paint.isFakeBoldText = weight > 0.5f
             paint.textSize = 12f * scale
-            val available = width.toFloat() / modes.size + 48f * scale
+            val spacing = if (centers.size > 1) {
+                centers[1] - centers[0]
+            } else {
+                width.toFloat()
+            }
+            val available = spacing + 64f * scale
             val measured = paint.measureText(label)
             if (measured > available) {
                 paint.textSize = (12f * scale * available / measured)
