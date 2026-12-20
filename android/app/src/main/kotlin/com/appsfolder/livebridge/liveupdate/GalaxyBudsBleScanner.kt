@@ -49,6 +49,7 @@ internal object GalaxyBudsBleScanner {
     // sync to the Now Bar buttons passively.
     @Volatile var latestNoiseModeCode: Int? = null
     @Volatile var latestNoiseModeAtElapsedMs: Long = 0L
+    @Volatile private var lastPayloadTriggerAtElapsedMs: Long = 0L
 
     fun ensureScanning(context: Context) {
         if (scanning) return
@@ -146,6 +147,20 @@ internal object GalaxyBudsBleScanner {
                 }
                 if (lastLoggedByAddress[address] == payload) return
                 lastLoggedByAddress[address] = payload
+                // Any Buds advertisement payload change (placement
+                // bytes move before charging flag/level does when
+                // an earbud drops into the open case) triggers an
+                // urgent SPP status read, throttled to 300ms.
+                if (samsung != null && record.deviceName
+                        ?.contains("Buds", ignoreCase = true) == true
+                ) {
+                    val nowMs =
+                        android.os.SystemClock.elapsedRealtime()
+                    if (nowMs - lastPayloadTriggerAtElapsedMs >= 300L) {
+                        lastPayloadTriggerAtElapsedMs = nowMs
+                        onLevelsChanged?.invoke()
+                    }
+                }
                 Log.i(
                     TAG,
                     "Buds BLE adv ${address.takeLast(5)} " +

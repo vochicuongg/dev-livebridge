@@ -32,12 +32,12 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
   // 2026-12-20): Balanced, Bass boost, Smooth, Dynamic, Clear,
   // Treble boost, Custom (index 6).
   static const List<String> _presetLabels = <String>[
-    'Balanced',
-    'Bass boost',
-    'Smooth',
-    'Dynamic',
-    'Clear',
-    'Treble boost',
+    'Cân bằng',
+    'Tăng âm trầm',
+    'Mượt',
+    'Động',
+    'Rõ',
+    'Tăng âm bổng',
   ];
 
   // Round 287: last known state survives leaving/re-entering
@@ -324,7 +324,7 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
                 children: <Widget>[
                   Expanded(
                     child: _presetPill(
-                      label: 'Custom',
+                      label: 'Tùy chỉnh',
                       selected: isCustom,
                       enabled: ready,
                       onTap: () => unawaited(_restoreCustom()),
@@ -336,7 +336,7 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
               const SizedBox(height: 20),
               const Text(
                 'Kéo các thanh trượt để tạo âm thanh riêng. '
-                'Cài đặt Custom được lưu tự động.',
+                'Cài đặt Tùy chỉnh được lưu tự động.',
                 style: TextStyle(
                   color: Color(0xFF9E9EA7),
                   fontSize: 13,

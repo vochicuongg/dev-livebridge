@@ -85,6 +85,28 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
     // immediate disconnect hide, and resyncs coalesce instead
     // of stacking a 500ms + 1500ms pair per broadcast.
     private val connectedDevicesSyncLock = Any()
+    @Volatile private var budsFastPathRegistered = false
+    private val budsFastPathListener: (GalaxyBudsSnapshot?) -> Unit = {
+        // Fast path: SPP frame -> merge into last scan ->
+        // notify, on the SPP thread. No main-handler hop, no
+        // Bluetooth re-scan; full sync remains the backstop
+        // for connect/disconnect/scan composition changes.
+        if (!destroyed &&
+            prefs.getSmartExternalDevicesEnabled() &&
+            prefs.getConverterEnabled()
+        ) {
+            synchronized(connectedDevicesSyncLock) {
+                if (connectedDevices.any { it.budsModel != null }) {
+                    val merged =
+                        GalaxyBudsSppClient.mergeInto(connectedDevices)
+                    connectedDevices = merged
+                    LiveUpdateNotifier.refreshConnectedDevicesCapsule(
+                        applicationContext, prefs, merged
+                    )
+                }
+            }
+        }
+    }
     private val provisionalDevices =
         mutableMapOf<String, Pair<ConnectedDeviceInfo, Long>>()
     private val aclDisconnectedAtElapsedMs =
@@ -751,6 +773,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         unregisterChargingInfoReceiverIfNeeded()
         unregisterDeviceConnectionReceiverIfNeeded()
         ConnectedDeviceScanner.onProfileProxyChanged = null
+        GalaxyBudsSppClient.removeEventListener(budsFastPathListener)
         destroyed = true
         listenerConnected = false
         mainHandler.removeCallbacksAndMessages(null)
@@ -1338,6 +1361,12 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             !isUnsupportedDevice()
         ) {
             ensureDeviceConnectionReceiverRegistered()
+            if (!budsFastPathRegistered) {
+                budsFastPathRegistered = true
+                GalaxyBudsSppClient.addEventListener(
+                    budsFastPathListener
+                )
+            }
             // Round 296: re-sync the moment a profile proxy
             // binds/drops; it lags the ACL broadcast and gates
             // when the scan can see the pair at all.
@@ -1447,7 +1476,10 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             // notifications, so the pill restores itself and
             // only disappears on disconnect or app toggle-off.
             if (
-                merged != connectedDevices ||
+                merged.map { it.copy(budsEventAtElapsedMs = 0L) } !=
+                    connectedDevices.map {
+                        it.copy(budsEventAtElapsedMs = 0L)
+                    } ||
                 LiveUpdateNotifier.connectedDevicesCapsulesMissing(
                     applicationContext,
                     prefs,

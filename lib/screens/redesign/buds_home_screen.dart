@@ -227,12 +227,9 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
             ),
           ),
           const SizedBox(height: 4),
-          Text(
-            state.colorName == null
-                ? 'Đã kết nối'
-                : 'Đã kết nối · Màu ${_colorLabel(state.colorName!)}',
-            style: const TextStyle(
-                color: Color(0xFF2E7CF6), fontSize: 14),
+          const Text(
+            'Đã kết nối',
+            style: TextStyle(color: Color(0xFF2E7CF6), fontSize: 14),
           ),
           const SizedBox(height: 20),
           Row(
@@ -262,13 +259,6 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
   /// Official Samsung product PNGs by connected model. Models
   /// without an official PNG yet keep the neutral earbuds icon
   /// instead of showing another model's photo.
-  static String _colorLabel(String color) => switch (color) {
-        'Silver' => 'Bạc (Silver)',
-        'White' => 'Trắng (White)',
-        'Graphite' => 'Graphite',
-        _ => color,
-      };
-
   // Official PNGs are stored as base64 text assets: the GitHub
   // connector snapshot push only carries UTF-8 files, so a raw
   // binary PNG cannot be pushed through it. Decoding at runtime
@@ -307,7 +297,9 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
         if (bytes == null) return fallback;
         return Image.memory(
           bytes,
-          height: 168,
+          // Samsung One UI 8 home hero frame: 150x100dp.
+          width: 150,
+          height: 100,
           fit: BoxFit.contain,
           filterQuality: FilterQuality.high,
           semanticLabel: state.modelName ?? 'Galaxy Buds',
@@ -393,18 +385,108 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
   }
 
   Widget _noiseCard(BudsHomeState state) {
-    // Samsung order on the card: Tắt first, then the model's
-    // isolating modes (Buds3: Tắt | ANC, as on Now Bar).
+    // Samsung One UI 8 (REA jellymgr): no visible title, a
+    // two-stop slider for Buds3 — Tắt left, Loại bỏ tiếng ồn
+    // chủ động right, 44dp ticks, 6dp track, 12sp labels.
+    // Multi-mode models keep pills until their slider layout
+    // is REA-proven.
     final List<String> modes = <String>[
       if (state.noiseModes.contains('OFF')) 'OFF',
       ...state.noiseModes.where((String m) => m != 'OFF'),
     ];
+    if (modes.length == 2) {
+      Widget stop(String mode, String label) {
+        final bool selected = state.noiseMode == mode;
+        return Expanded(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _noiseBusy
+                ? null
+                : () => unawaited(_setNoiseMode(mode)),
+            child: Column(
+              children: <Widget>[
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 400),
+                  curve: const Cubic(0.33, 0, 0.67, 1),
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: selected
+                        ? const Color(0xFF387AFF)
+                        : const Color(0xFF3E3E3E),
+                  ),
+                  child: Icon(
+                    Icons.person,
+                    color: Colors.white.withValues(
+                      alpha: mode == 'OFF' && !selected ? 0.4 : 1,
+                    ),
+                    size: 26,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: selected
+                        ? const Color(0xFF387AFF)
+                        : const Color(0xFFFAFAFF),
+                    fontSize: 12,
+                    fontWeight:
+                        selected ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+
+      return Semantics(
+        label: 'Kiểm soát tiếng ồn',
+        child: _Card(
+          child: Padding(
+            padding: const EdgeInsets.only(top: 8, bottom: 2),
+            child: Stack(
+              alignment: Alignment.topCenter,
+              children: <Widget>[
+                Positioned(
+                  top: 19,
+                  left: 70,
+                  right: 70,
+                  child: Container(
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF3E3E3E),
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
+                ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    stop(modes[0], 'Tắt'),
+                    stop(
+                      modes[1],
+                      modes[1] == 'ANC'
+                          ? 'Loại bỏ tiếng ồn chủ động'
+                          : _noiseLabel(modes[1]),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return _Card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           const Text(
-            'Điều khiển tiếng ồn',
+            'Kiểm soát tiếng ồn',
             style: TextStyle(
               color: Colors.white,
               fontSize: 17,
@@ -425,7 +507,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: state.noiseMode == mode
-                            ? const Color(0xFF2E7CF6)
+                            ? const Color(0xFF387AFF)
                             : const Color(0xFF3A3A3C),
                         borderRadius: BorderRadius.circular(24),
                       ),
@@ -479,7 +561,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           icon: Icons.equalizer,
           title: 'Equalizer',
           subtitle: customEq
-              ? 'Balanced, Bass boost, Custom 9 dải tần'
+              ? 'Cân bằng, Tăng âm trầm, Tùy chỉnh 9 dải tần'
               : 'Preset của ${state.modelName ?? 'Galaxy Buds'}',
           // Preset-only models: protocol not wired yet, so the
           // entry is disabled rather than opening a dead page.

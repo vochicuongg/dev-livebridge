@@ -398,6 +398,7 @@ object LiveUpdateNotifier {
     // currently posted, so a pair that disconnects (or the whole
     // feature being switched off) cancels exactly its own pill.
     private val postedBudsCapsuleIds = mutableSetOf<Int>()
+    private val postedCapsuleSignatures = mutableMapOf<Int, String>()
     private var lastBudsPair: ConnectedDeviceInfo? = null
     private var chargingInfoDelayScheduled = false
     private var chargingInfoDelayGeneration = 0L
@@ -1530,37 +1531,60 @@ object LiveUpdateNotifier {
         val otherDevices = visibleDevices.filter { it.budsModel == null }
         val manager = NotificationManagerCompat.from(context)
         var posted = false
-        if (otherDevices.isEmpty()) {
-            runCatching { manager.cancel(DEVICES_CAPSULE_ID) }
-        } else {
-            posted = runCatching {
+        // Rendered-content dedupe: Samsung re-animates the pill
+        // on every notify, so identical content must not repost.
+        // A swiped-away pill (id not active) still reposts.
+        val activeIds = runCatching {
+            (context.getSystemService(Context.NOTIFICATION_SERVICE)
+                as? NotificationManager)?.activeNotifications
+                ?.map { it.id }?.toSet()
+        }.getOrNull().orEmpty()
+        fun postIfChanged(
+            id: Int,
+            devices: List<ConnectedDeviceInfo>,
+            budsCapsule: Boolean
+        ): Boolean {
+            val signature = capsuleSignature(devices)
+            synchronized(stateLock) {
+                if (postedCapsuleSignatures[id] == signature &&
+                    id in activeIds
+                ) {
+                    return true
+                }
+            }
+            val ok = runCatching {
                 manager.notify(
-                    DEVICES_CAPSULE_ID,
-                    buildConnectedDevicesNotification(context, otherDevices)
+                    id,
+                    buildConnectedDevicesNotification(
+                        context, devices, budsCapsule = budsCapsule
+                    )
                 )
                 true
             }.onFailure { error ->
-                Log.e(TAG, "Failed to post connected devices capsule", error)
+                Log.e(TAG, "Failed to post devices capsule", error)
             }.getOrDefault(false)
+            if (ok) synchronized(stateLock) {
+                postedCapsuleSignatures[id] = signature
+            }
+            return ok
+        }
+        if (otherDevices.isEmpty()) {
+            runCatching { manager.cancel(DEVICES_CAPSULE_ID) }
+            synchronized(stateLock) {
+                postedCapsuleSignatures.remove(DEVICES_CAPSULE_ID)
+            }
+        } else {
+            posted = postIfChanged(
+                DEVICES_CAPSULE_ID, otherDevices, budsCapsule = false
+            )
         }
         val desiredBudsIds = mutableSetOf<Int>()
         for (buds in budsPairs) {
             val capsuleId = budsCapsuleId(buds)
             desiredBudsIds.add(capsuleId)
-            val budsPosted = runCatching {
-                manager.notify(
-                    capsuleId,
-                    buildConnectedDevicesNotification(
-                        context,
-                        listOf(buds),
-                        budsCapsule = true
-                    )
-                )
-                true
-            }.onFailure { error ->
-                Log.e(TAG, "Failed to post Galaxy Buds capsule", error)
-            }.getOrDefault(false)
-            posted = posted || budsPosted
+            posted = postIfChanged(
+                capsuleId, listOf(buds), budsCapsule = true
+            ) || posted
         }
         // Cancel pills of pairs that are no longer connected.
         // Active notifications are included because the posted-id
@@ -1572,6 +1596,7 @@ object LiveUpdateNotifier {
                     desiredBudsIds
             for (staleId in staleIds) {
                 runCatching { manager.cancel(staleId) }
+                postedCapsuleSignatures.remove(staleId)
             }
             postedBudsCapsuleIds.clear()
             postedBudsCapsuleIds.addAll(desiredBudsIds)
@@ -1619,7 +1644,28 @@ object LiveUpdateNotifier {
     // model means the same pair; unnamed pairs fall back to the
     // Bluetooth address.
     private fun budsGroupKey(device: ConnectedDeviceInfo): String {
-        return device.capsuleKey
+        // Name only: LE twin may report UNKNOWN model while the
+        // classic entry reports BUDS3; model in the key split
+        // one pair into two competing pills.
+        val name = device.name?.trim()?.lowercase(Locale.ROOT)
+        return if (!name.isNullOrEmpty()) "buds:$name"
+        else device.capsuleKey
+    }
+
+    private fun capsuleSignature(
+        devices: List<ConnectedDeviceInfo>
+    ): String = devices.joinToString("|") { d ->
+        listOf(
+            d.name, d.kind, d.batteryLevel, d.budsModel,
+            d.budsBatteryLeft, d.budsBatteryRight, d.budsBatteryCase,
+            d.budsNoiseMode, d.budsChargingLeft, d.budsChargingRight,
+            d.budsChargingCase, d.budsConnectedLeft,
+            d.budsConnectedRight, d.budsConnectedCase,
+            d.budsWearingLeft, d.budsWearingRight,
+            d.budsInCaseLeft, d.budsInCaseRight,
+            GalaxyBudsSppClient.pendingMode(d.address, d.budsModel),
+            GalaxyBudsSppClient.pendingFillStep(d.address, d.budsModel)
+        ).joinToString(",")
     }
 
     private fun budsCapsuleId(device: ConnectedDeviceInfo): Int {
@@ -1651,6 +1697,7 @@ object LiveUpdateNotifier {
                 runCatching { manager.cancel(capsuleId) }
             }
             postedBudsCapsuleIds.clear()
+            postedCapsuleSignatures.clear()
         }
     }
 
@@ -1755,15 +1802,10 @@ object LiveUpdateNotifier {
             }
         }
         val chipText = if (budsBatteryTitle != null) {
-            // The standby chip is narrow; L/R alone fits where
-            // the full title (with case) would truncate.
-            val left = first.budsBatteryLeft
-            val right = first.budsBatteryRight
-            if (left != null && right != null) {
-                "L $left% · R $right%"
-            } else {
-                budsBatteryTitle
-            }
+            // Unpressed pill: full title so a charging earbud
+            // or case shows the white bolt before its label
+            // (⚡︎ L 90% / ⚡︎ R 90% / ⚡︎ Hộp 90%).
+            budsBatteryTitle
         } else if (single) {
             first.name ?: connectedDevicesKindLabel(context, first.kind)
         } else {

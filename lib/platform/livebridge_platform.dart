@@ -707,6 +707,19 @@ class LiveBridgePlatform {
       });
   static Future<bool> openSamsungBudsApp() =>
       _askBool('openSamsungBudsApp');
+  static Future<({bool ok, String message})> renameBuds(
+      String name) async {
+    final Object? res = await _channel.invokeMethod<Object?>(
+      'renameBuds',
+      {'name': name},
+    );
+    final Map<dynamic, dynamic> map =
+        res is Map ? res : const <dynamic, dynamic>{};
+    return (
+      ok: map['ok'] == true,
+      message: map['message']?.toString() ?? 'Không đổi được tên',
+    );
+  }
 
   static Future<BudsEqState> _budsEq(
     String method, [

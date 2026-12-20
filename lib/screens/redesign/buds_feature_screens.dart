@@ -534,6 +534,73 @@ Widget notificationsBody(
   );
 }
 
+
+Future<void> _openSamsung(BuildContext context) async {
+  final bool ok = await LiveBridgePlatform.openSamsungBudsApp();
+  if (!ok && context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Không mở được ứng dụng Samsung'),
+      ),
+    );
+  }
+}
+
+Future<void> _renameBuds(
+  BuildContext context,
+  BudsHomeState state,
+) async {
+  final TextEditingController controller =
+      TextEditingController(text: state.deviceName ?? '');
+  controller.selection = TextSelection(
+    baseOffset: 0,
+    extentOffset: controller.text.length,
+  );
+  final String? name = await showDialog<String>(
+    context: context,
+    builder: (BuildContext dialogContext) => AlertDialog(
+      backgroundColor: const Color(0xFF1C1C1E),
+      title: const Text(
+        'Đổi tên tai nghe',
+        style: TextStyle(color: Colors.white),
+      ),
+      content: TextField(
+        controller: controller,
+        autofocus: true,
+        maxLength: 51,
+        style: const TextStyle(color: Colors.white),
+        decoration: const InputDecoration(
+          hintText: 'Tên tai nghe',
+          hintStyle: TextStyle(color: Color(0xFF9E9EA7)),
+        ),
+        onSubmitted: (String v) =>
+            Navigator.of(dialogContext).pop(v.trim()),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(),
+          child: const Text('Hủy'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext)
+              .pop(controller.text.trim()),
+          child: const Text('Đổi tên'),
+        ),
+      ],
+    ),
+  );
+  if (name == null || name.isEmpty || !context.mounted) return;
+  final ({bool ok, String message}) result =
+      await LiveBridgePlatform.renameBuds(name);
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(content: Text(result.message)),
+  );
+  if (!result.ok) {
+    await _openSamsung(context);
+  }
+}
+
 Widget aboutBody(
   BudsHomeState state, [
   Future<void> Function(String, {int value, int left, int right})? send,
@@ -568,10 +635,12 @@ Widget aboutBody(
         // REA: rename uses Samsung signature provider/metadata;
         // serial/case version messages unproven, so no fake
         // rows. Rename opens Samsung instead.
-        _budsActionRow(
-          'Đổi tên tai nghe',
-          'Mở ứng dụng Samsung để đổi tên thật',
-          () => unawaited(LiveBridgePlatform.openSamsungBudsApp()),
+        Builder(
+          builder: (BuildContext context) => _budsActionRow(
+            'Đổi tên tai nghe',
+            state.deviceName ?? 'Đặt tên mới cho tai nghe',
+            () => unawaited(_renameBuds(context, state)),
+          ),
         ),
         if (state.model == 'BUDS3')
           _budsActionRow(
@@ -1324,10 +1393,12 @@ Widget voiceControlsBody(
           style: TextStyle(color: Color(0xFF9E9EA7), fontSize: 14),
         ),
         const SizedBox(height: 16),
-        _budsActionRow(
-          'Mở ứng dụng Samsung',
-          'Cài Bixby / điều khiển giọng nói tại đó',
-          () => unawaited(LiveBridgePlatform.openSamsungBudsApp()),
+        Builder(
+          builder: (BuildContext context) => _budsActionRow(
+            'Mở ứng dụng Samsung',
+            'Cài Bixby / điều khiển giọng nói tại đó',
+            () => unawaited(_openSamsung(context)),
+          ),
         ),
       ],
     ),

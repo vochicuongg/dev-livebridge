@@ -7,6 +7,8 @@ import android.app.PendingIntent
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.ContentValues
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -115,11 +117,143 @@ class MainActivity : FlutterActivity() {
         ).filter { it.budsModel != null }
         // Prefer the entry already carrying SPP detail (the
         // classic twin), then a known model over UNKNOWN.
-        return devices.firstOrNull { it.hasBudsDetail }
+        val selected = devices.firstOrNull { it.hasBudsDetail }
             ?: devices.firstOrNull {
                 it.budsModel != GalaxyBudsModel.UNKNOWN
             }
             ?: devices.firstOrNull()
+            ?: return null
+        if (selected.budsColorName != null) return selected
+        // Round 302: a Buds pair scans as LE + classic twins and
+        // only one twin may carry the device-ID UUID that proves
+        // the colour. Borrow it from the same pair's twin so the
+        // home screen does not fall back to the Silver PNG for a
+        // White pair just because the detail twin lacked the UUID.
+        val twin = devices.firstOrNull { other ->
+            other.budsColorName != null &&
+                other.budsModel == selected.budsModel &&
+                (other.name == null || selected.name == null ||
+                    other.name.equals(selected.name, ignoreCase = true))
+        } ?: return selected
+        return selected.copy(budsColorName = twin.budsColorName)
+    }
+
+
+    private fun renameBuds(newName: String): Map<String, Any?> {
+        fun result(ok: Boolean, message: String) = mapOf<String, Any?>(
+            "ok" to ok, "message" to message,
+            "state" to budsHomeMap(budsHomeDevice())
+        )
+        if (newName.isEmpty() || newName.contains('\n')) {
+            return result(false, "Tên không hợp lệ")
+        }
+        val info = budsHomeDevice()
+            ?: return result(false, "Chưa kết nối tai nghe")
+        if (ContextCompat.checkSelfPermission(
+                this, Manifest.permission.BLUETOOTH_CONNECT
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return result(false, "Chưa cấp quyền Bluetooth")
+        }
+        val adapter = (getSystemService(Context.BLUETOOTH_SERVICE)
+            as? BluetoothManager)?.adapter
+            ?: return result(false, "Bluetooth chưa bật")
+        val bonded = runCatching { adapter.bondedDevices }
+            .getOrNull().orEmpty()
+        val device: BluetoothDevice = bonded.firstOrNull {
+            it.address == info.address
+        } ?: bonded.firstOrNull {
+            runCatching { it.name }.getOrNull()
+                ?.equals(info.name, ignoreCase = true) == true
+        } ?: runCatching { adapter.getRemoteDevice(info.address) }
+            .getOrNull()
+            ?: return result(false, "Không tìm thấy tai nghe đã ghép nối")
+        fun callHidden(name: String, vararg args: Any): Any? {
+            val types = args.map {
+                when (it) {
+                    is ByteArray -> ByteArray::class.java
+                    is String -> String::class.java
+                    else -> it.javaClass
+                }
+            }.toTypedArray()
+            val method = device.javaClass.getMethod(name, *types)
+            return method.invoke(device, *args)
+        }
+        var lastError: String? = null
+        // Metadata path first (Samsung order).
+        runCatching {
+            val probe = callHidden(
+                "semGetMetadata", byteArrayOf(0x05, 0xC1.toByte())
+            ) as? ByteArray
+            val maxByte = probe?.getOrNull(3)?.toInt()?.and(0xFF) ?: 0
+            val editableProbe = callHidden(
+                "semGetMetadata", byteArrayOf(0x06, 0xC1.toByte())
+            ) as? ByteArray
+            val editable =
+                editableProbe?.getOrNull(3)?.toInt()?.and(0xFF) == 1
+            if (maxByte > 0 && editable) {
+                var trimmed = newName
+                while (trimmed.toByteArray(Charsets.UTF_8).size >
+                    maxByte && trimmed.isNotEmpty()
+                ) {
+                    trimmed = trimmed.dropLast(1)
+                }
+                val utf8 = trimmed.toByteArray(Charsets.UTF_8)
+                val payload = byteArrayOf(
+                    0x08, 0x03, utf8.size.toByte()
+                ) + utf8
+                callHidden("semSetMetadata", payload)
+                Log.i("LiveUpdateListener",
+                    "Buds rename metadata maxByte=$maxByte")
+            } else {
+                throw IllegalStateException(
+                    "metadata unsupported maxByte=$maxByte"
+                )
+            }
+        }.onFailure { lastError = it.cause?.message ?: it.message }
+        if (lastError != null) {
+            // Alias fallback: semSetAlias Boolean, else
+            // setAlias Int (0 = success), 51-char Samsung limit.
+            val aliasName = newName.take(51)
+            val aliasOk = runCatching {
+                callHidden("semSetAlias", aliasName) as? Boolean
+            }.getOrNull() == true || runCatching {
+                (callHidden("setAlias", aliasName) as? Number)
+                    ?.toInt() == 0
+            }.getOrDefault(false)
+            if (!aliasOk) {
+                Log.i("LiveUpdateListener",
+                    "Buds rename failed: $lastError")
+                return result(
+                    false,
+                    "Không đổi được tên trên máy này. " +
+                        "Hãy mở ứng dụng Samsung để đổi tên."
+                )
+            }
+            lastError = null
+        }
+        // Readback verification; never report fake success.
+        val readback = runCatching {
+            callHidden("semGetAlias") as? String
+        }.getOrNull() ?: runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                device.alias
+            } else {
+                null
+            }
+        }.getOrNull() ?: runCatching { device.name }.getOrNull()
+        Log.i("LiveUpdateListener",
+            "Buds rename readback=$readback")
+        return if (readback?.trim() == newName ||
+            readback?.trim() == newName.take(51)
+        ) {
+            result(true, "Đã đổi tên tai nghe")
+        } else {
+            result(
+                false,
+                "Tên chưa thay đổi. Hãy mở ứng dụng Samsung để đổi tên."
+            )
+        }
     }
 
     private fun budsHomeMap(device: ConnectedDeviceInfo?): Map<String, Any?> {
@@ -1312,23 +1446,28 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
-            // Round 295: Bixby setup / rename live in Samsung's
-            // manager (provisioning + signature APIs); open it
-            // instead of faking those controls.
+            // REA: jellymgr has no LAUNCHER activity, so
+            // getLaunchIntentForPackage always returned null.
+            // Its LaunchActivity is exported with no permission.
             "openSamsungBudsApp" -> {
-                val opened = listOf(
-                    "com.samsung.accessory.jellymgr",
-                    "com.samsung.accessory.budsunitemgr"
-                ).any { pkg ->
-                    val intent = packageManager
-                        .getLaunchIntentForPackage(pkg)
-                    if (intent == null) {
-                        false
-                    } else {
-                        runCatching { startActivity(intent) }.isSuccess
-                    }
-                }
-                res.success(opened)
+                val intent = Intent().setComponent(
+                    ComponentName(
+                        "com.samsung.accessory.jellymgr",
+                        "com.samsung.accessory.hearablemgr.module.LaunchActivity"
+                    )
+                )
+                res.success(
+                    runCatching { startActivity(intent) }.isSuccess
+                )
+            }
+            // REA rename: Samsung writes the remote name via
+            // Bluetooth-stack metadata (semSetMetadata key
+            // 0x0308), falling back to semSetAlias/setAlias.
+            // Reflection only; success is readback-verified.
+            "renameBuds" -> {
+                val newName = call.argument<String>("name")
+                    ?.trim().orEmpty()
+                res.success(renameBuds(newName))
             }
 
             // Round 278: LiveBridge EQ screen.

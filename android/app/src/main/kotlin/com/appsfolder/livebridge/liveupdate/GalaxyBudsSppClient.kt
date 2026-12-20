@@ -364,9 +364,7 @@ internal object GalaxyBudsSppClient {
         // / fit / find event, which passes forcePublish) is
         // delivered again, so a pill that was cancelled or a
         // Dart listener that attached late still gets the state.
-        if (!forcePublish && previousSignature == signature &&
-            now - (lastPublishAtElapsedMs[snapshot.address] ?: 0L) < 1_000L
-        ) {
+        if (!forcePublish && previousSignature == signature) {
             return false
         }
         lastPublishAtElapsedMs[snapshot.address] = now
@@ -448,10 +446,23 @@ internal object GalaxyBudsSppClient {
             return
         }
         for (session in aliveSessions) {
-            requestSessionStatus(session, force = true)
+            // Earbud dropped into open case: ask now, retry at
+            // 150ms/600ms for placement settling. SPP remains
+            // the only source of charging/% shown.
+            requestSessionStatus(session, force = true, urgent = true)
             executor.execute {
-                Thread.sleep(350L)
-                if (session.alive) requestSessionStatus(session, force = true)
+                Thread.sleep(150L)
+                if (session.alive) {
+                    requestSessionStatus(
+                        session, force = true, urgent = true
+                    )
+                }
+                Thread.sleep(450L)
+                if (session.alive) {
+                    requestSessionStatus(
+                        session, force = true, urgent = true
+                    )
+                }
             }
         }
     }
@@ -713,7 +724,9 @@ internal object GalaxyBudsSppClient {
         cache[target]?.let { current ->
             val provisional = current.copy(
                 sessionConnected = false,
-                detailKnown = false,
+                // Keep last confirmed detail through a restart;
+                // provisional only when none was ever read.
+                detailKnown = current.detailKnown,
                 explicitDisconnect = false,
                 findRinging = false,
                 readAtElapsedMs = SystemClock.elapsedRealtime()
@@ -777,6 +790,11 @@ internal object GalaxyBudsSppClient {
      */
     fun markDisconnected(address: String, model: GalaxyBudsModel) {
         val target = resolveAddress(address, model)
+        // LE-twin ACL drop must not kill the classic session.
+        if (address != target && sessions.containsKey(target)) {
+            Log.i(TAG, "Buds ACL twin disconnect ignored")
+            return
+        }
         cancelFindTimer(target)
         cancelFindTimer(address)
         if (sessions.containsKey(target)) {
@@ -847,7 +865,7 @@ internal object GalaxyBudsSppClient {
                     // status frame sets detailKnown.
                     val connected = current.copy(
                         sessionConnected = true,
-                        detailKnown = false,
+                        detailKnown = current.detailKnown,
                         explicitDisconnect = false,
                         findRinging = false,
                         readAtElapsedMs = SystemClock.elapsedRealtime()
@@ -898,22 +916,13 @@ internal object GalaxyBudsSppClient {
                     // while the reconnect backoff runs; it
                     // returns provisional on reconnect, then
                     // with fresh detail on the first status.
+                    // Transient flap while wanted: keep last
+                    // detail/mode for the grace window in
+                    // mergeInto instead of hide/show cycling.
                     val disconnected = current.copy(
                         sessionConnected = false,
-                        detailKnown = true,
-                        explicitDisconnect = true,
-                        connectedLeft = false,
-                        connectedRight = false,
-                        connectedCase = false,
-                        wearingLeft = false,
-                        wearingRight = false,
-                        inCaseLeft = false,
-                        inCaseRight = false,
-                        chargingLeft = false,
-                        chargingRight = false,
-                        chargingCase = false,
-                        findRinging = false,
-                        readAtElapsedMs = SystemClock.elapsedRealtime()
+                        explicitDisconnect = false,
+                        findRinging = false
                     )
                     cache[session.address] = disconnected
                     publishSnapshot(
@@ -949,10 +958,22 @@ internal object GalaxyBudsSppClient {
     private fun handleSessionFrame(session: Session, frame: SppFrame) {
         when (frame.id) {
             MSG_EXTENDED_STATUS_UPDATED, MSG_STATUS_UPDATED -> {
-                val snapshot = parseStatus(
+                val parsed = parseStatus(
                     session.address, session.model, frame,
                     previous = cache[session.address]
                 ) ?: return
+                // A status reply generated before a pending ANC
+                // command must not rewrite the confirmed mode.
+                val snapshot = if (session.pendingMode != null &&
+                    parsed.noiseMode != null &&
+                    parsed.noiseMode != session.pendingMode
+                ) {
+                    parsed.copy(
+                        noiseMode = cache[session.address]?.noiseMode
+                    )
+                } else {
+                    parsed
+                }
                 cache[session.address] = snapshot
                 persist(snapshot)
                 recordAttempt(session.address, snapshot)
@@ -988,6 +1009,12 @@ internal object GalaxyBudsSppClient {
                 // the confirmed mode.
                 if (reported == null) {
                     Log.i(TAG, "Buds SPP noise frame undecodable, keeping mode")
+                    return
+                }
+                if (session.pendingMode != null &&
+                    reported != session.pendingMode
+                ) {
+                    Log.i(TAG, "Buds SPP stale noise frame ignored")
                     return
                 }
                 val updated = cache[session.address]?.copy(
@@ -1033,6 +1060,9 @@ internal object GalaxyBudsSppClient {
                     Log.i(TAG, "Buds SPP noise command ack, awaiting status")
                     session.pendingAckAtElapsedMs =
                         SystemClock.elapsedRealtime()
+                    requestSessionStatus(
+                        session, force = true, urgent = true
+                    )
                 }
             }
             // Round 296 REA fit result: payload [left, right],
@@ -1094,13 +1124,14 @@ internal object GalaxyBudsSppClient {
         ConcurrentHashMap<String, Long>()
 
     private fun requestSessionStatus(
-        session: Session, force: Boolean = false
+        session: Session, force: Boolean = false,
+        urgent: Boolean = false
     ) {
         val now = SystemClock.elapsedRealtime()
         val last = lastStatusRequestElapsedMs[session.address] ?: 0L
         // Round 290: a placement/charging event must never be
         // swallowed by the duplicate window; force bypasses it.
-        if (!force && now - last < 250L) return
+        if (!urgent && now - last < if (force) 500L else 250L) return
         lastStatusRequestElapsedMs[session.address] = now
         val socket = session.socket ?: return
         executor.execute {
@@ -1170,6 +1201,9 @@ internal object GalaxyBudsSppClient {
                 generation
             )
         }
+        // Buds3 may ACK+apply without pushing a noise frame;
+        // actively request the confirming status.
+        requestSessionStatus(session, force = true, urgent = true)
         Log.i(
             TAG,
             "Buds SPP noise command sent via session: " +
@@ -1929,8 +1963,11 @@ internal object GalaxyBudsSppClient {
             // detail no longer poses as current. Fit/find and
             // the lifecycle flags always fold, so Buds home
             // still receives them.
-            val liveDetail =
-                snapshot.detailKnown && snapshot.sessionConnected
+            val liveDetail = snapshot.detailKnown &&
+                !snapshot.explicitDisconnect &&
+                (snapshot.sessionConnected ||
+                    SystemClock.elapsedRealtime() -
+                        snapshot.readAtElapsedMs < 15_000L)
             // Round 167 (owner report): putting the R earbud
             // away still showed R 0% and case 0% instead of
             // hiding them. Round 164 filtered 0 at parse time,
@@ -1969,6 +2006,13 @@ internal object GalaxyBudsSppClient {
                 // the closed case (both charging, levels null).
                 budsBatteryCase =
                     if (!liveDetail) null
+                    // Lid closed with both earbuds inside: hide
+                    // case % on Now Bar entirely.
+                    else if (snapshot.inCaseLeft &&
+                        snapshot.inCaseRight &&
+                        !snapshot.wearingLeft &&
+                        !snapshot.wearingRight
+                    ) null
                     else if (snapshot.batteryLeft == null &&
                         snapshot.batteryRight == null
                     ) null
@@ -1983,7 +2027,7 @@ internal object GalaxyBudsSppClient {
                 // after switching off), so the confirmed
                 // snapshot mode owns the segment; the pending
                 // overlay (Round 296) only animates the fill.
-                budsNoiseMode = if (liveDetail) snapshot.noiseMode else null,
+                budsNoiseMode = snapshot.noiseMode,
                 budsChargingLeft = liveDetail && snapshot.chargingLeft,
                 budsChargingRight = liveDetail && snapshot.chargingRight,
                 budsChargingCase = liveDetail && snapshot.chargingCase,
