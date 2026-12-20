@@ -1694,7 +1694,9 @@ object LiveUpdateNotifier {
         listOf(
             d.name, d.kind, d.batteryLevel, d.budsModel,
             d.budsBatteryLeft, d.budsBatteryRight, d.budsBatteryCase,
-            d.budsNoiseMode, d.budsChargingLeft, d.budsChargingRight,
+            d.budsNoiseMode,
+            GalaxyBudsSppClient.confirmedNoiseMode(d.address, d.budsModel),
+            d.budsChargingLeft, d.budsChargingRight,
             d.budsChargingCase, d.budsConnectedLeft,
             d.budsConnectedRight, d.budsConnectedCase,
             d.budsWearingLeft, d.budsWearingRight,
@@ -2237,7 +2239,12 @@ object LiveUpdateNotifier {
                 budsCaseLongLabel(context), device.budsBatteryCase, device.budsChargingCase
             )
 
-            val currentMode = device.budsNoiseMode
+            // Round 317: render the shared confirmed mode, not
+            // a possibly stale scan-entry copy, so Now Bar and
+            // Galaxy Buds home can never disagree.
+            val currentMode = GalaxyBudsSppClient.confirmedNoiseMode(
+                device.address, device.budsModel
+            ) ?: device.budsNoiseMode
             if (currentMode == null) {
                 setViewVisibility(R.id.buds_mode_segment, View.GONE)
             } else {

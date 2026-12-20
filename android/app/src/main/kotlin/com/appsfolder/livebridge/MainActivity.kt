@@ -311,7 +311,11 @@ class MainActivity : FlutterActivity() {
             "inCaseRight" to (device?.budsInCaseRight ?: false),
             "sessionConnected" to (device?.budsSessionConnected ?: false),
             "reportsCaseBattery" to (model?.reportsCaseBattery ?: true),
-            "noiseMode" to device?.budsNoiseMode?.name,
+            // Round 317: shared confirmed mode (see Now Bar).
+            "noiseMode" to (device?.let {
+                com.kakao.taxi.liveupdate.GalaxyBudsSppClient
+                    .confirmedNoiseMode(it.address, model)
+            } ?: device?.budsNoiseMode)?.name,
             "noiseModes" to (model?.noiseModes?.map { it.name }
                 ?: emptyList<String>()),
             // Round 314: pending switch + shared 1s cooldown,

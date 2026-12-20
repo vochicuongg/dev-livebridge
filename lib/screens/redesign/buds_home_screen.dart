@@ -40,12 +40,16 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
     // the slow poll is only a safety net if the stream drops.
     _events = LiveBridgePlatform.budsHomeEvents().listen(
       (BudsHomeState state) {
-        if (mounted && !_noiseBusy) setState(() => _state = state);
+        // Round 317: always accept the shared native state
+        // (confirmed + pending mode), even while a home tap
+        // is in flight, so a Now Bar switch animates here too
+        // and the two surfaces cannot diverge.
+        if (mounted) setState(() => _state = state);
       },
       onError: (_) {},
     );
     _poll = Timer.periodic(const Duration(seconds: 10), (_) {
-      if (!_noiseBusy) unawaited(_load());
+      unawaited(_load());
     });
   }
 
@@ -396,7 +400,10 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
     ];
     if (modes.length == 2) {
       Widget stop(String mode, String label) {
-        final bool selected = state.noiseMode == mode;
+        // Pending target from either surface drives the same
+        // cross-fade effect; confirmed mode takes over after.
+        final bool selected =
+            (state.noisePendingMode ?? state.noiseMode) == mode;
         return Expanded(
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
@@ -506,7 +513,9 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                       height: 48,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: state.noiseMode == mode
+                        color: (state.noisePendingMode ??
+                                    state.noiseMode) ==
+                                mode
                             ? const Color(0xFF387AFF)
                             : const Color(0xFF3A3A3C),
                         borderRadius: BorderRadius.circular(24),

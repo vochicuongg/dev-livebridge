@@ -413,8 +413,32 @@ internal object GalaxyBudsSppClient {
         return true
     }
 
+    // Round 317: one physical pair can leave several cache
+    // entries behind (LE/classic twins, persisted snapshots).
+    // Every surface must resolve to the same entry: the live,
+    // detailed, newest snapshot for the model. Picking the
+    // first map entry let Galaxy Buds home read ANC from the
+    // live entry while Now Bar read Off from a stale twin.
+    private fun bestSnapshot(
+        model: GalaxyBudsModel?,
+        address: String? = null
+    ): GalaxyBudsSnapshot? {
+        val candidates = cache.values.filter {
+            model == null || model == GalaxyBudsModel.UNKNOWN ||
+                it.model == model
+        }
+        if (candidates.isEmpty()) return address?.let { cache[it] }
+        return candidates.maxWithOrNull(
+            compareBy<GalaxyBudsSnapshot> { it.sessionConnected }
+                .thenBy { it.detailKnown }
+                .thenBy { !it.explicitDisconnect }
+                .thenBy { it.address == address }
+                .thenBy { it.readAtElapsedMs }
+        )
+    }
+
     private fun resolveAddress(address: String, model: GalaxyBudsModel): String =
-        cache.values.firstOrNull { it.model == model }?.address ?: address
+        bestSnapshot(model, address)?.address ?: address
 
     fun hasLiveSession(): Boolean = sessions.values.any { it.alive }
 
@@ -424,7 +448,7 @@ internal object GalaxyBudsSppClient {
 
     /** Round 295: extended-status revision for a model, if read. */
     fun extRevision(model: GalaxyBudsModel?): Int? =
-        cache.values.firstOrNull { it.model == model }?.extRevision
+        bestSnapshot(model)?.extRevision
 
     /**
      * Round 286: Buds home refresh. Asks the live session for a
@@ -2163,6 +2187,7 @@ internal object GalaxyBudsSppClient {
      * a busy/queued tap never clears the in-flight one.
      */
     private data class PendingNoiseOverlay(
+        val model: GalaxyBudsModel,
         val mode: GalaxyBudsNoiseMode,
         // Round 307: confirmed mode the blue thumb slides away
         // from, captured at tap time before any confirmation.
@@ -2201,6 +2226,21 @@ internal object GalaxyBudsSppClient {
         else -> address
     }
 
+    // Round 317: overlay lookup is twin-proof. Home and Now
+    // Bar may hold different scan addresses for one pair; if
+    // the resolved key misses, the model's in-flight overlay
+    // is still the one both surfaces must animate.
+    private fun pendingOverlay(
+        address: String,
+        model: GalaxyBudsModel?
+    ): PendingNoiseOverlay? =
+        pendingNoiseOverlays[pendingKey(address, model)]
+            ?: pendingNoiseOverlays[address]
+            ?: pendingNoiseOverlays.values.firstOrNull {
+                model == null || model == GalaxyBudsModel.UNKNOWN ||
+                    it.model == model
+            }
+
     /** Starts the pending overlay; returns its generation. */
     fun beginPendingNoiseMode(
         address: String,
@@ -2215,12 +2255,9 @@ internal object GalaxyBudsSppClient {
         // (still Tắt), so target == from and the thumb never
         // slid. The thumb's visual start is the previous
         // overlay's target when one is in flight.
-        val previous = pendingNoiseOverlays[key]
-            ?: pendingNoiseOverlays[address]
+        val previous = pendingOverlay(address, model)
         val fromMode = previous?.mode
-            ?: (cache[key] ?: cache[address]
-                ?: cache.values.firstOrNull { it.model == model })
-                ?.noiseMode
+            ?: bestSnapshot(model, address)?.noiseMode
         fun modeOrder(value: GalaxyBudsNoiseMode): Int = when (value) {
             GalaxyBudsNoiseMode.OFF -> 0
             GalaxyBudsNoiseMode.ANC -> 1
@@ -2242,7 +2279,7 @@ internal object GalaxyBudsSppClient {
             0f
         }
         pendingNoiseOverlays[key] = PendingNoiseOverlay(
-            mode, fromMode, generation, startProgress
+            model, mode, fromMode, generation, startProgress
         )
         lastNoiseTapAtElapsedMs[key] =
             SystemClock.elapsedRealtime()
@@ -2266,8 +2303,7 @@ internal object GalaxyBudsSppClient {
             ?: return 0L
         val remaining = NOISE_SWITCH_COOLDOWN_MS -
             (SystemClock.elapsedRealtime() - lastTapAt)
-        val duplicate = (pendingNoiseOverlays[key]
-            ?: pendingNoiseOverlays[address])?.mode == mode
+        val duplicate = pendingOverlay(address, model)?.mode == mode
         return if (duplicate) {
             remaining.coerceAtLeast(1L)
         } else {
@@ -2297,8 +2333,7 @@ internal object GalaxyBudsSppClient {
     fun pendingGeneration(
         address: String,
         model: GalaxyBudsModel? = null
-    ): Long = (pendingNoiseOverlays[pendingKey(address, model)]
-        ?: pendingNoiseOverlays[address])?.generation ?: 0L
+    ): Long = pendingOverlay(address, model)?.generation ?: 0L
 
     /**
      * Round 314: home listeners only receive snapshot events,
@@ -2354,9 +2389,7 @@ internal object GalaxyBudsSppClient {
     ) {
         val appContext = context.applicationContext
         Thread {
-            val overlay = pendingNoiseOverlays[
-                pendingKey(address, model)
-            ] ?: pendingNoiseOverlays[address]
+            val overlay = pendingOverlay(address, model)
             if (overlay?.generation != generation) return@Thread
             val startProgress = overlay.startProgress
                 .coerceIn(0f, 0.87f)
@@ -2472,24 +2505,21 @@ internal object GalaxyBudsSppClient {
         address: String,
         model: GalaxyBudsModel? = null
     ): GalaxyBudsNoiseMode? =
-        (pendingNoiseOverlays[pendingKey(address, model)]
-            ?: pendingNoiseOverlays[address])?.mode
+        pendingOverlay(address, model)?.mode
 
     fun isPendingNoiseGeneration(
         address: String,
         model: GalaxyBudsModel?,
         generation: Long
     ): Boolean =
-        (pendingNoiseOverlays[pendingKey(address, model)]
-            ?: pendingNoiseOverlays[address])?.generation == generation
+        pendingOverlay(address, model)?.generation == generation
 
     /** Confirmed mode the pending blue thumb slides away from. */
     fun pendingFromMode(
         address: String,
         model: GalaxyBudsModel? = null
     ): GalaxyBudsNoiseMode? =
-        (pendingNoiseOverlays[pendingKey(address, model)]
-            ?: pendingNoiseOverlays[address])?.fromMode
+        pendingOverlay(address, model)?.fromMode
 
     // Round 312: continuous thumb progress 0..1, driven at
     // the display refresh rate (60-120Hz) by the receiver;
@@ -2499,8 +2529,7 @@ internal object GalaxyBudsSppClient {
         address: String,
         model: GalaxyBudsModel? = null
     ): Float =
-        (pendingNoiseOverlays[pendingKey(address, model)]
-            ?: pendingNoiseOverlays[address])?.progress ?: 0f
+        pendingOverlay(address, model)?.progress ?: 0f
 
     fun setPendingProgress(
         address: String,
@@ -2508,8 +2537,7 @@ internal object GalaxyBudsSppClient {
         generation: Long,
         progress: Float
     ) {
-        val overlay = pendingNoiseOverlays[pendingKey(address, model)]
-            ?: pendingNoiseOverlays[address] ?: return
+        val overlay = pendingOverlay(address, model) ?: return
         if (overlay.generation != generation) return
         overlay.progress = progress.coerceIn(0f, 1f)
     }
@@ -2519,9 +2547,7 @@ internal object GalaxyBudsSppClient {
         address: String,
         model: GalaxyBudsModel? = null
     ): GalaxyBudsNoiseMode? =
-        (cache[pendingKey(address, model)] ?: cache[address]
-            ?: cache.values.firstOrNull { it.model == model })
-            ?.noiseMode
+        bestSnapshot(model, address)?.noiseMode
 
     /** Clears only the overlay of [generation], never a newer tap. */
     fun clearPendingNoiseMode(
@@ -2530,20 +2556,19 @@ internal object GalaxyBudsSppClient {
         generation: Long
     ) {
         val key = pendingKey(address, model)
-        val overlay = pendingNoiseOverlays[key]
-            ?: pendingNoiseOverlays[address] ?: return
+        val overlay = pendingOverlay(address, model) ?: return
         if (overlay.generation != generation) return
-        pendingNoiseOverlays.remove(key, overlay)
-        pendingNoiseOverlays.remove(address, overlay)
+        pendingNoiseOverlays.entries.removeAll { it.value === overlay }
         notifyNoiseOverlayChanged(key, address)
     }
 
     fun mergeInto(devices: List<ConnectedDeviceInfo>): List<ConnectedDeviceInfo> =
         devices.map { device ->
-            val snapshot = cache[device.address]
-                ?: cache.values.firstOrNull {
-                    it.model == device.budsModel
-                } ?: return@map device
+            val snapshot = if (device.budsModel != null) {
+                bestSnapshot(device.budsModel, device.address)
+            } else {
+                cache[device.address]
+            } ?: return@map device
             // Round 296: only live detail (this connection's
             // status frame) folds battery/noise/charging into
             // the scan entry. Before that the pill is
