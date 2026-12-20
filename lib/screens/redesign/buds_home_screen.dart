@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -25,59 +24,28 @@ class BudsHomeScreen extends StatefulWidget {
   State<BudsHomeScreen> createState() => _BudsHomeScreenState();
 }
 
-class _BudsHomeScreenState extends State<BudsHomeScreen>
-    with SingleTickerProviderStateMixin {
+class _BudsHomeScreenState extends State<BudsHomeScreen> {
   BudsHomeState? _state;
+  bool _noiseBusy = false;
   Timer? _poll;
   StreamSubscription<BudsHomeState>? _events;
-
-  // Round 314: Galaxy Buds home noise slider mirrors Now Bar.
-  // One blue thumb slides between the endpoint circles and the
-  // blue fill transmits through the grey track behind it. The
-  // slide eases to an 87% hold and only reaches the endpoint
-  // on real Buds confirmation; switches rest for the same
-  // shared 1s cooldown as Now Bar (owner request), so rapid
-  // back-and-forth taps are ignored on either surface. The
-  // AnimationController ticks at the display refresh rate
-  // (60-120Hz), matching the Now Bar frame loop.
-  late final AnimationController _noiseAnim;
-  final ValueNotifier<double> _noiseThumbNotifier = ValueNotifier<double>(0);
-  double get _noiseThumb => _noiseThumbNotifier.value;
-  set _noiseThumb(double value) => _noiseThumbNotifier.value = value;
-  bool _noiseThumbKnown = false;
-  double _noiseAnimFrom = 0;
-  double _noiseAnimTo = 0;
-  String? _noiseTargetMode;
-  int _noiseLocalGeneration = 0;
-  int _noiseNativeGeneration = 0;
-  int _noiseFinishedGeneration = 0;
-  final Stopwatch _noiseClock = Stopwatch()..start();
-  int _noiseCooldownUntilMs = 0;
 
   @override
   void initState() {
     super.initState();
-    _noiseAnim = AnimationController(vsync: this)
-      ..addListener(() {
-        final double t = _noiseAnim.value.clamp(0.0, 1.0);
-        final double eased = 1 - math.pow(1 - t, 1.6).toDouble();
-        _noiseThumbKnown = true;
-        // Only the slider listens, so 60-120Hz frames never
-        // rebuild the whole home screen.
-        _noiseThumb = _noiseAnimFrom + (_noiseAnimTo - _noiseAnimFrom) * eased;
-      });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_load(refresh: true));
     });
     // Round 288: SPP/BLE/ACL events push straight to this page;
     // the slow poll is only a safety net if the stream drops.
-    // Round 314: events also carry the pending switch and the
-    // shared cooldown, including switches started on Now Bar.
-    _events = LiveBridgePlatform.budsHomeEvents().listen((BudsHomeState state) {
-      if (mounted) _acceptState(state);
-    }, onError: (_) {});
+    _events = LiveBridgePlatform.budsHomeEvents().listen(
+      (BudsHomeState state) {
+        if (mounted && !_noiseBusy) setState(() => _state = state);
+      },
+      onError: (_) {},
+    );
     _poll = Timer.periodic(const Duration(seconds: 10), (_) {
-      unawaited(_load());
+      if (!_noiseBusy) unawaited(_load());
     });
   }
 
@@ -85,208 +53,79 @@ class _BudsHomeScreenState extends State<BudsHomeScreen>
   void dispose() {
     _events?.cancel();
     _poll?.cancel();
-    _noiseAnim.dispose();
-    _noiseThumbNotifier.dispose();
     super.dispose();
   }
 
   Future<void> _load({bool refresh = false}) async {
     try {
-      final BudsHomeState state = await LiveBridgePlatform.getBudsHomeState(
-        refresh: refresh,
-      );
-      if (mounted) _acceptState(state);
+      final BudsHomeState state =
+          await LiveBridgePlatform.getBudsHomeState(refresh: refresh);
+      if (mounted) setState(() => _state = state);
     } catch (_) {
       // Keep the last known state on a transient channel error.
     }
   }
 
-  static List<String> _orderedNoiseModes(BudsHomeState state) => <String>[
-    if (state.noiseModes.contains('OFF')) 'OFF',
-    ...state.noiseModes.where((String m) => m != 'OFF'),
-  ];
-
-  void _animateNoiseThumb(double to, Duration duration) {
-    _noiseAnimFrom = _noiseThumb;
-    _noiseAnimTo = to;
-    _noiseThumbKnown = true;
-    if (duration <= Duration.zero ||
-        (_noiseAnimTo - _noiseAnimFrom).abs() < 0.001) {
-      _noiseAnim.stop();
-      _noiseThumb = to;
-      return;
-    }
-    _noiseAnim.duration = duration;
-    unawaited(_noiseAnim.forward(from: 0));
-  }
-
-  Duration _noiseSlideDuration(double from, double to) {
-    final int ms = (740 * (to - from).abs() / 0.87).round();
-    return Duration(milliseconds: ms.clamp(120, 740));
-  }
-
-  void _acceptState(BudsHomeState state) {
-    if (!mounted) return;
-    setState(() => _state = state);
-    if (state.noiseCooldownMs > 0) {
-      final int until = _noiseClock.elapsedMilliseconds + state.noiseCooldownMs;
-      if (until > _noiseCooldownUntilMs) {
-        _noiseCooldownUntilMs = until;
-      }
-    }
-    final List<String> modes = _orderedNoiseModes(state);
-    if (modes.length < 2) return;
-    final int confirmedIndex = modes.indexOf(state.noiseMode ?? '');
-    final String? pending = state.noisePendingMode;
-    final int pendingIndex = pending == null ? -1 : modes.indexOf(pending);
-    final bool stalePending =
-        state.noisePendingGeneration != 0 &&
-        state.noisePendingGeneration <= _noiseFinishedGeneration;
-    if (pending != null && pendingIndex >= 0 && !stalePending) {
-      if (_noiseTargetMode == pending) {
-        // Our own tap (or the same switch already animating):
-        // just learn the native generation, never restart.
-        _noiseNativeGeneration = state.noisePendingGeneration;
-        return;
-      }
-      // Switch started on Now Bar, or a reverse switch after
-      // the cooldown: slide from the thumb's actual position.
-      final int fromIndex = modes.indexOf(
-        state.noisePendingFromMode ?? state.noiseMode ?? '',
-      );
-      final double nativePosition = fromIndex >= 0
-          ? fromIndex +
-                (pendingIndex - fromIndex) *
-                    state.noisePendingProgress.clamp(0.0, 1.0)
-          : pendingIndex.toDouble();
-      if (!_noiseThumbKnown || (_noiseThumb - nativePosition).abs() > 0.25) {
-        _noiseThumb = nativePosition;
-        _noiseThumbKnown = true;
-      }
-      _noiseTargetMode = pending;
-      _noiseNativeGeneration = state.noisePendingGeneration;
-      final double hold = fromIndex >= 0
-          ? fromIndex + (pendingIndex - fromIndex) * 0.87
-          : pendingIndex.toDouble();
-      _animateNoiseThumb(hold, _noiseSlideDuration(_noiseThumb, hold));
-      return;
-    }
-    if (_noiseTargetMode != null) {
-      // Pending cleared: complete only if the buds really
-      // confirmed the target, otherwise slide back. This is
-      // the same confirmation gate as Now Bar.
-      final String target = _noiseTargetMode!;
-      _noiseTargetMode = null;
-      if (_noiseNativeGeneration > _noiseFinishedGeneration) {
-        _noiseFinishedGeneration = _noiseNativeGeneration;
-      }
-      _noiseNativeGeneration = 0;
-      if (confirmedIndex >= 0) {
-        _animateNoiseThumb(
-          confirmedIndex.toDouble(),
-          Duration(milliseconds: state.noiseMode == target ? 140 : 320),
-        );
-      }
-      return;
-    }
-    if (confirmedIndex >= 0) {
-      if (!_noiseThumbKnown) {
-        _noiseThumb = confirmedIndex.toDouble();
-        _noiseThumbKnown = true;
-      } else if (!_noiseAnim.isAnimating &&
-          (_noiseThumb - confirmedIndex).abs() > 0.001) {
-        // External change (pinch-hold on the earbud).
-        _animateNoiseThumb(
-          confirmedIndex.toDouble(),
-          const Duration(milliseconds: 400),
-        );
-      }
-    }
-  }
-
   Future<void> _setNoiseMode(String mode) async {
-    final BudsHomeState? state = _state;
-    if (state == null) return;
-    // Round 314: same 1s rest between switches as Now Bar.
-    // Taps inside the cooldown are ignored, never queued.
-    if (_noiseClock.elapsedMilliseconds < _noiseCooldownUntilMs) {
-      return;
-    }
-    if (_noiseTargetMode == mode) return;
-    if (_noiseTargetMode == null && state.noiseMode == mode) return;
-    final List<String> modes = _orderedNoiseModes(state);
-    final int targetIndex = modes.indexOf(mode);
-    if (targetIndex < 0) return;
-    final String? fromMode = _noiseTargetMode ?? state.noiseMode;
-    final int fromIndex = modes.indexOf(fromMode ?? '');
-    if (!_noiseThumbKnown && fromIndex >= 0) {
-      _noiseThumb = fromIndex.toDouble();
-      _noiseThumbKnown = true;
-    }
-    final int localGeneration = ++_noiseLocalGeneration;
-    if (_noiseNativeGeneration > _noiseFinishedGeneration) {
-      _noiseFinishedGeneration = _noiseNativeGeneration;
-    }
-    _noiseNativeGeneration = 0;
-    _noiseTargetMode = mode;
-    _noiseCooldownUntilMs = _noiseClock.elapsedMilliseconds + 1000;
-    final double hold = fromIndex >= 0
-        ? fromIndex + (targetIndex - fromIndex) * 0.87
-        : targetIndex.toDouble();
-    _animateNoiseThumb(hold, _noiseSlideDuration(_noiseThumb, hold));
+    if (_noiseBusy || _state?.noiseMode == mode) return;
+    setState(() {
+      _noiseBusy = true;
+      final BudsHomeState? s = _state;
+      if (s != null) {
+        _state = BudsHomeState(
+          connected: s.connected,
+          deviceName: s.deviceName,
+          model: s.model,
+          modelName: s.modelName,
+          colorName: s.colorName,
+          batteryLeft: s.batteryLeft,
+          batteryRight: s.batteryRight,
+          batteryCase: s.batteryCase,
+          chargingLeft: s.chargingLeft,
+          chargingRight: s.chargingRight,
+          chargingCase: s.chargingCase,
+          connectedLeft: s.connectedLeft,
+          connectedRight: s.connectedRight,
+          connectedCase: s.connectedCase,
+          wearingLeft: s.wearingLeft,
+          wearingRight: s.wearingRight,
+          inCaseLeft: s.inCaseLeft,
+          inCaseRight: s.inCaseRight,
+          sessionConnected: s.sessionConnected,
+          reportsCaseBattery: s.reportsCaseBattery,
+          noiseMode: mode,
+          noiseModes: s.noiseModes,
+          features: s.features,
+          touchLocked: s.touchLocked,
+          touchHoldLeft: s.touchHoldLeft,
+          touchHoldRight: s.touchHoldRight,
+          inEarDetection: s.inEarDetection,
+          gamingMode: s.gamingMode,
+          voiceNotifications: s.voiceNotifications,
+          fitResultLeft: s.fitResultLeft,
+          fitResultRight: s.fitResultRight,
+          fitResultAtMs: s.fitResultAtMs,
+          findRinging: s.findRinging,
+          findMuteLeft: s.findMuteLeft,
+          findMuteRight: s.findMuteRight,
+        );
+      }
+    });
     try {
-      final BudsHomeState reply = await LiveBridgePlatform.setBudsNoiseMode(
-        mode,
-      );
-      if (!mounted || localGeneration != _noiseLocalGeneration) {
-        return;
-      }
-      if (!reply.noiseTapAccepted) {
-        // Native shared cooldown (e.g. a Now Bar switch just
-        // before this tap): the switch never started, so do
-        // not keep animating toward it. _acceptState then
-        // mirrors whatever switch is actually pending.
-        _noiseTargetMode = null;
-        _acceptState(reply);
-        if (_noiseTargetMode == null) {
-          final List<String> replyModes = _orderedNoiseModes(reply);
-          final int confirmedIndex = replyModes.indexOf(reply.noiseMode ?? '');
-          if (confirmedIndex >= 0) {
-            _animateNoiseThumb(
-              confirmedIndex.toDouble(),
-              const Duration(milliseconds: 320),
-            );
-          }
-        }
-        return;
-      }
-      _acceptState(reply);
-    } catch (_) {
-      if (!mounted || localGeneration != _noiseLocalGeneration) {
-        return;
-      }
-      _noiseTargetMode = null;
-      final BudsHomeState? current = _state;
-      if (current != null) {
-        final int confirmedIndex = _orderedNoiseModes(
-          current,
-        ).indexOf(current.noiseMode ?? '');
-        if (confirmedIndex >= 0) {
-          _animateNoiseThumb(
-            confirmedIndex.toDouble(),
-            const Duration(milliseconds: 320),
-          );
-        }
-      }
+      final BudsHomeState state =
+          await LiveBridgePlatform.setBudsNoiseMode(mode);
+      if (mounted) setState(() => _state = state);
+    } finally {
+      if (mounted) setState(() => _noiseBusy = false);
     }
   }
 
   static String _noiseLabel(String mode) => switch (mode) {
-    'ANC' => 'ANC',
-    'AMBIENT' => 'Ambient',
-    'ADAPTIVE' => 'Adaptive',
-    _ => 'Tắt',
-  };
+        'ANC' => 'ANC',
+        'AMBIENT' => 'Ambient',
+        'ADAPTIVE' => 'Adaptive',
+        _ => 'Tắt',
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -547,188 +386,147 @@ class _BudsHomeScreenState extends State<BudsHomeScreen>
 
   Widget _noiseCard(BudsHomeState state) {
     // Samsung One UI 8 (REA jellymgr): no visible title, a
-    // stop slider — Tắt left, Loại bỏ tiếng ồn chủ động right
-    // for Buds3, 44dp circles, 6dp track, 12sp labels.
-    // Round 314: one blue thumb slides between the stops and
-    // the blue fill transmits through the grey track behind
-    // it (ahead stays grey), filling toward ANC and draining
-    // back toward Tắt, exactly like Now Bar. Multi-mode
-    // models use the same slider with short labels.
-    final List<String> modes = _orderedNoiseModes(state);
-    if (modes.length < 2) return const SizedBox.shrink();
-    return Semantics(
-      label: 'Kiểm soát tiếng ồn',
-      child: _Card(
-        child: Padding(
-          padding: const EdgeInsets.only(top: 8, bottom: 2),
-          child: ValueListenableBuilder<double>(
-            valueListenable: _noiseThumbNotifier,
-            builder: (BuildContext context, double thumbValue, Widget? child) {
-              return LayoutBuilder(
-                builder: (BuildContext context, BoxConstraints constraints) {
-                  final double width = constraints.maxWidth;
-                  final double segment = width / modes.length;
-                  final List<double> centers = <double>[
-                    for (int i = 0; i < modes.length; i++) segment * (i + 0.5),
-                  ];
-                  final double thumbPosition = thumbValue.clamp(
-                    0.0,
-                    (modes.length - 1).toDouble(),
-                  );
-                  final int lower = thumbPosition.floor().clamp(
-                    0,
-                    modes.length - 1,
-                  );
-                  final int upper = math.min(lower + 1, modes.length - 1);
-                  final double thumbX =
-                      centers[lower] +
-                      (centers[upper] - centers[lower]) *
-                          (thumbPosition - lower);
-                  final int highlighted = thumbPosition.round().clamp(
-                    0,
-                    modes.length - 1,
-                  );
-                  const Color blue = Color(0xFF387AFF);
-                  const Color trackGrey = Color(0xFF3E3E3E);
-                  String labelFor(String mode) =>
-                      mode == 'ANC' && modes.length == 2
-                      ? 'Loại bỏ tiếng ồn chủ động'
-                      : _noiseLabel(mode);
-                  return SizedBox(
-                    height: 78,
-                    child: Stack(
-                      children: <Widget>[
-                        // Grey track behind the circles.
-                        Positioned(
-                          top: 19,
-                          left: centers.first,
-                          width: centers.last - centers.first,
-                          child: Container(
-                            height: 6,
-                            decoration: BoxDecoration(
-                              color: trackGrey,
-                              borderRadius: BorderRadius.circular(3),
-                            ),
-                          ),
-                        ),
-                        // Blue fill transmitted through the track,
-                        // ending exactly under the thumb centre.
-                        if (_noiseThumbKnown && thumbX > centers.first)
-                          Positioned(
-                            top: 19,
-                            left: centers.first,
-                            width: thumbX - centers.first,
-                            child: Container(
-                              height: 6,
-                              decoration: BoxDecoration(
-                                color: blue,
-                                borderRadius: BorderRadius.circular(3),
-                              ),
-                            ),
-                          ),
-                        // Dark stop circles with person icons.
-                        for (int i = 0; i < modes.length; i++)
-                          Positioned(
-                            top: 0,
-                            left: centers[i] - 22,
-                            child: Container(
-                              width: 44,
-                              height: 44,
-                              decoration: const BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: trackGrey,
-                              ),
-                              child: Icon(
-                                Icons.person,
-                                color: Colors.white.withValues(
-                                  alpha: modes[i] == 'OFF' ? 0.4 : 1,
-                                ),
-                                size: 26,
-                              ),
-                            ),
-                          ),
-                        // The one blue thumb.
-                        if (_noiseThumbKnown)
-                          Positioned(
-                            top: 0,
-                            left: thumbX - 22,
-                            child: Container(
-                              width: 44,
-                              height: 44,
-                              decoration: const BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: blue,
-                              ),
-                              child: const Icon(
-                                Icons.person,
-                                color: Colors.white,
-                                size: 26,
-                              ),
-                            ),
-                          ),
-                        // Labels below, nearest the thumb in blue.
-                        for (int i = 0; i < modes.length; i++)
-                          Positioned(
-                            top: 52,
-                            left:
-                                (centers[i] -
-                                        (modes.length == 2
-                                            ? 95
-                                            : segment / 2 + 15))
-                                    .clamp(
-                                      0.0,
-                                      math.max(
-                                        0.0,
-                                        width -
-                                            (modes.length == 2
-                                                ? 190
-                                                : segment + 30),
-                                      ),
-                                    ),
-                            width: modes.length == 2 ? 190 : segment + 30,
-                            child: Text(
-                              labelFor(modes[i]),
-                              textAlign: TextAlign.center,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: _noiseThumbKnown && i == highlighted
-                                    ? blue
-                                    : const Color(0xFFFAFAFF),
-                                fontSize: 12,
-                                fontWeight: _noiseThumbKnown && i == highlighted
-                                    ? FontWeight.w600
-                                    : FontWeight.w400,
-                              ),
-                            ),
-                          ),
-                        // Tap areas, one per stop, full height.
-                        // Cooldown/confirmation live in
-                        // _setNoiseMode, mirroring Now Bar.
-                        for (int i = 0; i < modes.length; i++)
-                          Positioned(
-                            top: 0,
-                            bottom: 0,
-                            left: segment * i,
-                            width: segment,
-                            child: Semantics(
-                              button: true,
-                              label: labelFor(modes[i]),
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: () => unawaited(_setNoiseMode(modes[i])),
-                                child: const SizedBox.expand(),
-                              ),
-                            ),
-                          ),
-                      ],
+    // two-stop slider for Buds3 — Tắt left, Loại bỏ tiếng ồn
+    // chủ động right, 44dp ticks, 6dp track, 12sp labels.
+    // Multi-mode models keep pills until their slider layout
+    // is REA-proven.
+    final List<String> modes = <String>[
+      if (state.noiseModes.contains('OFF')) 'OFF',
+      ...state.noiseModes.where((String m) => m != 'OFF'),
+    ];
+    if (modes.length == 2) {
+      Widget stop(String mode, String label) {
+        final bool selected = state.noiseMode == mode;
+        return Expanded(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _noiseBusy
+                ? null
+                : () => unawaited(_setNoiseMode(mode)),
+            child: Column(
+              children: <Widget>[
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 400),
+                  curve: const Cubic(0.33, 0, 0.67, 1),
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: selected
+                        ? const Color(0xFF387AFF)
+                        : const Color(0xFF3E3E3E),
+                  ),
+                  child: Icon(
+                    Icons.person,
+                    color: Colors.white.withValues(
+                      alpha: mode == 'OFF' && !selected ? 0.4 : 1,
                     ),
-                  );
-                },
-              );
-            },
+                    size: 26,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: selected
+                        ? const Color(0xFF387AFF)
+                        : const Color(0xFFFAFAFF),
+                    fontSize: 12,
+                    fontWeight:
+                        selected ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+
+      return Semantics(
+        label: 'Kiểm soát tiếng ồn',
+        child: _Card(
+          child: Padding(
+            padding: const EdgeInsets.only(top: 8, bottom: 2),
+            child: Stack(
+              alignment: Alignment.topCenter,
+              children: <Widget>[
+                Positioned(
+                  top: 19,
+                  left: 70,
+                  right: 70,
+                  child: Container(
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF3E3E3E),
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
+                ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    stop(modes[0], 'Tắt'),
+                    stop(
+                      modes[1],
+                      modes[1] == 'ANC'
+                          ? 'Loại bỏ tiếng ồn chủ động'
+                          : _noiseLabel(modes[1]),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
+      );
+    }
+    return _Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const Text(
+            'Kiểm soát tiếng ồn',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 17,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: <Widget>[
+              for (final String mode in modes) ...<Widget>[
+                Expanded(
+                  child: GestureDetector(
+                    onTap: _noiseBusy
+                        ? null
+                        : () => unawaited(_setNoiseMode(mode)),
+                    child: Container(
+                      height: 48,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: state.noiseMode == mode
+                            ? const Color(0xFF387AFF)
+                            : const Color(0xFF3A3A3C),
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                      child: Text(
+                        _noiseLabel(mode),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                if (mode != modes.last) const SizedBox(width: 10),
+              ],
+            ],
+          ),
+        ],
       ),
     );
   }
