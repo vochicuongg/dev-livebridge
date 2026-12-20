@@ -2230,13 +2230,14 @@ object LiveUpdateNotifier {
                     R.id.buds_mode_4
                 )
                 val modes = budsSegmentModes(device)
-                // Round 307: sliding blue thumb. While a switch
-                // is pending, the confirmed segment drains and
-                // the tapped segment fills from the shared edge,
-                // so the blue visibly travels button to button.
-                // It holds at 75%/25% until the buds confirm;
-                // solid is only the confirmed cache mode after
-                // the overlay clears (Round 306 ACK commit).
+                // Round 308: sliding blue thumb. While a switch
+                // is pending, the confirmed segment drains
+                // 100..0% and the tapped segment fills 0..100%
+                // from the shared edge in one continuous slide,
+                // with no hold at 75%. At 100% the target is
+                // the solid selected drawable, identical to
+                // the confirmed state after the overlay clears
+                // (Round 306 ACK commit underneath).
                 val pendingTarget = GalaxyBudsSppClient.pendingMode(
                     device.address, device.budsModel
                 )
@@ -2245,7 +2246,7 @@ object LiveUpdateNotifier {
                 ) ?: currentMode
                 val slideStep = GalaxyBudsSppClient.pendingFillStep(
                     device.address, device.budsModel
-                ).coerceIn(0, 5)
+                ).coerceIn(0, 8)
                 val targetIndex = modes.indexOf(pendingTarget)
                 val fromIndex = modes.indexOf(pendingFrom)
                 val sliding = pendingTarget != null &&
@@ -2256,6 +2257,7 @@ object LiveUpdateNotifier {
                 val targetFromLeft = targetIndex > fromIndex
                 fun slideDrawable(fromLeft: Boolean, percent: Int): Int =
                     when (percent) {
+                        0 -> R.drawable.bg_buds_segment_unselected
                         12 -> if (fromLeft) R.drawable.bg_buds_segment_slide_l12
                             else R.drawable.bg_buds_segment_slide_r12
                         25 -> if (fromLeft) R.drawable.bg_buds_segment_slide_l25
@@ -2268,11 +2270,14 @@ object LiveUpdateNotifier {
                             else R.drawable.bg_buds_segment_slide_r62
                         75 -> if (fromLeft) R.drawable.bg_buds_segment_slide_l75
                             else R.drawable.bg_buds_segment_slide_r75
-                        else -> if (fromLeft) R.drawable.bg_buds_segment_slide_l87
+                        87 -> if (fromLeft) R.drawable.bg_buds_segment_slide_l87
                             else R.drawable.bg_buds_segment_slide_r87
+                        else -> R.drawable.bg_buds_segment_selected
                     }
-                val targetPercents = listOf(12, 25, 37, 50, 62, 75)
-                val sourcePercents = listOf(87, 75, 62, 50, 37, 25)
+                val targetPercents =
+                    listOf(0, 12, 25, 37, 50, 62, 75, 87, 100)
+                val sourcePercents =
+                    listOf(100, 87, 75, 62, 50, 37, 25, 12, 0)
                 segmentIds.forEachIndexed { index, segmentId ->
                     val mode = modes.getOrNull(index)
                     if (mode == null) {
@@ -2285,21 +2290,33 @@ object LiveUpdateNotifier {
                             segmentId,
                             budsNoiseModeLabel(context, mode)
                         )
+                        // Visible blue coverage of this segment;
+                        // drives both background and label colour
+                        // so a drained source label stays readable
+                        // at 0% and the target label turns white
+                        // as the blue passes halfway.
+                        val slidePercent = when {
+                            sliding && pending ->
+                                targetPercents[slideStep]
+                            sliding && mode == pendingFrom ->
+                                sourcePercents[slideStep]
+                            pending -> targetPercents[slideStep]
+                            selected -> 100
+                            else -> 0
+                        }
                         setInt(
                             segmentId,
                             "setBackgroundResource",
                             when {
                                 sliding && pending -> slideDrawable(
-                                    targetFromLeft,
-                                    targetPercents[slideStep]
+                                    targetFromLeft, slidePercent
                                 )
                                 sliding && mode == pendingFrom ->
                                     slideDrawable(
-                                        !targetFromLeft,
-                                        sourcePercents[slideStep]
+                                        !targetFromLeft, slidePercent
                                     )
                                 pending -> slideDrawable(
-                                    true, targetPercents[slideStep]
+                                    true, slidePercent
                                 )
                                 selected ->
                                     R.drawable.bg_buds_segment_selected
@@ -2309,7 +2326,7 @@ object LiveUpdateNotifier {
                         )
                         setTextColor(
                             segmentId,
-                            if (selected || pending) {
+                            if (slidePercent >= 50) {
                                 0xFFFFFFFF.toInt()
                             } else {
                                 primaryText

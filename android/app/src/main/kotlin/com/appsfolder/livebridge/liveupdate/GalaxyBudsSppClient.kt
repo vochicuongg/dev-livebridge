@@ -2174,6 +2174,16 @@ internal object GalaxyBudsSppClient {
         ConcurrentHashMap<String, PendingNoiseOverlay>()
     private val pendingNoiseGeneration = AtomicLong(0L)
 
+    // Round 309: rest interval between mode switches, like
+    // Samsung. The 0..100% slide takes 400ms (REA One UI 8
+    // slider); taps are then rested for the remainder of a
+    // 1s cooldown from the accepted tap, so Tắt/ANC cannot
+    // be switched rapidly back and forth. Taps inside the
+    // cooldown are ignored, never queued into a later switch.
+    const val NOISE_SWITCH_COOLDOWN_MS = 1_000L
+    private val lastNoiseTapAtElapsedMs =
+        ConcurrentHashMap<String, Long>()
+
     private fun pendingKey(
         address: String,
         model: GalaxyBudsModel?
@@ -2198,7 +2208,34 @@ internal object GalaxyBudsSppClient {
             ?.noiseMode
         pendingNoiseOverlays[key] =
             PendingNoiseOverlay(mode, fromMode, generation)
+        lastNoiseTapAtElapsedMs[key] =
+            SystemClock.elapsedRealtime()
         return generation
+    }
+
+    /**
+     * Milliseconds of switch cooldown left for a new tap, or
+     * 0 when the tap may proceed. A duplicate tap on the mode
+     * already switching is also rested.
+     */
+    fun noiseTapCooldownRemainingMs(
+        address: String,
+        model: GalaxyBudsModel,
+        mode: GalaxyBudsNoiseMode
+    ): Long {
+        val key = pendingKey(address, model)
+        val lastTapAt = lastNoiseTapAtElapsedMs[key]
+            ?: lastNoiseTapAtElapsedMs[address]
+            ?: return 0L
+        val remaining = NOISE_SWITCH_COOLDOWN_MS -
+            (SystemClock.elapsedRealtime() - lastTapAt)
+        val duplicate = (pendingNoiseOverlays[key]
+            ?: pendingNoiseOverlays[address])?.mode == mode
+        return if (duplicate) {
+            remaining.coerceAtLeast(1L)
+        } else {
+            remaining.coerceAtLeast(0L)
+        }
     }
 
     fun pendingMode(
@@ -2224,11 +2261,10 @@ internal object GalaxyBudsSppClient {
         (pendingNoiseOverlays[pendingKey(address, model)]
             ?: pendingNoiseOverlays[address])?.fromMode
 
-    // Round 307: blue thumb slides from the confirmed segment
-    // to the tapped one in six frames (12..75% on the target,
-    // 87..25% draining on the source) and holds there until
-    // the buds confirm; solid is the confirmed cache mode
-    // after the overlay clears, never a fill step.
+    // Round 308: blue thumb slides continuously 0..100% on
+    // the tapped segment (100..0% draining on the source) in
+    // eight steps with no 75% hold; step 8 renders exactly
+    // like the confirmed solid segment.
     fun pendingFillStep(
         address: String,
         model: GalaxyBudsModel? = null
@@ -2245,7 +2281,7 @@ internal object GalaxyBudsSppClient {
         val overlay = pendingNoiseOverlays[pendingKey(address, model)]
             ?: pendingNoiseOverlays[address] ?: return
         if (overlay.generation != generation) return
-        overlay.fillStep = step.coerceIn(0, 5)
+        overlay.fillStep = step.coerceIn(0, 8)
     }
 
     /** Clears only the overlay of [generation], never a newer tap. */

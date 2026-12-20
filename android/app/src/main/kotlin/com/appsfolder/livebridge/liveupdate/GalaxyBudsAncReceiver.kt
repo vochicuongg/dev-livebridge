@@ -16,9 +16,13 @@ import android.util.Log
  * overlay (fill animation); the cached mode is never mutated
  * optimistically or on ACK. The segment turns solid only when
  * the buds confirm the mode, and reverts on AckOnly/Timeout/
- * Failed. A tap while a command is in flight queues behind it
- * (latest wins) and never clears the in-flight overlay; every
- * tap's generation token scopes its fill animation and cleanup.
+ * Failed. Round 309 rests the buttons for 1s after an accepted
+ * switch (400ms slide plus rest, like Samsung): taps inside
+ * the cooldown are ignored, never queued into a rapid reverse
+ * switch. After the cooldown a tap while a command is still
+ * in flight queues behind it (latest wins) and never clears
+ * the in-flight overlay; every tap's generation token scopes
+ * its fill animation and cleanup.
  * Segment IDs, order, intents and the SPP write are unchanged.
  */
 class GalaxyBudsAncReceiver : BroadcastReceiver() {
@@ -37,21 +41,38 @@ class GalaxyBudsAncReceiver : BroadcastReceiver() {
             ?.let { name -> GalaxyBudsModel.entries.firstOrNull { it.name == name } }
             ?: GalaxyBudsModel.UNKNOWN
         val appContext = context.applicationContext
+        // Round 309: rest interval between switches. Ignore
+        // taps inside the cooldown so the mode cannot be
+        // flipped rapidly back and forth.
+        val cooldownMs =
+            GalaxyBudsSppClient.noiseTapCooldownRemainingMs(
+                address, model, mode
+            )
+        if (cooldownMs > 0L) {
+            Log.i(
+                TAG,
+                "Buds noise tap ignored cooldown=${cooldownMs}ms " +
+                    "model=$model mode=$mode"
+            )
+            return
+        }
         // Pending overlay only; cache.noiseMode stays confirmed.
         val generation =
             GalaxyBudsSppClient.beginPendingNoiseMode(address, model, mode)
         refreshCapsule(appContext)
         val pending = goAsync()
-        // Round 307: slide the blue thumb from the confirmed
-        // segment to the tapped one in six short frames while
-        // the command is in flight, then hold at 75% on the
-        // target until the buds confirm (the delay is real).
-        // Solid blue is the confirmed cache mode, never a
-        // fill step; on failure the overlay clears and the
-        // thumb reverts to the confirmed segment.
+        // Round 308/309: slide the blue thumb continuously
+        // from 0% to 100% on the tapped segment (eight 50ms
+        // frames = Samsung's 400ms transition, no hold at
+        // 75%); 100% is the completed slide and is identical
+        // to the confirmed solid segment, so the Round 306
+        // ACK commit lands seamlessly underneath. The rest
+        // of the 1s cooldown then rests the buttons. On
+        // failure the overlay still clears and the thumb
+        // reverts to the confirmed segment.
         Thread {
-            for (step in 1..5) {
-                Thread.sleep(110)
+            for (step in 1..8) {
+                Thread.sleep(50)
                 if (!GalaxyBudsSppClient.isPendingNoiseGeneration(
                         address, model, generation
                     )
