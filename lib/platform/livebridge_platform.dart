@@ -146,6 +146,7 @@ class BudsHomeState {
     this.findRinging = false,
     this.findMuteLeft = false,
     this.findMuteRight = false,
+    this.callActive = false,
   });
 
   final bool connected;
@@ -211,6 +212,9 @@ class BudsHomeState {
   final bool findRinging;
   final bool findMuteLeft;
   final bool findMuteRight;
+  // Round 330 REA FitTestActivity: fit test is blocked
+  // during a call (telephony/SCO), like Samsung.
+  final bool callActive;
 
   bool hasFeature(String feature) => features.contains(feature);
 
@@ -279,6 +283,7 @@ class BudsHomeState {
       findRinging: m['findRinging'] as bool? ?? false,
       findMuteLeft: m['findMuteLeft'] as bool? ?? false,
       findMuteRight: m['findMuteRight'] as bool? ?? false,
+      callActive: m['callActive'] as bool? ?? false,
     );
   }
 }

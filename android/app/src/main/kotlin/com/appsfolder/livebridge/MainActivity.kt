@@ -12,6 +12,7 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -387,7 +388,15 @@ class MainActivity : FlutterActivity() {
             "fitResultAtMs" to (device?.budsFitResultAtMs ?: 0L),
             "findRinging" to (device?.budsFindRinging ?: false),
             "findMuteLeft" to (device?.budsFindMuteLeft ?: false),
-            "findMuteRight" to (device?.budsFindMuteRight ?: false)
+            "findMuteRight" to (device?.budsFindMuteRight ?: false),
+            // Round 330 REA FitTestActivity.e0: Samsung blocks
+            // the fit test during a call/SCO session.
+            "callActive" to run {
+                val audio = getSystemService(Context.AUDIO_SERVICE)
+                    as? AudioManager
+                audio?.mode == AudioManager.MODE_IN_CALL ||
+                    audio?.mode == AudioManager.MODE_IN_COMMUNICATION
+            }
         )
     }
 

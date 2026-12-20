@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../platform/livebridge_platform.dart';
+import 'buds_official_image.dart';
 
 /// Round 290: unlocked Galaxy Buds feature pages. Every control
 /// sends a real SPP command (or, for in-ear detection, drives
@@ -884,20 +885,25 @@ Widget audioBody(
   );
 }
 
-/// Round 296: Earbud fit test, Samsung style.
-/// READY (quiet place, per-ear in-ear status, Start only
-/// when both earbuds are connected and worn) -> CHECKING
-/// (4 s progress, keep earbuds in, Stop; a result arriving
-/// early is held until the progress finishes, then up to
-/// 5 s more waiting) -> RESULT (good/poor per ear, Retry).
-/// A fresh result is recognised by fitResultAtMs changing
-/// from the value captured at Start, so a stale result
-/// from an earlier test is never shown. Value 2 means the
-/// surroundings were too noisy. fitTest 0 is sent exactly
-/// once when the test ends: result, timeout, Stop, ear
-/// removed, or leaving the page. No result is ever faked:
-/// on timeout the page returns to READY with a message.
-enum _FitPhase { ready, checking, result }
+/// Round 330: Earbud fit test, REA of jellymgr
+/// FitTestActivity (Buds3 SM-R530) end to end.
+/// Samsung states TUTORIAL -> READY -> CHECKING -> RESULT:
+/// tutorial shows the pair and Start (both worn starts at
+/// once, otherwise READY); READY shows each earbud image at
+/// full/0.4 alpha with Trong tai/Không trong tai and the
+/// button disabled until both are worn; CHECKING sends SPP
+/// msg 157 [1] as the 4 s progress starts, Stop sends [0]
+/// and returns to tutorial, removing an earbud returns to
+/// READY, a call blocks/aborts with a toast, an early msg
+/// 158 result is held until progress ends and a late one is
+/// awaited 5 s more before timing out to tutorial with no
+/// message; either result byte 2 shows the too-noisy dialog
+/// and returns to tutorial; RESULT colours each earbud/label
+/// normal (good, byte 1) or loose (poor, any other byte),
+/// hides the button when both are good and otherwise offers
+/// Retry. fitTest 0 is sent exactly once when checking ends.
+/// No result is ever faked.
+enum _FitPhase { tutorial, ready, checking, result }
 
 class FitTestBody extends StatefulWidget {
   const FitTestBody({super.key, required this.state, required this.send});
@@ -910,19 +916,15 @@ class FitTestBody extends StatefulWidget {
 
 class _FitTestBodyState extends State<FitTestBody>
     with SingleTickerProviderStateMixin {
-  _FitPhase _phase = _FitPhase.ready;
+  _FitPhase _phase = _FitPhase.tutorial;
   late final AnimationController _progress;
-  Timer? _holdTimer;
   Timer? _timeoutTimer;
-  DateTime? _startedAt;
   int _baselineAtMs = 0;
   int? _pendingLeft;
   int? _pendingRight;
   int _resultLeft = -1;
   int _resultRight = -1;
-  bool _progressDone = false;
   bool _testActive = false;
-  String? _message;
 
   @override
   void initState() {
@@ -930,12 +932,29 @@ class _FitTestBodyState extends State<FitTestBody>
     _progress = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 4),
-    );
+    )..addStatusListener((AnimationStatus status) {
+        if (status != AnimationStatus.completed ||
+            !mounted ||
+            _phase != _FitPhase.checking) {
+          return;
+        }
+        if (_pendingLeft != null) {
+          _showPending();
+        } else {
+          // Samsung: no result in 4 s, wait 5 s more, then
+          // silently back to tutorial.
+          _timeoutTimer?.cancel();
+          _timeoutTimer = Timer(const Duration(seconds: 5), () {
+            if (mounted && _phase == _FitPhase.checking) {
+              _endChecking(_FitPhase.tutorial);
+            }
+          });
+        }
+      });
   }
 
-  bool get _bothReady =>
-      widget.state.connectedLeft &&
-      widget.state.connectedRight &&
+  bool get _bothInEar =>
+      widget.state.connected &&
       widget.state.wearingLeft &&
       widget.state.wearingRight;
 
@@ -943,48 +962,33 @@ class _FitTestBodyState extends State<FitTestBody>
   void didUpdateWidget(FitTestBody oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (_phase != _FitPhase.checking) return;
-    if (!_bothReady) {
-      // Deferred: didUpdateWidget runs inside the parent's
-      // build, and rechecking next frame also rides out a
-      // one-frame wearing flicker.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _phase == _FitPhase.checking && !_bothReady) {
-          _endTest(
-            message:
-                'Tai nghe đã bị tháo ra nên kiểm tra đã dừng. '
-                'Đeo lại cả hai tai rồi thử lại.',
-          );
-        }
-      });
-      return;
-    }
-    final BudsHomeState state = widget.state;
-    // Only a result stamped after Start counts; the stamp
-    // captured at Start marks everything older as stale.
-    if (state.fitResultAtMs == _baselineAtMs) return;
-    final int left = state.fitResultLeft;
-    final int right = state.fitResultRight;
-    final bool noisy = left == 2 || right == 2;
-    final bool complete =
-        (left == 0 || left == 1) && (right == 0 || right == 1);
-    if (!noisy && !complete) return; // partial, keep waiting
-    _pendingLeft = left;
-    _pendingRight = right;
-    final DateTime? started = _startedAt;
-    if (started != null &&
-        DateTime.now().difference(started) >=
-            const Duration(seconds: 4)) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _showPending();
-      });
-    }
-    // Otherwise the 4 s hold timer shows it when the
-    // progress finishes, like Samsung.
+    // Deferred: didUpdateWidget runs inside the parent's
+    // build, and rechecking next frame also rides out a
+    // one-frame wearing flicker.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _phase != _FitPhase.checking) return;
+      if (widget.state.callActive) {
+        _toastCall();
+        _endChecking(_FitPhase.tutorial);
+        return;
+      }
+      if (!_bothInEar) {
+        _endChecking(_FitPhase.ready);
+        return;
+      }
+      final BudsHomeState state = widget.state;
+      if (state.fitResultAtMs == _baselineAtMs ||
+          state.fitResultAtMs == 0) {
+        return;
+      }
+      _pendingLeft = state.fitResultLeft;
+      _pendingRight = state.fitResultRight;
+      if (!_progress.isAnimating) _showPending();
+    });
   }
 
   @override
   void dispose() {
-    _holdTimer?.cancel();
     _timeoutTimer?.cancel();
     _progress.dispose();
     _sendStopOnce();
@@ -1001,64 +1005,50 @@ class _FitTestBodyState extends State<FitTestBody>
     }());
   }
 
+  void _toastCall() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content:
+            Text('Không thể kiểm tra độ vừa tai trong khi gọi điện.'),
+      ),
+    );
+  }
+
   Future<void> _start() async {
-    if (_phase == _FitPhase.checking || !_bothReady) return;
+    if (_phase == _FitPhase.checking) return;
+    if (widget.state.callActive) {
+      _toastCall();
+      return;
+    }
     setState(() {
       _phase = _FitPhase.checking;
-      _message = null;
       _pendingLeft = null;
       _pendingRight = null;
-      _progressDone = false;
       _baselineAtMs = widget.state.fitResultAtMs;
-      _startedAt = DateTime.now();
       _testActive = true;
     });
+    _timeoutTimer?.cancel();
     _progress
       ..reset()
       ..forward();
-    _holdTimer?.cancel();
-    _holdTimer = Timer(const Duration(seconds: 4), () {
-      if (!mounted || _phase != _FitPhase.checking) return;
-      if (_pendingLeft != null) {
-        _showPending();
-      } else {
-        setState(() => _progressDone = true);
-      }
-    });
-    _timeoutTimer?.cancel();
-    _timeoutTimer = Timer(const Duration(seconds: 9), () {
-      if (!mounted || _phase != _FitPhase.checking) return;
-      if (_pendingLeft != null) {
-        _showPending();
-      } else {
-        _endTest(
-          message:
-              'Chưa nhận được kết quả kiểm tra. '
-              'Hãy thử lại ở nơi yên tĩnh hơn.',
-        );
-      }
-    });
     try {
       await widget.send('fitTest', value: 1);
     } catch (_) {
       if (mounted && _phase == _FitPhase.checking) {
-        _endTest(message: 'Không bắt đầu được kiểm tra. Hãy thử lại.');
+        _endChecking(_FitPhase.tutorial);
       }
     }
   }
 
-  /// Ends the test without a result: back to READY.
-  void _endTest({String? message}) {
-    _holdTimer?.cancel();
+  void _endChecking(_FitPhase next) {
     _timeoutTimer?.cancel();
     _progress.stop();
     _sendStopOnce();
     if (!mounted) return;
     setState(() {
-      _phase = _FitPhase.ready;
+      _phase = next;
       _pendingLeft = null;
       _pendingRight = null;
-      _message = message;
     });
   }
 
@@ -1068,18 +1058,14 @@ class _FitTestBodyState extends State<FitTestBody>
     }
     final int left = _pendingLeft!;
     final int right = _pendingRight!;
-    _holdTimer?.cancel();
     _timeoutTimer?.cancel();
     _progress.stop();
     _sendStopOnce();
     if (left == 2 || right == 2) {
       setState(() {
-        _phase = _FitPhase.ready;
+        _phase = _FitPhase.tutorial;
         _pendingLeft = null;
         _pendingRight = null;
-        _message =
-            'Môi trường xung quanh quá ồn nên chưa kiểm tra '
-            'được. Hãy thử lại ở nơi yên tĩnh hơn.';
       });
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -1088,13 +1074,11 @@ class _FitTestBodyState extends State<FitTestBody>
           builder: (BuildContext context) => AlertDialog(
             backgroundColor: const Color(0xFF1C1C1E),
             title: const Text(
-              'Môi trường quá ồn',
+              'Không thể kiểm tra độ vừa tai',
               style: TextStyle(color: Colors.white),
             ),
             content: const Text(
-              'Tiếng ồn xung quanh quá lớn nên chưa kiểm tra '
-              'được độ vừa tai. Hãy đến nơi yên tĩnh hơn rồi '
-              'thử lại.',
+              'Có quá nhiều tiếng ồn.',
               style: TextStyle(color: Color(0xFF9E9EA7)),
             ),
             actions: <Widget>[
@@ -1117,247 +1101,191 @@ class _FitTestBodyState extends State<FitTestBody>
     });
   }
 
+  void _primary() {
+    switch (_phase) {
+      case _FitPhase.tutorial:
+        if (_bothInEar) {
+          unawaited(_start());
+        } else {
+          setState(() => _phase = _FitPhase.ready);
+        }
+      case _FitPhase.ready:
+        unawaited(_start());
+      case _FitPhase.checking:
+        _endChecking(_FitPhase.tutorial);
+      case _FitPhase.result:
+        if (_bothInEar) {
+          unawaited(_start());
+        } else {
+          setState(() => _phase = _FitPhase.ready);
+        }
+    }
+  }
+
+  String get _title => switch (_phase) {
+        _FitPhase.tutorial => 'Kiểm tra độ vừa tai của tai nghe',
+        _FitPhase.ready => 'Đến nơi yên tĩnh và đeo tai nghe vào',
+        _FitPhase.checking => 'Giữ tai nghe trong tai',
+        _FitPhase.result => _resultTitle,
+      };
+
   String get _resultTitle {
     final bool leftGood = _resultLeft == 1;
     final bool rightGood = _resultRight == 1;
-    if (leftGood && rightGood) return 'Đeo vừa cả hai tai';
-    if (leftGood) return 'Tai phải chưa vừa';
-    if (rightGood) return 'Tai trái chưa vừa';
+    if (leftGood && rightGood) return 'Bạn đã đeo vừa tai';
+    if (leftGood) return 'Tai trái vừa, tai phải chưa vừa';
+    if (rightGood) return 'Tai trái chưa vừa, tai phải vừa';
     return 'Cả hai tai đều chưa vừa';
   }
 
-  Widget _earStatus(String label, bool connected, bool wearing) {
-    return Opacity(
-      opacity: wearing ? 1 : 0.35,
-      child: Column(
-        children: <Widget>[
-          const Icon(Icons.earbuds, color: Colors.white, size: 44),
-          const SizedBox(height: 8),
-          Text(
-            label,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            !connected
-                ? 'Đã ngắt kết nối'
-                : wearing
-                    ? 'Đang đeo'
-                    : 'Chưa đeo',
-            style: const TextStyle(
-              color: Color(0xFF9E9EA7),
-              fontSize: 13,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _earResult(String label, int result) {
+  Widget _ear(String side, String label) {
+    final BudsHomeState state = widget.state;
+    final bool inEar =
+        side == 'left' ? state.wearingLeft : state.wearingRight;
+    final int result = side == 'left' ? _resultLeft : _resultRight;
     final bool good = result == 1;
+    final Color statusColor = _phase == _FitPhase.result
+        ? (good ? Colors.white : const Color(0xFFFF9F0A))
+        : Colors.white;
+    Widget image = BudsOfficialImage(
+      state: state,
+      ear: side,
+      width: 92,
+      height: 92,
+    );
+    if (_phase == _FitPhase.result && !good) {
+      image = ColorFiltered(
+        colorFilter: const ColorFilter.mode(
+          Color(0xFFFF9F0A),
+          BlendMode.modulate,
+        ),
+        child: image,
+      );
+    }
     return Expanded(
       child: Column(
         children: <Widget>[
-          Icon(
-            good ? Icons.check_circle : Icons.error,
-            color: good
-                ? const Color(0xFF2E7CF6)
-                : const Color(0xFFFF9F0A),
-            size: 44,
+          Opacity(
+            opacity: _phase == _FitPhase.ready && !inEar ? 0.4 : 1,
+            child: image,
           ),
           const SizedBox(height: 8),
           Text(
             label,
             style: const TextStyle(
-              color: Colors.white,
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            good ? 'Vừa tai' : 'Chưa vừa',
-            style: TextStyle(
-              color: good
-                  ? const Color(0xFF2E7CF6)
-                  : const Color(0xFFFF9F0A),
+              color: Color(0xFF9E9EA7),
               fontSize: 14,
               fontWeight: FontWeight.w600,
             ),
           ),
+          if (_phase == _FitPhase.ready || _phase == _FitPhase.result) ...[
+            const SizedBox(height: 2),
+            Text(
+              _phase == _FitPhase.result
+                  ? (good ? 'Vừa tai' : 'Chưa vừa')
+                  : (inEar ? 'Trong tai' : 'Không trong tai'),
+              style: TextStyle(
+                color: statusColor,
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
         ],
       ),
     );
   }
 
-  Widget _button(String label, VoidCallback? onTap, {bool primary = true}) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        height: 52,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: onTap == null
-              ? const Color(0xFF3A3A3C)
-              : primary
-                  ? const Color(0xFF2E7CF6)
-                  : const Color(0xFF3A3A3C),
-          borderRadius: BorderRadius.circular(26),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: onTap == null ? const Color(0xFF9E9EA7) : Colors.white,
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
+  Widget _button() {
+    final bool bothGood =
+        _phase == _FitPhase.result && _resultLeft == 1 && _resultRight == 1;
+    if (bothGood) return const SizedBox.shrink();
+    final bool enabled = _phase != _FitPhase.ready || _bothInEar;
+    final String label = switch (_phase) {
+      _FitPhase.tutorial => 'Bắt đầu',
+      _FitPhase.ready => 'Tiếp theo',
+      _FitPhase.checking => 'Dừng',
+      _FitPhase.result => 'Thử lại',
+    };
+    return Opacity(
+      opacity: enabled ? 1 : 0.4,
+      child: GestureDetector(
+        onTap: enabled ? _primary : null,
+        child: Container(
+          height: 52,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: _phase == _FitPhase.checking
+                ? const Color(0xFF3A3A3C)
+                : const Color(0xFF2E7CF6),
+            borderRadius: BorderRadius.circular(26),
+          ),
+          child: Text(
+            label,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
       ),
-    );
-  }
-
-  Widget _earsRow() {
-    final BudsHomeState state = widget.state;
-    return Row(
-      children: <Widget>[
-        Expanded(
-          child: _earStatus(
-              'Tai trái', state.connectedLeft, state.wearingLeft),
-        ),
-        Expanded(
-          child: _earStatus(
-              'Tai phải', state.connectedRight, state.wearingRight),
-        ),
-      ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    switch (_phase) {
-      case _FitPhase.ready:
-        return BudsCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              const Text(
-                'Tìm nơi yên tĩnh, đeo cả hai tai nghe rồi '
-                'bắt đầu kiểm tra.',
-                style: TextStyle(
-                  color: Color(0xFF9E9EA7),
-                  fontSize: 14,
-                ),
+    return BudsCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            _title,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 20,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 24),
+          if (_phase == _FitPhase.tutorial)
+            Center(
+              child: BudsOfficialImage(
+                state: widget.state,
+                width: 220,
+                height: 150,
               ),
-              const SizedBox(height: 24),
-              _earsRow(),
-              if (_message != null) ...<Widget>[
-                const SizedBox(height: 20),
-                Text(
-                  _message!,
-                  style: const TextStyle(
-                    color: Color(0xFFFF9F0A),
-                    fontSize: 14,
-                  ),
-                ),
+            )
+          else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                _ear('left', 'L'),
+                _ear('right', 'R'),
               ],
-              const SizedBox(height: 24),
-              _button(
-                'Bắt đầu',
-                _bothReady ? () => unawaited(_start()) : null,
-              ),
-            ],
-          ),
-        );
-      case _FitPhase.checking:
-        return BudsCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Text(
-                _progressDone
-                    ? 'Đang chờ kết quả...'
-                    : 'Giữ nguyên tai nghe trong tai và giữ yên '
-                        'trong giây lát.',
-                style: const TextStyle(
-                  color: Color(0xFF9E9EA7),
-                  fontSize: 14,
-                ),
-              ),
-              const SizedBox(height: 24),
-              _earsRow(),
-              const SizedBox(height: 24),
-              AnimatedBuilder(
-                animation: _progress,
-                builder: (BuildContext context, Widget? child) =>
-                    ClipRRect(
-                  borderRadius: BorderRadius.circular(3),
-                  child: LinearProgressIndicator(
-                    value: _progress.value,
-                    minHeight: 6,
-                    backgroundColor: const Color(0xFF3A3A3C),
-                    valueColor: const AlwaysStoppedAnimation<Color>(
-                      Color(0xFF2E7CF6),
-                    ),
+            ),
+          if (_phase == _FitPhase.checking) ...<Widget>[
+            const SizedBox(height: 24),
+            AnimatedBuilder(
+              animation: _progress,
+              builder: (BuildContext context, Widget? child) => ClipRRect(
+                borderRadius: BorderRadius.circular(3),
+                child: LinearProgressIndicator(
+                  value: _progress.value,
+                  minHeight: 6,
+                  backgroundColor: const Color(0xFF3A3A3C),
+                  valueColor: const AlwaysStoppedAnimation<Color>(
+                    Color(0xFF2E7CF6),
                   ),
                 ),
               ),
-              const SizedBox(height: 24),
-              _button('Dừng', () => _endTest(), primary: false),
-            ],
-          ),
-        );
-      case _FitPhase.result:
-        final bool anyPoor = _resultLeft != 1 || _resultRight != 1;
-        return BudsCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Text(
-                _resultTitle,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 24),
-              Row(
-                children: <Widget>[
-                  _earResult('Tai trái', _resultLeft),
-                  _earResult('Tai phải', _resultRight),
-                ],
-              ),
-              if (anyPoor) ...<Widget>[
-                const SizedBox(height: 20),
-                const Text(
-                  'Hãy xoay nhẹ tai nghe hoặc đổi đầu tai khác '
-                  'kích cỡ rồi kiểm tra lại.',
-                  style: TextStyle(
-                    color: Color(0xFF9E9EA7),
-                    fontSize: 14,
-                  ),
-                ),
-              ],
-              const SizedBox(height: 24),
-              _button(
-                'Kiểm tra lại',
-                _bothReady ? () => unawaited(_start()) : null,
-              ),
-              const SizedBox(height: 12),
-              _button(
-                'Xong',
-                () => setState(() => _phase = _FitPhase.ready),
-                primary: false,
-              ),
-            ],
-          ),
-        );
-    }
+            ),
+          ],
+          const SizedBox(height: 24),
+          _button(),
+        ],
+      ),
+    );
   }
 }
 
