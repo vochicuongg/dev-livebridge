@@ -2167,7 +2167,7 @@ internal object GalaxyBudsSppClient {
         // from, captured at tap time before any confirmation.
         val fromMode: GalaxyBudsNoiseMode?,
         val generation: Long,
-        @Volatile var fillStep: Int = 0
+        @Volatile var progress: Float = 0f
     )
 
     private val pendingNoiseOverlays =
@@ -2203,9 +2203,17 @@ internal object GalaxyBudsSppClient {
     ): Long {
         val generation = pendingNoiseGeneration.incrementAndGet()
         val key = pendingKey(address, model)
-        val fromMode = (cache[key] ?: cache[address]
-            ?: cache.values.firstOrNull { it.model == model })
-            ?.noiseMode
+        // Round 312 (owner report): ANC->Tắt stuck while
+        // Tắt->ANC was fine. Tapping Tắt while the ANC switch
+        // was still pending captured fromMode from the cache
+        // (still Tắt), so target == from and the thumb never
+        // slid. The thumb's visual start is the previous
+        // overlay's target when one is in flight.
+        val fromMode = (pendingNoiseOverlays[key]
+            ?: pendingNoiseOverlays[address])?.mode
+            ?: (cache[key] ?: cache[address]
+                ?: cache.values.firstOrNull { it.model == model })
+                ?.noiseMode
         pendingNoiseOverlays[key] =
             PendingNoiseOverlay(mode, fromMode, generation)
         lastNoiseTapAtElapsedMs[key] =
@@ -2261,27 +2269,27 @@ internal object GalaxyBudsSppClient {
         (pendingNoiseOverlays[pendingKey(address, model)]
             ?: pendingNoiseOverlays[address])?.fromMode
 
-    // Round 308: blue thumb slides continuously 0..100% on
-    // the tapped segment (100..0% draining on the source) in
-    // eight steps with no 75% hold; step 8 renders exactly
-    // like the confirmed solid segment.
-    fun pendingFillStep(
+    // Round 312: continuous thumb progress 0..1, driven at
+    // the display refresh rate (60-120Hz) by the receiver;
+    // 0.87 is the confirmation hold, 1f renders exactly like
+    // the confirmed solid segment.
+    fun pendingProgress(
         address: String,
         model: GalaxyBudsModel? = null
-    ): Int =
+    ): Float =
         (pendingNoiseOverlays[pendingKey(address, model)]
-            ?: pendingNoiseOverlays[address])?.fillStep ?: 0
+            ?: pendingNoiseOverlays[address])?.progress ?: 0f
 
-    fun setPendingFillStep(
+    fun setPendingProgress(
         address: String,
         model: GalaxyBudsModel?,
         generation: Long,
-        step: Int
+        progress: Float
     ) {
         val overlay = pendingNoiseOverlays[pendingKey(address, model)]
             ?: pendingNoiseOverlays[address] ?: return
         if (overlay.generation != generation) return
-        overlay.fillStep = step.coerceIn(0, 8)
+        overlay.progress = progress.coerceIn(0f, 1f)
     }
 
     /** Confirmed cache mode for [address]/[model], twin-aware. */

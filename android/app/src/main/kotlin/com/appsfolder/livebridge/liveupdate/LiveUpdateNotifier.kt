@@ -1452,11 +1452,30 @@ object LiveUpdateNotifier {
     // as the charging capsule: fixed id, own channel, Samsung
     // bridge with lockscreenOnly = false so it also lives on the
     // standby/AOD Now Bar.
+    @Volatile
+    private var lastConnectedDevices: List<ConnectedDeviceInfo> = emptyList()
+
+    /**
+     * Round 312: animation-frame refresh reuses the last scan
+     * result instead of rescanning Bluetooth at display rate;
+     * only the pending thumb progress changes between frames.
+     */
+    internal fun refreshConnectedDevicesCapsuleCached(
+        context: Context
+    ): Boolean {
+        val devices = lastConnectedDevices
+        if (devices.isEmpty()) return false
+        return refreshConnectedDevicesCapsule(
+            context, ConverterPrefs(context), devices
+        )
+    }
+
     internal fun refreshConnectedDevicesCapsule(
         context: Context,
         prefs: ConverterPrefs,
         devices: List<ConnectedDeviceInfo>
     ): Boolean {
+        lastConnectedDevices = devices
         if (
             !prefs.getSmartExternalDevicesEnabled() ||
             !prefs.getConverterEnabled() ||
@@ -1682,7 +1701,7 @@ object LiveUpdateNotifier {
             d.budsInCaseLeft, d.budsInCaseRight, d.budsLidClosed,
             GalaxyBudsSppClient.pendingMode(d.address, d.budsModel),
             GalaxyBudsSppClient.pendingFromMode(d.address, d.budsModel),
-            GalaxyBudsSppClient.pendingFillStep(d.address, d.budsModel)
+            kotlin.math.round(GalaxyBudsSppClient.pendingProgress(d.address, d.budsModel) * 96f).toInt()
         ).joinToString(",")
     }
 
@@ -2238,7 +2257,7 @@ object LiveUpdateNotifier {
                 // blue pill slides across a dark track and
                 // only the selected side is blue at rest.
                 // RemoteViews cannot move a view, so the pill
-                // is drawn on a 24-cell row behind transparent
+                // is drawn on a 96-cell row behind transparent
                 // labels; contiguous blue cells with rounded
                 // end caps form the one thumb. Round 310
                 // timing is unchanged: travel stops at 87%
@@ -2250,9 +2269,9 @@ object LiveUpdateNotifier {
                 val pendingFrom = GalaxyBudsSppClient.pendingFromMode(
                     device.address, device.budsModel
                 ) ?: currentMode
-                val slideStep = GalaxyBudsSppClient.pendingFillStep(
+                val travel = GalaxyBudsSppClient.pendingProgress(
                     device.address, device.budsModel
-                ).coerceIn(0, 8)
+                ).coerceIn(0f, 1f)
                 val targetIndex = modes.indexOf(pendingTarget)
                 val fromIndex = modes.indexOf(pendingFrom)
                 val selectedIndex = modes.indexOf(currentMode)
@@ -2284,13 +2303,81 @@ object LiveUpdateNotifier {
                     R.id.buds_mode_thumb_21,
                     R.id.buds_mode_thumb_22,
                     R.id.buds_mode_thumb_23,
-                    R.id.buds_mode_thumb_24
+                    R.id.buds_mode_thumb_24,
+                    R.id.buds_mode_thumb_25,
+                    R.id.buds_mode_thumb_26,
+                    R.id.buds_mode_thumb_27,
+                    R.id.buds_mode_thumb_28,
+                    R.id.buds_mode_thumb_29,
+                    R.id.buds_mode_thumb_30,
+                    R.id.buds_mode_thumb_31,
+                    R.id.buds_mode_thumb_32,
+                    R.id.buds_mode_thumb_33,
+                    R.id.buds_mode_thumb_34,
+                    R.id.buds_mode_thumb_35,
+                    R.id.buds_mode_thumb_36,
+                    R.id.buds_mode_thumb_37,
+                    R.id.buds_mode_thumb_38,
+                    R.id.buds_mode_thumb_39,
+                    R.id.buds_mode_thumb_40,
+                    R.id.buds_mode_thumb_41,
+                    R.id.buds_mode_thumb_42,
+                    R.id.buds_mode_thumb_43,
+                    R.id.buds_mode_thumb_44,
+                    R.id.buds_mode_thumb_45,
+                    R.id.buds_mode_thumb_46,
+                    R.id.buds_mode_thumb_47,
+                    R.id.buds_mode_thumb_48,
+                    R.id.buds_mode_thumb_49,
+                    R.id.buds_mode_thumb_50,
+                    R.id.buds_mode_thumb_51,
+                    R.id.buds_mode_thumb_52,
+                    R.id.buds_mode_thumb_53,
+                    R.id.buds_mode_thumb_54,
+                    R.id.buds_mode_thumb_55,
+                    R.id.buds_mode_thumb_56,
+                    R.id.buds_mode_thumb_57,
+                    R.id.buds_mode_thumb_58,
+                    R.id.buds_mode_thumb_59,
+                    R.id.buds_mode_thumb_60,
+                    R.id.buds_mode_thumb_61,
+                    R.id.buds_mode_thumb_62,
+                    R.id.buds_mode_thumb_63,
+                    R.id.buds_mode_thumb_64,
+                    R.id.buds_mode_thumb_65,
+                    R.id.buds_mode_thumb_66,
+                    R.id.buds_mode_thumb_67,
+                    R.id.buds_mode_thumb_68,
+                    R.id.buds_mode_thumb_69,
+                    R.id.buds_mode_thumb_70,
+                    R.id.buds_mode_thumb_71,
+                    R.id.buds_mode_thumb_72,
+                    R.id.buds_mode_thumb_73,
+                    R.id.buds_mode_thumb_74,
+                    R.id.buds_mode_thumb_75,
+                    R.id.buds_mode_thumb_76,
+                    R.id.buds_mode_thumb_77,
+                    R.id.buds_mode_thumb_78,
+                    R.id.buds_mode_thumb_79,
+                    R.id.buds_mode_thumb_80,
+                    R.id.buds_mode_thumb_81,
+                    R.id.buds_mode_thumb_82,
+                    R.id.buds_mode_thumb_83,
+                    R.id.buds_mode_thumb_84,
+                    R.id.buds_mode_thumb_85,
+                    R.id.buds_mode_thumb_86,
+                    R.id.buds_mode_thumb_87,
+                    R.id.buds_mode_thumb_88,
+                    R.id.buds_mode_thumb_89,
+                    R.id.buds_mode_thumb_90,
+                    R.id.buds_mode_thumb_91,
+                    R.id.buds_mode_thumb_92,
+                    R.id.buds_mode_thumb_93,
+                    R.id.buds_mode_thumb_94,
+                    R.id.buds_mode_thumb_95,
+                    R.id.buds_mode_thumb_96
                 )
                 val thumbCells = thumbCellIds.size / modes.size
-                val travel = listOf(
-                    0f, 0.12f, 0.25f, 0.37f, 0.50f,
-                    0.62f, 0.75f, 0.87f, 1f
-                )[slideStep]
                 val thumbStart = if (sliding) {
                     val startCell = fromIndex * thumbCells +
                         (targetIndex - fromIndex) * thumbCells * travel

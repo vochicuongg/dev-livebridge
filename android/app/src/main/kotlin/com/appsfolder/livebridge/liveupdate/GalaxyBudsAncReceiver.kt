@@ -4,6 +4,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.ComponentName
 import android.content.Intent
+import android.hardware.display.DisplayManager
+import android.os.SystemClock
 import android.util.Log
 
 /**
@@ -72,17 +74,38 @@ class GalaxyBudsAncReceiver : BroadcastReceiver() {
         // so a completed slide always means the mode is
         // really on. Cooldown rest is unchanged.
         Thread {
-            val stepDelaysMs = longArrayOf(40, 50, 60, 80, 110, 160, 240)
-            for ((index, delayMs) in stepDelaysMs.withIndex()) {
-                Thread.sleep(delayMs)
+            // Round 312: frame loop at the display refresh
+            // rate, clamped 60-120Hz, easing to the 87%
+            // confirmation hold over ~740ms in either
+            // direction. Frames reuse the last scan (no
+            // Bluetooth rescan per frame) and the capsule
+            // signature only changes when the thumb cell
+            // moves, so identical frames never repost.
+            val refreshRate = runCatching {
+                appContext.getSystemService(DisplayManager::class.java)
+                    ?.displays?.firstOrNull()?.refreshRate
+            }.getOrNull() ?: 60f
+            val fps = refreshRate.coerceIn(60f, 120f)
+            val frameMs = (1000f / fps).toLong().coerceAtLeast(1L)
+            Log.i(TAG, "Buds noise slide fps=$fps frame=${frameMs}ms")
+            val startMs = SystemClock.elapsedRealtime()
+            while (true) {
+                Thread.sleep(frameMs)
                 if (!GalaxyBudsSppClient.isPendingNoiseGeneration(
                         address, model, generation
                     )
                 ) break
-                GalaxyBudsSppClient.setPendingFillStep(
-                    address, model, generation, index + 1
+                val elapsedMs =
+                    SystemClock.elapsedRealtime() - startMs
+                val t = (elapsedMs / 740f).coerceIn(0f, 1f)
+                val eased = 1f - Math.pow(
+                    (1f - t).toDouble(), 1.6
+                ).toFloat()
+                GalaxyBudsSppClient.setPendingProgress(
+                    address, model, generation, 0.87f * eased
                 )
-                refreshCapsule(appContext)
+                refreshCapsuleFrame(appContext)
+                if (t >= 1f) break
             }
         }.apply { isDaemon = true }.start()
         // Round 188: the widget-path trial did not switch the
@@ -136,8 +159,8 @@ class GalaxyBudsAncReceiver : BroadcastReceiver() {
                             address, model, generation
                         )
                     ) {
-                        GalaxyBudsSppClient.setPendingFillStep(
-                            address, model, generation, 8
+                        GalaxyBudsSppClient.setPendingProgress(
+                            address, model, generation, 1f
                         )
                         refreshCapsule(appContext)
                         Thread.sleep(90)
@@ -164,6 +187,16 @@ class GalaxyBudsAncReceiver : BroadcastReceiver() {
                     pending.finish()
                 }
             }.apply { isDaemon = true }.start()
+        }
+    }
+
+    private fun refreshCapsuleFrame(appContext: Context) {
+        runCatching {
+            if (!LiveUpdateNotifier
+                    .refreshConnectedDevicesCapsuleCached(appContext)
+            ) {
+                refreshCapsule(appContext)
+            }
         }
     }
 
