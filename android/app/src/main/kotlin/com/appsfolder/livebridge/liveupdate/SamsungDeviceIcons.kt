@@ -259,6 +259,85 @@ internal object SamsungDeviceIcons {
         return candidates
     }
 
+    // Round 336 (owner request): exact Samsung noise-mode
+    // icons for the slider circles, replacing the generic
+    // Material person glyph. REA evidence: jellymgr and
+    // budsunitemgr resources.arsc both map drawable
+    // ic_buds3_anc_off (person + 40% arc), ic_buds3_anc_on
+    // (person + solid arc), ic_buds3_ambient_sound (person
+    // + sound dots) and ic_buds3_adaptive (person + bars),
+    // 44-viewport white vectors; jellymgr also carries the
+    // widget PNGs widget_ic_anc / widget_ic_noise_control.
+    // SystemUI is probed first at runtime with the exact
+    // names, then the two Samsung manager packages.
+    // Nothing is copied into this app.
+    private val noiseIconCache = ConcurrentHashMap<String, Bitmap>()
+    private val noiseIconMissing = ConcurrentHashMap.newKeySet<String>()
+
+    fun budsNoiseIconBitmap(
+        context: Context,
+        mode: GalaxyBudsNoiseMode,
+        tintColor: Int
+    ): Bitmap? {
+        val key = "${mode.name}|$tintColor"
+        noiseIconCache[key]?.let { return it }
+        if (key in noiseIconMissing) return null
+        val appContext = context.applicationContext
+        for ((sourcePackage, resourceName) in noiseIconCandidates(mode)) {
+            val raw = loadBitmap(appContext, sourcePackage, resourceName)
+                ?: continue
+            val tinted = tintBitmap(raw, tintColor)
+            Log.i(
+                TAG,
+                "SamsungIcons: Buds noise icon $mode from " +
+                    "$sourcePackage $resourceName"
+            )
+            noiseIconCache[key] = tinted
+            return tinted
+        }
+        Log.i(TAG, "SamsungIcons: no Samsung Buds noise icon for $mode")
+        noiseIconMissing.add(key)
+        return null
+    }
+
+    private fun noiseIconCandidates(
+        mode: GalaxyBudsNoiseMode
+    ): List<Pair<String, String>> {
+        val exact = when (mode) {
+            GalaxyBudsNoiseMode.OFF -> "ic_buds3_anc_off"
+            GalaxyBudsNoiseMode.ANC -> "ic_buds3_anc_on"
+            GalaxyBudsNoiseMode.AMBIENT -> "ic_buds3_ambient_sound"
+            GalaxyBudsNoiseMode.ADAPTIVE -> "ic_buds3_adaptive"
+        }
+        val candidates = mutableListOf<Pair<String, String>>()
+        for (sourcePackage in listOf(
+            SYSTEMUI_PACKAGE,
+            "com.samsung.accessory.jellymgr",
+            "com.samsung.accessory.budsunitemgr"
+        )) {
+            candidates += sourcePackage to exact
+        }
+        // Secondary Samsung names REA also found, per mode.
+        val secondary = when (mode) {
+            GalaxyBudsNoiseMode.OFF -> listOf("widget_ic_noise_control")
+            GalaxyBudsNoiseMode.ANC -> listOf(
+                "widget_ic_anc", "touch_and_hold_ic_anc"
+            )
+            GalaxyBudsNoiseMode.AMBIENT -> listOf(
+                "touch_and_hold_ic_ambient"
+            )
+            GalaxyBudsNoiseMode.ADAPTIVE -> listOf(
+                "touch_and_hold_ic_adaptive"
+            )
+        }
+        for (name in secondary) {
+            candidates += SYSTEMUI_PACKAGE to name
+            candidates += "com.samsung.accessory.jellymgr" to name
+            candidates += "com.samsung.accessory.budsunitemgr" to name
+        }
+        return candidates
+    }
+
     private fun tintBitmap(source: Bitmap, tintColor: Int): Bitmap {
         val out = Bitmap.createBitmap(
             source.width, source.height, Bitmap.Config.ARGB_8888

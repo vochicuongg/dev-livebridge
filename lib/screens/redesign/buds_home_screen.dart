@@ -449,17 +449,22 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                                               ? const Color(0xFF387AFF)
                                               : const Color(0xFF3E3E3E),
                                         ),
-                                        child: Icon(
-                                          Icons.person,
-                                          color: Colors.white.withValues(
-                                            alpha: modes[i] == 'OFF' &&
-                                                    (state.noisePendingMode ??
-                                                            state.noiseMode) !=
-                                                        modes[i]
-                                                ? 0.4
-                                                : 1,
+                                        // Round 336: exact
+                                        // Samsung noise-mode
+                                        // icon, same set as
+                                        // Now Bar; person
+                                        // glyph is fallback.
+                                        child: Center(
+                                          child: BudsNoiseIcon(
+                                            mode: modes[i],
+                                            fallbackAlpha:
+                                                modes[i] == 'OFF' &&
+                                                        (state.noisePendingMode ??
+                                                                state.noiseMode) !=
+                                                            modes[i]
+                                                    ? 0.4
+                                                    : 1,
                                           ),
-                                          size: 28,
                                         ),
                                       ),
                                     ),

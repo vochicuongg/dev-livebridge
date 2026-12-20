@@ -2549,8 +2549,9 @@ object LiveUpdateNotifier {
 
     /**
      * Draws the restored Galaxy Buds home noise slider as one
-     * bitmap: fixed grey track, endpoint circles with person
-     * icons and labels below. [thumbPosition] is selection
+     * bitmap: fixed grey track, endpoint circles with exact
+     * Samsung noise-mode icons (Round 336, person fallback)
+     * and labels below. [thumbPosition] is selection
      * progress in mode-index units; endpoint and label colours
      * cross-fade dark<->blue with it, exactly like home's
      * AnimatedContainer. No sliding thumb, no blue track fill,
@@ -2564,8 +2565,8 @@ object LiveUpdateNotifier {
     ): Bitmap {
         // Round 318: pixel-for-pixel the Galaxy Buds home
         // slider. Home geometry (buds_home_screen.dart):
-        // 48dp circles (Round 329, up from 44dp), 28dp
-        // Material person icon, 6dp track centred on the
+        // 48dp circles (Round 329, up from 44dp), Samsung
+        // noise-mode icon (Round 336), 6dp track centred on the
         // circles, 8dp gap, 12sp labels, 8dp top padding.
         // Drawn at 4px per dp on a 330dp-wide canvas; the
         // height is 96dp so the long ANC label wraps to two
@@ -2593,7 +2594,7 @@ object LiveUpdateNotifier {
             .map { centerDp -> centerDp * scale }
         // Home colours exactly, day and night: selected
         // #387AFF, unselected circle/track #3E3E3E,
-        // unselected label #FAFAFF, white person icon.
+        // unselected label #FAFAFF, white Samsung icon.
         val blue = 0xFF387AFF.toInt()
         val trackColor = 0xFF3E3E3E.toInt()
         val circleColor = 0xFF3E3E3E.toInt()
@@ -2649,22 +2650,45 @@ object LiveUpdateNotifier {
         if (centers.size > 1) {
             canvas.drawLine(centers.first(), centerY, centers.last(), centerY, paint)
         }
-        // Endpoint circles cross-fading dark<->blue. Home dims
-        // the unselected Tắt person icon to 40% white.
+        // Endpoint circles cross-fading dark<->blue, each
+        // carrying the exact Samsung noise-mode icon
+        // (Round 336: Off = person + 40% arc, ANC = person
+        // + solid arc, Ambient/Adaptive siblings), drawn in
+        // a 36dp box so the glyph inside Samsung's
+        // 44-viewport vector lands near 28dp like home.
+        // The Material person glyph remains the fallback,
+        // keeping its old unselected-Off dimming.
         modes.forEachIndexed { index, mode ->
             val weight = selectionWeight(index)
             paint.style = Paint.Style.FILL
             paint.color = lerpColor(circleColor, blue, weight)
             canvas.drawCircle(centers[index], centerY, radius, paint)
-            val iconAlpha = if (mode == GalaxyBudsNoiseMode.OFF) {
-                0.4f + 0.6f * weight
-            } else {
-                1f
-            }
-            person(
-                centers[index],
-                (0x00FFFFFF) or ((iconAlpha * 255f).toInt() shl 24)
+            val icon = SamsungDeviceIcons.budsNoiseIconBitmap(
+                context, mode, 0xFFFFFFFF.toInt()
             )
+            if (icon != null) {
+                val half = 18f * scale
+                paint.alpha = 255
+                canvas.drawBitmap(
+                    icon,
+                    null,
+                    RectF(
+                        centers[index] - half, centerY - half,
+                        centers[index] + half, centerY + half
+                    ),
+                    paint
+                )
+            } else {
+                val iconAlpha = if (mode == GalaxyBudsNoiseMode.OFF) {
+                    0.4f + 0.6f * weight
+                } else {
+                    1f
+                }
+                person(
+                    centers[index],
+                    (0x00FFFFFF) or ((iconAlpha * 255f).toInt() shl 24)
+                )
+            }
         }
 
         // Labels below: 8dp gap under the circle, 12sp,

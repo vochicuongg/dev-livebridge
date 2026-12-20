@@ -143,3 +143,77 @@ class _BudsPartPainter extends CustomPainter {
   bool shouldRepaint(_BudsPartPainter oldDelegate) =>
       oldDelegate.part != part || oldDelegate.color != color;
 }
+
+/// Round 336: exact Samsung noise-mode icon for a slider
+/// circle (Off = person + 40% arc, ANC = person + solid
+/// arc, Ambient/Adaptive siblings), loaded natively at
+/// runtime from SystemUI or the Samsung Buds manager
+/// package (jellymgr ic_buds3_anc_off / ic_buds3_anc_on /
+/// ic_buds3_ambient_sound / ic_buds3_adaptive, REA-proven).
+/// Same icon set as Now Bar; the Material person glyph is
+/// only the fallback when no Samsung package answers.
+class BudsNoiseIcon extends StatefulWidget {
+  const BudsNoiseIcon({
+    super.key,
+    required this.mode,
+    this.size = 36,
+    this.fallbackAlpha = 1,
+  });
+
+  /// Native GalaxyBudsNoiseMode name: OFF, ANC, AMBIENT
+  /// or ADAPTIVE.
+  final String mode;
+  final double size;
+
+  /// Alpha for the fallback person glyph only; the Samsung
+  /// icon carries its own alpha (Off arc at 40%).
+  final double fallbackAlpha;
+
+  @override
+  State<BudsNoiseIcon> createState() => _BudsNoiseIconState();
+}
+
+class _BudsNoiseIconState extends State<BudsNoiseIcon> {
+  Uint8List? _bytes;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(BudsNoiseIcon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.mode != widget.mode) {
+      _bytes = null;
+      _load();
+    }
+  }
+
+  Future<void> _load() async {
+    final Uint8List? bytes =
+        await LiveBridgePlatform.getBudsNoiseIcon(widget.mode);
+    if (mounted && bytes != null) {
+      setState(() => _bytes = bytes);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Uint8List? bytes = _bytes;
+    if (bytes != null) {
+      return Image.memory(
+        bytes,
+        width: widget.size,
+        height: widget.size,
+        fit: BoxFit.contain,
+      );
+    }
+    return Icon(
+      Icons.person,
+      color: Colors.white.withValues(alpha: widget.fallbackAlpha),
+      size: 28,
+    );
+  }
+}

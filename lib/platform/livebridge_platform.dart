@@ -733,6 +733,18 @@ class LiveBridgePlatform {
     }
   }
 
+  /// Round 336: exact Samsung noise-mode icon PNG bytes
+  /// loaded natively from SystemUI / the Samsung Buds
+  /// manager package; null keeps the person fallback.
+  static Future<Uint8List?> getBudsNoiseIcon(String mode) async {
+    try {
+      return await _channel
+          .invokeMethod<Uint8List>('getBudsNoiseIcon', {'mode': mode});
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<BudsHomeState> getBudsHomeState({bool refresh = false}) =>
       _budsHome('getBudsHomeState', {'refresh': refresh});
   static Stream<BudsHomeState> budsHomeEvents() =>

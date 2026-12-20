@@ -1400,6 +1400,27 @@ class MainActivity : FlutterActivity() {
                     stream.toByteArray()
                 })
             }
+            // Round 336: exact Samsung noise-mode icon
+            // (SystemUI / jellymgr / budsunitemgr runtime
+            // lookup) as PNG bytes for the Galaxy Buds home
+            // slider circles; null keeps the person fallback.
+            "getBudsNoiseIcon" -> {
+                val mode = GalaxyBudsNoiseMode.entries.firstOrNull {
+                    it.name == call.argument<String>("mode")
+                }
+                val bitmap = mode?.let {
+                    SamsungDeviceIcons.budsNoiseIconBitmap(
+                        applicationContext, it, 0xFFFFFFFF.toInt()
+                    )
+                }
+                res.success(bitmap?.let {
+                    val stream = java.io.ByteArrayOutputStream()
+                    it.compress(
+                        android.graphics.Bitmap.CompressFormat.PNG, 100, stream
+                    )
+                    stream.toByteArray()
+                })
+            }
             // Round 286: Galaxy Buds home screen.
             "getBudsHomeState" -> {
                 val device = budsHomeDevice()
