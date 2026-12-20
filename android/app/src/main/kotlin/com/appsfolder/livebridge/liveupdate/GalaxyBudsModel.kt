@@ -131,6 +131,13 @@ internal enum class GalaxyBudsModel(
     val nameFragments: List<String> = emptyList(),
     /** Samsung device IDs (colour variants) from the SPP service UUID. */
     val deviceIds: Set<Int> = emptySet(),
+    /** Round 300: proven device-ID -> colour name. Only IDs
+     * with evidence are listed (GalaxyBudsClient DeviceIds:
+     * Buds FE 330 Graphite/331 White, Buds3 333 Silver/334
+     * White, Buds3 Pro 340 Silver/341 White; jellymgr REA
+     * has getEarBudsColorCode/COLOR_SILVER/home_image_silver).
+     * Unlisted IDs stay unknown, never guessed. */
+    val colorByDeviceId: Map<Int, String> = emptyMap(),
     /** Round 278: 9-band custom EQ (Buds3 generation and later,
      * GalaxyBudsClient PR #722). Pre-Buds3 models and Buds Core
      * are presets-only; UNKNOWN stays off (never guess). */
@@ -201,6 +208,7 @@ internal enum class GalaxyBudsModel(
         noiseCommand = GalaxyBudsNoiseCommand.MODERN,
         nameFragments = listOf("buds fe"),
         deviceIds = setOf(330, 331),
+        colorByDeviceId = mapOf(330 to "Graphite", 331 to "White"),
         features = BUDS_GAMING_FEATURES
     ),
     BUDS_CORE(
@@ -219,6 +227,7 @@ internal enum class GalaxyBudsModel(
         noiseCommand = GalaxyBudsNoiseCommand.MODERN,
         nameFragments = listOf("buds3"),
         deviceIds = setOf(333, 334),
+        colorByDeviceId = mapOf(333 to "Silver", 334 to "White"),
         supportsCustomEq = true,
         features = BUDS3_FEATURES
     ),
@@ -229,6 +238,7 @@ internal enum class GalaxyBudsModel(
         noiseCommand = GalaxyBudsNoiseCommand.MODERN,
         nameFragments = listOf("buds3 pro"),
         deviceIds = setOf(340, 341),
+        colorByDeviceId = mapOf(340 to "Silver", 341 to "White"),
         supportsCustomEq = true,
         features = BUDS_CUSTOM_EQ_FEATURES
     ),
@@ -305,22 +315,33 @@ internal enum class GalaxyBudsModel(
          * advertised service UUIDs. Returns null when neither says
          * this is a Galaxy Buds at all.
          */
-        fun detect(name: String?, serviceUuids: Collection<String>): GalaxyBudsModel? {
+        fun detect(name: String?, serviceUuids: Collection<String>): GalaxyBudsModel? =
+            detectIdentity(name, serviceUuids)?.model
+
+        /** Round 300: model + colour. Colour comes only from
+         * the device-ID service UUID (Samsung colour variant);
+         * name/SPP-only detection leaves colour null. */
+        fun detectIdentity(
+            name: String?,
+            serviceUuids: Collection<String>
+        ): GalaxyBudsIdentity? {
             val uuids = serviceUuids.map { it.lowercase(Locale.ROOT) }
             fromDeviceIdUuid(uuids)?.let { return it }
             val normalized = name?.lowercase(Locale.ROOT).orEmpty()
             BY_NAME.firstOrNull { model ->
                 model.nameFragments.any { normalized.contains(it) }
-            }?.let { return it }
+            }?.let { return GalaxyBudsIdentity(it, null, null) }
             // Samsung SPP channel present but no readable model:
             // a renamed or future pair on the modern channel.
             if (SPP_NEW in uuids || SPP_STANDARD in uuids || SPP_LEGACY in uuids) {
-                return UNKNOWN
+                return GalaxyBudsIdentity(UNKNOWN, null, null)
             }
             return null
         }
 
-        private fun fromDeviceIdUuid(uuids: List<String>): GalaxyBudsModel? {
+        private fun fromDeviceIdUuid(
+            uuids: List<String>
+        ): GalaxyBudsIdentity? {
             for (uuid in uuids) {
                 if (!uuid.startsWith(DEVICE_ID_UUID_PREFIX)) continue
                 val suffix = uuid.removePrefix(DEVICE_ID_UUID_PREFIX)
@@ -328,10 +349,22 @@ internal enum class GalaxyBudsModel(
                 // The ID is a 16-bit value; accept either byte order
                 // and only when it lands on a known device ID.
                 val swapped = ((raw and 0xFF) shl 8) or (raw shr 8)
-                entries.firstOrNull { raw in it.deviceIds }?.let { return it }
-                entries.firstOrNull { swapped in it.deviceIds }?.let { return it }
+                for (id in listOf(raw, swapped)) {
+                    entries.firstOrNull { id in it.deviceIds }?.let { model ->
+                        return GalaxyBudsIdentity(
+                            model, model.colorByDeviceId[id], id
+                        )
+                    }
+                }
             }
             return null
         }
     }
 }
+
+/** Round 300: detected model plus proven colour, if any. */
+internal data class GalaxyBudsIdentity(
+    val model: GalaxyBudsModel,
+    val colorName: String?,
+    val deviceId: Int?
+)

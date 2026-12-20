@@ -95,6 +95,7 @@ class BudsHomeState {
     required this.deviceName,
     required this.model,
     required this.modelName,
+    this.colorName,
     required this.batteryLeft,
     required this.batteryRight,
     required this.batteryCase,
@@ -145,6 +146,7 @@ class BudsHomeState {
   final String? deviceName;
   final String? model;
   final String? modelName;
+  final String? colorName;
   final int? batteryLeft;
   final int? batteryRight;
   final int? batteryCase;
@@ -206,6 +208,7 @@ class BudsHomeState {
       deviceName: m['deviceName'] as String?,
       model: m['model'] as String?,
       modelName: m['modelName'] as String?,
+      colorName: m['colorName'] as String?,
       batteryLeft: (m['batteryLeft'] as num?)?.toInt(),
       batteryRight: (m['batteryRight'] as num?)?.toInt(),
       batteryCase: (m['batteryCase'] as num?)?.toInt(),

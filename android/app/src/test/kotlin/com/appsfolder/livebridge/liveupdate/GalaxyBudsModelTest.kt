@@ -61,6 +61,32 @@ class GalaxyBudsModelTest {
         )
     }
 
+    @Test fun detectsBuds3ColourFromDeviceIdUuid() {
+        fun uuid(id: Int) =
+            "d908aab5-7a90-4cbe-8641-86a553db" +
+                id.toString(16).padStart(4, '0')
+        assertEquals(
+            "Silver",
+            GalaxyBudsModel.detectIdentity("Buds3", listOf(uuid(333)))
+                ?.colorName
+        )
+        assertEquals(
+            "White",
+            GalaxyBudsModel.detectIdentity("Buds3", listOf(uuid(334)))
+                ?.colorName
+        )
+        assertEquals(
+            "Graphite",
+            GalaxyBudsModel.detectIdentity("Buds FE", listOf(uuid(330)))
+                ?.colorName
+        )
+        // Name-only detection never guesses a colour.
+        assertNull(
+            GalaxyBudsModel.detectIdentity("Galaxy Buds3", emptyList())
+                ?.colorName
+        )
+    }
+
     @Test fun samsungSppChannelWithoutReadableModelIsUnknown() {
         assertEquals(
             GalaxyBudsModel.UNKNOWN,

@@ -44,6 +44,8 @@ internal data class ConnectedDeviceInfo(
     // Null for non-Buds devices; UNKNOWN for a buds-shaped device
     // whose exact model could not be read.
     val budsModel: GalaxyBudsModel? = null,
+    // Round 300: proven colour from device-ID UUID, else null.
+    val budsColorName: String? = null,
     // Round 151: Galaxy Buds detail from the SPP snapshot
     // (per-earbud + case battery, noise-control mode). Null when
     // no snapshot has been read yet or the value is unknown.
@@ -188,21 +190,23 @@ internal object ConnectedDeviceScanner {
             name = rawName,
             bluetoothClass = runCatching { device.bluetoothClass }.getOrNull()
         )
+        val identity = if (kind == ConnectedDeviceKind.BUDS) {
+            GalaxyBudsModel.detectIdentity(
+                name = rawName,
+                serviceUuids = runCatching {
+                    device.uuids?.map { it.uuid.toString() }
+                }.getOrNull().orEmpty()
+            ) ?: GalaxyBudsIdentity(GalaxyBudsModel.UNKNOWN, null, null)
+        } else {
+            null
+        }
         return ConnectedDeviceInfo(
             address = device.address,
             name = alias ?: rawName,
             kind = kind,
             batteryLevel = DeviceBatteryReader.read(device),
-            budsModel = if (kind == ConnectedDeviceKind.BUDS) {
-                GalaxyBudsModel.detect(
-                    name = rawName,
-                    serviceUuids = runCatching {
-                        device.uuids?.map { it.uuid.toString() }
-                    }.getOrNull().orEmpty()
-                ) ?: GalaxyBudsModel.UNKNOWN
-            } else {
-                null
-            }
+            budsModel = identity?.model,
+            budsColorName = identity?.colorName
         )
     }
 

@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 
 import '../../platform/livebridge_platform.dart';
 import 'buds_eq_screen.dart';
@@ -74,6 +77,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           deviceName: s.deviceName,
           model: s.model,
           modelName: s.modelName,
+          colorName: s.colorName,
           batteryLeft: s.batteryLeft,
           batteryRight: s.batteryRight,
           batteryCase: s.batteryCase,
@@ -211,11 +215,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
     return _Card(
       child: Column(
         children: <Widget>[
-          const Icon(
-            Icons.earbuds,
-            color: Colors.white,
-            size: 72,
-          ),
+          _modelImage(state),
           const SizedBox(height: 12),
           Text(
             state.deviceName ?? state.modelName ?? 'Galaxy Buds',
@@ -227,9 +227,12 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
             ),
           ),
           const SizedBox(height: 4),
-          const Text(
-            'Đã kết nối',
-            style: TextStyle(color: Color(0xFF2E7CF6), fontSize: 14),
+          Text(
+            state.colorName == null
+                ? 'Đã kết nối'
+                : 'Đã kết nối · Màu ${_colorLabel(state.colorName!)}',
+            style: const TextStyle(
+                color: Color(0xFF2E7CF6), fontSize: 14),
           ),
           const SizedBox(height: 20),
           Row(
@@ -253,6 +256,64 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  /// Official Samsung product PNGs by connected model. Models
+  /// without an official PNG yet keep the neutral earbuds icon
+  /// instead of showing another model's photo.
+  static String _colorLabel(String color) => switch (color) {
+        'Silver' => 'Bạc (Silver)',
+        'White' => 'Trắng (White)',
+        'Graphite' => 'Graphite',
+        _ => color,
+      };
+
+  // Official PNGs are stored as base64 text assets: the GitHub
+  // connector snapshot push only carries UTF-8 files, so a raw
+  // binary PNG cannot be pushed through it. Decoding at runtime
+  // reproduces the exact PNG bytes.
+  static final Map<String, Future<Uint8List>> _pngCache =
+      <String, Future<Uint8List>>{};
+
+  static Future<Uint8List> _loadPng(String asset) =>
+      _pngCache.putIfAbsent(asset, () async {
+        final String encoded = await rootBundle.loadString(asset);
+        return base64Decode(encoded.replaceAll(RegExp(r'\s'), ''));
+      });
+
+  Widget _modelImage(BudsHomeState state) {
+    // Round 299 PNG is the Silver variant. A known White pair
+    // uses the White asset when present; unknown colour keeps
+    // the Round 299 image instead of guessing.
+    const Map<String, String> officialPngByModelColor =
+        <String, String>{
+      'BUDS3|Silver': 'assets/buds/galaxy-buds3.png.b64',
+      'BUDS3|White': 'assets/buds/galaxy-buds3-white.png.b64',
+      'BUDS3|': 'assets/buds/galaxy-buds3.png.b64',
+    };
+    final String? asset =
+        officialPngByModelColor['${state.model}|${state.colorName ?? ''}'];
+    const Widget fallback = Icon(
+      Icons.earbuds,
+      color: Colors.white,
+      size: 72,
+    );
+    if (asset == null) return fallback;
+    return FutureBuilder<Uint8List>(
+      future: _loadPng(asset),
+      builder: (BuildContext context, AsyncSnapshot<Uint8List> snapshot) {
+        final Uint8List? bytes = snapshot.data;
+        if (bytes == null) return fallback;
+        return Image.memory(
+          bytes,
+          height: 168,
+          fit: BoxFit.contain,
+          filterQuality: FilterQuality.high,
+          semanticLabel: state.modelName ?? 'Galaxy Buds',
+          errorBuilder: (_, __, ___) => fallback,
+        );
+      },
     );
   }
 

@@ -129,6 +129,7 @@ class MainActivity : FlutterActivity() {
             "deviceName" to device?.name,
             "model" to model?.name,
             "modelName" to model?.displayName,
+            "colorName" to device?.budsColorName,
             "batteryLeft" to device?.budsBatteryLeft,
             "batteryRight" to device?.budsBatteryRight,
             "batteryCase" to device?.budsBatteryCase,
