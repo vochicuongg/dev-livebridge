@@ -152,6 +152,23 @@ internal object GalaxyBudsChargingPolicy {
         batteryRight: Int?
     ): Boolean = (inCaseLeft || inCaseRight) &&
         (batteryLeft != null || batteryRight != null)
+
+    // Round 325 (owner report): one earbud charging in the
+    // open case flickered on Now Bar, then charging earbud +
+    // case hid although the lid was never closed. BLE
+    // advertisements go sparse once an earbud settles in the
+    // open case, and the LE twin ACL drops on its own; the
+    // Round 304 watchdog read both as a closed lid, the next
+    // SPP frame reopened it, and the cycle flickered until a
+    // false close stuck. Neither signal proves a closed lid
+    // while the SPP session is alive: its status frames are
+    // authoritative, and a real lid close shows there as the
+    // in-case earbud vanishing. Only with no live session may
+    // long BLE silence close the case.
+    fun shouldMarkCaseClosed(
+        sessionAlive: Boolean,
+        bleSilenceMs: Long
+    ): Boolean = !sessionAlive && bleSilenceMs >= 2_500L
 }
 
 /**

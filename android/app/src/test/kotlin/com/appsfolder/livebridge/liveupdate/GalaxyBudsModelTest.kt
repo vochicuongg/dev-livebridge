@@ -329,4 +329,24 @@ class GalaxyBudsModelTest {
             )
         )
     }
+
+    // Round 325: BLE silence / LE-twin drop while SPP is
+    // alive must not hide a charging earbud in the open case.
+    @Test fun bleSilenceDoesNotCloseOpenCaseWhileSppAlive() {
+        assertFalse(
+            GalaxyBudsChargingPolicy.shouldMarkCaseClosed(
+                sessionAlive = true, bleSilenceMs = 10_000L
+            )
+        )
+        assertFalse(
+            GalaxyBudsChargingPolicy.shouldMarkCaseClosed(
+                sessionAlive = false, bleSilenceMs = 1_300L
+            )
+        )
+        assertTrue(
+            GalaxyBudsChargingPolicy.shouldMarkCaseClosed(
+                sessionAlive = false, bleSilenceMs = 2_500L
+            )
+        )
+    }
 }

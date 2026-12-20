@@ -595,16 +595,28 @@ internal object GalaxyBudsSppClient {
                         continue
                     }
                     if (nowMs - silenceProbeAtMs < 300L) continue
-                    // Still silent after the probe grace. A status
-                    // frame that cleared in-case would have ended
-                    // this loop above; one that still reports the
-                    // earbud in the case does not reopen the lid.
+                    // Round 325: BLE silence alone is not a
+                    // closed lid while SPP is alive (open-case
+                    // advertisements go sparse once charging
+                    // settles). Keep probing SPP; its frame is
+                    // authoritative. Only a dead session plus
+                    // long silence may close the case.
+                    if (session != null) {
+                        silenceProbeAtMs = 0L
+                        silenceAdvAtMs = 0L
+                        continue
+                    }
                     if (GalaxyBudsBleScanner.lastAdvAtElapsedMs ==
-                        silenceAdvAtMs
+                        silenceAdvAtMs &&
+                        GalaxyBudsChargingPolicy.shouldMarkCaseClosed(
+                            sessionAlive = false,
+                            bleSilenceMs = nowMs - silenceAdvAtMs
+                        )
                     ) {
                         markCaseClosed(address, "ble-silence")
+                        break
                     }
-                    break
+                    if (nowMs - silenceAdvAtMs >= 5_000L) break
                 }
             } finally {
                 caseCloseWatchTokens.remove(address, token)
@@ -1006,20 +1018,14 @@ internal object GalaxyBudsSppClient {
         val target = resolveAddress(address, model)
         // LE-twin ACL drop must not kill the classic session.
         if (address != target && sessions.containsKey(target)) {
-            // Round 304: but with an earbud in the case, the
-            // twin drop is the lid closing — hide case % (and
-            // the pill, both inside) now instead of waiting
-            // for the classic ACL supervision timeout. The
-            // classic session stays up for a worn earbud and
-            // for the reopened case's next status frame.
-            val snapshot = cache[target]
-            if (snapshot != null &&
-                (snapshot.inCaseLeft || snapshot.inCaseRight) &&
-                !snapshot.lidClosed
-            ) {
-                markCaseClosed(target, "acl-twin")
-            } else {
-                Log.i(TAG, "Buds ACL twin disconnect ignored")
+            // Round 325: the LE twin ACL also drops while an
+            // earbud charges in the open case, so it must not
+            // mark the lid closed (flicker, then charging
+            // earbud + case hidden with the lid open). Probe
+            // SPP instead; its status frame decides.
+            Log.i(TAG, "Buds ACL twin disconnect ignored, probing SPP")
+            sessions[target]?.takeIf { it.alive }?.let {
+                requestSessionStatus(it, force = true, urgent = true)
             }
             return
         }
