@@ -11,8 +11,18 @@
     android:layout_height="wrap_content"
     android:layoutDirection="ltr"
     android:orientation="vertical"
-    android:paddingTop="2dp"
+    android:paddingTop="6dp"
     android:paddingBottom="0dp">
+
+    <!-- Round 341: Samsung clips this same RemoteViews for
+         the lock-screen pill, reading only the title and
+         subtitle head. The 6dp top padding plus 14dp gap
+         before the first battery row (and the 14dp spacer
+         when the left row is hidden) keep the row foot
+         below that clip; Round 340 cut them and the foot
+         showed under the pill title/content again. Compact
+         only below the head: 24dp rows, 2dp slider gap,
+         84dp slider bitmap, no bottom padding. -->
 
     <TextView
         android:id="@+id/buds_title"
@@ -37,14 +47,14 @@
     <TextView
         android:id="@+id/buds_row_spacer"
         android:layout_width="match_parent"
-        android:layout_height="6dp"
+        android:layout_height="14dp"
         android:visibility="gone" />
 
     <LinearLayout
         android:id="@+id/buds_row_left"
         android:layout_width="match_parent"
         android:layout_height="24dp"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="14dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
