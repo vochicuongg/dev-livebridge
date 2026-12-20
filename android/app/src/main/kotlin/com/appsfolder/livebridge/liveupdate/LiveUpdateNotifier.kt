@@ -2495,23 +2495,26 @@ object LiveUpdateNotifier {
     }
 
     /**
-     * Slider label: the two-mode Buds3 pair uses Samsung's full
-     * wording from the owner's screenshot ("Tắt" /
-     * "Loại bỏ tiếng ồn chủ động"); three- and four-mode models
-     * keep the short labels so they cannot overlap.
+     * Slider label lines: the two-mode Buds3 pair uses
+     * Samsung's full wording from the owner's screenshot
+     * ("Tắt" / "Loại bỏ tiếng ồn chủ động"), the long ANC
+     * wording wrapped to two compact lines centred under
+     * its circle (Round 327, same as Galaxy Buds home);
+     * three- and four-mode models keep the short labels so
+     * they cannot overlap.
      */
-    private fun budsNoiseSliderLabel(
+    private fun budsNoiseSliderLabelLines(
         context: Context,
         mode: GalaxyBudsNoiseMode,
         modeCount: Int
-    ): String = if (mode == GalaxyBudsNoiseMode.ANC && modeCount == 2) {
+    ): List<String> = if (mode == GalaxyBudsNoiseMode.ANC && modeCount == 2) {
         when (appLocale(context)) {
-            AppLocale.VI -> "Loại bỏ tiếng ồn chủ động"
-            AppLocale.EN -> "Active noise cancelling"
-            else -> "ANC"
+            AppLocale.VI -> listOf("Loại bỏ tiếng", "ồn chủ động")
+            AppLocale.EN -> listOf("Active noise", "cancelling")
+            else -> listOf("ANC")
         }
     } else {
-        budsNoiseModeLabel(context, mode)
+        listOf(budsNoiseModeLabel(context, mode))
     }
 
     /**
@@ -2533,13 +2536,16 @@ object LiveUpdateNotifier {
         // slider. Home geometry (buds_home_screen.dart):
         // 44dp circles, 26dp Material person icon, 6dp track
         // centred on the circles, 8dp gap, 12sp labels, 8dp
-        // top padding. Drawn at 4px per dp on a 330x76dp
-        // canvas; the layout height is 76dp, so on a typical
-        // Now Bar card the circles render at exactly 44dp,
-        // the same absolute size as home, not scaled-down.
+        // top padding. Drawn at 4px per dp on a 330dp-wide
+        // canvas; Round 327 grows the height to 92dp so the
+        // long ANC label wraps to two lines centred under
+        // its circle, like home. The layout height matches,
+        // so on a typical Now Bar card the circles render at
+        // exactly 44dp, the same absolute size as home, not
+        // scaled-down.
         val scale = 4f
         val width = (330 * scale).toInt()
-        val height = (76 * scale).toInt()
+        val height = (92 * scale).toInt()
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -2637,14 +2643,17 @@ object LiveUpdateNotifier {
         }
 
         // Labels below: 8dp gap under the circle, 12sp,
-        // centred under their circle and clamped inside the
-        // bitmap; colour cross-fades to blue and weight turns
-        // semibold as selection arrives, as home.
+        // each line centred exactly under its circle (Tắt
+        // under the left circle, the wrapped ANC lines
+        // under the right one); colour cross-fades to blue
+        // and weight turns semibold as selection arrives,
+        // as home. Only a safety clamp keeps a line inside
+        // the bitmap on narrow renderings.
         paint.style = Paint.Style.FILL
         paint.textAlign = Paint.Align.LEFT
         modes.forEachIndexed { index, mode ->
             val weight = selectionWeight(index)
-            val label = budsNoiseSliderLabel(context, mode, modes.size)
+            val lines = budsNoiseSliderLabelLines(context, mode, modes.size)
             paint.isFakeBoldText = weight > 0.5f
             paint.textSize = 12f * scale
             val spacing = if (centers.size > 1) {
@@ -2653,18 +2662,22 @@ object LiveUpdateNotifier {
                 width.toFloat()
             }
             val available = spacing + 64f * scale
-            val measured = paint.measureText(label)
+            val measured = lines.maxOf { paint.measureText(it) }
             if (measured > available) {
                 paint.textSize = (12f * scale * available / measured)
                     .coerceAtLeast(7f * scale)
             }
             paint.color = lerpColor(labelColor, blue, weight)
-            val textWidth = paint.measureText(label)
-            val x = (centers[index] - textWidth / 2f)
-                .coerceIn(4f, width - textWidth - 4f)
-            // Baseline: circle bottom (52dp) + 8dp gap +
-            // 12sp ascent, matching home's Column layout.
-            canvas.drawText(label, x, 72f * scale, paint)
+            lines.forEachIndexed { lineIndex, line ->
+                val textWidth = paint.measureText(line)
+                val x = (centers[index] - textWidth / 2f)
+                    .coerceIn(2f, width - textWidth - 2f)
+                // First baseline: circle bottom (52dp) + 8dp
+                // gap + 12sp ascent, matching home's Column
+                // layout; second line one 14.4dp line below.
+                val baseline = (72f + lineIndex * 14.4f) * scale
+                canvas.drawText(line, x, baseline, paint)
+            }
         }
         paint.isFakeBoldText = false
         return bitmap

@@ -407,7 +407,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
     }
     String labelFor(String mode) {
       if (modes.length == 2 && mode == 'ANC') {
-        return 'Loại bỏ tiếng ồn chủ động';
+        return 'Loại bỏ tiếng\nồn chủ động';
       }
       return _noiseLabel(mode);
     }
@@ -431,25 +431,25 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                 for (int i = 0; i < modes.length; i++)
                   edgeInset + i * spacing,
               ];
-              // Label box per stop: wide only for the long
-              // two-mode ANC label, clamped inside the card
-              // like the Now Bar bitmap. Short labels get a
-              // narrow box so their text stays centred under
-              // the circle near the card edge instead of
-              // drifting toward the middle of a wide box.
+              // Round 327: labels centred exactly under
+              // their circle. The long two-mode ANC label
+              // wraps to two compact lines in an 88dp box;
+              // short labels (Tắt) use a 72dp box. Boxes may
+              // extend a few dp into the card padding at the
+              // edges instead of clamping, which used to
+              // pull the text off-centre toward the middle.
               double labelWidthFor(int i) {
                 final double wanted =
                     modes.length == 2 && modes[i] == 'ANC'
-                        ? 176
+                        ? 88
                         : 72;
                 return width < wanted ? width : wanted;
               }
 
-              double clampD(double v, double lo, double hi) =>
-                  v < lo ? lo : (v > hi ? hi : v);
               return SizedBox(
-                height: 44 + 8 + 18,
+                height: 44 + 8 + 30,
                 child: Stack(
+                  clipBehavior: Clip.none,
                   children: <Widget>[
                     Positioned(
                       top: 19,
@@ -465,8 +465,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                     ),
                     for (int i = 0; i < modes.length; i++) ...<Widget>[
                       Positioned(
-                        left: clampD(centers[i] - labelWidthFor(i) / 2, 0,
-                            width - labelWidthFor(i)),
+                        left: centers[i] - labelWidthFor(i) / 2,
                         width: labelWidthFor(i),
                         child: IgnorePointer(
                           child: Column(
@@ -477,13 +476,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                                 child: Stack(
                                   children: <Widget>[
                                     Positioned(
-                                      left: centers[i] -
-                                          clampD(
-                                              centers[i] -
-                                                  labelWidthFor(i) / 2,
-                                              0,
-                                              width - labelWidthFor(i)) -
-                                          22,
+                                      left: labelWidthFor(i) / 2 - 22,
                                       child: AnimatedContainer(
                                         duration:
                                             const Duration(milliseconds: 400),
@@ -516,12 +509,12 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                                 ),
                               ),
                               const SizedBox(height: 8),
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
+                              SizedBox(
+                                width: labelWidthFor(i),
                                 child: Text(
                                   labelFor(modes[i]),
-                                  maxLines: 1,
-                                  softWrap: false,
+                                  maxLines: 2,
+                                  softWrap: true,
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
                                     color: (state.noisePendingMode ??
@@ -530,6 +523,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                                         ? const Color(0xFF387AFF)
                                         : const Color(0xFFFAFAFF),
                                     fontSize: 12,
+                                    height: 1.2,
                                     fontWeight: (state.noisePendingMode ??
                                                 state.noiseMode) ==
                                             modes[i]

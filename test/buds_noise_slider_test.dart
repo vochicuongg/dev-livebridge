@@ -99,11 +99,11 @@ void main() {
       await tester.pump();
 
       expect(find.text('Tắt'), findsOneWidget);
-      expect(find.text('Loại bỏ tiếng ồn chủ động'), findsOneWidget);
+      expect(find.text('Loại bỏ tiếng\nồn chủ động'), findsOneWidget);
       expect(blueTrackWidth(tester), 0);
 
       await tester.tap(
-        find.text('Loại bỏ tiếng ồn chủ động'),
+        find.text('Loại bỏ tiếng\nồn chủ động'),
         warnIfMissed: false,
       );
       await tester.pump();
