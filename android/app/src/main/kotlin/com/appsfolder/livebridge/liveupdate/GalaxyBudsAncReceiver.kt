@@ -11,6 +11,15 @@ import android.util.Log
  * every Galaxy Buds model and mode in round 152). Sends the command
  * over the buds' SPP manager channel, then re-posts the capsule
  * with the state the buds reported back.
+ *
+ * Round 296 confirmation-gated: a tap only starts the pending
+ * overlay (fill animation); the cached mode is never mutated
+ * optimistically or on ACK. The segment turns solid only when
+ * the buds confirm the mode, and reverts on AckOnly/Timeout/
+ * Failed. A tap while a command is in flight queues behind it
+ * (latest wins) and never clears the in-flight overlay; every
+ * tap's generation token scopes its fill animation and cleanup.
+ * Segment IDs, order, intents and the SPP write are unchanged.
  */
 class GalaxyBudsAncReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
@@ -28,8 +37,58 @@ class GalaxyBudsAncReceiver : BroadcastReceiver() {
             ?.let { name -> GalaxyBudsModel.entries.firstOrNull { it.name == name } }
             ?: GalaxyBudsModel.UNKNOWN
         val appContext = context.applicationContext
-        // Round 173: move the segment on tap, confirm after.
-        GalaxyBudsSppClient.applyOptimisticMode(address, mode)
+        // Pending overlay only; cache.noiseMode stays confirmed.
+        val generation =
+            GalaxyBudsSppClient.beginPendingNoiseMode(address, model, mode)
+        refreshCapsule(appContext)
+        val pending = goAsync()
+        // Round 177/296: spread the blue across the tapped
+        // segment in steps while the command is in flight, then
+        // hold at 75% until the typed result lands. Solid blue
+        // is the confirmed cache mode, never a fill step.
+        Thread {
+            for (step in 1..2) {
+                Thread.sleep(220)
+                if (!GalaxyBudsSppClient.isPendingNoiseGeneration(
+                        address, model, generation
+                    )
+                ) break
+                GalaxyBudsSppClient.setPendingFillStep(
+                    address, model, generation, step
+                )
+                refreshCapsule(appContext)
+            }
+        }.apply { isDaemon = true }.start()
+        // Round 188: the widget-path trial did not switch the
+        // mode on device, so the golden buttons return to the
+        // SPP command that works. Churn reduction stays with
+        // the short channel hold from Round 183.
+        GalaxyBudsSppClient.setNoiseModeAsync(
+            appContext, address, model, mode, generation
+        ) { outcome ->
+            // Clear only this tap's overlay; a queued newer tap
+            // keeps its own. On Confirmed the cache already
+            // holds the mode (solid); otherwise the segment
+            // reverts to the confirmed mode.
+            GalaxyBudsSppClient.clearPendingNoiseMode(
+                address, model, generation
+            )
+            try {
+                Log.i(
+                    TAG,
+                    "Buds noise button: model=$model mode=$mode " +
+                        "result=${outcome.result} " +
+                        "result mode=${outcome.snapshot?.noiseMode} " +
+                        "gen=$generation"
+                )
+                refreshCapsule(appContext)
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    private fun refreshCapsule(appContext: Context) {
         runCatching {
             val prefs = ConverterPrefs(appContext)
             val devices = GalaxyBudsSppClient.mergeInto(
@@ -40,52 +99,6 @@ class GalaxyBudsAncReceiver : BroadcastReceiver() {
                 prefs,
                 devices
             )
-        }
-        val pending = goAsync()
-        // Round 177: spread the blue across the segment in
-        // steps while the command is in flight.
-        Thread {
-            for (step in 1..2) {
-                Thread.sleep(220)
-                if (GalaxyBudsSppClient.pendingMode(address) != mode) break
-                GalaxyBudsSppClient.setPendingFillStep(address, step)
-                runCatching {
-                    val prefs = ConverterPrefs(appContext)
-                    val devices = GalaxyBudsSppClient.mergeInto(
-                        ConnectedDeviceScanner.scan(appContext)
-                    )
-                    LiveUpdateNotifier.refreshConnectedDevicesCapsule(
-                        appContext, prefs, devices
-                    )
-                }
-            }
-        }.apply { isDaemon = true }.start()
-        // Round 188: the widget-path trial did not switch the
-        // mode on device, so the golden buttons return to the
-        // SPP command that works. Churn reduction stays with
-        // the short channel hold from Round 183.
-        GalaxyBudsSppClient.setNoiseModeAsync(appContext, address, model, mode) { snapshot ->
-            // Complete the spread, then solid blue.
-            GalaxyBudsSppClient.setPendingFillStep(address, 3)
-            GalaxyBudsSppClient.clearPendingMode(address)
-            try {
-                Log.i(
-                    TAG,
-                    "Buds noise button: model=$model mode=$mode " +
-                        "result mode=${snapshot?.noiseMode}"
-                )
-                val prefs = ConverterPrefs(appContext)
-                val devices = GalaxyBudsSppClient.mergeInto(
-                    ConnectedDeviceScanner.scan(appContext)
-                )
-                LiveUpdateNotifier.refreshConnectedDevicesCapsule(
-                    appContext,
-                    prefs,
-                    devices
-                )
-            } finally {
-                pending.finish()
-            }
         }
     }
 

@@ -64,6 +64,20 @@ internal data class ConnectedDeviceInfo(
     val budsInCaseRight: Boolean = false,
     val budsSessionConnected: Boolean = false,
     val budsDetailKnown: Boolean = false,
+    // Round 296: explicit ACL/SPP disconnect hides the pill at
+    // once, even while the scan still lists the pair (proxy lag)
+    // and stale L/R levels are still cached.
+    val budsExplicitDisconnect: Boolean = false,
+    // Round 296 REA fit/find state, folded from the SPP snapshot
+    // so Buds home (MainActivity map) can expose it to Dart.
+    // Fit values are raw: 1 = good, 2 = too noisy, other = poor;
+    // -1 = no result yet.
+    val budsFitResultLeft: Int = -1,
+    val budsFitResultRight: Int = -1,
+    val budsFitResultAtMs: Long = 0L,
+    val budsFindRinging: Boolean = false,
+    val budsFindMuteLeft: Boolean = false,
+    val budsFindMuteRight: Boolean = false,
     val budsEventAtElapsedMs: Long = 0L
 ) {
     val hasBudsDetail: Boolean
@@ -118,12 +132,21 @@ internal object ConnectedDeviceScanner {
     @Volatile
     private var profileProxiesRequested = false
 
+    // Round 296: the profile proxies bind asynchronously and lag
+    // the ACL broadcast; the listener re-syncs the moment a proxy
+    // lands (or drops) instead of waiting for the next poll, so
+    // the provisional pill appears as early as the stack allows.
+    @Volatile
+    var onProfileProxyChanged: (() -> Unit)? = null
+
     private val profileServiceListener = object : BluetoothProfile.ServiceListener {
         override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
             when (profile) {
                 BluetoothProfile.HEADSET -> headsetProxy = proxy as? BluetoothHeadset
                 BluetoothProfile.A2DP -> a2dpProxy = proxy as? BluetoothA2dp
             }
+            Log.i(TAG, "Device profile proxy connected: $profile")
+            onProfileProxyChanged?.invoke()
         }
 
         override fun onServiceDisconnected(profile: Int) {
@@ -132,7 +155,55 @@ internal object ConnectedDeviceScanner {
                 BluetoothProfile.A2DP -> a2dpProxy = null
             }
             profileProxiesRequested = false
+            onProfileProxyChanged?.invoke()
         }
+    }
+
+    /**
+     * Round 296: build the scan entry for one device straight
+     * from a broadcast payload, so an ACL-connected pair can show
+     * its provisional pill (name + stack battery, no invented
+     * L/R) before the profile proxies settle. Same construction
+     * the scan uses, so both paths agree.
+     */
+    fun infoFor(device: BluetoothDevice): ConnectedDeviceInfo {
+        val rawName = runCatching { device.name }
+            .getOrNull()
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+        // Display prefers the user-set alias ("Watch FE
+        // của Chí Cường") over the raw Bluetooth name
+        // ("Galaxy Watch FE (G0RV)"); classification keeps
+        // using the raw name, whose keywords are the
+        // reliable signal (round 74).
+        val alias = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching { device.alias }
+                .getOrNull()
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+        } else {
+            null
+        }
+        val kind = classify(
+            name = rawName,
+            bluetoothClass = runCatching { device.bluetoothClass }.getOrNull()
+        )
+        return ConnectedDeviceInfo(
+            address = device.address,
+            name = alias ?: rawName,
+            kind = kind,
+            batteryLevel = DeviceBatteryReader.read(device),
+            budsModel = if (kind == ConnectedDeviceKind.BUDS) {
+                GalaxyBudsModel.detect(
+                    name = rawName,
+                    serviceUuids = runCatching {
+                        device.uuids?.map { it.uuid.toString() }
+                    }.getOrNull().orEmpty()
+                ) ?: GalaxyBudsModel.UNKNOWN
+            } else {
+                null
+            }
+        )
     }
 
     private fun ensureProfileProxies(context: Context, adapter: BluetoothAdapter) {
@@ -203,45 +274,7 @@ internal object ConnectedDeviceScanner {
             byAddress[device.address] = device
         }
         val result = byAddress.values
-            .map { device ->
-                val rawName = runCatching { device.name }
-                    .getOrNull()
-                    ?.trim()
-                    ?.takeIf { it.isNotEmpty() }
-                // Display prefers the user-set alias ("Watch FE
-                // của Chí Cường") over the raw Bluetooth name
-                // ("Galaxy Watch FE (G0RV)"); classification keeps
-                // using the raw name, whose keywords are the
-                // reliable signal (round 74).
-                val alias = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    runCatching { device.alias }
-                        .getOrNull()
-                        ?.trim()
-                        ?.takeIf { it.isNotEmpty() }
-                } else {
-                    null
-                }
-                val kind = classify(
-                    name = rawName,
-                    bluetoothClass = runCatching { device.bluetoothClass }.getOrNull()
-                )
-                ConnectedDeviceInfo(
-                    address = device.address,
-                    name = alias ?: rawName,
-                    kind = kind,
-                    batteryLevel = DeviceBatteryReader.read(device),
-                    budsModel = if (kind == ConnectedDeviceKind.BUDS) {
-                        GalaxyBudsModel.detect(
-                            name = rawName,
-                            serviceUuids = runCatching {
-                                device.uuids?.map { it.uuid.toString() }
-                            }.getOrNull().orEmpty()
-                        ) ?: GalaxyBudsModel.UNKNOWN
-                    } else {
-                        null
-                    }
-                )
-            }
+            .map { device -> infoFor(device) }
             .sortedWith(
                 compareBy<ConnectedDeviceInfo> { it.kind.ordinal }
                     .thenBy { it.name.orEmpty() }

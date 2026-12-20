@@ -92,8 +92,17 @@ internal object GalaxyBudsBleScanner {
                     // that produced false bolt at stale 85%.
                     val caseCharging =
                         (samsung[samsung.size - 6].toInt() and 0xFF) > 100
+                    // Round 296: advertisements resuming after a
+                    // gap (case reopened / pair reconnecting) must
+                    // trigger a re-sync even when the levels are
+                    // identical to the last ones seen; otherwise a
+                    // hidden pill / dead session never wakes.
+                    val resumedAfterGap =
+                        android.os.SystemClock.elapsedRealtime() -
+                            latestAtElapsedMs > 10_000L
                     if (case in 1..100 && left in 1..100 && right in 1..100 &&
-                        (case != latestCase || left != latestLeft ||
+                        (resumedAfterGap ||
+                            case != latestCase || left != latestLeft ||
                             right != latestRight ||
                             leftCharging != latestLeftCharging ||
                             rightCharging != latestRightCharging ||
@@ -169,6 +178,10 @@ internal object GalaxyBudsBleScanner {
     }
 
     fun stop(context: Context) {
+        // Round 296: forget the last advertisement time so the
+        // first advertisement after a restart counts as a
+        // resumption and triggers a sync.
+        latestAtElapsedMs = 0L
         val cb = callback ?: return
         val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE)
             as? BluetoothManager)?.adapter

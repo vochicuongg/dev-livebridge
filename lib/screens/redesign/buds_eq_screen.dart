@@ -333,6 +333,15 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
                   const Expanded(child: SizedBox()),
                 ],
               ),
+              const SizedBox(height: 20),
+              const Text(
+                'Kéo các thanh trượt để tạo âm thanh riêng. '
+                'Cài đặt Custom được lưu tự động.',
+                style: TextStyle(
+                  color: Color(0xFF9E9EA7),
+                  fontSize: 13,
+                ),
+              ),
             ],
           ),
         ),

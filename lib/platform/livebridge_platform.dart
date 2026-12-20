@@ -133,6 +133,12 @@ class BudsHomeState {
     this.loudnessNormalization = false,
     this.voiceBoostAvailable = false,
     this.seamlessConnection = false,
+    this.fitResultLeft = -1,
+    this.fitResultRight = -1,
+    this.fitResultAtMs = 0,
+    this.findRinging = false,
+    this.findMuteLeft = false,
+    this.findMuteRight = false,
   });
 
   final bool connected;
@@ -177,6 +183,16 @@ class BudsHomeState {
   final bool loudnessNormalization;
   final bool voiceBoostAvailable;
   final bool seamlessConnection;
+  // Round 296 contract with Kotlin BudsHomeState map:
+  // fit result per ear, -1 = none yet, 0 = poor, 1 = good,
+  // 2 = too noisy; fitResultAtMs stamps each new result so
+  // the UI can tell a fresh result from a stale one.
+  final int fitResultLeft;
+  final int fitResultRight;
+  final int fitResultAtMs;
+  final bool findRinging;
+  final bool findMuteLeft;
+  final bool findMuteRight;
 
   bool hasFeature(String feature) => features.contains(feature);
 
@@ -230,6 +246,12 @@ class BudsHomeState {
           m['loudnessNormalization'] as bool? ?? false,
       voiceBoostAvailable: m['voiceBoostAvailable'] as bool? ?? false,
       seamlessConnection: m['seamlessConnection'] as bool? ?? false,
+      fitResultLeft: (m['fitResultLeft'] as num?)?.toInt() ?? -1,
+      fitResultRight: (m['fitResultRight'] as num?)?.toInt() ?? -1,
+      fitResultAtMs: (m['fitResultAtMs'] as num?)?.toInt() ?? 0,
+      findRinging: m['findRinging'] as bool? ?? false,
+      findMuteLeft: m['findMuteLeft'] as bool? ?? false,
+      findMuteRight: m['findMuteRight'] as bool? ?? false,
     );
   }
 }

@@ -181,7 +181,19 @@ class MainActivity : FlutterActivity() {
             "voiceBoostAvailable" to
                 ((GalaxyBudsSppClient.extRevision(model) ?: 0) >= 3),
             "seamlessConnection" to
-                budsSetting(model, "seamless", false)
+                budsSetting(model, "seamless", false),
+            // Round 296 REA fit/find contract for Dart. Fit
+            // values are raw msg-158 bytes (1 = good, 2 = too
+            // noisy, other = poor; -1 = none) with the epoch-ms
+            // time the result landed; find state is the Kotlin
+            // state machine (180s auto-stop, inbound mute /
+            // auto-stop frames included).
+            "fitResultLeft" to (device?.budsFitResultLeft ?: -1),
+            "fitResultRight" to (device?.budsFitResultRight ?: -1),
+            "fitResultAtMs" to (device?.budsFitResultAtMs ?: 0L),
+            "findRinging" to (device?.budsFindRinging ?: false),
+            "findMuteLeft" to (device?.budsFindMuteLeft ?: false),
+            "findMuteRight" to (device?.budsFindMuteRight ?: false)
         )
     }
 
@@ -1184,14 +1196,26 @@ class MainActivity : FlutterActivity() {
                 ) {
                     res.success(budsHomeMap(device))
                 } else {
-                    val target = GalaxyBudsSppClient.resolvedAddress(
-                        device.address, model
-                    )
-                    GalaxyBudsSppClient.applyOptimisticMode(target, mode)
+                    // Round 296 confirmation-gated: pending
+                    // overlay only, generation-scoped cleanup;
+                    // the map below reports the confirmed mode
+                    // (reverting on AckOnly/Timeout/Failed).
+                    val generation =
+                        GalaxyBudsSppClient.beginPendingNoiseMode(
+                            device.address, model, mode
+                        )
                     GalaxyBudsSppClient.setNoiseModeAsync(
-                        applicationContext, device.address, model, mode
-                    ) {
-                        GalaxyBudsSppClient.clearPendingMode(target)
+                        applicationContext, device.address, model,
+                        mode, generation
+                    ) { outcome ->
+                        GalaxyBudsSppClient.clearPendingNoiseMode(
+                            device.address, model, generation
+                        )
+                        android.util.Log.i(
+                            "LiveUpdateListener",
+                            "Buds home noise result=${outcome.result} " +
+                                "mode=$mode gen=$generation"
+                        )
                         runCatching {
                             LiveUpdateNotifier
                                 .refreshConnectedDevicesCapsule(

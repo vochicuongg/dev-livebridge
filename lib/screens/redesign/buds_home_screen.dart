@@ -98,6 +98,12 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           inEarDetection: s.inEarDetection,
           gamingMode: s.gamingMode,
           voiceNotifications: s.voiceNotifications,
+          fitResultLeft: s.fitResultLeft,
+          fitResultRight: s.fitResultRight,
+          fitResultAtMs: s.fitResultAtMs,
+          findRinging: s.findRinging,
+          findMuteLeft: s.findMuteLeft,
+          findMuteRight: s.findMuteRight,
         );
       }
     });
@@ -412,7 +418,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           icon: Icons.equalizer,
           title: 'Equalizer',
           subtitle: customEq
-              ? 'Balanced, Bass boost, Custom 9 band'
+              ? 'Balanced, Bass boost, Custom 9 dải tần'
               : 'Preset của ${state.modelName ?? 'Galaxy Buds'}',
           // Preset-only models: protocol not wired yet, so the
           // entry is disabled rather than opening a dead page.
@@ -434,7 +440,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
         _entry(
           icon: Icons.touch_app_outlined,
           title: 'Điều khiển cảm ứng',
-          subtitle: 'Pinch giữ trái / phải, khóa cảm ứng',
+          subtitle: 'Nhấn giữ tai trái/phải, khóa cảm ứng',
           onTap: () => _openFeature(
             'Điều khiển cảm ứng',
             touchControlsBody,
@@ -454,7 +460,8 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           subtitle: 'Phát tiếng tai trái / phải',
           onTap: () => _openFeature(
             'Tìm tai nghe',
-            (BudsHomeState s, send) => FindEarbudsBody(send: send),
+            (BudsHomeState s, send) =>
+                FindEarbudsBody(state: s, send: send),
           ),
         ),
       if (state.hasFeature('AUDIO'))

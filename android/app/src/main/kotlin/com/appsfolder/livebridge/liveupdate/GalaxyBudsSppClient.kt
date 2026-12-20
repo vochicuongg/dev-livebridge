@@ -19,6 +19,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Snapshot of a Galaxy Buds pair read over Samsung's proprietary
@@ -77,6 +78,22 @@ internal data class GalaxyBudsSnapshot(
     val placementRight: Int? = null,
     val sessionConnected: Boolean = false,
     val detailKnown: Boolean = false,
+    // Round 296: an explicit ACL/SPP disconnect. The pill hides
+    // on sessionConnected=false + detailKnown, and this flag
+    // covers a disconnect that lands before any SPP detail (and
+    // while the scan still lists the pair). Never persisted: a
+    // restored snapshot is provisional, not disconnected.
+    val explicitDisconnect: Boolean = false,
+    // Round 296 REA fit/find state. Fit result msg 158 payload
+    // [left, right], raw values: 1 = good, 2 = too noisy, any
+    // other value = poor; -1 = no result. Find state is the
+    // Kotlin state machine (start/stop/mute + 180s auto-stop).
+    val fitResultLeft: Int = -1,
+    val fitResultRight: Int = -1,
+    val fitResultAtMs: Long = 0L,
+    val findRinging: Boolean = false,
+    val findMuteLeft: Boolean = false,
+    val findMuteRight: Boolean = false,
     // Round 295 REA: extended-status payload[0] is a revision;
     // >=3 unlocks voice boost + loudness (msg 106 pair).
     val extRevision: Int? = null
@@ -86,7 +103,9 @@ internal data class GalaxyBudsSnapshot(
         noiseMode, chargingLeft, chargingRight, chargingCase,
         connectedLeft, connectedRight, connectedCase,
         wearingLeft, wearingRight, inCaseLeft, inCaseRight,
-        placementLeft, placementRight, sessionConnected, detailKnown
+        placementLeft, placementRight, sessionConnected, detailKnown,
+        explicitDisconnect, fitResultLeft, fitResultRight,
+        fitResultAtMs, findRinging, findMuteLeft, findMuteRight
     ).joinToString("|")
 }
 
@@ -101,6 +120,24 @@ internal data class GalaxyBudsEqState(
     val ownership: Boolean,
     val confirmed: Boolean,
     val error: String?
+)
+
+/**
+ * Round 296: confirmation-gated noise-mode result. The segment
+ * turns solid only on [Confirmed] (a status/noise frame reported
+ * the requested mode); an ACK alone is [AckOnly] and never
+ * mutates the cached mode, so the segment reverts on
+ * AckOnly/Timeout/Failed. [Busy] means a queued tap was replaced
+ * by a newer one before it ran.
+ */
+internal enum class GalaxyBudsNoiseResult {
+    Confirmed, AckOnly, Timeout, Failed, Busy
+}
+
+internal data class GalaxyBudsNoiseOutcome(
+    val snapshot: GalaxyBudsSnapshot?,
+    val result: GalaxyBudsNoiseResult,
+    val generation: Long
 )
 
 internal object GalaxyBudsSppClient {
@@ -131,8 +168,16 @@ internal object GalaxyBudsSppClient {
     private const val MSG_LOCK_TOUCHPAD = 144
     private const val MSG_SET_TOUCHPAD_OPTION = 146
     private const val MSG_FIND_MY_EARBUDS_START = 160
+    // Round 296 REA: Buds3 find start is msg 166 with an empty
+    // payload (ring-on-wearing), NOT 160. Stop is 161 empty;
+    // inbound 161 is the earbud auto-stop. Mute is 162 [L, R];
+    // inbound 163 is mute status [L, R]. Samsung never touches
+    // phone volume for find, and ringing auto-stops at 180s.
+    private const val MSG_FIND_MY_EARBUDS_START_BUDS3 = 166
     private const val MSG_FIND_MY_EARBUDS_STOP = 161
     private const val MSG_MUTE_EARBUD = 162
+    private const val MSG_FIND_MUTE_STATUS = 163
+    private const val FIND_AUTO_STOP_MS = 180_000L
     private const val MSG_VOICE_NOTI_STATUS = 164
     // Round 295 REA jellymgr 8.5.26070351 (Buds3 SM-R530):
     private const val MSG_VOICE_BOOST_PAIR = 106
@@ -142,6 +187,9 @@ internal object GalaxyBudsSppClient {
     private const val MSG_GAMING_MODE_REA = 133
     private const val MSG_SOUND_BALANCE = 143
     private const val MSG_FIT_TEST = 157
+    // Round 296 REA: fit start/stop is 157 [1]/[0]; the result
+    // arrives as msg 158 payload [left, right].
+    private const val MSG_FIT_RESULT = 158
     private const val MSG_SEAMLESS_CONNECTION = 175
     private const val MSG_ADAPTIVE_EQ = 218
     private const val MSG_RESET_EARBUDS = 80
@@ -217,6 +265,10 @@ internal object GalaxyBudsSppClient {
         @Volatile var pendingMode: GalaxyBudsNoiseMode? = null
         @Volatile var pendingLatch: CountDownLatch? = null
         @Volatile var pendingAckAtElapsedMs: Long = 0L
+        // Round 296: confirmation is generation-scoped, so a
+        // frame matching an older tap cannot confirm a newer one.
+        @Volatile var pendingGeneration: Long = 0L
+        @Volatile var pendingConfirmed: Boolean = false
         val buffer = mutableListOf<Byte>()
         val writeLock = Any()
         // Round 278 EQ state, only touched under eqLock / reader.
@@ -239,6 +291,7 @@ internal object GalaxyBudsSppClient {
     private val sessions = ConcurrentHashMap<String, Session>()
     private val sessionGiveUpAtElapsedMs = ConcurrentHashMap<String, Long>()
     private val lastEventSignature = ConcurrentHashMap<String, String>()
+    private val lastPublishAtElapsedMs = ConcurrentHashMap<String, Long>()
     private val eventListeners =
         ConcurrentHashMap.newKeySet<(GalaxyBudsSnapshot?) -> Unit>()
     private val lastWearingAny = ConcurrentHashMap<String, Boolean>()
@@ -292,7 +345,8 @@ internal object GalaxyBudsSppClient {
     private fun publishSnapshot(
         snapshot: GalaxyBudsSnapshot?,
         source: String,
-        session: Session? = null
+        session: Session? = null,
+        forcePublish: Boolean = false
     ): Boolean {
         if (snapshot == null) {
             Log.i(TAG, "Buds event source=$source state=unknown")
@@ -301,9 +355,21 @@ internal object GalaxyBudsSppClient {
             return true
         }
         val signature = snapshot.eventSignature()
-        if (lastEventSignature.put(snapshot.address, signature) == signature) {
+        val now = SystemClock.elapsedRealtime()
+        val previousSignature =
+            lastEventSignature.put(snapshot.address, signature)
+        // Round 296: the debounce only coalesces a burst of
+        // identical state; it must not eat a post forever. An
+        // identical signature after the window (or any lifecycle
+        // / fit / find event, which passes forcePublish) is
+        // delivered again, so a pill that was cancelled or a
+        // Dart listener that attached late still gets the state.
+        if (!forcePublish && previousSignature == signature &&
+            now - (lastPublishAtElapsedMs[snapshot.address] ?: 0L) < 1_000L
+        ) {
             return false
         }
+        lastPublishAtElapsedMs[snapshot.address] = now
         Log.i(
             TAG,
             "Buds event source=$source addr=${snapshot.address.takeLast(5)} " +
@@ -315,7 +381,10 @@ internal object GalaxyBudsSppClient {
                 "worn=${snapshot.wearingRight} inCase=${snapshot.inCaseRight} " +
                 "chg=${snapshot.chargingRight} place=${snapshot.placementRight} | " +
                 "case=${snapshot.batteryCase} conn=${snapshot.connectedCase} " +
-                "chg=${snapshot.chargingCase} mode=${snapshot.noiseMode}"
+                "chg=${snapshot.chargingCase} mode=${snapshot.noiseMode} " +
+                "fit=${snapshot.fitResultLeft}/${snapshot.fitResultRight} " +
+                "find=${snapshot.findRinging} " +
+                "mute=${snapshot.findMuteLeft}/${snapshot.findMuteRight}"
         )
         applyInEarDetection(snapshot)
         session?.onSnapshot?.invoke(snapshot)
@@ -342,7 +411,11 @@ internal object GalaxyBudsSppClient {
      * onSnapshot callback, so Now Bar updates keep flowing.
      */
     fun requestStatus(address: String, model: GalaxyBudsModel) {
-        liveSession(address, model)?.let { requestSessionStatus(it) }
+        // Explicit Buds-home refresh: force bypasses the 250ms
+        // duplicate window (Round 296 same-shape fix).
+        liveSession(address, model)?.let {
+            requestSessionStatus(it, force = true)
+        }
     }
 
     /**
@@ -360,7 +433,21 @@ internal object GalaxyBudsSppClient {
     ) {
         Log.i(TAG, "Buds BLE trigger only L=$left chg=$chargingLeft " +
             "R=$right chg=$chargingRight case=$case chg=$chargingCase")
-        for (session in sessions.values.filter { it.alive }) {
+        val aliveSessions = sessions.values.filter { it.alive }
+        if (aliveSessions.isEmpty()) {
+            // Round 296 BLE resumption trigger: advertisements
+            // are back but no session is alive (it gave up, or
+            // the pair reconnected). Clear the give-up window so
+            // the listener sync that follows this callback
+            // restarts the session at once instead of waiting
+            // out the backoff.
+            if (sessionGiveUpAtElapsedMs.isNotEmpty()) {
+                Log.i(TAG, "Buds BLE resumption clears session give-up")
+                sessionGiveUpAtElapsedMs.clear()
+            }
+            return
+        }
+        for (session in aliveSessions) {
             requestSessionStatus(session, force = true)
             executor.execute {
                 Thread.sleep(350L)
@@ -369,39 +456,81 @@ internal object GalaxyBudsSppClient {
         }
     }
 
-    // Round 293: FIND_MY_EARBUDS_START is parameter-less in
-    // GalaxyBudsClient/jellymgr evidence; beep loudness follows
-    // phone media (absolute) volume. Samsung ramps to loud;
-    // mirror that: ramp STREAM_MUSIC to max, restore on stop.
-    private fun rampFindVolume() {
-        val audio = appContext?.getSystemService(Context.AUDIO_SERVICE)
-            as? AudioManager ?: return
-        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        if (findVolumeBefore == null) {
-            findVolumeBefore =
-                audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-        }
-        val token = ++findVolumeToken
-        executor.execute {
-            var level = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-            while (level < max && token == findVolumeToken) {
-                level++
-                audio.setStreamVolume(
-                    AudioManager.STREAM_MUSIC, level, 0)
-                Log.i(TAG, "Buds find volume $level/$max")
-                Thread.sleep(250L)
-            }
-        }
+    // Round 296 REA: Samsung never touches phone volume for
+    // find-my-earbuds, so the Round 293 volume ramp/restore is
+    // removed. Find is a Kotlin state machine on the snapshot:
+    // start (Buds3 msg 166 empty / other models 160 empty),
+    // stop 161 empty, mute 162 [L, R], inbound 161 earbud
+    // auto-stop, inbound 163 mute status [L, R], and a 180s
+    // auto-stop timer mirroring Samsung.
+    private val findTokens = ConcurrentHashMap<String, Long>()
+    private val findTokenSequence = AtomicLong(0L)
+
+    /**
+     * Applies a fit/find state transition to the cached snapshot
+     * (creating a minimal live one if no status frame has landed
+     * yet, so the event still reaches Dart) and publishes it
+     * forced: a fit result or ringing change must never be eaten
+     * by the publish debounce.
+     */
+    private fun updateFeatureState(
+        session: Session,
+        source: String,
+        transform: (GalaxyBudsSnapshot) -> GalaxyBudsSnapshot
+    ) {
+        val base = cache[session.address] ?: GalaxyBudsSnapshot(
+            address = session.address,
+            model = session.model,
+            batteryLeft = null,
+            batteryRight = null,
+            batteryCase = null,
+            noiseMode = null,
+            readAtElapsedMs = SystemClock.elapsedRealtime(),
+            sessionConnected = true,
+            detailKnown = false
+        )
+        val updated = transform(base).copy(
+            sessionConnected = true,
+            explicitDisconnect = false,
+            readAtElapsedMs = SystemClock.elapsedRealtime()
+        )
+        cache[session.address] = updated
+        publishSnapshot(updated, source, session, forcePublish = true)
     }
 
-    private fun restoreFindVolume() {
-        findVolumeToken++
-        val before = findVolumeBefore ?: return
-        findVolumeBefore = null
-        val audio = appContext?.getSystemService(Context.AUDIO_SERVICE)
-            as? AudioManager ?: return
-        audio.setStreamVolume(AudioManager.STREAM_MUSIC, before, 0)
-        Log.i(TAG, "Buds find volume restored $before")
+    private fun cancelFindTimer(address: String) {
+        findTokens.remove(address)
+    }
+
+    private fun scheduleFindAutoStop(session: Session) {
+        val token = findTokenSequence.incrementAndGet()
+        findTokens[session.address] = token
+        executor.execute {
+            runCatching { Thread.sleep(FIND_AUTO_STOP_MS) }
+            // A newer start/stop/disconnect supersedes this timer.
+            if (findTokens[session.address] != token) return@execute
+            findTokens.remove(session.address, token)
+            if (cache[session.address]?.findRinging != true) {
+                return@execute
+            }
+            Log.i(TAG, "Buds find auto-stop after 180s")
+            val socket = session.socket
+            if (session.alive && socket != null) {
+                runCatching {
+                    synchronized(session.writeLock) {
+                        writeFrame(
+                            socket, session.model,
+                            MSG_FIND_MY_EARBUDS_STOP, ByteArray(0)
+                        )
+                    }
+                }.onFailure {
+                    Log.i(TAG, "Buds find auto-stop write failed: ${it.message}")
+                }
+            }
+            updateFeatureState(session, "find-auto-stop") {
+                it.copy(findRinging = false)
+            }
+        }
     }
 
     /** Round 290: one feature command on the live session. */
@@ -458,7 +587,13 @@ internal object GalaxyBudsSppClient {
             } else {
                 return false
             }
-            "findStart" -> MSG_FIND_MY_EARBUDS_START to ByteArray(0)
+            // Round 296 REA: Buds3 rings on msg 166 empty
+            // (ring-on-wearing), not 160; other models keep 160.
+            "findStart" -> (if (model == GalaxyBudsModel.BUDS3) {
+                MSG_FIND_MY_EARBUDS_START_BUDS3
+            } else {
+                MSG_FIND_MY_EARBUDS_START
+            }) to ByteArray(0)
             "findStop" -> MSG_FIND_MY_EARBUDS_STOP to ByteArray(0)
             "findMute" -> MSG_MUTE_EARBUD to
                 byteArrayOf(left.toByte(), right.toByte())
@@ -470,8 +605,42 @@ internal object GalaxyBudsSppClient {
             synchronized(session.writeLock) {
                 writeFrame(socket, session.model, id, payload)
             }
-            if (command == "findStart") rampFindVolume()
-            if (command == "findStop") restoreFindVolume()
+            when (command) {
+                // A fresh fit test clears the stale result so
+                // Dart never shows the previous verdict while
+                // the new one runs; msg 158 fills it in.
+                "fitTest" -> if (value != 0) {
+                    updateFeatureState(session, "fit-start") {
+                        it.copy(
+                            fitResultLeft = -1,
+                            fitResultRight = -1,
+                            fitResultAtMs = 0L
+                        )
+                    }
+                }
+                "findStart" -> {
+                    updateFeatureState(session, "find-start") {
+                        it.copy(
+                            findRinging = true,
+                            findMuteLeft = false,
+                            findMuteRight = false
+                        )
+                    }
+                    scheduleFindAutoStop(session)
+                }
+                "findStop" -> {
+                    cancelFindTimer(session.address)
+                    updateFeatureState(session, "find-stop") {
+                        it.copy(findRinging = false)
+                    }
+                }
+                "findMute" -> updateFeatureState(session, "find-mute") {
+                    it.copy(
+                        findMuteLeft = left != 0,
+                        findMuteRight = right != 0
+                    )
+                }
+            }
             Log.i(TAG, "Buds feature command=$command id=$id " +
                 "value=$value left=$left right=$right")
             requestSessionStatus(session, force = true)
@@ -536,31 +705,114 @@ internal object GalaxyBudsSppClient {
         val session = Session(target, model)
         session.onSnapshot = onSnapshot
         if (sessions.putIfAbsent(target, session) != null) return true
+        // Round 296: a (re)starting session has no live detail
+        // yet. Mark the cache provisional (detailKnown=false,
+        // explicitDisconnect cleared) so the pill shows name +
+        // stack battery at once on scan/ACL, with no stale L/R
+        // presented as current, until the first status frame.
+        cache[target]?.let { current ->
+            val provisional = current.copy(
+                sessionConnected = false,
+                detailKnown = false,
+                explicitDisconnect = false,
+                findRinging = false,
+                readAtElapsedMs = SystemClock.elapsedRealtime()
+            )
+            cache[target] = provisional
+            publishSnapshot(
+                provisional, "spp-session-start", session,
+                forcePublish = true
+            )
+        }
+        cancelFindTimer(target)
         val appContext = context.applicationContext
         executor.execute { sessionLoop(appContext, session) }
         return true
     }
 
     fun stopSession(address: String) {
+        cancelFindTimer(address)
         sessions.remove(address)?.let { session ->
             session.wanted = false
             session.alive = false
             runCatching { session.socket?.close() }
             session.pendingLatch?.countDown()
             cache[address]?.let { current ->
+                // Round 296: disconnect hides the pill at once
+                // (sessionConnected=false + detailKnown=true +
+                // explicitDisconnect), even though stale L/R
+                // levels stay cached for Buds home.
                 val disconnected = current.copy(
                     sessionConnected = false,
+                    detailKnown = true,
+                    explicitDisconnect = true,
                     connectedLeft = false,
                     connectedRight = false,
                     connectedCase = false,
                     wearingLeft = false,
                     wearingRight = false,
+                    inCaseLeft = false,
+                    inCaseRight = false,
+                    chargingLeft = false,
+                    chargingRight = false,
+                    chargingCase = false,
+                    findRinging = false,
                     readAtElapsedMs = SystemClock.elapsedRealtime()
                 )
                 cache[address] = disconnected
-                publishSnapshot(disconnected, "session-stop", session)
+                publishSnapshot(
+                    disconnected, "session-stop", session,
+                    forcePublish = true
+                )
             } ?: publishSnapshot(null, "session-stop", session)
         }
+    }
+
+    /**
+     * Round 296: ACL disconnect for a pair, resolved to the
+     * cache/session address (LE twin safe). Stops the session
+     * immediately and marks the snapshot disconnected even when
+     * no session was alive (short-fallback detail), so the pill
+     * hides now instead of waiting for the scan to settle.
+     */
+    fun markDisconnected(address: String, model: GalaxyBudsModel) {
+        val target = resolveAddress(address, model)
+        cancelFindTimer(target)
+        cancelFindTimer(address)
+        if (sessions.containsKey(target)) {
+            stopSession(target)
+            return
+        }
+        val base = cache[target] ?: GalaxyBudsSnapshot(
+            address = target,
+            model = model,
+            batteryLeft = null,
+            batteryRight = null,
+            batteryCase = null,
+            noiseMode = null,
+            readAtElapsedMs = SystemClock.elapsedRealtime()
+        )
+        val disconnected = base.copy(
+            sessionConnected = false,
+            detailKnown = true,
+            explicitDisconnect = true,
+            connectedLeft = false,
+            connectedRight = false,
+            connectedCase = false,
+            wearingLeft = false,
+            wearingRight = false,
+            inCaseLeft = false,
+            inCaseRight = false,
+            chargingLeft = false,
+            chargingRight = false,
+            chargingCase = false,
+            findRinging = false,
+            readAtElapsedMs = SystemClock.elapsedRealtime()
+        )
+        cache[target] = disconnected
+        publishSnapshot(
+            disconnected, "acl-disconnected", forcePublish = true
+        )
     }
 
     /** Stops sessions for pairs no longer connected/enabled. */
@@ -589,12 +841,22 @@ internal object GalaxyBudsSppClient {
                         "${session.address.takeLast(5)} model=${session.model}"
                 )
                 cache[session.address]?.let { current ->
+                    // Round 296: socket up, detail not yet read
+                    // on this connection. Provisional pill
+                    // (name + stack battery) until the first
+                    // status frame sets detailKnown.
                     val connected = current.copy(
                         sessionConnected = true,
+                        detailKnown = false,
+                        explicitDisconnect = false,
+                        findRinging = false,
                         readAtElapsedMs = SystemClock.elapsedRealtime()
                     )
                     cache[session.address] = connected
-                    publishSnapshot(connected, "spp-connected", session)
+                    publishSnapshot(
+                        connected, "spp-connected", session,
+                        forcePublish = true
+                    )
                 } ?: publishSnapshot(null, "spp-connected", session)
                 loadEqProfile(session)
                 session.eqReadDone = false
@@ -629,18 +891,35 @@ internal object GalaxyBudsSppClient {
                 session.pendingLatch?.countDown()
             }
             if (session.wanted) {
+                cancelFindTimer(session.address)
                 cache[session.address]?.let { current ->
+                    // Round 296: session loss hides the pill
+                    // (sessionConnected=false + detailKnown)
+                    // while the reconnect backoff runs; it
+                    // returns provisional on reconnect, then
+                    // with fresh detail on the first status.
                     val disconnected = current.copy(
                         sessionConnected = false,
+                        detailKnown = true,
+                        explicitDisconnect = true,
                         connectedLeft = false,
                         connectedRight = false,
                         connectedCase = false,
                         wearingLeft = false,
                         wearingRight = false,
+                        inCaseLeft = false,
+                        inCaseRight = false,
+                        chargingLeft = false,
+                        chargingRight = false,
+                        chargingCase = false,
+                        findRinging = false,
                         readAtElapsedMs = SystemClock.elapsedRealtime()
                     )
                     cache[session.address] = disconnected
-                    publishSnapshot(disconnected, "spp-disconnected", session)
+                    publishSnapshot(
+                        disconnected, "spp-disconnected", session,
+                        forcePublish = true
+                    )
                 } ?: publishSnapshot(null, "spp-disconnected", session)
             }
             if (!session.wanted) break
@@ -680,6 +959,7 @@ internal object GalaxyBudsSppClient {
                 if (snapshot.noiseMode != null &&
                     snapshot.noiseMode == session.pendingMode
                 ) {
+                    session.pendingConfirmed = true
                     session.pendingLatch?.countDown()
                 }
                 publishSnapshot(snapshot, "spp-status", session)
@@ -704,13 +984,20 @@ internal object GalaxyBudsSppClient {
                             GalaxyBudsNoiseMode.OFF
                         }
                 }
+                // Round 296: an undecodable report never wipes
+                // the confirmed mode.
+                if (reported == null) {
+                    Log.i(TAG, "Buds SPP noise frame undecodable, keeping mode")
+                    return
+                }
                 val updated = cache[session.address]?.copy(
                     noiseMode = reported,
                     readAtElapsedMs = SystemClock.elapsedRealtime()
                 ) ?: return
                 cache[session.address] = updated
                 persist(updated)
-                if (reported != null && reported == session.pendingMode) {
+                if (reported == session.pendingMode) {
+                    session.pendingConfirmed = true
                     session.pendingLatch?.countDown()
                 }
                 publishSnapshot(updated, "spp-noise", session)
@@ -733,15 +1020,59 @@ internal object GalaxyBudsSppClient {
                         SystemClock.elapsedRealtime()
                     Log.i(TAG, "Buds EQ ack for msg=$ackedId")
                 }
-                // Same rule as the short path (Round 178/183):
-                // ACK alone is not proof; it only shortens the
-                // wait for the confirming status frame.
-                Log.i(TAG, "Buds SPP noise command ack, awaiting status")
-                session.pendingAckAtElapsedMs = SystemClock.elapsedRealtime()
-                session.pendingMode?.let { mode ->
-                    cache[session.address]?.let { current ->
-                        cache[session.address] = current.copy(noiseMode = mode)
-                    }
+                // Round 296 confirmation-gated ANC: only a
+                // noise-command ACK shortens the wait, and an
+                // ACK never mutates cache.noiseMode. The cached
+                // mode changes only when a status/noise frame
+                // reports it, so AckOnly reverts the segment.
+                if ((ackedId == MSG_NOISE_CONTROLS ||
+                        ackedId == MSG_SET_AMBIENT_MODE ||
+                        ackedId == MSG_SET_NOISE_REDUCTION) &&
+                    session.pendingMode != null
+                ) {
+                    Log.i(TAG, "Buds SPP noise command ack, awaiting status")
+                    session.pendingAckAtElapsedMs =
+                        SystemClock.elapsedRealtime()
+                }
+            }
+            // Round 296 REA fit result: payload [left, right],
+            // 1 = good, 2 = too noisy, other = poor. Raw values
+            // go to Dart via the BudsHomeState map.
+            MSG_FIT_RESULT -> {
+                val left = frame.payload.getOrNull(0)
+                    ?.toInt()?.and(0xFF) ?: -1
+                val right = frame.payload.getOrNull(1)
+                    ?.toInt()?.and(0xFF) ?: -1
+                Log.i(TAG, "Buds fit result L=$left R=$right")
+                updateFeatureState(session, "fit-result") {
+                    it.copy(
+                        fitResultLeft = left,
+                        fitResultRight = right,
+                        fitResultAtMs = System.currentTimeMillis()
+                    )
+                }
+            }
+            // Round 296 REA: inbound 161 is the earbud
+            // auto-stop (also echoes our own stop; idempotent).
+            MSG_FIND_MY_EARBUDS_STOP -> {
+                Log.i(TAG, "Buds find inbound auto-stop")
+                cancelFindTimer(session.address)
+                updateFeatureState(session, "find-auto-stop-inbound") {
+                    it.copy(findRinging = false)
+                }
+            }
+            // Round 296 REA: inbound 163 mute status [L, R].
+            MSG_FIND_MUTE_STATUS -> {
+                val muteLeft =
+                    (frame.payload.getOrNull(0)?.toInt()?.and(0xFF) ?: 0) != 0
+                val muteRight =
+                    (frame.payload.getOrNull(1)?.toInt()?.and(0xFF) ?: 0) != 0
+                Log.i(TAG, "Buds find mute status L=$muteLeft R=$muteRight")
+                updateFeatureState(session, "find-mute-status") {
+                    it.copy(
+                        findMuteLeft = muteLeft,
+                        findMuteRight = muteRight
+                    )
                 }
             }
             else -> {
@@ -787,34 +1118,62 @@ internal object GalaxyBudsSppClient {
         }
     }
 
+    /**
+     * Round 296 confirmation-gated: the SPP write itself is the
+     * golden one, unchanged. The result is Confirmed only when a
+     * status/noise frame reports [mode] for this [generation];
+     * ACK alone yields AckOnly after the short grace wait and
+     * leaves cache.noiseMode untouched, so the segment reverts.
+     */
     private fun setNoiseModeViaSession(
         session: Session,
-        mode: GalaxyBudsNoiseMode
-    ): GalaxyBudsSnapshot? {
-        val socket = session.socket ?: return cache[session.address]
+        mode: GalaxyBudsNoiseMode,
+        generation: Long
+    ): GalaxyBudsNoiseOutcome {
+        val socket = session.socket ?: return GalaxyBudsNoiseOutcome(
+            cache[session.address], GalaxyBudsNoiseResult.Failed, generation
+        )
         val latch = CountDownLatch(1)
-        synchronized(session.writeLock) {
-            session.pendingMode = mode
-            session.pendingAckAtElapsedMs = 0L
-            session.pendingLatch = latch
-            val (commandId, commandPayload) = when (session.model.noiseCommand) {
-                GalaxyBudsNoiseCommand.MODERN ->
-                    MSG_NOISE_CONTROLS to byteArrayOf(mode.code.toByte())
-                GalaxyBudsNoiseCommand.LEGACY_AMBIENT ->
-                    MSG_SET_AMBIENT_MODE to byteArrayOf(
-                        if (mode == GalaxyBudsNoiseMode.AMBIENT) 1 else 0
-                    )
-                GalaxyBudsNoiseCommand.LEGACY_ANC ->
-                    MSG_SET_NOISE_REDUCTION to byteArrayOf(
-                        if (mode == GalaxyBudsNoiseMode.ANC) 1 else 0
-                    )
+        try {
+            synchronized(session.writeLock) {
+                session.pendingMode = mode
+                session.pendingGeneration = generation
+                session.pendingConfirmed = false
+                session.pendingAckAtElapsedMs = 0L
+                session.pendingLatch = latch
+                val (commandId, commandPayload) = when (session.model.noiseCommand) {
+                    GalaxyBudsNoiseCommand.MODERN ->
+                        MSG_NOISE_CONTROLS to byteArrayOf(mode.code.toByte())
+                    GalaxyBudsNoiseCommand.LEGACY_AMBIENT ->
+                        MSG_SET_AMBIENT_MODE to byteArrayOf(
+                            if (mode == GalaxyBudsNoiseMode.AMBIENT) 1 else 0
+                        )
+                    GalaxyBudsNoiseCommand.LEGACY_ANC ->
+                        MSG_SET_NOISE_REDUCTION to byteArrayOf(
+                            if (mode == GalaxyBudsNoiseMode.ANC) 1 else 0
+                        )
+                }
+                writeFrame(socket, session.model, commandId, commandPayload)
             }
-            writeFrame(socket, session.model, commandId, commandPayload)
+        } catch (error: Exception) {
+            Log.i(TAG, "Buds SPP noise write failed: ${error.message}")
+            synchronized(session.writeLock) {
+                if (session.pendingLatch === latch) {
+                    session.pendingLatch = null
+                    session.pendingMode = null
+                    session.pendingGeneration = 0L
+                }
+            }
+            return GalaxyBudsNoiseOutcome(
+                cache[session.address],
+                GalaxyBudsNoiseResult.Failed,
+                generation
+            )
         }
         Log.i(
             TAG,
             "Buds SPP noise command sent via session: " +
-                "model=${session.model} mode=$mode"
+                "model=${session.model} mode=$mode gen=$generation"
         )
         var deadline = SystemClock.elapsedRealtime() + COMMAND_TIMEOUT_MS
         try {
@@ -831,10 +1190,23 @@ internal object GalaxyBudsSppClient {
                 if (session.pendingLatch === latch) {
                     session.pendingLatch = null
                     session.pendingMode = null
+                    session.pendingGeneration = 0L
                 }
             }
         }
-        return cache[session.address]
+        val result = when {
+            session.pendingConfirmed &&
+                cache[session.address]?.noiseMode == mode ->
+                GalaxyBudsNoiseResult.Confirmed
+            session.pendingAckAtElapsedMs > 0L ->
+                GalaxyBudsNoiseResult.AckOnly
+            !session.alive -> GalaxyBudsNoiseResult.Failed
+            else -> GalaxyBudsNoiseResult.Timeout
+        }
+        Log.i(TAG, "Buds SPP noise result=$result mode=$mode gen=$generation")
+        return GalaxyBudsNoiseOutcome(
+            cache[session.address], result, generation
+        )
     }
 
     // ---- Round 278: LiveBridge EQ (Buds3 generation) ----
@@ -1318,13 +1690,53 @@ internal object GalaxyBudsSppClient {
     )
 
     @Volatile private var appContext: Context? = null
-    @Volatile private var findVolumeBefore: Int? = null
-    @Volatile private var findVolumeToken = 0
     private var loadedPersisted = false
+    @Volatile private var socketMethodsLoaded = false
 
+    /**
+     * Round 296: the preferred socket method survives process
+     * restarts, so the first connect after a restart does not
+     * retry the refused secure socket on the owner's Buds3.
+     */
+    private fun loadPreferredSocketMethods(context: Context) {
+        if (socketMethodsLoaded) return
+        synchronized(preferredSocketMethod) {
+            if (socketMethodsLoaded) return
+            socketMethodsLoaded = true
+            runCatching {
+                context.getSharedPreferences(
+                    "buds_socket", Context.MODE_PRIVATE
+                ).all.forEach { (address, value) ->
+                    (value as? String)?.let { method ->
+                        preferredSocketMethod.putIfAbsent(address, method)
+                    }
+                }
+            }
+            Log.i(
+                TAG,
+                "Buds preferred socket methods loaded: " +
+                    preferredSocketMethod.keys.map { it.takeLast(5) }
+            )
+        }
+    }
+
+    private fun persistPreferredSocketMethod(
+        context: Context,
+        address: String,
+        method: String
+    ) {
+        runCatching {
+            context.getSharedPreferences(
+                "buds_socket", Context.MODE_PRIVATE
+            ).edit().putString(address, method).apply()
+        }
+    }
+
+    @Synchronized
     fun ensureLoaded(context: Context) {
         Log.i(TAG, "Buds snapshot ensureLoaded loaded=$loadedPersisted cache=${cache.keys}")
         appContext = context.applicationContext
+        loadPreferredSocketMethods(context)
         if (loadedPersisted) return
         loadedPersisted = true
         val prefs = context.getSharedPreferences(
@@ -1358,9 +1770,15 @@ internal object GalaxyBudsSppClient {
                     inCaseRight = parts.getOrNull(15)?.toBoolean() ?: false,
                     placementLeft = parts.getOrNull(16)?.toIntOrNull(),
                     placementRight = parts.getOrNull(17)?.toIntOrNull(),
-                    // A persisted snapshot is never a live session.
+                    // A persisted snapshot is never a live session
+                    // and never live detail (Round 296): on scan /
+                    // ACL the pill is provisional (name + stack
+                    // battery) until this connection's first
+                    // status frame, so stale L/R never poses as
+                    // current. parts[18] (old detailKnown) is
+                    // intentionally not restored.
                     sessionConnected = false,
-                    detailKnown = parts.getOrNull(18)?.toBoolean() ?: false
+                    detailKnown = false
                 )
             }
         }
@@ -1402,44 +1820,99 @@ internal object GalaxyBudsSppClient {
         cache.remove(address)
     }
 
-    /** Folds any cached Buds snapshot into the scanned device list. */
     /**
-     * Round 173 (owner report): the Tắt/ANC buttons felt
-     * delayed because the segment only moved after the SPP
-     * command round-trip. Apply the tapped mode to the cached
-     * snapshot immediately so the card responds on tap; the
-     * command result then confirms or corrects it.
+     * Round 296 confirmation-gated pending overlay. A tap only
+     * records the pending target (segment fill animation); it
+     * never mutates cache.noiseMode. The cached mode changes
+     * only when the buds report it, so the segment turns solid
+     * only on Confirmed and reverts on AckOnly/Timeout/Failed.
+     * Every tap carries a generation token, keyed by the
+     * resolved (classic) address: a stale callback clearing its
+     * own generation can never clear a newer tap's overlay, and
+     * a busy/queued tap never clears the in-flight one.
      */
-    // Round 176: mode tapped but not yet confirmed by the
-    // buds; the segment shows it in translucent loading blue
-    // and only turns solid blue on confirmation.
-    private val pendingModes = ConcurrentHashMap<String, GalaxyBudsNoiseMode>()
+    private data class PendingNoiseOverlay(
+        val mode: GalaxyBudsNoiseMode,
+        val generation: Long,
+        @Volatile var fillStep: Int = 0
+    )
 
-    fun pendingMode(address: String): GalaxyBudsNoiseMode? = pendingModes[address]
+    private val pendingNoiseOverlays =
+        ConcurrentHashMap<String, PendingNoiseOverlay>()
+    private val pendingNoiseGeneration = AtomicLong(0L)
 
-    // Round 177 (owner request): blue spreads gradually
-    // across the tapped segment while waiting, and completes
-    // the spread when the buds confirm. Fill step 0..3 maps
-    // to 25/50/75/100 percent backgrounds.
-    private val pendingFillSteps = ConcurrentHashMap<String, Int>()
-
-    fun pendingFillStep(address: String): Int = pendingFillSteps[address] ?: 0
-
-    fun setPendingFillStep(address: String, step: Int) {
-        pendingFillSteps[address] = step
+    private fun pendingKey(
+        address: String,
+        model: GalaxyBudsModel?
+    ): String = when {
+        model != null -> resolveAddress(address, model)
+        cache[address] != null -> resolveAddress(
+            address, cache[address]!!.model
+        )
+        else -> address
     }
 
-    fun clearPendingMode(address: String) {
-        pendingModes.remove(address)
-        pendingFillSteps.remove(address)
+    /** Starts the pending overlay; returns its generation. */
+    fun beginPendingNoiseMode(
+        address: String,
+        model: GalaxyBudsModel,
+        mode: GalaxyBudsNoiseMode
+    ): Long {
+        val generation = pendingNoiseGeneration.incrementAndGet()
+        pendingNoiseOverlays[pendingKey(address, model)] =
+            PendingNoiseOverlay(mode, generation)
+        return generation
     }
 
-    fun applyOptimisticMode(address: String, mode: GalaxyBudsNoiseMode) {
-        pendingModes[address] = mode
-        pendingFillSteps[address] = 0
-        cache.computeIfPresent(address) { _, snapshot ->
-            snapshot.copy(noiseMode = mode)
-        }
+    fun pendingMode(
+        address: String,
+        model: GalaxyBudsModel? = null
+    ): GalaxyBudsNoiseMode? =
+        (pendingNoiseOverlays[pendingKey(address, model)]
+            ?: pendingNoiseOverlays[address])?.mode
+
+    fun isPendingNoiseGeneration(
+        address: String,
+        model: GalaxyBudsModel?,
+        generation: Long
+    ): Boolean =
+        (pendingNoiseOverlays[pendingKey(address, model)]
+            ?: pendingNoiseOverlays[address])?.generation == generation
+
+    // Round 177/296: blue spreads 25/50/75% while waiting and
+    // holds at 75% until the result; solid is the confirmed
+    // cache mode after the overlay clears, never a fill step.
+    fun pendingFillStep(
+        address: String,
+        model: GalaxyBudsModel? = null
+    ): Int =
+        (pendingNoiseOverlays[pendingKey(address, model)]
+            ?: pendingNoiseOverlays[address])?.fillStep ?: 0
+
+    fun setPendingFillStep(
+        address: String,
+        model: GalaxyBudsModel?,
+        generation: Long,
+        step: Int
+    ) {
+        val overlay = pendingNoiseOverlays[pendingKey(address, model)]
+            ?: pendingNoiseOverlays[address] ?: return
+        if (overlay.generation != generation) return
+        overlay.fillStep = step.coerceIn(0, 2)
+    }
+
+    /** Clears only the overlay of [generation], never a newer tap. */
+    fun clearPendingNoiseMode(
+        address: String,
+        model: GalaxyBudsModel?,
+        generation: Long
+    ) {
+        val key = pendingKey(address, model)
+        val overlay = pendingNoiseOverlays[key]
+            ?: pendingNoiseOverlays[address] ?: return
+        if (overlay.generation != generation) return
+        pendingNoiseOverlays.remove(key, overlay)
+        pendingNoiseOverlays.remove(address, overlay)
     }
 
     fun mergeInto(devices: List<ConnectedDeviceInfo>): List<ConnectedDeviceInfo> =
@@ -1448,6 +1921,16 @@ internal object GalaxyBudsSppClient {
                 ?: cache.values.firstOrNull {
                     it.model == device.budsModel
                 } ?: return@map device
+            // Round 296: only live detail (this connection's
+            // status frame) folds battery/noise/charging into
+            // the scan entry. Before that the pill is
+            // provisional — name + stack battery, no invented
+            // or stale L/R — and after a disconnect the stale
+            // detail no longer poses as current. Fit/find and
+            // the lifecycle flags always fold, so Buds home
+            // still receives them.
+            val liveDetail =
+                snapshot.detailKnown && snapshot.sessionConnected
             // Round 167 (owner report): putting the R earbud
             // away still showed R 0% and case 0% instead of
             // hiding them. Round 164 filtered 0 at parse time,
@@ -1470,10 +1953,10 @@ internal object GalaxyBudsSppClient {
                 // that earbud sits in the case; hide it passively
                 // within seconds, no channel seizure, EQ intact.
                 budsBatteryLeft =
-                    if (snapshot.batteryLeft == null) null
+                    if (!liveDetail || snapshot.batteryLeft == null) null
                     else snapshot.batteryLeft?.takeIf { it > 0 },
                 budsBatteryRight =
-                    if (snapshot.batteryRight == null) null
+                    if (!liveDetail || snapshot.batteryRight == null) null
                     else snapshot.batteryRight?.takeIf { it > 0 },
                 // Round 215: both earbuds charging means the
                 // case is closed; hide case percent and pill.
@@ -1485,7 +1968,8 @@ internal object GalaxyBudsSppClient {
                 // are worn (neither charging) or both are in
                 // the closed case (both charging, levels null).
                 budsBatteryCase =
-                    if (snapshot.batteryLeft == null &&
+                    if (!liveDetail) null
+                    else if (snapshot.batteryLeft == null &&
                         snapshot.batteryRight == null
                     ) null
                     else if (snapshot.batteryLeft != null &&
@@ -1496,21 +1980,29 @@ internal object GalaxyBudsSppClient {
                     else snapshot.batteryCase?.takeIf { it > 0 },
                 // Round 197: advertisement mode byte proved
                 // unreliable on device (segment stuck on ANC
-                // after switching off), so the snapshot and
-                // optimistic button state own the segment.
-                budsNoiseMode = snapshot.noiseMode,
-                budsChargingLeft = snapshot.chargingLeft,
-                budsChargingRight = snapshot.chargingRight,
-                budsChargingCase = snapshot.chargingCase,
-                budsConnectedLeft = snapshot.connectedLeft,
-                budsConnectedRight = snapshot.connectedRight,
-                budsConnectedCase = snapshot.connectedCase,
-                budsWearingLeft = snapshot.wearingLeft,
-                budsWearingRight = snapshot.wearingRight,
-                budsInCaseLeft = snapshot.inCaseLeft,
-                budsInCaseRight = snapshot.inCaseRight,
+                // after switching off), so the confirmed
+                // snapshot mode owns the segment; the pending
+                // overlay (Round 296) only animates the fill.
+                budsNoiseMode = if (liveDetail) snapshot.noiseMode else null,
+                budsChargingLeft = liveDetail && snapshot.chargingLeft,
+                budsChargingRight = liveDetail && snapshot.chargingRight,
+                budsChargingCase = liveDetail && snapshot.chargingCase,
+                budsConnectedLeft = liveDetail && snapshot.connectedLeft,
+                budsConnectedRight = liveDetail && snapshot.connectedRight,
+                budsConnectedCase = liveDetail && snapshot.connectedCase,
+                budsWearingLeft = liveDetail && snapshot.wearingLeft,
+                budsWearingRight = liveDetail && snapshot.wearingRight,
+                budsInCaseLeft = liveDetail && snapshot.inCaseLeft,
+                budsInCaseRight = liveDetail && snapshot.inCaseRight,
                 budsSessionConnected = snapshot.sessionConnected,
                 budsDetailKnown = snapshot.detailKnown,
+                budsExplicitDisconnect = snapshot.explicitDisconnect,
+                budsFitResultLeft = snapshot.fitResultLeft,
+                budsFitResultRight = snapshot.fitResultRight,
+                budsFitResultAtMs = snapshot.fitResultAtMs,
+                budsFindRinging = snapshot.findRinging,
+                budsFindMuteLeft = snapshot.findMuteLeft,
+                budsFindMuteRight = snapshot.findMuteRight,
                 budsEventAtElapsedMs = snapshot.readAtElapsedMs
             )
         }
@@ -1523,6 +2015,15 @@ internal object GalaxyBudsSppClient {
      * it is not called at all, so callers can safely re-sync from
      * the callback without looping.
      */
+    // Round 296 fallback backoff: the short-read fallback is
+    // throttled from its own last attempt (not the session's
+    // status timestamps, which used to delay the first fallback
+    // after a session give-up), spacing out exponentially while
+    // it keeps failing so Customize is not churned.
+    private val lastFallbackAttemptElapsedMs =
+        ConcurrentHashMap<String, Long>()
+    private val fallbackFailures = ConcurrentHashMap<String, Int>()
+
     fun refreshAsync(
         context: Context,
         address: String,
@@ -1530,6 +2031,7 @@ internal object GalaxyBudsSppClient {
         force: Boolean = false,
         onDone: (GalaxyBudsSnapshot?) -> Unit = {}
     ) {
+        val targetAddress = resolveAddress(address, model)
         // Round 277: a live session already receives every
         // status push; never reconnect for a snapshot. Starting
         // the session replaces the short read. Only when the
@@ -1538,100 +2040,202 @@ internal object GalaxyBudsSppClient {
             session.onSnapshot = onDone
             // A forced refresh (BLE charging/case change, scan
             // change) re-asks for status on the same socket:
-            // no reconnect, no channel seizure. Round 288:
-            // only a 250ms duplicate window remains; a real
-            // BLE/ACL event is never held back for seconds.
-            if (force) requestSessionStatus(session)
+            // no reconnect, no channel seizure. Round 296:
+            // force=true bypasses the 250ms duplicate window —
+            // this call previously dropped the flag, so a real
+            // BLE/ACL event could be swallowed by it.
+            if (force) requestSessionStatus(session, force = true)
             return
         }
-        if (ensureSession(context, address, model, onDone)) {
+        if (ensureSession(context, targetAddress, model, onDone)) {
             return
         }
         // Round 174 (owner report): putting one earbud in the
         // case must update the card (hide that earbud, show
         // charging). The stack battery change is the trigger,
-        // forced reads are throttled to one per 10s so the
-        // customize apps are not churned.
+        // forced reads are throttled so the customize apps are
+        // not churned; Round 296 backs the throttle off while
+        // the fallback keeps failing (5s, 10s, 20s, 30s cap).
         if (force) {
-            val last = lastAttemptElapsedMs[address]
+            val failures = fallbackFailures[targetAddress] ?: 0
+            val throttleMs = if (failures == 0) {
+                10_000L
+            } else {
+                minOf(30_000L, 5_000L shl minOf(failures - 1, 3))
+            }
+            val last = lastFallbackAttemptElapsedMs[targetAddress]
             if (last != null &&
-                SystemClock.elapsedRealtime() - last < 10_000L
+                SystemClock.elapsedRealtime() - last < throttleMs
             ) {
                 return
             }
-        } else if (!isStale(context, address)) {
+        } else if (!isStale(context, targetAddress)) {
             return
         }
-        if (!inFlight.add(address)) {
+        if (!inFlight.add(targetAddress)) {
             return
         }
+        lastFallbackAttemptElapsedMs[targetAddress] =
+            SystemClock.elapsedRealtime()
         val appContext = context.applicationContext
         executor.execute {
             val snapshot = runCatching {
-                readSnapshotBlocking(appContext, address, model)
+                readSnapshotBlocking(appContext, targetAddress, model)
             }.onFailure { error ->
-                Log.i(TAG, "Buds SPP snapshot failed for ${address.takeLast(5)}: ${error.message}")
+                Log.i(TAG, "Buds SPP snapshot failed for ${targetAddress.takeLast(5)}: ${error.message}")
             }.getOrNull()
-            recordAttempt(address, snapshot)
-            inFlight.remove(address)
-            val result = snapshot ?: cache[address]
-            if (result != null) publishSnapshot(result, "spp-fallback")
+            recordAttempt(targetAddress, snapshot)
+            if (snapshot != null) {
+                fallbackFailures.remove(targetAddress)
+            } else {
+                fallbackFailures[targetAddress] =
+                    (fallbackFailures[targetAddress] ?: 0) + 1
+            }
+            inFlight.remove(targetAddress)
+            // A noise tap queued behind this read runs next;
+            // it was never cleared by the busy state.
+            drainQueuedNoiseRequest(targetAddress)
+            val result = snapshot ?: cache[targetAddress]
+            if (result != null) {
+                publishSnapshot(
+                    result, "spp-fallback", forcePublish = true
+                )
+            }
             onDone(result)
         }
     }
 
     /**
-     * Sends one noise-mode command, then re-reads the status on the
-     * same short-lived connection so the capsule reflects what the
-     * buds actually applied. [onDone] runs on the SPP thread.
+     * Round 296: one queued noise tap. While a command (or a
+     * fallback read) is in flight, the latest tap queues instead
+     * of being dropped or clearing the in-flight overlay; a
+     * replaced queued tap completes as Busy with its own
+     * generation, which cannot clear the newer overlay.
+     */
+    private data class QueuedNoiseRequest(
+        val context: Context,
+        val address: String,
+        val model: GalaxyBudsModel,
+        val mode: GalaxyBudsNoiseMode,
+        val generation: Long,
+        val onDone: (GalaxyBudsNoiseOutcome) -> Unit
+    )
+
+    private val queuedNoiseRequests =
+        ConcurrentHashMap<String, QueuedNoiseRequest>()
+
+    /**
+     * Sends one noise-mode command and reports the typed,
+     * confirmation-gated result. [generation] is the pending
+     * overlay generation from [beginPendingNoiseMode]; pass 0 to
+     * begin the overlay here. [onDone] runs on the SPP thread
+     * (or the caller thread for a replaced queued tap).
      */
     fun setNoiseModeAsync(
         context: Context,
         address: String,
         model: GalaxyBudsModel,
         mode: GalaxyBudsNoiseMode,
-        onDone: (GalaxyBudsSnapshot?) -> Unit = {}
+        generation: Long = 0L,
+        onDone: (GalaxyBudsNoiseOutcome) -> Unit = {}
     ) {
         val targetAddress = resolveAddress(address, model)
-        liveSession(address, model)?.let { session ->
-            if (!inFlight.add(targetAddress)) {
-                onDone(cache[targetAddress])
-                return
-            }
-            executor.execute {
-                val snapshot = runCatching {
-                    setNoiseModeViaSession(session, mode)
-                }.onFailure { error ->
-                    Log.i(
-                        TAG,
-                        "Buds SPP session noise mode $mode failed " +
-                            "for ${targetAddress.takeLast(5)}: ${error.message}"
-                    )
-                }.getOrNull()
-                inFlight.remove(targetAddress)
-                onDone(snapshot ?: cache[targetAddress])
-            }
-            return
+        val effectiveGeneration = if (generation != 0L) {
+            generation
+        } else {
+            beginPendingNoiseMode(targetAddress, model, mode)
         }
+        val request = QueuedNoiseRequest(
+            context.applicationContext,
+            targetAddress,
+            model,
+            mode,
+            effectiveGeneration,
+            onDone
+        )
         if (!inFlight.add(targetAddress)) {
-            onDone(cache[targetAddress])
+            val replaced = queuedNoiseRequests.put(targetAddress, request)
+            Log.i(
+                TAG,
+                "Buds SPP noise busy: queued mode=$mode " +
+                    "gen=$effectiveGeneration"
+            )
+            replaced?.let { old ->
+                old.onDone(
+                    GalaxyBudsNoiseOutcome(
+                        cache[targetAddress],
+                        GalaxyBudsNoiseResult.Busy,
+                        old.generation
+                    )
+                )
+            }
             return
         }
-        val appContext = context.applicationContext
+        executeNoiseRequest(request)
+    }
+
+    /** Runs [request]; the caller holds its inFlight slot. */
+    private fun executeNoiseRequest(request: QueuedNoiseRequest) {
         executor.execute {
-            val snapshot = runCatching {
-                setNoiseModeBlocking(appContext, targetAddress, model, mode)
+            val outcome = runCatching {
+                val session = liveSession(request.address, request.model)
+                if (session != null) {
+                    setNoiseModeViaSession(
+                        session, request.mode, request.generation
+                    )
+                } else {
+                    val blocking = setNoiseModeBlocking(
+                        request.context,
+                        request.address,
+                        request.model,
+                        request.mode,
+                        request.generation
+                    )
+                    recordAttempt(request.address, blocking.snapshot)
+                    blocking
+                }
             }.onFailure { error ->
                 Log.i(
                     TAG,
-                    "Buds SPP noise mode $mode failed " +
-                        "for ${targetAddress.takeLast(5)}: ${error.message}"
+                    "Buds SPP noise mode ${request.mode} failed " +
+                        "for ${request.address.takeLast(5)}: " +
+                        error.message
                 )
-            }.getOrNull()
-            recordAttempt(targetAddress, snapshot)
-            inFlight.remove(targetAddress)
-            onDone(snapshot ?: cache[targetAddress])
+            }.getOrElse {
+                GalaxyBudsNoiseOutcome(
+                    cache[request.address],
+                    GalaxyBudsNoiseResult.Failed,
+                    request.generation
+                )
+            }
+            inFlight.remove(request.address)
+            // Start the queued tap before completing this one,
+            // so its overlay (already the latest) is never
+            // cleared by this generation's callback.
+            drainQueuedNoiseRequest(request.address)
+            request.onDone(outcome)
         }
+    }
+
+    private fun drainQueuedNoiseRequest(targetAddress: String) {
+        val queued = queuedNoiseRequests.remove(targetAddress) ?: return
+        if (!inFlight.add(targetAddress)) {
+            // Another path grabbed the slot first; re-queue
+            // unless a newer tap already replaced this one.
+            val existing =
+                queuedNoiseRequests.putIfAbsent(targetAddress, queued)
+            if (existing != null) {
+                queued.onDone(
+                    GalaxyBudsNoiseOutcome(
+                        cache[targetAddress],
+                        GalaxyBudsNoiseResult.Busy,
+                        queued.generation
+                    )
+                )
+            }
+            return
+        }
+        executeNoiseRequest(queued)
     }
 
     private fun isStale(context: Context, address: String): Boolean {
@@ -1672,12 +2276,20 @@ internal object GalaxyBudsSppClient {
         }
     }
 
+    /**
+     * Round 296: short-fallback twin of [setNoiseModeViaSession]
+     * with the same confirmation gating — Confirmed only when a
+     * status/noise frame reports [mode]; an ACK alone is AckOnly
+     * and never writes the requested mode into the snapshot.
+     * The SPP write is the golden one, unchanged.
+     */
     private fun setNoiseModeBlocking(
         context: Context,
         address: String,
         model: GalaxyBudsModel,
-        mode: GalaxyBudsNoiseMode
-    ): GalaxyBudsSnapshot? {
+        mode: GalaxyBudsNoiseMode,
+        generation: Long
+    ): GalaxyBudsNoiseOutcome {
         return withSocket(context, address, model) { socket ->
             sendManagerInfo(socket, model)
             // Let the buds push their current status first so the
@@ -1703,6 +2315,8 @@ internal object GalaxyBudsSppClient {
             writeFrame(socket, model, commandId, commandPayload)
             Log.i(TAG, "Buds SPP noise command sent: model=$model mode=$mode")
 
+            var confirmed = false
+            var ackSeen = false
             var deadline = SystemClock.elapsedRealtime() + COMMAND_TIMEOUT_MS
             while (SystemClock.elapsedRealtime() < deadline) {
                 val remaining = deadline - SystemClock.elapsedRealtime()
@@ -1710,17 +2324,27 @@ internal object GalaxyBudsSppClient {
                 when (message.id) {
                     MSG_EXTENDED_STATUS_UPDATED, MSG_STATUS_UPDATED -> {
                         latest = parseStatus(address, model, message, previous = latest)
-                        if (latest?.noiseMode == mode) break
+                        if (latest?.noiseMode == mode) {
+                            confirmed = true
+                            break
+                        }
                     }
                     MSG_NOISE_CONTROLS_UPDATE -> {
                         val reported = GalaxyBudsNoiseMode.fromCode(
                             message.payload.firstOrNull()?.toInt()?.and(0xFF)
                         )
-                        latest = (latest ?: cache[address])?.copy(
-                            noiseMode = reported,
-                            readAtElapsedMs = SystemClock.elapsedRealtime()
-                        )
-                        if (latest?.noiseMode == mode) break
+                        // An undecodable report never wipes the
+                        // confirmed mode (Round 296).
+                        if (reported != null) {
+                            latest = (latest ?: cache[address])?.copy(
+                                noiseMode = reported,
+                                readAtElapsedMs = SystemClock.elapsedRealtime()
+                            )
+                            if (reported == mode) {
+                                confirmed = true
+                                break
+                            }
+                        }
                     }
                     MSG_AMBIENT_MODE_UPDATED -> {
                         val reported = if (message.payload.firstOrNull()?.toInt() == 1) {
@@ -1732,7 +2356,10 @@ internal object GalaxyBudsSppClient {
                             noiseMode = reported,
                             readAtElapsedMs = SystemClock.elapsedRealtime()
                         )
-                        if (latest?.noiseMode == mode) break
+                        if (reported == mode) {
+                            confirmed = true
+                            break
+                        }
                     }
                     MSG_NOISE_REDUCTION_MODE_UPDATE -> {
                         val reported = if (message.payload.firstOrNull()?.toInt() == 1) {
@@ -1744,33 +2371,52 @@ internal object GalaxyBudsSppClient {
                             noiseMode = reported,
                             readAtElapsedMs = SystemClock.elapsedRealtime()
                         )
-                        if (latest?.noiseMode == mode) break
+                        if (reported == mode) {
+                            confirmed = true
+                            break
+                        }
                     }
                     MSG_ACKNOWLEDGEMENT -> {
                         // Round 178 (owner report): the segment
                         // turned solid blue while ANC never
                         // actually turned on. An ACK alone is not
                         // proof; keep waiting for a status push
-                        // reporting the requested mode. On timeout
-                        // the old mode stands and the segment
-                        // reverts.
-                        Log.i(TAG, "Buds SPP noise command ack, awaiting status")
-                        latest = (latest ?: cache[address])?.copy(
-                            noiseMode = mode
-                        )
-                        // Round 183: holding the channel the
-                        // full wait churns Customize and desyncs
-                        // the buttons. After ACK, give the
-                        // confirming status 2s, then release.
-                        deadline = minOf(
-                            deadline,
-                            SystemClock.elapsedRealtime() + 2_000L
-                        )
+                        // reporting the requested mode. Round 296:
+                        // only a noise-command ACK counts, and it
+                        // never writes the requested mode into
+                        // the snapshot — AckOnly reverts.
+                        val ackedId = message.payload.firstOrNull()
+                            ?.toInt()?.and(0xFF)
+                        if (ackedId == MSG_NOISE_CONTROLS ||
+                            ackedId == MSG_SET_AMBIENT_MODE ||
+                            ackedId == MSG_SET_NOISE_REDUCTION
+                        ) {
+                            ackSeen = true
+                            Log.i(TAG, "Buds SPP noise command ack, awaiting status")
+                            // Round 183: holding the channel the
+                            // full wait churns Customize and desyncs
+                            // the buttons. After ACK, give the
+                            // confirming status 2s, then release.
+                            deadline = minOf(
+                                deadline,
+                                SystemClock.elapsedRealtime() + 2_000L
+                            )
+                        }
                     }
                 }
             }
-            latest
-        }
+            val result = when {
+                confirmed -> GalaxyBudsNoiseResult.Confirmed
+                ackSeen -> GalaxyBudsNoiseResult.AckOnly
+                else -> GalaxyBudsNoiseResult.Timeout
+            }
+            Log.i(TAG, "Buds SPP noise fallback result=$result mode=$mode")
+            GalaxyBudsNoiseOutcome(
+                latest ?: cache[address], result, generation
+            )
+        } ?: GalaxyBudsNoiseOutcome(
+            cache[address], GalaxyBudsNoiseResult.Failed, generation
+        )
     }
 
     private fun parseStatus(
@@ -1940,20 +2586,39 @@ internal object GalaxyBudsSppClient {
             // Plain status: [1]=battery L, [2]=battery R,
             // [6]=battery case (absent on the original Buds); no
             // noise mode, keep the previous one.
+            // Round 296 msg96 charging fallback parity: plain
+            // status carries no charging byte, so charging is
+            // carried from the previous snapshot (placement
+            // permitting) exactly as extended status derives it,
+            // and a single in-case charging earbud keeps its
+            // level the same way — previously msg96 hid that
+            // earbud and dropped its in-case/connected state.
             MSG_STATUS_UPDATED -> {
                 if (payload.size < 3) return previous
+                val carriedChargingLeft =
+                    (previous?.chargingLeft ?: false) && placeL !in 1..2
+                val carriedChargingRight =
+                    (previous?.chargingRight ?: false) && placeR !in 1..2
                 GalaxyBudsSnapshot(
                     address = address,
                     model = model,
-                    batteryLeft = wornLevel(1, wearing, isLeft = true),
-                    batteryRight = wornLevel(2, wearing, isLeft = false),
+                    batteryLeft = wornLevel(1, wearing, isLeft = true)
+                        ?: if (carriedChargingLeft && !carriedChargingRight) {
+                            level(1) ?: previous?.batteryLeft
+                        } else {
+                            null
+                        },
+                    batteryRight = wornLevel(2, wearing, isLeft = false)
+                        ?: if (carriedChargingRight && !carriedChargingLeft) {
+                            level(2) ?: previous?.batteryRight
+                        } else {
+                            null
+                        },
                     batteryCase = if (model.reportsCaseBattery) level(6) else null,
                     noiseMode = previous?.noiseMode,
                     readAtElapsedMs = SystemClock.elapsedRealtime(),
-                    chargingLeft = (previous?.chargingLeft ?: false) &&
-                        placeL !in 1..2,
-                    chargingRight = (previous?.chargingRight ?: false) &&
-                        placeR !in 1..2,
+                    chargingLeft = carriedChargingLeft,
+                    chargingRight = carriedChargingRight,
                     chargingCase = previous?.chargingCase ?: false
                 )
             }
@@ -1971,24 +2636,44 @@ internal object GalaxyBudsSppClient {
             MSG_STATUS_UPDATED -> level(2)
             else -> null
         }
+        // Round 296: connected/in-case follow the snapshot's
+        // effective charging flags, so msg96's carried charging
+        // counts the same as extended status's charging byte
+        // (the raw byte locals are extended-only and read false
+        // on msg96).
         val enriched = snapshot.copy(
+            // An undecodable mode byte never wipes the
+            // confirmed mode (Round 296).
+            noiseMode = snapshot.noiseMode ?: previous?.noiseMode,
             connectedLeft = rawLeft != null ||
-                placementLeft?.let { it in 1..4 } == true || chargingLeft,
+                placementLeft?.let { it in 1..4 } == true ||
+                snapshot.chargingLeft,
             connectedRight = rawRight != null ||
-                placementRight?.let { it in 1..4 } == true || chargingRight,
+                placementRight?.let { it in 1..4 } == true ||
+                snapshot.chargingRight,
             connectedCase = snapshot.batteryCase != null ||
-                chargingCase || placementLeft?.let { it in 3..4 } == true ||
+                snapshot.chargingCase ||
+                placementLeft?.let { it in 3..4 } == true ||
                 placementRight?.let { it in 3..4 } == true,
             wearingLeft = placementLeft == 1 || placementLeft == 2,
             wearingRight = placementRight == 1 || placementRight == 2,
             inCaseLeft = placementLeft == 3 || placementLeft == 4 ||
-                chargingLeft,
+                snapshot.chargingLeft,
             inCaseRight = placementRight == 3 || placementRight == 4 ||
-                chargingRight,
+                snapshot.chargingRight,
             placementLeft = placementLeft,
             placementRight = placementRight,
             sessionConnected = true,
             detailKnown = true,
+            explicitDisconnect = false,
+            // Fit/find state survives status frames (Round 296);
+            // only fit/find frames and commands change it.
+            fitResultLeft = previous?.fitResultLeft ?: -1,
+            fitResultRight = previous?.fitResultRight ?: -1,
+            fitResultAtMs = previous?.fitResultAtMs ?: 0L,
+            findRinging = previous?.findRinging ?: false,
+            findMuteLeft = previous?.findMuteLeft ?: false,
+            findMuteRight = previous?.findMuteRight ?: false,
             extRevision = if (
                 message.id == MSG_EXTENDED_STATUS_UPDATED
             ) byteAt(0) else previous?.extRevision
@@ -2173,6 +2858,7 @@ internal object GalaxyBudsSppClient {
         address: String,
         model: GalaxyBudsModel
     ): BluetoothSocket {
+        loadPreferredSocketMethods(context)
         if (
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             ContextCompat.checkSelfPermission(
@@ -2231,6 +2917,7 @@ internal object GalaxyBudsSppClient {
             }
             watchdog.interrupt()
             preferredSocketMethod[address] = method
+            persistPreferredSocketMethod(context, address, method)
             Log.i(
                 TAG,
                 "Buds SPP connected to ${address.takeLast(5)} " +

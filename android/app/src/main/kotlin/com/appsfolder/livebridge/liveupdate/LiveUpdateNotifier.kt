@@ -1486,30 +1486,21 @@ object LiveUpdateNotifier {
         // as two identical cards). Group those duplicates into
         // one pill, preferring the entry that already carries
         // the SPP detail, then one with a battery value.
-        var budsPairs = visibleDevices
-            .filter { it.budsModel != null }
-            // Round 191: both earbuds in the closed case hides
-            // the pill even though the stack still lists the
-            // pair as connected; it returns on opening the case.
-            .filter { it.hasBudsDetail }
-            .filterNot {
-                it.budsBatteryLeft == null &&
-                    it.budsBatteryRight == null
-            }
-            .groupBy { budsGroupKey(it) }
-            .values
-            .map { group ->
-                group.maxWithOrNull(
-                    compareBy<ConnectedDeviceInfo> { it.hasBudsDetail }
-                        .thenBy { it.batteryLevel != null }
-                ) ?: group.first()
-            }
+        // Round 296: a pair shows provisional (name + stack
+        // battery, no invented L/R) on scan/ACL before SPP
+        // detail, shows detail once live, and hides on
+        // disconnect (sessionConnected=false + detailKnown, or
+        // an explicit ACL/SPP disconnect) and when both
+        // earbuds are in the closed case (Round 191).
+        var budsPairs = budsPairRepresentatives(visibleDevices)
+            .filter { budsPillVisible(it) }
         if (budsPairs.isNotEmpty()) {
             lastBudsPair = budsPairs.first()
         } else if (visibleDevices.any {
-                it.budsModel != null && it.budsDetailKnown
+                it.budsModel != null &&
+                    (it.budsDetailKnown || it.budsExplicitDisconnect)
             }) {
-            // Round 288: SPP has spoken and both earbuds are
+            // Round 288/296: SPP/ACL has spoken and the pair is
             // disconnected or in the closed case. Hide the pill
             // now; keeping the last pair here was the stale
             // Connected/charging state the owner reported.
@@ -1588,6 +1579,41 @@ object LiveUpdateNotifier {
         return posted
     }
 
+    /**
+     * Round 296: one representative per physical pair across
+     * its duplicate LE/classic scan entries, preferring the
+     * entry carrying live SPP detail, then known lifecycle
+     * state (detail/disconnect), then a stack battery value.
+     */
+    private fun budsPairRepresentatives(
+        devices: List<ConnectedDeviceInfo>
+    ): List<ConnectedDeviceInfo> = devices
+        .filter { it.budsModel != null }
+        .groupBy { budsGroupKey(it) }
+        .values
+        .map { group ->
+            group.maxWithOrNull(
+                compareBy<ConnectedDeviceInfo> { it.hasBudsDetail }
+                    .thenBy { it.budsDetailKnown }
+                    .thenBy { it.budsExplicitDisconnect }
+                    .thenBy { it.batteryLevel != null }
+                    .thenBy { it.budsModel != GalaxyBudsModel.UNKNOWN }
+            ) ?: group.first()
+        }
+
+    /**
+     * Round 296 pill visibility: provisional before SPP detail,
+     * detail while the session is live, hidden on disconnect
+     * and when both earbuds report no level (closed case).
+     */
+    private fun budsPillVisible(device: ConnectedDeviceInfo): Boolean {
+        if (device.budsExplicitDisconnect) return false
+        if (!device.budsDetailKnown) return true
+        if (!device.budsSessionConnected) return false
+        return device.budsBatteryLeft != null ||
+            device.budsBatteryRight != null
+    }
+
     // Identity of one physical Buds pair across its duplicate
     // LE/classic scan entries (round 154): same display name and
     // model means the same pair; unnamed pairs fall back to the
@@ -1661,8 +1687,11 @@ object LiveUpdateNotifier {
         if (visibleDevices.any { it.budsModel == null }) {
             desiredIds.add(DEVICES_CAPSULE_ID)
         }
-        visibleDevices
-            .filter { it.budsModel != null }
+        // Round 296: only pills that would actually show are
+        // desired; a hidden (disconnected / closed-case) pair
+        // must not read as "missing" and force a re-post loop.
+        budsPairRepresentatives(visibleDevices)
+            .filter { budsPillVisible(it) }
             .mapTo(desiredIds) { budsCapsuleId(it) }
         return !activeIds.containsAll(desiredIds)
     }
@@ -2148,7 +2177,9 @@ object LiveUpdateNotifier {
                     } else {
                         val selected = mode == currentMode
                         val pending = mode ==
-                            GalaxyBudsSppClient.pendingMode(device.address)
+                            GalaxyBudsSppClient.pendingMode(
+                                device.address, device.budsModel
+                            )
                         setViewVisibility(segmentId, View.VISIBLE)
                         setTextViewText(
                             segmentId,
@@ -2158,13 +2189,19 @@ object LiveUpdateNotifier {
                             segmentId,
                             "setBackgroundResource",
                             when {
+                                // Round 296: fill holds at 75%
+                                // until the typed result; solid
+                                // selected is only the confirmed
+                                // cache mode after the overlay
+                                // clears.
                                 pending -> when (
-                                    GalaxyBudsSppClient.pendingFillStep(device.address)
+                                    GalaxyBudsSppClient.pendingFillStep(
+                                        device.address, device.budsModel
+                                    )
                                 ) {
                                     0 -> R.drawable.bg_buds_segment_fill_25
                                     1 -> R.drawable.bg_buds_segment_fill_50
-                                    2 -> R.drawable.bg_buds_segment_fill_75
-                                    else -> R.drawable.bg_buds_segment_selected
+                                    else -> R.drawable.bg_buds_segment_fill_75
                                 }
                                 selected -> R.drawable.bg_buds_segment_selected
                                 else -> R.drawable.bg_buds_segment_unselected
