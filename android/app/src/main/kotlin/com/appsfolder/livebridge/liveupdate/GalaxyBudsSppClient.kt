@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.Context
 import android.content.pm.PackageManager
+import android.hardware.display.DisplayManager
 import android.media.AudioManager
 import android.view.KeyEvent
 import android.os.Build
@@ -2167,7 +2168,12 @@ internal object GalaxyBudsSppClient {
         // from, captured at tap time before any confirmation.
         val fromMode: GalaxyBudsNoiseMode?,
         val generation: Long,
-        @Volatile var progress: Float = 0f
+        // Round 314: when a reverse tap is accepted after the
+        // cooldown while the previous switch is still holding
+        // at 87%, the new slide starts from the thumb's actual
+        // position instead of jumping to the previous target.
+        val startProgress: Float = 0f,
+        @Volatile var progress: Float = startProgress
     )
 
     private val pendingNoiseOverlays =
@@ -2209,15 +2215,38 @@ internal object GalaxyBudsSppClient {
         // (still Tắt), so target == from and the thumb never
         // slid. The thumb's visual start is the previous
         // overlay's target when one is in flight.
-        val fromMode = (pendingNoiseOverlays[key]
-            ?: pendingNoiseOverlays[address])?.mode
+        val previous = pendingNoiseOverlays[key]
+            ?: pendingNoiseOverlays[address]
+        val fromMode = previous?.mode
             ?: (cache[key] ?: cache[address]
                 ?: cache.values.firstOrNull { it.model == model })
                 ?.noiseMode
-        pendingNoiseOverlays[key] =
-            PendingNoiseOverlay(mode, fromMode, generation)
+        fun modeOrder(value: GalaxyBudsNoiseMode): Int = when (value) {
+            GalaxyBudsNoiseMode.OFF -> 0
+            GalaxyBudsNoiseMode.ANC -> 1
+            GalaxyBudsNoiseMode.AMBIENT -> 2
+            GalaxyBudsNoiseMode.ADAPTIVE -> 3
+        }
+        val startProgress = if (previous?.fromMode != null &&
+            fromMode != null && mode != fromMode
+        ) {
+            val previousFrom = modeOrder(previous.fromMode).toFloat()
+            val previousTarget = modeOrder(previous.mode).toFloat()
+            val thumbPosition = previousFrom +
+                (previousTarget - previousFrom) * previous.progress
+            val from = modeOrder(fromMode).toFloat()
+            val target = modeOrder(mode).toFloat()
+            ((thumbPosition - from) / (target - from))
+                .coerceIn(0f, 0.87f)
+        } else {
+            0f
+        }
+        pendingNoiseOverlays[key] = PendingNoiseOverlay(
+            mode, fromMode, generation, startProgress
+        )
         lastNoiseTapAtElapsedMs[key] =
             SystemClock.elapsedRealtime()
+        notifyNoiseOverlayChanged(key, address)
         return generation
     }
 
@@ -2244,6 +2273,199 @@ internal object GalaxyBudsSppClient {
         } else {
             remaining.coerceAtLeast(0L)
         }
+    }
+
+    /**
+     * Round 314: cooldown left before either surface (Galaxy
+     * Buds home or Now Bar) may accept another switch. Both
+     * surfaces share this one rest interval, so a switch made
+     * in the app also rests the Now Bar and vice versa.
+     */
+    fun noiseCooldownRemainingMs(
+        address: String,
+        model: GalaxyBudsModel? = null
+    ): Long {
+        val key = pendingKey(address, model)
+        val lastTapAt = lastNoiseTapAtElapsedMs[key]
+            ?: lastNoiseTapAtElapsedMs[address]
+            ?: return 0L
+        return (NOISE_SWITCH_COOLDOWN_MS -
+            (SystemClock.elapsedRealtime() - lastTapAt))
+            .coerceAtLeast(0L)
+    }
+
+    fun pendingGeneration(
+        address: String,
+        model: GalaxyBudsModel? = null
+    ): Long = (pendingNoiseOverlays[pendingKey(address, model)]
+        ?: pendingNoiseOverlays[address])?.generation ?: 0L
+
+    /**
+     * Round 314: home listeners only receive snapshot events,
+     * so an overlay beginning/clearing (from either surface)
+     * explicitly wakes them; the home map then carries the
+     * pending target/from/progress and shared cooldown.
+     */
+    private fun notifyNoiseOverlayChanged(
+        key: String,
+        address: String
+    ) {
+        val snapshot = cache[key] ?: cache[address]
+        eventListeners.forEach { listener ->
+            runCatching { listener(snapshot) }
+        }
+    }
+
+    private fun refreshNoiseCapsule(context: Context) {
+        runCatching {
+            val devices = mergeInto(
+                ConnectedDeviceScanner.scan(context)
+            )
+            LiveUpdateNotifier.refreshConnectedDevicesCapsule(
+                context, ConverterPrefs(context), devices
+            )
+        }
+    }
+
+    private fun refreshNoiseCapsuleFrame(context: Context) {
+        runCatching {
+            if (!LiveUpdateNotifier
+                    .refreshConnectedDevicesCapsuleCached(context)
+            ) {
+                refreshNoiseCapsule(context)
+            }
+        }
+    }
+
+    /**
+     * Round 314: one animation driver for both surfaces. The
+     * thumb (and the blue fill transmitted through the grey
+     * track behind it) eases to the 87% confirmation hold at
+     * the display refresh rate, clamped 60-120Hz, in either
+     * direction. A reverse tap accepted after the cooldown
+     * resumes from the thumb's actual position. 100% is set
+     * only by [finishPendingNoiseMode] on real confirmation.
+     */
+    fun drivePendingNoiseAnimation(
+        context: Context,
+        address: String,
+        model: GalaxyBudsModel,
+        generation: Long
+    ) {
+        val appContext = context.applicationContext
+        Thread {
+            val overlay = pendingNoiseOverlays[
+                pendingKey(address, model)
+            ] ?: pendingNoiseOverlays[address]
+            if (overlay?.generation != generation) return@Thread
+            val startProgress = overlay.startProgress
+                .coerceIn(0f, 0.87f)
+            val refreshRate = runCatching {
+                appContext.getSystemService(DisplayManager::class.java)
+                    ?.displays?.firstOrNull()?.refreshRate
+            }.getOrNull() ?: 60f
+            val fps = refreshRate.coerceIn(60f, 120f)
+            val frameMs = (1000f / fps).toLong().coerceAtLeast(1L)
+            val durationMs = (740f * (0.87f - startProgress) / 0.87f)
+                .toLong().coerceAtLeast(frameMs)
+            Log.i(
+                TAG,
+                "Buds noise slide fps=$fps frame=${frameMs}ms " +
+                    "start=$startProgress"
+            )
+            val startMs = SystemClock.elapsedRealtime()
+            while (true) {
+                Thread.sleep(frameMs)
+                if (!isPendingNoiseGeneration(
+                        address, model, generation
+                    )
+                ) break
+                val elapsedMs =
+                    SystemClock.elapsedRealtime() - startMs
+                val t = (elapsedMs.toFloat() / durationMs)
+                    .coerceIn(0f, 1f)
+                val eased = 1f - Math.pow(
+                    (1f - t).toDouble(), 1.6
+                ).toFloat()
+                setPendingProgress(
+                    address, model, generation,
+                    startProgress + (0.87f - startProgress) * eased
+                )
+                refreshNoiseCapsuleFrame(appContext)
+                if (t >= 1f) break
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
+    /**
+     * Round 314: one confirmation finish for both surfaces
+     * (Round 310 logic, previously Now-Bar only). If the
+     * command outcome did not confirm, keep the thumb at the
+     * 87% hold, ask for fresh status and watch the shared
+     * cache for up to 3s; the final 100% frame runs only
+     * once the confirmed mode equals the target, in both
+     * directions. Only a genuine failure after that window
+     * reverts to the confirmed mode. [onFinished] receives
+     * whether the target mode is really on.
+     */
+    fun finishPendingNoiseMode(
+        context: Context,
+        address: String,
+        model: GalaxyBudsModel,
+        mode: GalaxyBudsNoiseMode,
+        generation: Long,
+        outcome: GalaxyBudsNoiseOutcome,
+        onFinished: (Boolean) -> Unit = {}
+    ) {
+        val appContext = context.applicationContext
+        Thread {
+            var confirmed = false
+            try {
+                confirmed =
+                    outcome.result ==
+                        GalaxyBudsNoiseResult.Confirmed ||
+                        outcome.snapshot?.noiseMode == mode ||
+                        confirmedNoiseMode(address, model) == mode
+                if (!confirmed &&
+                    outcome.result != GalaxyBudsNoiseResult.Busy
+                ) {
+                    refreshAsync(
+                        appContext, address, model, force = true
+                    )
+                    var waitedMs = 0L
+                    while (!confirmed && waitedMs < 3_000L &&
+                        isPendingNoiseGeneration(
+                            address, model, generation
+                        )
+                    ) {
+                        Thread.sleep(200)
+                        waitedMs += 200
+                        confirmed =
+                            confirmedNoiseMode(address, model) == mode
+                    }
+                }
+                if (confirmed && isPendingNoiseGeneration(
+                        address, model, generation
+                    )
+                ) {
+                    setPendingProgress(
+                        address, model, generation, 1f
+                    )
+                    refreshNoiseCapsule(appContext)
+                    Thread.sleep(90)
+                }
+                clearPendingNoiseMode(address, model, generation)
+                Log.i(
+                    TAG,
+                    "Buds noise finish: model=$model mode=$mode " +
+                        "result=${outcome.result} " +
+                        "confirmed=$confirmed gen=$generation"
+                )
+                refreshNoiseCapsule(appContext)
+            } finally {
+                onFinished(confirmed)
+            }
+        }.apply { isDaemon = true }.start()
     }
 
     fun pendingMode(
@@ -2313,6 +2535,7 @@ internal object GalaxyBudsSppClient {
         if (overlay.generation != generation) return
         pendingNoiseOverlays.remove(key, overlay)
         pendingNoiseOverlays.remove(address, overlay)
+        notifyNoiseOverlayChanged(key, address)
     }
 
     fun mergeInto(devices: List<ConnectedDeviceInfo>): List<ConnectedDeviceInfo> =

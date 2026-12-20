@@ -2261,6 +2261,11 @@ object LiveUpdateNotifier {
                 // refresh rate (60-120Hz), holds there, and
                 // reaches the endpoint only on real Buds
                 // confirmation; the 1s cooldown is unchanged.
+                // Round 314: blue fill transmits through the
+                // grey track with the thumb — the track behind
+                // the thumb (from the Tắt end) is blue, ahead
+                // stays grey, filling toward ANC and draining
+                // back toward Tắt.
                 val pendingTarget = GalaxyBudsSppClient.pendingMode(
                     device.address, device.budsModel
                 )
@@ -2328,13 +2333,16 @@ object LiveUpdateNotifier {
     }
 
     /**
-     * Draws the Samsung noise slider as one bitmap: grey track,
+     * Draws the Samsung noise slider as one bitmap: grey track
+     * with blue fill transmitted through it behind the thumb,
      * dark endpoint circles with person icons, labels below
      * (selected label blue, as in Galaxy Buds), and a single
      * blue thumb circle at [thumbPosition] in mode-index units.
-     * At rest the thumb covers the selected endpoint exactly;
-     * mid-travel both endpoints stay dark, so neither side can
-     * look stuck blue.
+     * At rest the thumb covers the selected endpoint exactly
+     * (track fully blue at ANC, fully grey at Tắt); mid-travel
+     * both endpoints stay dark, so neither side can look stuck
+     * blue, and the blue/grey boundary rides with the thumb in
+     * both directions.
      */
     private fun budsNoiseSliderBitmap(
         context: Context,
@@ -2375,13 +2383,28 @@ object LiveUpdateNotifier {
             canvas.drawPath(shoulders, paint)
         }
 
-        // Track behind the circles.
+        // Thumb geometry first: the blue track fill ends
+        // exactly under the thumb centre every frame.
+        val clamped = thumbPosition.coerceIn(0f, (modes.size - 1).toFloat())
+        val lower = clamped.toInt().coerceIn(0, modes.lastIndex)
+        val upper = (lower + 1).coerceAtMost(modes.lastIndex)
+        val thumbX = centers[lower] +
+            (centers[upper] - centers[lower]) * (clamped - lower)
+        // Grey track behind the circles, then the blue fill
+        // transmitted through it from the Tắt end up to the
+        // thumb. Ahead of the thumb the track stays grey;
+        // sliding back toward Tắt drains the blue with the
+        // thumb, so the fill always matches travel progress.
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 14f
         paint.strokeCap = Paint.Cap.ROUND
         paint.color = trackColor
         if (centers.size > 1) {
             canvas.drawLine(centers.first(), centerY, centers.last(), centerY, paint)
+            if (thumbX > centers.first()) {
+                paint.color = blue
+                canvas.drawLine(centers.first(), centerY, thumbX, centerY, paint)
+            }
         }
         // Dark endpoint circles with person icons.
         centers.forEach { cx ->
@@ -2391,11 +2414,6 @@ object LiveUpdateNotifier {
             person(cx, iconColor)
         }
         // The one blue thumb, interpolated between endpoints.
-        val clamped = thumbPosition.coerceIn(0f, (modes.size - 1).toFloat())
-        val lower = clamped.toInt().coerceIn(0, modes.lastIndex)
-        val upper = (lower + 1).coerceAtMost(modes.lastIndex)
-        val thumbX = centers[lower] +
-            (centers[upper] - centers[lower]) * (clamped - lower)
         paint.style = Paint.Style.FILL
         paint.color = blue
         canvas.drawCircle(thumbX, centerY, radius + 3f, paint)

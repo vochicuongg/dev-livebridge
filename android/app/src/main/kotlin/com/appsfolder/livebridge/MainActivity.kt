@@ -314,6 +314,29 @@ class MainActivity : FlutterActivity() {
             "noiseMode" to device?.budsNoiseMode?.name,
             "noiseModes" to (model?.noiseModes?.map { it.name }
                 ?: emptyList<String>()),
+            // Round 314: pending switch + shared 1s cooldown,
+            // so Galaxy Buds home slides/rests exactly like
+            // Now Bar whichever surface started the switch.
+            "noisePendingMode" to device?.let {
+                GalaxyBudsSppClient.pendingMode(it.address, model)?.name
+            },
+            "noisePendingFromMode" to device?.let {
+                GalaxyBudsSppClient.pendingFromMode(
+                    it.address, model
+                )?.name
+            },
+            "noisePendingProgress" to (device?.let {
+                GalaxyBudsSppClient.pendingProgress(it.address, model)
+            } ?: 0f),
+            "noisePendingGeneration" to (device?.let {
+                GalaxyBudsSppClient.pendingGeneration(it.address, model)
+            } ?: 0L),
+            "noiseCooldownMs" to (device?.let {
+                GalaxyBudsSppClient.noiseCooldownRemainingMs(
+                    it.address, model
+                )
+            } ?: 0L),
+            "noiseTapAccepted" to false,
             "features" to (model?.features?.map { it.name }
                 ?: emptyList<String>()),
             // Round 290: per-model feature settings, persisted
@@ -1363,40 +1386,72 @@ class MainActivity : FlutterActivity() {
                 ) {
                     res.success(budsHomeMap(device))
                 } else {
-                    // Round 296 confirmation-gated: pending
-                    // overlay only, generation-scoped cleanup;
-                    // the map below reports the confirmed mode
-                    // (reverting on AckOnly/Timeout/Failed).
-                    val generation =
-                        GalaxyBudsSppClient.beginPendingNoiseMode(
+                    // Round 314 (owner request): Galaxy Buds
+                    // home rests between switches exactly like
+                    // Now Bar. The shared 1s cooldown ignores
+                    // taps on either surface (never queued into
+                    // a rapid reverse switch); the reply says
+                    // the tap was not accepted so the home
+                    // slider does not animate a switch that
+                    // never started.
+                    val cooldownMs = GalaxyBudsSppClient
+                        .noiseTapCooldownRemainingMs(
                             device.address, model, mode
                         )
-                    GalaxyBudsSppClient.setNoiseModeAsync(
-                        applicationContext, device.address, model,
-                        mode, generation
-                    ) { outcome ->
-                        GalaxyBudsSppClient.clearPendingNoiseMode(
-                            device.address, model, generation
-                        )
+                    if (cooldownMs > 0L) {
                         android.util.Log.i(
                             "LiveUpdateListener",
-                            "Buds home noise result=${outcome.result} " +
-                                "mode=$mode gen=$generation"
+                            "Buds home noise tap ignored " +
+                                "cooldown=${cooldownMs}ms mode=$mode"
                         )
-                        runCatching {
-                            LiveUpdateNotifier
-                                .refreshConnectedDevicesCapsule(
+                        res.success(
+                            budsHomeMap(device) +
+                                ("noiseTapAccepted" to false)
+                        )
+                    } else {
+                        // Round 296 confirmation-gated: pending
+                        // overlay only, generation-scoped
+                        // cleanup; the map below reports the
+                        // confirmed mode (reverting on
+                        // AckOnly/Timeout/Failed). Round 314
+                        // drives the same 60-120Hz slide +
+                        // blue track fill and the same late-
+                        // confirmation finish as Now Bar.
+                        val generation = GalaxyBudsSppClient
+                            .beginPendingNoiseMode(
+                                device.address, model, mode
+                            )
+                        GalaxyBudsSppClient
+                            .drivePendingNoiseAnimation(
+                                applicationContext, device.address,
+                                model, generation
+                            )
+                        GalaxyBudsSppClient.setNoiseModeAsync(
+                            applicationContext, device.address,
+                            model, mode, generation
+                        ) { outcome ->
+                            GalaxyBudsSppClient
+                                .finishPendingNoiseMode(
                                     applicationContext,
-                                    ConverterPrefs(applicationContext),
-                                    GalaxyBudsSppClient.mergeInto(
-                                        ConnectedDeviceScanner
-                                            .scan(applicationContext)
+                                    device.address, model, mode,
+                                    generation, outcome
+                                ) { confirmed ->
+                                    android.util.Log.i(
+                                        "LiveUpdateListener",
+                                        "Buds home noise " +
+                                            "result=${outcome.result} " +
+                                            "mode=$mode " +
+                                            "confirmed=$confirmed " +
+                                            "gen=$generation"
                                     )
-                                )
-                        }
-                        val updated = budsHomeDevice()
-                        runOnUiThread {
-                            res.success(budsHomeMap(updated))
+                                    val updated = budsHomeDevice()
+                                    runOnUiThread {
+                                        res.success(
+                                            budsHomeMap(updated) +
+                                                ("noiseTapAccepted" to true)
+                                        )
+                                    }
+                                }
                         }
                     }
                 }

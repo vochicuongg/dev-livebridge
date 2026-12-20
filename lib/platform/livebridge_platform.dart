@@ -113,6 +113,12 @@ class BudsHomeState {
     required this.reportsCaseBattery,
     required this.noiseMode,
     required this.noiseModes,
+    this.noisePendingMode,
+    this.noisePendingFromMode,
+    this.noisePendingProgress = 0,
+    this.noisePendingGeneration = 0,
+    this.noiseCooldownMs = 0,
+    this.noiseTapAccepted = false,
     required this.features,
     this.touchLocked = false,
     this.touchHoldLeft = 2,
@@ -164,6 +170,16 @@ class BudsHomeState {
   final bool reportsCaseBattery;
   final String? noiseMode;
   final List<String> noiseModes;
+  // Round 314: in-flight switch + shared 1s cooldown, so the
+  // Galaxy Buds home slider slides/rests exactly like Now Bar
+  // whichever surface started the switch. noiseTapAccepted is
+  // only true on the setBudsNoiseMode reply for an accepted tap.
+  final String? noisePendingMode;
+  final String? noisePendingFromMode;
+  final double noisePendingProgress;
+  final int noisePendingGeneration;
+  final int noiseCooldownMs;
+  final bool noiseTapAccepted;
   final Set<String> features;
   final bool touchLocked;
   final int touchHoldLeft;
@@ -226,6 +242,14 @@ class BudsHomeState {
       reportsCaseBattery: m['reportsCaseBattery'] as bool? ?? true,
       noiseMode: m['noiseMode'] as String?,
       noiseModes: stringsOf(m['noiseModes']),
+      noisePendingMode: m['noisePendingMode'] as String?,
+      noisePendingFromMode: m['noisePendingFromMode'] as String?,
+      noisePendingProgress:
+          (m['noisePendingProgress'] as num?)?.toDouble() ?? 0,
+      noisePendingGeneration:
+          (m['noisePendingGeneration'] as num?)?.toInt() ?? 0,
+      noiseCooldownMs: (m['noiseCooldownMs'] as num?)?.toInt() ?? 0,
+      noiseTapAccepted: m['noiseTapAccepted'] as bool? ?? false,
       features: stringsOf(m['features']).toSet(),
       touchLocked: m['touchLocked'] as bool? ?? false,
       touchHoldLeft: (m['touchHoldLeft'] as num?)?.toInt() ?? 2,
