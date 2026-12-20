@@ -1542,7 +1542,21 @@ class MainActivity : FlutterActivity() {
                         }
                         e.apply()
                     }
-                    res.success(budsHomeMap(budsHomeDevice()))
+                    // Round 331: Dart must know whether the
+                    // command really reached the buds. A fit
+                    // start with no live session used to run a
+                    // fake checking phase and time out silently;
+                    // restart the session so Dart's one retry
+                    // can land msg 157 for real.
+                    if (!sent && command == "fitTest" && value != 0) {
+                        GalaxyBudsSppClient.ensureSession(
+                            applicationContext, device.address, model
+                        )
+                    }
+                    res.success(
+                        budsHomeMap(budsHomeDevice()) +
+                            ("featureCommandSent" to sent)
+                    )
                 }
             }
 

@@ -690,6 +690,26 @@ internal object GalaxyBudsSppClient {
     // stop 161 empty, mute 162 [L, R], inbound 161 earbud
     // auto-stop, inbound 163 mute status [L, R], and a 180s
     // auto-stop timer mirroring Samsung.
+    // Round 331: while a fit test measurement runs (msg 157
+    // [1] written, msg 158 not yet in), the SPP channel must
+    // stay quiet. Samsung sends nothing else during checking;
+    // LiveBridge used to fire manager-info status requests
+    // right after 157 and on every BLE advertisement /
+    // unknown frame, poking the buds mid-measurement, and
+    // each status reply rebuilt Dart state where one flickered
+    // wearing=false cancelled the test. Owner report: Start,
+    // checking progress, then nothing. Status requests are
+    // suppressed until the result, a stop, or 12 s pass.
+    private val fitActiveUntilElapsedMs =
+        ConcurrentHashMap<String, Long>()
+
+    private fun fitTestActive(address: String): Boolean {
+        val until = fitActiveUntilElapsedMs[address] ?: return false
+        if (SystemClock.elapsedRealtime() < until) return true
+        fitActiveUntilElapsedMs.remove(address, until)
+        return false
+    }
+
     private val findTokens = ConcurrentHashMap<String, Long>()
     private val findTokenSequence = AtomicLong(0L)
 
@@ -837,6 +857,14 @@ internal object GalaxyBudsSppClient {
                 // Dart never shows the previous verdict while
                 // the new one runs; msg 158 fills it in.
                 "fitTest" -> if (value != 0) {
+                    fitActiveUntilElapsedMs[session.address] =
+                        SystemClock.elapsedRealtime() + 12_000L
+                    Log.i(TAG, "Buds fit test start written " +
+                        "msg=$MSG_FIT_TEST payload=1 " +
+                        "wornL=${cache[session.address]?.wearingLeft} " +
+                        "wornR=${cache[session.address]?.wearingRight} " +
+                        "placeL=${cache[session.address]?.placementLeft} " +
+                        "placeR=${cache[session.address]?.placementRight}")
                     updateFeatureState(session, "fit-start") {
                         it.copy(
                             fitResultLeft = -1,
@@ -844,6 +872,10 @@ internal object GalaxyBudsSppClient {
                             fitResultAtMs = 0L
                         )
                     }
+                } else {
+                    fitActiveUntilElapsedMs.remove(session.address)
+                    Log.i(TAG, "Buds fit test stop written " +
+                        "msg=$MSG_FIT_TEST payload=0")
                 }
                 "findStart" -> {
                     updateFeatureState(session, "find-start") {
@@ -870,7 +902,12 @@ internal object GalaxyBudsSppClient {
             }
             Log.i(TAG, "Buds feature command=$command id=$id " +
                 "value=$value left=$left right=$right")
-            requestSessionStatus(session, force = true)
+            // Round 331: never poke the buds right after a fit
+            // start; the measurement owns the channel until
+            // msg 158 (see fitActiveUntilElapsedMs).
+            if (!(command == "fitTest" && value != 0)) {
+                requestSessionStatus(session, force = true)
+            }
             true
         }.onFailure {
             Log.i(TAG, "Buds feature command=$command failed: ${it.message}")
@@ -1317,6 +1354,10 @@ internal object GalaxyBudsSppClient {
                 // an EQ command; generic ACKs do not.
                 val ackedId = frame.payload.firstOrNull()
                     ?.toInt()?.and(0xFF)
+                if (ackedId == MSG_FIT_TEST) {
+                    Log.i(TAG, "Buds fit test ack msg=$ackedId " +
+                        "active=${fitTestActive(session.address)}")
+                }
                 if (ackedId == MSG_EQUALIZER ||
                     ackedId == MSG_CUSTOM_EQUALIZE_SEND
                 ) {
@@ -1392,6 +1433,7 @@ internal object GalaxyBudsSppClient {
                     ?.toInt()?.and(0xFF) ?: -1
                 val right = frame.payload.getOrNull(1)
                     ?.toInt()?.and(0xFF) ?: -1
+                fitActiveUntilElapsedMs.remove(session.address)
                 Log.i(TAG, "Buds fit result L=$left R=$right")
                 updateFeatureState(session, "fit-result") {
                     it.copy(
@@ -1446,6 +1488,10 @@ internal object GalaxyBudsSppClient {
         session: Session, force: Boolean = false,
         urgent: Boolean = false
     ) {
+        // Round 331: quiet channel during fit measurement;
+        // BLE triggers, unknown-frame probes and watchdog
+        // probes all funnel through here.
+        if (fitTestActive(session.address)) return
         val now = SystemClock.elapsedRealtime()
         val last = lastStatusRequestElapsedMs[session.address] ?: 0L
         // Round 290: a placement/charging event must never be

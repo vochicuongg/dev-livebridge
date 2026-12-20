@@ -24,7 +24,7 @@ class BudsFeatureScreen extends StatefulWidget {
   final BudsHomeState initial;
   final Widget Function(
     BudsHomeState state,
-    Future<void> Function(String, {int value, int left, int right}) send,
+    Future<BudsHomeState> Function(String, {int value, int left, int right}) send,
   ) builder;
 
   @override
@@ -52,7 +52,7 @@ class _BudsFeatureScreenState extends State<BudsFeatureScreen> {
     super.dispose();
   }
 
-  Future<void> _send(
+  Future<BudsHomeState> _send(
     String command, {
     int value = 0,
     int left = 0,
@@ -65,6 +65,7 @@ class _BudsFeatureScreenState extends State<BudsFeatureScreen> {
       right: right,
     );
     if (mounted) setState(() => _state = s);
+    return s;
   }
 
   @override
@@ -225,7 +226,7 @@ Map<int, String> touchHoldActions(BudsHomeState state) => <int, String>{
 
 Widget touchControlsBody(
   BudsHomeState state,
-  Future<void> Function(String, {int value, int left, int right}) send,
+  Future<BudsHomeState> Function(String, {int value, int left, int right}) send,
 ) {
   final Map<int, String> actions = touchHoldActions(state);
   Widget holdSection(String title, int selected, bool isLeft) {
@@ -323,7 +324,7 @@ Widget touchControlsBody(
 
 Widget inEarBody(
   BudsHomeState state,
-  Future<void> Function(String, {int value, int left, int right}) send,
+  Future<BudsHomeState> Function(String, {int value, int left, int right}) send,
 ) {
   return BudsCard(
     child: budsSwitchRow(
@@ -344,7 +345,7 @@ Widget inEarBody(
 class FindEarbudsBody extends StatefulWidget {
   const FindEarbudsBody({super.key, required this.state, required this.send});
   final BudsHomeState state;
-  final Future<void> Function(String, {int value, int left, int right}) send;
+  final Future<BudsHomeState> Function(String, {int value, int left, int right}) send;
 
   @override
   State<FindEarbudsBody> createState() => _FindEarbudsBodyState();
@@ -507,7 +508,7 @@ class _FindEarbudsBodyState extends State<FindEarbudsBody> {
 
 Widget gamingBody(
   BudsHomeState state,
-  Future<void> Function(String, {int value, int left, int right}) send,
+  Future<BudsHomeState> Function(String, {int value, int left, int right}) send,
 ) {
   return BudsCard(
     child: budsSwitchRow(
@@ -522,7 +523,7 @@ Widget gamingBody(
 
 Widget notificationsBody(
   BudsHomeState state,
-  Future<void> Function(String, {int value, int left, int right}) send,
+  Future<BudsHomeState> Function(String, {int value, int left, int right}) send,
 ) {
   return BudsCard(
     child: budsSwitchRow(
@@ -603,7 +604,7 @@ Future<void> _renameBuds(
 
 Widget aboutBody(
   BudsHomeState state, [
-  Future<void> Function(String, {int value, int left, int right})? send,
+  Future<BudsHomeState> Function(String, {int value, int left, int right})? send,
 ]) {
   Widget row(String label, String value) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
@@ -714,7 +715,7 @@ Widget _budsActionRow(
 Future<void> _confirmReset(
   BuildContext context,
   BudsHomeState state,
-  Future<void> Function(String, {int value, int left, int right}) send,
+  Future<BudsHomeState> Function(String, {int value, int left, int right}) send,
 ) async {
   final int battery = state.batteryCase ??
       state.batteryLeft ??
@@ -764,7 +765,7 @@ Future<void> _confirmReset(
 /// it is explained, never faked.
 Widget audioBody(
   BudsHomeState state,
-  Future<void> Function(String, {int value, int left, int right}) send,
+  Future<BudsHomeState> Function(String, {int value, int left, int right}) send,
 ) {
   return Column(
     children: <Widget>[
@@ -908,7 +909,7 @@ enum _FitPhase { tutorial, ready, checking, result }
 class FitTestBody extends StatefulWidget {
   const FitTestBody({super.key, required this.state, required this.send});
   final BudsHomeState state;
-  final Future<void> Function(String, {int value, int left, int right})
+  final Future<BudsHomeState> Function(String, {int value, int left, int right})
       send;
   @override
   State<FitTestBody> createState() => _FitTestBodyState();
@@ -919,6 +920,7 @@ class _FitTestBodyState extends State<FitTestBody>
   _FitPhase _phase = _FitPhase.tutorial;
   late final AnimationController _progress;
   Timer? _timeoutTimer;
+  Timer? _wearingLossTimer;
   int _baselineAtMs = 0;
   int? _pendingLeft;
   int? _pendingRight;
@@ -962,34 +964,51 @@ class _FitTestBodyState extends State<FitTestBody>
   void didUpdateWidget(FitTestBody oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (_phase != _FitPhase.checking) return;
-    // Deferred: didUpdateWidget runs inside the parent's
-    // build, and rechecking next frame also rides out a
-    // one-frame wearing flicker.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _phase != _FitPhase.checking) return;
-      if (widget.state.callActive) {
+      // Round 331: a landed msg-158 result wins over every
+      // other transition. The old order checked wearing
+      // first, so one flickered wearing=false event (twin /
+      // liveDetail recompute in the native event path)
+      // cancelled the test with fitTest 0 and threw the
+      // real result away: checking, then nothing.
+      final BudsHomeState state = widget.state;
+      if (state.fitResultAtMs != _baselineAtMs &&
+          state.fitResultAtMs != 0) {
+        _wearingLossTimer?.cancel();
+        _pendingLeft = state.fitResultLeft;
+        _pendingRight = state.fitResultRight;
+        if (!_progress.isAnimating) _showPending();
+        return;
+      }
+      if (state.callActive) {
         _toastCall();
         _endChecking(_FitPhase.tutorial);
         return;
       }
-      if (!_bothInEar) {
-        _endChecking(_FitPhase.ready);
+      if (_bothInEar) {
+        _wearingLossTimer?.cancel();
+        _wearingLossTimer = null;
         return;
       }
-      final BudsHomeState state = widget.state;
-      if (state.fitResultAtMs == _baselineAtMs ||
-          state.fitResultAtMs == 0) {
-        return;
-      }
-      _pendingLeft = state.fitResultLeft;
-      _pendingRight = state.fitResultRight;
-      if (!_progress.isAnimating) _showPending();
+      // Round 331: Samsung cancels on a status update with
+      // an earbud out, but our wearing flags can flicker for
+      // one event while both earbuds stay in. Only a
+      // sustained loss (1 s, no recovery, no result) is a
+      // real removal and returns to READY.
+      _wearingLossTimer ??= Timer(const Duration(seconds: 1), () {
+        _wearingLossTimer = null;
+        if (mounted && _phase == _FitPhase.checking && !_bothInEar) {
+          _endChecking(_FitPhase.ready);
+        }
+      });
     });
   }
 
   @override
   void dispose() {
     _timeoutTimer?.cancel();
+    _wearingLossTimer?.cancel();
     _progress.dispose();
     _sendStopOnce();
     super.dispose();
@@ -1028,13 +1047,38 @@ class _FitTestBodyState extends State<FitTestBody>
       _testActive = true;
     });
     _timeoutTimer?.cancel();
+    _wearingLossTimer?.cancel();
+    _wearingLossTimer = null;
     _progress
       ..reset()
       ..forward();
     try {
-      await widget.send('fitTest', value: 1);
+      BudsHomeState sent = await widget.send('fitTest', value: 1);
+      if (!sent.featureCommandSent) {
+        // Round 331: no live SPP session meant msg 157 never
+        // left the phone, yet the old code ran the full
+        // checking phase and silently timed out. Native now
+        // restarts the session on this path; retry once.
+        await Future<void>.delayed(
+            const Duration(milliseconds: 1500));
+        if (!mounted || _phase != _FitPhase.checking) return;
+        sent = await widget.send('fitTest', value: 1);
+      }
+      if (!sent.featureCommandSent &&
+          mounted &&
+          _phase == _FitPhase.checking) {
+        _testActive = false;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+                'Chưa kết nối được tai nghe để kiểm tra. Thử lại sau.'),
+          ),
+        );
+        _endChecking(_FitPhase.tutorial);
+      }
     } catch (_) {
       if (mounted && _phase == _FitPhase.checking) {
+        _testActive = false;
         _endChecking(_FitPhase.tutorial);
       }
     }
@@ -1042,6 +1086,8 @@ class _FitTestBodyState extends State<FitTestBody>
 
   void _endChecking(_FitPhase next) {
     _timeoutTimer?.cancel();
+    _wearingLossTimer?.cancel();
+    _wearingLossTimer = null;
     _progress.stop();
     _sendStopOnce();
     if (!mounted) return;
@@ -1150,8 +1196,8 @@ class _FitTestBodyState extends State<FitTestBody>
     Widget image = BudsOfficialImage(
       state: state,
       ear: side,
-      width: 92,
-      height: 92,
+      width: 104,
+      height: 132,
     );
     if (_phase == _FitPhase.result && !good) {
       image = ColorFiltered(
@@ -1249,12 +1295,15 @@ class _FitTestBodyState extends State<FitTestBody>
           ),
           const SizedBox(height: 24),
           if (_phase == _FitPhase.tutorial)
-            Center(
-              child: BudsOfficialImage(
-                state: widget.state,
-                width: 220,
-                height: 150,
-              ),
+            // Round 331 (owner request): no pair PNG here;
+            // the left half is the single L earbud and the
+            // right half the single R earbud, cropped apart.
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                _ear('left', 'L'),
+                _ear('right', 'R'),
+              ],
             )
           else
             Row(
@@ -1291,7 +1340,7 @@ class _FitTestBodyState extends State<FitTestBody>
 
 Widget seamlessBody(
   BudsHomeState state,
-  Future<void> Function(String, {int value, int left, int right}) send,
+  Future<BudsHomeState> Function(String, {int value, int left, int right}) send,
 ) {
   return BudsCard(
     child: budsSwitchRow(
@@ -1307,7 +1356,7 @@ Widget seamlessBody(
 
 Widget voiceControlsBody(
   BudsHomeState state,
-  Future<void> Function(String, {int value, int left, int right}) send,
+  Future<BudsHomeState> Function(String, {int value, int left, int right}) send,
 ) {
   return BudsCard(
     child: Column(
@@ -1334,7 +1383,7 @@ Widget voiceControlsBody(
 
 Widget tipsBody(
   BudsHomeState state,
-  Future<void> Function(String, {int value, int left, int right}) send,
+  Future<BudsHomeState> Function(String, {int value, int left, int right}) send,
 ) {
   Widget tip(String title, String body) => Padding(
         padding: const EdgeInsets.only(bottom: 18),
@@ -1389,7 +1438,7 @@ Widget tipsBody(
 class _BalanceSlider extends StatefulWidget {
   const _BalanceSlider({required this.initial, required this.send});
   final int initial;
-  final Future<void> Function(String, {int value, int left, int right})
+  final Future<BudsHomeState> Function(String, {int value, int left, int right})
       send;
   @override
   State<_BalanceSlider> createState() => _BalanceSliderState();

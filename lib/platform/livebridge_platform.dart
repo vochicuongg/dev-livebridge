@@ -147,6 +147,7 @@ class BudsHomeState {
     this.findMuteLeft = false,
     this.findMuteRight = false,
     this.callActive = false,
+    this.featureCommandSent = true,
   });
 
   final bool connected;
@@ -215,6 +216,10 @@ class BudsHomeState {
   // Round 330 REA FitTestActivity: fit test is blocked
   // during a call (telephony/SCO), like Samsung.
   final bool callActive;
+  // Round 331: false when a feature command (fit test start)
+  // never reached the buds because no SPP session was live;
+  // Dart must not run a fake checking phase on it.
+  final bool featureCommandSent;
 
   bool hasFeature(String feature) => features.contains(feature);
 
@@ -284,6 +289,7 @@ class BudsHomeState {
       findMuteLeft: m['findMuteLeft'] as bool? ?? false,
       findMuteRight: m['findMuteRight'] as bool? ?? false,
       callActive: m['callActive'] as bool? ?? false,
+      featureCommandSent: m['featureCommandSent'] as bool? ?? true,
     );
   }
 }

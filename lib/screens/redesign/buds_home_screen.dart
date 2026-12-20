@@ -525,7 +525,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
     String title,
     Widget Function(
       BudsHomeState,
-      Future<void> Function(String, {int value, int left, int right}),
+      Future<BudsHomeState> Function(String, {int value, int left, int right}),
     ) builder,
   ) {
     final BudsHomeState? state = _state;

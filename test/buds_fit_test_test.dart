@@ -10,6 +10,7 @@ BudsHomeState state({
   int fitLeft = -1,
   int fitRight = -1,
   int fitAt = 0,
+  bool sent = true,
 }) {
   return BudsHomeState(
     connected: true,
@@ -34,6 +35,7 @@ BudsHomeState state({
     fitResultLeft: fitLeft,
     fitResultRight: fitRight,
     fitResultAtMs: fitAt,
+    featureCommandSent: sent,
   );
 }
 
@@ -41,10 +43,11 @@ void main() {
   testWidgets('Samsung fit flow tutorial ready checking result',
       (WidgetTester tester) async {
     final List<int> sent = <int>[];
-    Future<void> send(String command,
+    Future<BudsHomeState> send(String command,
         {int value = 0, int left = 0, int right = 0}) async {
       expect(command, 'fitTest');
       sent.add(value);
+      return state();
     }
 
     Widget app(BudsHomeState s) => MaterialApp(
@@ -53,7 +56,11 @@ void main() {
 
     await tester.pumpWidget(app(state(wearingRight: false)));
     expect(find.text('Kiểm tra độ vừa tai của tai nghe'), findsOneWidget);
-    expect(find.byType(BudsOfficialImage), findsOneWidget);
+    // Round 331: tutorial is two separate earbuds, L and R,
+    // not the pair PNG.
+    expect(find.byType(BudsOfficialImage), findsNWidgets(2));
+    expect(find.text('L'), findsOneWidget);
+    expect(find.text('R'), findsOneWidget);
 
     await tester.tap(find.text('Bắt đầu'));
     await tester.pump();
@@ -80,5 +87,63 @@ void main() {
     expect(find.text('Chưa vừa'), findsOneWidget);
     expect(find.text('Thử lại'), findsOneWidget);
     expect(sent, <int>[1, 0]);
+  });
+
+  testWidgets('wearing flicker does not cancel, result still lands',
+      (WidgetTester tester) async {
+    final List<int> sent = <int>[];
+    Future<BudsHomeState> send(String command,
+        {int value = 0, int left = 0, int right = 0}) async {
+      sent.add(value);
+      return state();
+    }
+
+    Widget app(BudsHomeState s) => MaterialApp(
+          home: Scaffold(body: FitTestBody(state: s, send: send)),
+        );
+
+    await tester.pumpWidget(app(state()));
+    await tester.tap(find.text('Bắt đầu'));
+    await tester.pump();
+    expect(find.text('Giữ tai nghe trong tai'), findsOneWidget);
+    expect(sent, <int>[1]);
+
+    // One flickered wearing=false event, then recovery:
+    // the test must keep running and must not send stop.
+    await tester.pumpWidget(app(state(wearingRight: false)));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpWidget(app(state()));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Giữ tai nghe trong tai'), findsOneWidget);
+    expect(sent, <int>[1]);
+
+    // Result arriving together with a wearing flicker is
+    // shown, not discarded.
+    await tester.pumpWidget(
+        app(state(wearingRight: false, fitLeft: 1, fitRight: 1, fitAt: 5)));
+    await tester.pump(const Duration(seconds: 4));
+    expect(find.text('Bạn đã đeo vừa tai'), findsOneWidget);
+    expect(sent, <int>[1, 0]);
+  });
+
+  testWidgets('unsent start retries once then reports, no fake checking',
+      (WidgetTester tester) async {
+    int starts = 0;
+    Future<BudsHomeState> send(String command,
+        {int value = 0, int left = 0, int right = 0}) async {
+      if (value == 1) starts++;
+      return state(sent: false);
+    }
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: FitTestBody(state: state(), send: send)),
+    ));
+    await tester.tap(find.text('Bắt đầu'));
+    await tester.pump();
+    expect(find.text('Giữ tai nghe trong tai'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 1600));
+    await tester.pump();
+    expect(starts, 2);
+    expect(find.text('Kiểm tra độ vừa tai của tai nghe'), findsOneWidget);
   });
 }
