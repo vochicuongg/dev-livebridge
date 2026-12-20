@@ -2534,31 +2534,30 @@ object LiveUpdateNotifier {
     ): Bitmap {
         // Round 318: pixel-for-pixel the Galaxy Buds home
         // slider. Home geometry (buds_home_screen.dart):
-        // 44dp circles, 26dp Material person icon, 6dp track
-        // centred on the circles, 8dp gap, 12sp labels, 8dp
-        // top padding. Drawn at 4px per dp on a 330dp-wide
-        // canvas; Round 327 grows the height to 92dp so the
-        // long ANC label wraps to two lines centred under
-        // its circle, like home. The layout height matches,
-        // so on a typical Now Bar card the circles render at
-        // exactly 44dp, the same absolute size as home, not
+        // 48dp circles (Round 329, up from 44dp), 28dp
+        // Material person icon, 6dp track centred on the
+        // circles, 8dp gap, 12sp labels, 8dp top padding.
+        // Drawn at 4px per dp on a 330dp-wide canvas; the
+        // height is 96dp so the long ANC label wraps to two
+        // lines centred under its circle, like home
+        // (Round 327). The layout height matches, so on a
+        // typical Now Bar card the circles render at exactly
+        // 48dp, the same absolute size as home, not
         // scaled-down.
         val scale = 4f
         val width = (330 * scale).toInt()
-        val height = (92 * scale).toInt()
+        val height = (96 * scale).toInt()
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val centerY = 30f * scale
-        val radius = 22f * scale
-        // Round 328: spacing adapts to the mode count, same
-        // geometry as Galaxy Buds home. Four modes keep the
-        // Round 323 wide span (34dp edge inset, centres
-        // ~87dp apart on this 330dp canvas); two and three
-        // modes cap adjacent centres at 104dp and centre the
-        // group instead of stretching to the card edges, so
-        // the buttons sit closer for easier tapping. Labels
-        // stay centred under their circles (Round 327).
+        val centerY = 32f * scale
+        val radius = 24f * scale
+        // Round 329: Round 327 fixed span restored for every
+        // mode count (no per-count auto spacing), same
+        // geometry as Galaxy Buds home; edge inset 38dp
+        // instead of 34dp makes the span just 8dp shorter.
+        // Labels stay centred under their circles
+        // (Round 327).
         val centers = GalaxyBudsNoiseSliderGeometry
             .centersDp(330f, modes.size)
             .map { centerDp -> centerDp * scale }
@@ -2581,12 +2580,12 @@ object LiveUpdateNotifier {
                 (channel(8) shl 8) or channel(0)
         }
 
-        // Material Icons.person at 26dp, same proportions as
+        // Material Icons.person at 28dp, same proportions as
         // home: head circle r=4/24 of the icon box centred
         // at (12,8)/24, shoulders spanning x=4..20/24 with a
         // flat bottom at y=22/24.
         fun person(cx: Float, color: Int) {
-            val unit = 26f * scale / 24f
+            val unit = 28f * scale / 24f
             paint.style = Paint.Style.FILL
             paint.color = color
             canvas.drawCircle(cx, centerY - 4f * unit, 4f * unit, paint)
@@ -2668,10 +2667,10 @@ object LiveUpdateNotifier {
                 val textWidth = paint.measureText(line)
                 val x = (centers[index] - textWidth / 2f)
                     .coerceIn(2f, width - textWidth - 2f)
-                // First baseline: circle bottom (52dp) + 8dp
+                // First baseline: circle bottom (56dp) + 8dp
                 // gap + 12sp ascent, matching home's Column
                 // layout; second line one 14.4dp line below.
-                val baseline = (72f + lineIndex * 14.4f) * scale
+                val baseline = (76f + lineIndex * 14.4f) * scale
                 canvas.drawText(line, x, baseline, paint)
             }
         }

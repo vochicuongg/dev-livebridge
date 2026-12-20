@@ -71,30 +71,22 @@ internal object GalaxyBudsNoiseFramePolicy {
 }
 
 /**
- * Round 328: one noise-slider geometry for Galaxy Buds home
- * and Now Bar. Four modes keep the current wide span (34dp
- * edge inset, about 87-88dp between centres on a phone-width
- * card). Two and three modes do not stretch to the card
- * edges: adjacent centres cap at 104dp and the whole group
- * stays centred, so switching needs less thumb travel while
- * the 44dp circles and centred labels still have clear air.
+ * Round 329: one noise-slider geometry for Galaxy Buds home
+ * and Now Bar, back to the Round 327 fixed span for every
+ * mode count (no per-count auto spacing). Only tweak from
+ * Round 327: edge inset 34dp -> 38dp, so the span is just
+ * 8dp shorter, matching the slightly bigger 48dp circles.
  */
 internal object GalaxyBudsNoiseSliderGeometry {
-    const val EDGE_INSET_DP = 34f
-    const val PREFERRED_SPACING_DP = 104f
+    const val EDGE_INSET_DP = 38f
 
     fun centersDp(widthDp: Float, modeCount: Int): List<Float> {
         require(widthDp >= 0f) { "widthDp must not be negative" }
         require(modeCount in 1..4) { "modeCount must be in 1..4" }
         if (modeCount == 1) return listOf(widthDp / 2f)
-        val availableSpan = (widthDp - 2f * EDGE_INSET_DP)
-            .coerceAtLeast(0f)
-        val spacing = minOf(
-            PREFERRED_SPACING_DP,
-            availableSpan / (modeCount - 1)
-        )
-        val first = (widthDp - spacing * (modeCount - 1)) / 2f
-        return List(modeCount) { index -> first + index * spacing }
+        val edgeInset = minOf(EDGE_INSET_DP, widthDp / 4f)
+        val spacing = (widthDp - 2f * edgeInset) / (modeCount - 1)
+        return List(modeCount) { index -> edgeInset + index * spacing }
     }
 }
 

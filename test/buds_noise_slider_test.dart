@@ -86,18 +86,18 @@ void main() {
     return fill.evaluate().isEmpty ? 0 : tester.getSize(fill.first).width;
   }
 
-  // Round 328: four modes keep the wide span; two and
-  // three modes cap adjacent centres at 104dp and centre
-  // the group, matching the Now Bar bitmap geometry.
-  test('noise slider spacing adapts to mode count', () {
-    expect(budsNoiseSliderCenters(332, 2), <double>[114, 218]);
-    expect(budsNoiseSliderCenters(332, 3), <double>[62, 166, 270]);
-    expect(
-      budsNoiseSliderCenters(332, 4),
-      <double>[34, 122, 210, 298],
-    );
-    expect(budsNoiseSliderCenters(330, 2), <double>[113, 217]);
-    expect(budsNoiseSliderCenters(330, 3), <double>[61, 165, 269]);
+  // Round 329: Round 327 fixed span for every mode count
+  // (no per-count auto spacing), edge inset 38dp, matching
+  // the Now Bar bitmap geometry.
+  test('noise slider fixed span every mode count', () {
+    expect(budsNoiseSliderCenters(332, 2), <double>[38, 294]);
+    expect(budsNoiseSliderCenters(332, 3), <double>[38, 166, 294]);
+    final List<double> homeFour = budsNoiseSliderCenters(332, 4);
+    expect(homeFour.first, 38);
+    expect(homeFour.last, 294);
+    expect(homeFour[1] - homeFour[0], closeTo(85.333, 0.001));
+    expect(budsNoiseSliderCenters(330, 2), <double>[38, 292]);
+    expect(budsNoiseSliderCenters(330, 3), <double>[38, 165, 292]);
     for (int count = 2; count <= 4; count++) {
       final List<double> centers = budsNoiseSliderCenters(330, count);
       expect((centers.first + centers.last) / 2, 165);

@@ -167,25 +167,29 @@ class GalaxyBudsModelTest {
         assertNull(GalaxyBudsNoiseMode.fromCode(null))
     }
 
-    // Round 328: four modes keep the wide span; two and
-    // three modes cap adjacent centres at 104dp and centre
-    // the group. Now Bar canvas is 330dp, home card ~332dp.
-    @Test fun noiseSliderSpacingAdaptsToModeCount() {
+    // Round 329: Round 327 fixed span for every mode count
+    // (no per-count auto spacing), edge inset 38dp so the
+    // span is 8dp shorter. Now Bar canvas 330dp, home ~332dp.
+    @Test fun noiseSliderFixedSpanEveryModeCount() {
         fun centers(width: Float, count: Int) =
             GalaxyBudsNoiseSliderGeometry.centersDp(width, count)
 
-        assertEquals(listOf(113f, 217f), centers(330f, 2))
-        assertEquals(listOf(61f, 165f, 269f), centers(330f, 3))
+        assertEquals(listOf(38f, 292f), centers(330f, 2))
+        assertEquals(listOf(38f, 165f, 292f), centers(330f, 3))
         val four = centers(330f, 4)
-        assertEquals(34.0, four.first().toDouble(), 0.001)
-        assertEquals(296.0, four.last().toDouble(), 0.001)
-        assertEquals(87.333, (four[1] - four[0]).toDouble(), 0.001)
+        assertEquals(38.0, four.first().toDouble(), 0.001)
+        assertEquals(292.0, four.last().toDouble(), 0.001)
+        assertEquals(84.667, (four[1] - four[0]).toDouble(), 0.001)
 
-        assertEquals(listOf(114f, 218f), centers(332f, 2))
-        assertEquals(listOf(62f, 166f, 270f), centers(332f, 3))
+        assertEquals(listOf(38f, 294f), centers(332f, 2))
+        assertEquals(listOf(38f, 166f, 294f), centers(332f, 3))
+        val homeFour = centers(332f, 4)
+        assertEquals(38.0, homeFour.first().toDouble(), 0.001)
+        assertEquals(294.0, homeFour.last().toDouble(), 0.001)
         assertEquals(
-            listOf(34f, 122f, 210f, 298f),
-            centers(332f, 4)
+            85.333,
+            (homeFour[1] - homeFour[0]).toDouble(),
+            0.001
         )
         // Every group is centred on the card.
         for (count in 2..4) {

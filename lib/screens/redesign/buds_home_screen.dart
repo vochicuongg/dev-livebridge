@@ -9,22 +9,19 @@ import '../../platform/livebridge_platform.dart';
 import 'buds_eq_screen.dart';
 import 'buds_feature_screens.dart';
 
-/// Round 328: noise-slider stop centres, mirrored by
+/// Round 329: noise-slider stop centres, mirrored by
 /// GalaxyBudsNoiseSliderGeometry for the Now Bar bitmap.
-/// Four modes keep the wide span (34dp edge inset); two and
-/// three modes cap adjacent centres at 104dp and centre the
-/// group, so fewer buttons sit closer for easier tapping
-/// instead of stretching to the card edges.
+/// Round 327 fixed span for every mode count (no per-count
+/// auto spacing); edge inset 38dp instead of 34dp makes
+/// the span just 8dp shorter, matching the 48dp circles.
 List<double> budsNoiseSliderCenters(double width, int modeCount) {
   assert(width >= 0);
   assert(modeCount >= 1 && modeCount <= 4);
   if (modeCount == 1) return <double>[width / 2];
-  final double availableSpan = width - 68 < 0 ? 0 : width - 68;
-  final double maxSpacing = availableSpan / (modeCount - 1);
-  final double spacing = maxSpacing < 104 ? maxSpacing : 104;
-  final double first = (width - spacing * (modeCount - 1)) / 2;
+  final double edgeInset = width / 4 < 38 ? width / 4 : 38;
+  final double spacing = (width - 2 * edgeInset) / (modeCount - 1);
   return <double>[
-    for (int i = 0; i < modeCount; i++) first + i * spacing,
+    for (int i = 0; i < modeCount; i++) edgeInset + i * spacing,
   ];
 }
 
@@ -410,14 +407,11 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
   Widget _noiseCard(BudsHomeState state) {
     // Samsung One UI 8 (REA jellymgr): no visible title, a
     // stop slider — Tắt left, Loại bỏ tiếng ồn chủ động
-    // right, 44dp ticks, 6dp track, 12sp labels.
-    // Round 328: spacing adapts to the mode count, same
-    // geometry as the Now Bar bitmap. Four modes keep the
-    // Round 324 wide span (~88dp apart on a phone-width
-    // card); two and three modes cap adjacent centres at
-    // 104dp and centre the group, so fewer buttons sit
-    // closer for easier tapping. Same circles, track,
-    // two-line centred labels and cross-fade effect.
+    // right, 48dp ticks (Round 329, up from 44dp), 6dp
+    // track, 12sp labels. Round 327 fixed span for every
+    // mode count, same geometry as the Now Bar bitmap;
+    // edge inset 38dp makes the span just 8dp shorter.
+    // Same track, two-line centred labels and cross-fade.
     final List<String> modes = <String>[
       if (state.noiseModes.contains('OFF')) 'OFF',
       ...state.noiseModes.where((String m) => m != 'OFF'),
@@ -440,9 +434,9 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           child: LayoutBuilder(
             builder: (BuildContext context, BoxConstraints constraints) {
               final double width = constraints.maxWidth;
-              // Round 328 adaptive centres (see
+              // Round 329 fixed-span centres (see
               // budsNoiseSliderCenters): the track runs
-              // centre to centre across the centred group.
+              // centre to centre across the span.
               final List<double> centers =
                   budsNoiseSliderCenters(width, modes.length);
               // Round 327: labels centred exactly under
@@ -461,12 +455,12 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
               }
 
               return SizedBox(
-                height: 44 + 8 + 30,
+                height: 48 + 8 + 30,
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: <Widget>[
                     Positioned(
-                      top: 19,
+                      top: 21,
                       left: centers.first,
                       right: width - centers.last,
                       child: Container(
@@ -486,17 +480,17 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                             children: <Widget>[
                               SizedBox(
                                 width: labelWidthFor(i),
-                                height: 44,
+                                height: 48,
                                 child: Stack(
                                   children: <Widget>[
                                     Positioned(
-                                      left: labelWidthFor(i) / 2 - 22,
+                                      left: labelWidthFor(i) / 2 - 24,
                                       child: AnimatedContainer(
                                         duration:
                                             const Duration(milliseconds: 400),
                                         curve: const Cubic(0.33, 0, 0.67, 1),
-                                        width: 44,
-                                        height: 44,
+                                        width: 48,
+                                        height: 48,
                                         decoration: BoxDecoration(
                                           shape: BoxShape.circle,
                                           color: (state.noisePendingMode ??
@@ -515,7 +509,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                                                 ? 0.4
                                                 : 1,
                                           ),
-                                          size: 26,
+                                          size: 28,
                                         ),
                                       ),
                                     ),
@@ -551,11 +545,9 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                         ),
                       ),
                       // Tap zone: partition the card at the
-                      // midpoints between stops, full height.
-                      // Outer zones still reach the card
-                      // edges, so the closer two/three-mode
-                      // group keeps large, unambiguous tap
-                      // targets.
+                      // midpoints between stops, full height,
+                      // so the wide span also means wide,
+                      // unambiguous tap targets.
                       Positioned(
                         left: i == 0
                             ? 0
