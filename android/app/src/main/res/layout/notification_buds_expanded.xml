@@ -69,7 +69,7 @@
 
         <TextView
             android:id="@+id/buds_label_left"
-            android:layout_width="66dp"
+            android:layout_width="42dp"
             android:layout_height="match_parent"
             android:gravity="center_vertical"
             android:ellipsize="end"
@@ -89,9 +89,12 @@
 
         <TextView
             android:id="@+id/buds_value_left"
-            android:layout_width="64dp"
+            android:layout_width="112dp"
             android:layout_height="match_parent"
-            android:gravity="center_vertical|end"
+            android:layout_marginStart="6dp"
+            android:gravity="center_vertical|start"
+            android:ellipsize="end"
+            android:maxLines="1"
             android:includeFontPadding="false"
             android:textSize="14sp"
             android:textColor="#FFFFFF"
@@ -116,7 +119,7 @@
 
         <TextView
             android:id="@+id/buds_label_right"
-            android:layout_width="66dp"
+            android:layout_width="42dp"
             android:layout_height="match_parent"
             android:gravity="center_vertical"
             android:ellipsize="end"
@@ -136,9 +139,12 @@
 
         <TextView
             android:id="@+id/buds_value_right"
-            android:layout_width="64dp"
+            android:layout_width="112dp"
             android:layout_height="match_parent"
-            android:gravity="center_vertical|end"
+            android:layout_marginStart="6dp"
+            android:gravity="center_vertical|start"
+            android:ellipsize="end"
+            android:maxLines="1"
             android:includeFontPadding="false"
             android:textSize="14sp"
             android:textColor="#FFFFFF"
@@ -162,7 +168,7 @@
 
         <TextView
             android:id="@+id/buds_label_case"
-            android:layout_width="66dp"
+            android:layout_width="42dp"
             android:layout_height="match_parent"
             android:gravity="center_vertical"
             android:ellipsize="end"
@@ -182,9 +188,12 @@
 
         <TextView
             android:id="@+id/buds_value_case"
-            android:layout_width="64dp"
+            android:layout_width="112dp"
             android:layout_height="match_parent"
-            android:gravity="center_vertical|end"
+            android:layout_marginStart="6dp"
+            android:gravity="center_vertical|start"
+            android:ellipsize="end"
+            android:maxLines="1"
             android:includeFontPadding="false"
             android:textSize="14sp"
             android:textColor="#FFFFFF"

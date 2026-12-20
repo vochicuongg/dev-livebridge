@@ -2425,36 +2425,38 @@ object LiveUpdateNotifier {
                 } else {
                     setImageViewResource(iconId, iconRes)
                 }
-                // Round 342: ETA rides inside the existing
-                // 66dp label column (ETA span smaller +
-                // secondary) so card geometry, battery bar
-                // length, value column, slider and the pill
-                // title/content are untouched. Round 343:
-                // charging-Now-Bar form "Trái ≈ 2h 30p" is
-                // longer, so the ETA span drops to 0.68 to
-                // stay inside the same 66dp without
-                // ellipsizing; geometry unchanged.
+                // Round 344 (owner request): ETA moves out
+                // of the Trái/Phải/Hộp label to after the
+                // percent. The label column shrinks to the
+                // label alone and the value column starts
+                // 6dp after the bar, so the white bolt and
+                // percent sit close to the bar with the ETA
+                // behind them ("⚡︎ 92% ≈ 35p"). Row height,
+                // card geometry, slider and the pill
+                // title/content are unchanged; only the bar
+                // gives up the width the ETA text needs.
+                setTextViewText(labelId, label)
+                setTextColor(labelId, primaryText)
+                setProgressBar(barId, 100, level, false)
+                val valueText = "${if (charging) "⚡︎ " else ""}$level%"
                 if (etaMinutes != null) {
                     val etaText = " " + GalaxyBudsBatteryEta.formatCompact(
                         etaMinutes, charging,
                         appLocale(context) == AppLocale.VI
                     )
-                    val spanned = SpannableString(label + etaText)
+                    val spanned = SpannableString(valueText + etaText)
                     spanned.setSpan(
-                        RelativeSizeSpan(0.68f), label.length,
+                        RelativeSizeSpan(0.68f), valueText.length,
                         spanned.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                     )
                     spanned.setSpan(
-                        ForegroundColorSpan(secondaryText), label.length,
+                        ForegroundColorSpan(secondaryText), valueText.length,
                         spanned.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                     )
-                    setTextViewText(labelId, spanned)
+                    setTextViewText(valueId, spanned)
                 } else {
-                    setTextViewText(labelId, label)
+                    setTextViewText(valueId, valueText)
                 }
-                setTextColor(labelId, primaryText)
-                setProgressBar(barId, 100, level, false)
-                setTextViewText(valueId, "${if (charging) "⚡︎ " else ""}$level%")
                 setTextColor(valueId, primaryText)
             }
             setViewVisibility(
