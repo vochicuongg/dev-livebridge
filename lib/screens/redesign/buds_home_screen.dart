@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../platform/livebridge_platform.dart';
 import 'buds_eq_screen.dart';
 import 'buds_feature_screens.dart';
+import 'buds_model_image.dart';
 
 /// Round 286: Galaxy Buds home, Samsung One UI style.
 ///
@@ -211,11 +212,10 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
     return _Card(
       child: Column(
         children: <Widget>[
-          const Icon(
-            Icons.earbuds,
-            color: Colors.white,
-            size: 72,
-          ),
+          // Round 297: artwork follows the connected model
+          // (Buds3 stem + blade light, bean, pebble families),
+          // never one generic earbuds icon for the whole line.
+          BudsModelImage(model: state.model, modelName: state.modelName),
           const SizedBox(height: 12),
           Text(
             state.deviceName ?? state.modelName ?? 'Galaxy Buds',
