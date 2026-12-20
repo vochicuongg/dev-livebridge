@@ -41,6 +41,10 @@ internal enum class GalaxyBudsFeature {
     GAMING_MODE,
     NOTIFICATIONS,
     EARBUD_LIGHTS,
+    FIT_TEST,
+    SEAMLESS_CONNECTION,
+    VOICE_CONTROLS,
+    TIPS,
     ABOUT
 }
 
@@ -59,8 +63,18 @@ private val BUDS_AUDIO_FEATURES =
     BUDS_GAMING_FEATURES + GalaxyBudsFeature.AUDIO
 private val BUDS_CUSTOM_EQ_FEATURES =
     BUDS_AUDIO_FEATURES + GalaxyBudsFeature.CUSTOM_EQUALIZER
-private val BUDS_LIGHTS_FEATURES =
-    BUDS_CUSTOM_EQ_FEATURES + GalaxyBudsFeature.EARBUD_LIGHTS
+// Round 295 REA (jellymgr = Buds3 SM-R530 only): fit test,
+// seamless, voice-controls entry and tips are proven for
+// Buds3 non-Pro. Pro/FE use other manager APKs, so these
+// stay off their catalog until audited there. Earbud lights
+// are absent from the Buds3 manager and unproven elsewhere,
+// so no model lists them (no fake button).
+private val BUDS3_FEATURES = BUDS_CUSTOM_EQ_FEATURES + setOf(
+    GalaxyBudsFeature.FIT_TEST,
+    GalaxyBudsFeature.SEAMLESS_CONNECTION,
+    GalaxyBudsFeature.VOICE_CONTROLS,
+    GalaxyBudsFeature.TIPS
+)
 
 /** How a model accepts a noise-mode command over SPP. */
 internal enum class GalaxyBudsNoiseCommand {
@@ -206,7 +220,7 @@ internal enum class GalaxyBudsModel(
         nameFragments = listOf("buds3"),
         deviceIds = setOf(333, 334),
         supportsCustomEq = true,
-        features = BUDS_CUSTOM_EQ_FEATURES
+        features = BUDS3_FEATURES
     ),
     BUDS3_PRO(
         displayName = "Galaxy Buds3 Pro",
@@ -216,7 +230,7 @@ internal enum class GalaxyBudsModel(
         nameFragments = listOf("buds3 pro"),
         deviceIds = setOf(340, 341),
         supportsCustomEq = true,
-        features = BUDS_LIGHTS_FEATURES
+        features = BUDS_CUSTOM_EQ_FEATURES
     ),
     BUDS3_FE(
         displayName = "Galaxy Buds3 FE",
@@ -246,7 +260,7 @@ internal enum class GalaxyBudsModel(
         nameFragments = listOf("buds4 pro"),
         deviceIds = (359..361).toSet(),
         supportsCustomEq = true,
-        features = BUDS_LIGHTS_FEATURES
+        features = BUDS_CUSTOM_EQ_FEATURES
     ),
 
     /**

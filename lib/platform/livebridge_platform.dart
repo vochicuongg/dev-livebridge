@@ -124,6 +124,15 @@ class BudsHomeState {
     this.inEarDetection = true,
     this.gamingMode = false,
     this.voiceNotifications = false,
+    this.voiceDetect = false,
+    this.voiceDetectDuration = 1,
+    this.adaptiveEq = false,
+    this.soundBalance = 16,
+    this.oneEarNoise = false,
+    this.voiceBoost = false,
+    this.loudnessNormalization = false,
+    this.voiceBoostAvailable = false,
+    this.seamlessConnection = false,
   });
 
   final bool connected;
@@ -159,6 +168,15 @@ class BudsHomeState {
   final bool inEarDetection;
   final bool gamingMode;
   final bool voiceNotifications;
+  final bool voiceDetect;
+  final int voiceDetectDuration;
+  final bool adaptiveEq;
+  final int soundBalance;
+  final bool oneEarNoise;
+  final bool voiceBoost;
+  final bool loudnessNormalization;
+  final bool voiceBoostAvailable;
+  final bool seamlessConnection;
 
   bool hasFeature(String feature) => features.contains(feature);
 
@@ -201,6 +219,17 @@ class BudsHomeState {
       inEarDetection: m['inEarDetection'] as bool? ?? true,
       gamingMode: m['gamingMode'] as bool? ?? false,
       voiceNotifications: m['voiceNotifications'] as bool? ?? false,
+      voiceDetect: m['voiceDetect'] as bool? ?? false,
+      voiceDetectDuration:
+          (m['voiceDetectDuration'] as num?)?.toInt() ?? 1,
+      adaptiveEq: m['adaptiveEq'] as bool? ?? false,
+      soundBalance: (m['soundBalance'] as num?)?.toInt() ?? 16,
+      oneEarNoise: m['oneEarNoise'] as bool? ?? false,
+      voiceBoost: m['voiceBoost'] as bool? ?? false,
+      loudnessNormalization:
+          m['loudnessNormalization'] as bool? ?? false,
+      voiceBoostAvailable: m['voiceBoostAvailable'] as bool? ?? false,
+      seamlessConnection: m['seamlessConnection'] as bool? ?? false,
     );
   }
 }
@@ -651,6 +680,8 @@ class LiveBridgePlatform {
         'left': left,
         'right': right,
       });
+  static Future<bool> openSamsungBudsApp() =>
+      _askBool('openSamsungBudsApp');
 
   static Future<BudsEqState> _budsEq(
     String method, [

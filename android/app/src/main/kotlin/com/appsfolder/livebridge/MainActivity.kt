@@ -165,7 +165,23 @@ class MainActivity : FlutterActivity() {
             "inEarDetection" to budsSetting(model, "inEar", true),
             "gamingMode" to budsSetting(model, "gaming", false),
             "voiceNotifications" to
-                budsSetting(model, "voiceNoti", false)
+                budsSetting(model, "voiceNoti", false),
+            // Round 295 REA-proven Buds3 audio/system settings,
+            // persisted per model like touch settings.
+            "voiceDetect" to budsSetting(model, "voiceDetect", false),
+            "voiceDetectDuration" to
+                budsSetting(model, "voiceDetectDuration", 1),
+            "adaptiveEq" to budsSetting(model, "adaptiveEq", false),
+            "soundBalance" to budsSetting(model, "soundBalance", 16),
+            "oneEarNoise" to budsSetting(model, "oneEarNoise", false),
+            "voiceBoost" to budsSetting(model, "voiceBoost", false),
+            "loudnessNormalization" to
+                budsSetting(model, "loudnessNormalization", false),
+            // REA: msg 106 pair only proven at ext revision >= 3.
+            "voiceBoostAvailable" to
+                ((GalaxyBudsSppClient.extRevision(model) ?: 0) >= 3),
+            "seamlessConnection" to
+                budsSetting(model, "seamless", false)
         )
     }
 
@@ -1206,9 +1222,23 @@ class MainActivity : FlutterActivity() {
                 if (device == null || model == null) {
                     res.success(budsHomeMap(device))
                 } else {
-                    val sent = GalaxyBudsSppClient.sendFeatureCommand(
-                        device.address, model, command, value, left, right
-                    )
+                    // REA reset gate: Buds3 only, connected,
+                    // battery >= 15% (case, else L, else R).
+                    val resetBattery = device.budsBatteryCase
+                        ?: device.budsBatteryLeft
+                        ?: device.budsBatteryRight ?: 0
+                    val sent = if (command == "resetBuds" &&
+                        (model != GalaxyBudsModel.BUDS3 ||
+                            !device.budsSessionConnected ||
+                            resetBattery < 15)
+                    ) {
+                        false
+                    } else {
+                        GalaxyBudsSppClient.sendFeatureCommand(
+                            device.address, model, command, value,
+                            left, right
+                        )
+                    }
                     if (sent || command == "inEar") {
                         val e = budsSettings().edit()
                         val prefix = "${model.name}_"
@@ -1231,11 +1261,49 @@ class MainActivity : FlutterActivity() {
                                 prefix + "voiceNoti", value != 0)
                             "inEar" -> e.putBoolean(
                                 prefix + "inEar", value != 0)
+                            "voiceDetect" -> e.putBoolean(
+                                prefix + "voiceDetect", value != 0)
+                            "voiceDetectDuration" -> e.putInt(
+                                prefix + "voiceDetectDuration", value)
+                            "adaptiveEq" -> e.putBoolean(
+                                prefix + "adaptiveEq", value != 0)
+                            "soundBalance" -> e.putInt(
+                                prefix + "soundBalance", value)
+                            "oneEarNoise" -> e.putBoolean(
+                                prefix + "oneEarNoise", value != 0)
+                            "voiceBoostPair" -> {
+                                e.putBoolean(
+                                    prefix + "voiceBoost", left != 0)
+                                e.putBoolean(
+                                    prefix + "loudnessNormalization",
+                                    right != 0)
+                            }
+                            "seamless" -> e.putBoolean(
+                                prefix + "seamless", value != 0)
                         }
                         e.apply()
                     }
                     res.success(budsHomeMap(budsHomeDevice()))
                 }
+            }
+
+            // Round 295: Bixby setup / rename live in Samsung's
+            // manager (provisioning + signature APIs); open it
+            // instead of faking those controls.
+            "openSamsungBudsApp" -> {
+                val opened = listOf(
+                    "com.samsung.accessory.jellymgr",
+                    "com.samsung.accessory.budsunitemgr"
+                ).any { pkg ->
+                    val intent = packageManager
+                        .getLaunchIntentForPackage(pkg)
+                    if (intent == null) {
+                        false
+                    } else {
+                        runCatching { startActivity(intent) }.isSuccess
+                    }
+                }
+                res.success(opened)
             }
 
             // Round 278: LiveBridge EQ screen.

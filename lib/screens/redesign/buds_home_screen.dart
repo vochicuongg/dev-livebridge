@@ -461,8 +461,36 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
         _entry(
           icon: Icons.spatial_audio_outlined,
           title: 'Âm thanh',
-          subtitle: '360 audio, Voice detect, cân bằng trái / phải',
-          comingSoon: true,
+          subtitle:
+              'Nhận diện giọng nói, Adaptive EQ, cân bằng trái / phải',
+          onTap: () => _openFeature('Âm thanh', audioBody),
+        ),
+      if (state.hasFeature('FIT_TEST'))
+        _entry(
+          icon: Icons.hearing,
+          title: 'Kiểm tra độ vừa tai',
+          subtitle: 'Đeo cả hai tai để kiểm tra',
+          onTap: () => _openFeature(
+            'Kiểm tra độ vừa tai',
+            (BudsHomeState s, send) =>
+                FitTestBody(state: s, send: send),
+          ),
+        ),
+      if (state.hasFeature('SEAMLESS_CONNECTION'))
+        _entry(
+          icon: Icons.swap_horiz,
+          title: 'Kết nối liền mạch',
+          subtitle: 'Tự chuyển giữa thiết bị Samsung',
+          onTap: () =>
+              _openFeature('Kết nối liền mạch', seamlessBody),
+        ),
+      if (state.hasFeature('VOICE_CONTROLS'))
+        _entry(
+          icon: Icons.mic_outlined,
+          title: 'Điều khiển giọng nói',
+          subtitle: 'Bixby, cài đặt trong ứng dụng Samsung',
+          onTap: () => _openFeature(
+              'Điều khiển giọng nói', voiceControlsBody),
         ),
       if (state.hasFeature('GAMING_MODE'))
         _entry(
@@ -478,12 +506,13 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           subtitle: 'Thông báo giọng nói qua tai nghe',
           onTap: () => _openFeature('Thông báo', notificationsBody),
         ),
-      if (state.hasFeature('EARBUD_LIGHTS'))
+      if (state.hasFeature('TIPS'))
         _entry(
           icon: Icons.lightbulb_outline,
-          title: 'Đèn tai nghe',
-          subtitle: 'Kiểu sáng đèn blade',
-          comingSoon: true,
+          title: 'Mẹo và hướng dẫn',
+          subtitle: 'Cử chỉ, ghép nối, manual',
+          onTap: () =>
+              _openFeature('Mẹo và hướng dẫn', tipsBody),
         ),
       if (state.hasFeature('ABOUT'))
         _entry(
@@ -492,7 +521,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           subtitle: state.modelName ?? 'Galaxy Buds',
           onTap: () => _openFeature(
             'Thông tin tai nghe',
-            (BudsHomeState s, send) => aboutBody(s),
+            (BudsHomeState s, send) => aboutBody(s, send),
           ),
         ),
     ];

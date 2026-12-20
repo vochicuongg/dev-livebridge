@@ -76,7 +76,10 @@ internal data class GalaxyBudsSnapshot(
     val placementLeft: Int? = null,
     val placementRight: Int? = null,
     val sessionConnected: Boolean = false,
-    val detailKnown: Boolean = false
+    val detailKnown: Boolean = false,
+    // Round 295 REA: extended-status payload[0] is a revision;
+    // >=3 unlocks voice boost + loudness (msg 106 pair).
+    val extRevision: Int? = null
 ) {
     fun eventSignature(): String = listOf(
         model.name, batteryLeft, batteryRight, batteryCase,
@@ -125,13 +128,23 @@ internal object GalaxyBudsSppClient {
     private const val MSG_CUSTOM_EQUALIZE_SEND = 137
     // Round 290 feature commands (GalaxyBudsClient / Budsy IDs):
     private const val MSG_TOUCH_HOLD_NOISE_CYCLE = 121
-    private const val MSG_GAME_MODE = 135
     private const val MSG_LOCK_TOUCHPAD = 144
     private const val MSG_SET_TOUCHPAD_OPTION = 146
     private const val MSG_FIND_MY_EARBUDS_START = 160
     private const val MSG_FIND_MY_EARBUDS_STOP = 161
     private const val MSG_MUTE_EARBUD = 162
     private const val MSG_VOICE_NOTI_STATUS = 164
+    // Round 295 REA jellymgr 8.5.26070351 (Buds3 SM-R530):
+    private const val MSG_VOICE_BOOST_PAIR = 106
+    private const val MSG_ONE_EARBUD_NOISE = 111
+    private const val MSG_VOICE_DETECT = 122
+    private const val MSG_VOICE_DETECT_DURATION = 123
+    private const val MSG_GAMING_MODE_REA = 133
+    private const val MSG_SOUND_BALANCE = 143
+    private const val MSG_FIT_TEST = 157
+    private const val MSG_SEAMLESS_CONNECTION = 175
+    private const val MSG_ADAPTIVE_EQ = 218
+    private const val MSG_RESET_EARBUDS = 80
     private const val EQ_CUSTOM_INDEX = 6
     private const val EQ_CUSTOM_WIRE = 7
 
@@ -319,6 +332,10 @@ internal object GalaxyBudsSppClient {
     fun resolvedAddress(address: String, model: GalaxyBudsModel): String =
         resolveAddress(address, model)
 
+    /** Round 295: extended-status revision for a model, if read. */
+    fun extRevision(model: GalaxyBudsModel?): Int? =
+        cache.values.firstOrNull { it.model == model }?.extRevision
+
     /**
      * Round 286: Buds home refresh. Asks the live session for a
      * fresh status frame without replacing the listener's
@@ -409,8 +426,38 @@ internal object GalaxyBudsSppClient {
                 byteArrayOf(left.toByte(), right.toByte())
             "touchNoiseCycle" -> MSG_TOUCH_HOLD_NOISE_CYCLE to
                 byteArrayOf(value.toByte())
-            "gaming" -> MSG_GAME_MODE to
-                byteArrayOf(if (value != 0) 2 else 0)
+            // REA LabsActivity/GamingModeActivity: msg 133 [1/0]
+            // (old 135/[2,0] was unproven for Buds3).
+            "gaming" -> MSG_GAMING_MODE_REA to
+                byteArrayOf(if (value != 0) 1 else 0)
+            "voiceDetect" -> MSG_VOICE_DETECT to
+                byteArrayOf(if (value != 0) 1 else 0)
+            "voiceDetectDuration" -> MSG_VOICE_DETECT_DURATION to
+                byteArrayOf(value.coerceIn(0, 2).toByte())
+            "adaptiveEq" -> MSG_ADAPTIVE_EQ to
+                byteArrayOf(if (value != 0) 1 else 0)
+            "soundBalance" -> MSG_SOUND_BALANCE to
+                byteArrayOf(value.coerceIn(0, 32).toByte())
+            "oneEarNoise" -> MSG_ONE_EARBUD_NOISE to
+                byteArrayOf(if (value != 0) 1 else 0)
+            // REA: voice boost + loudness always sent as pair.
+            "voiceBoostPair" -> MSG_VOICE_BOOST_PAIR to
+                byteArrayOf(
+                    if (left != 0) 1 else 0,
+                    if (right != 0) 1 else 0
+                )
+            "fitTest" -> MSG_FIT_TEST to
+                byteArrayOf(if (value != 0) 1 else 0)
+            // REA SeamlessConnectionActivity: payload inverted.
+            "seamless" -> MSG_SEAMLESS_CONNECTION to
+                byteArrayOf(if (value != 0) 0 else 1)
+            // REA reset: msg 80, no payload, Buds3 only; the
+            // caller enforces confirm + battery >= 15%.
+            "resetBuds" -> if (model == GalaxyBudsModel.BUDS3) {
+                MSG_RESET_EARBUDS to ByteArray(0)
+            } else {
+                return false
+            }
             "findStart" -> MSG_FIND_MY_EARBUDS_START to ByteArray(0)
             "findStop" -> MSG_FIND_MY_EARBUDS_STOP to ByteArray(0)
             "findMute" -> MSG_MUTE_EARBUD to
@@ -1941,7 +1988,10 @@ internal object GalaxyBudsSppClient {
             placementLeft = placementLeft,
             placementRight = placementRight,
             sessionConnected = true,
-            detailKnown = true
+            detailKnown = true,
+            extRevision = if (
+                message.id == MSG_EXTENDED_STATUS_UPDATED
+            ) byteAt(0) else previous?.extRevision
         )
         Log.i(
             TAG,
