@@ -167,6 +167,37 @@ class GalaxyBudsModelTest {
         assertNull(GalaxyBudsNoiseMode.fromCode(null))
     }
 
+    // Round 328: four modes keep the wide span; two and
+    // three modes cap adjacent centres at 104dp and centre
+    // the group. Now Bar canvas is 330dp, home card ~332dp.
+    @Test fun noiseSliderSpacingAdaptsToModeCount() {
+        fun centers(width: Float, count: Int) =
+            GalaxyBudsNoiseSliderGeometry.centersDp(width, count)
+
+        assertEquals(listOf(113f, 217f), centers(330f, 2))
+        assertEquals(listOf(61f, 165f, 269f), centers(330f, 3))
+        val four = centers(330f, 4)
+        assertEquals(34.0, four.first().toDouble(), 0.001)
+        assertEquals(296.0, four.last().toDouble(), 0.001)
+        assertEquals(87.333, (four[1] - four[0]).toDouble(), 0.001)
+
+        assertEquals(listOf(114f, 218f), centers(332f, 2))
+        assertEquals(listOf(62f, 166f, 270f), centers(332f, 3))
+        assertEquals(
+            listOf(34f, 122f, 210f, 298f),
+            centers(332f, 4)
+        )
+        // Every group is centred on the card.
+        for (count in 2..4) {
+            val group = centers(330f, count)
+            assertEquals(
+                165.0,
+                ((group.first() + group.last()) / 2f).toDouble(),
+                0.001
+            )
+        }
+    }
+
     // Round 319 switch matrix, both surfaces share this policy:
     // Now Bar Tắt->ANC, home ANC->Tắt, Now Bar ANC->Tắt and
     // home Tắt->ANC all run the same pending/guard arbitration.

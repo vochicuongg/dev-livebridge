@@ -9,6 +9,25 @@ import '../../platform/livebridge_platform.dart';
 import 'buds_eq_screen.dart';
 import 'buds_feature_screens.dart';
 
+/// Round 328: noise-slider stop centres, mirrored by
+/// GalaxyBudsNoiseSliderGeometry for the Now Bar bitmap.
+/// Four modes keep the wide span (34dp edge inset); two and
+/// three modes cap adjacent centres at 104dp and centre the
+/// group, so fewer buttons sit closer for easier tapping
+/// instead of stretching to the card edges.
+List<double> budsNoiseSliderCenters(double width, int modeCount) {
+  assert(width >= 0);
+  assert(modeCount >= 1 && modeCount <= 4);
+  if (modeCount == 1) return <double>[width / 2];
+  final double availableSpan = width - 68 < 0 ? 0 : width - 68;
+  final double maxSpacing = availableSpan / (modeCount - 1);
+  final double spacing = maxSpacing < 104 ? maxSpacing : 104;
+  final double first = (width - spacing * (modeCount - 1)) / 2;
+  return <double>[
+    for (int i = 0; i < modeCount; i++) first + i * spacing,
+  ];
+}
+
 /// Round 286: Galaxy Buds home, Samsung One UI style.
 ///
 /// One home for the whole Buds line: the native model
@@ -392,12 +411,13 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
     // Samsung One UI 8 (REA jellymgr): no visible title, a
     // stop slider — Tắt left, Loại bỏ tiếng ồn chủ động
     // right, 44dp ticks, 6dp track, 12sp labels.
-    // Round 324: spread the stops across nearly the full
-    // card width like the Now Bar (Round 323) instead of
-    // Expanded-slot centres, so the track is longer now and
-    // four-mode Buds models get wide, even spacing (~88dp
-    // apart on a phone-width card) with the same design and
-    // cross-fade effect instead of pills.
+    // Round 328: spacing adapts to the mode count, same
+    // geometry as the Now Bar bitmap. Four modes keep the
+    // Round 324 wide span (~88dp apart on a phone-width
+    // card); two and three modes cap adjacent centres at
+    // 104dp and centre the group, so fewer buttons sit
+    // closer for easier tapping. Same circles, track,
+    // two-line centred labels and cross-fade effect.
     final List<String> modes = <String>[
       if (state.noiseModes.contains('OFF')) 'OFF',
       ...state.noiseModes.where((String m) => m != 'OFF'),
@@ -420,17 +440,11 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           child: LayoutBuilder(
             builder: (BuildContext context, BoxConstraints constraints) {
               final double width = constraints.maxWidth;
-              // Same 34dp edge inset as the Now Bar bitmap: the
-              // 44dp circles sit near the card edges and the
-              // track runs centre to centre.
-              final double edgeInset =
-                  width / 4 < 34 ? width / 4 : 34;
-              final double spacing =
-                  (width - 2 * edgeInset) / (modes.length - 1);
-              final List<double> centers = <double>[
-                for (int i = 0; i < modes.length; i++)
-                  edgeInset + i * spacing,
-              ];
+              // Round 328 adaptive centres (see
+              // budsNoiseSliderCenters): the track runs
+              // centre to centre across the centred group.
+              final List<double> centers =
+                  budsNoiseSliderCenters(width, modes.length);
               // Round 327: labels centred exactly under
               // their circle. The long two-mode ANC label
               // wraps to two compact lines in an 88dp box;
@@ -537,9 +551,11 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                         ),
                       ),
                       // Tap zone: partition the card at the
-                      // midpoints between stops, full height,
-                      // so wider spacing also means wider,
-                      // unambiguous tap targets.
+                      // midpoints between stops, full height.
+                      // Outer zones still reach the card
+                      // edges, so the closer two/three-mode
+                      // group keeps large, unambiguous tap
+                      // targets.
                       Positioned(
                         left: i == 0
                             ? 0

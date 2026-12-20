@@ -86,6 +86,24 @@ void main() {
     return fill.evaluate().isEmpty ? 0 : tester.getSize(fill.first).width;
   }
 
+  // Round 328: four modes keep the wide span; two and
+  // three modes cap adjacent centres at 104dp and centre
+  // the group, matching the Now Bar bitmap geometry.
+  test('noise slider spacing adapts to mode count', () {
+    expect(budsNoiseSliderCenters(332, 2), <double>[114, 218]);
+    expect(budsNoiseSliderCenters(332, 3), <double>[62, 166, 270]);
+    expect(
+      budsNoiseSliderCenters(332, 4),
+      <double>[34, 122, 210, 298],
+    );
+    expect(budsNoiseSliderCenters(330, 2), <double>[113, 217]);
+    expect(budsNoiseSliderCenters(330, 3), <double>[61, 165, 269]);
+    for (int count = 2; count <= 4; count++) {
+      final List<double> centers = budsNoiseSliderCenters(330, count);
+      expect((centers.first + centers.last) / 2, 165);
+    }
+  });
+
   testWidgets(
     'home slider fills blue through track and rests 1s like Now Bar',
     (WidgetTester tester) async {

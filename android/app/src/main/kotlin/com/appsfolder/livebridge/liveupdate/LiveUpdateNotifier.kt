@@ -2551,21 +2551,17 @@ object LiveUpdateNotifier {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         val centerY = 30f * scale
         val radius = 22f * scale
-        // Round 323: spread the stops across nearly the full
-        // card width instead of Expanded-slot centres, so the
-        // track is longer now and four-mode Buds models get
-        // wide, even spacing later. The 34dp edge inset keeps
-        // the 44dp circles and their labels inside the card;
-        // with four modes the centres sit ~87dp apart.
-        val edgeInset = 34f * scale
-        val centers = modes.indices.map { index ->
-            if (modes.size == 1) {
-                width / 2f
-            } else {
-                edgeInset + index * (width - 2f * edgeInset) /
-                    (modes.size - 1)
-            }
-        }
+        // Round 328: spacing adapts to the mode count, same
+        // geometry as Galaxy Buds home. Four modes keep the
+        // Round 323 wide span (34dp edge inset, centres
+        // ~87dp apart on this 330dp canvas); two and three
+        // modes cap adjacent centres at 104dp and centre the
+        // group instead of stretching to the card edges, so
+        // the buttons sit closer for easier tapping. Labels
+        // stay centred under their circles (Round 327).
+        val centers = GalaxyBudsNoiseSliderGeometry
+            .centersDp(330f, modes.size)
+            .map { centerDp -> centerDp * scale }
         // Home colours exactly, day and night: selected
         // #387AFF, unselected circle/track #3E3E3E,
         // unselected label #FAFAFF, white person icon.

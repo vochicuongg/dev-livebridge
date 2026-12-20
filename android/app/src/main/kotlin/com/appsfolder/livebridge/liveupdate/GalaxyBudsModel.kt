@@ -71,6 +71,34 @@ internal object GalaxyBudsNoiseFramePolicy {
 }
 
 /**
+ * Round 328: one noise-slider geometry for Galaxy Buds home
+ * and Now Bar. Four modes keep the current wide span (34dp
+ * edge inset, about 87-88dp between centres on a phone-width
+ * card). Two and three modes do not stretch to the card
+ * edges: adjacent centres cap at 104dp and the whole group
+ * stays centred, so switching needs less thumb travel while
+ * the 44dp circles and centred labels still have clear air.
+ */
+internal object GalaxyBudsNoiseSliderGeometry {
+    const val EDGE_INSET_DP = 34f
+    const val PREFERRED_SPACING_DP = 104f
+
+    fun centersDp(widthDp: Float, modeCount: Int): List<Float> {
+        require(widthDp >= 0f) { "widthDp must not be negative" }
+        require(modeCount in 1..4) { "modeCount must be in 1..4" }
+        if (modeCount == 1) return listOf(widthDp / 2f)
+        val availableSpan = (widthDp - 2f * EDGE_INSET_DP)
+            .coerceAtLeast(0f)
+        val spacing = minOf(
+            PREFERRED_SPACING_DP,
+            availableSpan / (modeCount - 1)
+        )
+        val first = (widthDp - spacing * (modeCount - 1)) / 2f
+        return List(modeCount) { index -> first + index * spacing }
+    }
+}
+
+/**
  * Round 322: Now Bar is a notification, not a Flutter surface.
  * Android rate-limits notification enqueueing (about five
  * updates per second per package) and silently drops excess
