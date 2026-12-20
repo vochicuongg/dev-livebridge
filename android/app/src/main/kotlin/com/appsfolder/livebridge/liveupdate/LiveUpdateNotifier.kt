@@ -2295,7 +2295,7 @@ object LiveUpdateNotifier {
         )
         if (device.budsModel?.reportsCaseBattery != false) {
             lines.add(
-                "${budsCaseLongLabel(context)} " +
+                "${budsCaseLabel(context)} " +
                     (device.budsBatteryCase?.let { "${if (device.budsChargingCase) "⚡︎ " else ""}$it% · " } ?: "") +
                     status(device.budsConnectedCase, false, false, device.budsChargingCase)
             )
@@ -2446,7 +2446,7 @@ object LiveUpdateNotifier {
                 else R.drawable.ic_buds_case_dark,
                 R.id.buds_label_case,
                 R.id.buds_bar_case, R.id.buds_value_case,
-                budsCaseLongLabel(context), device.budsBatteryCase, device.budsChargingCase
+                budsCaseLabel(context), device.budsBatteryCase, device.budsChargingCase
             )
 
             // Round 317: render the shared confirmed mode, not
@@ -2733,7 +2733,7 @@ object LiveUpdateNotifier {
     }
 
     private fun budsLeftLabel(context: Context): String = when (appLocale(context)) {
-        AppLocale.VI -> "Tai trái"
+        AppLocale.VI -> "Trái"
         AppLocale.RU -> "Левый"
         AppLocale.TR -> "Sol"
         AppLocale.PT_BR -> "Esquerdo"
@@ -2744,7 +2744,7 @@ object LiveUpdateNotifier {
     }
 
     private fun budsRightLabel(context: Context): String = when (appLocale(context)) {
-        AppLocale.VI -> "Tai phải"
+        AppLocale.VI -> "Phải"
         AppLocale.RU -> "Правый"
         AppLocale.TR -> "Sağ"
         AppLocale.PT_BR -> "Direito"
@@ -2763,11 +2763,6 @@ object LiveUpdateNotifier {
         AppLocale.ZH_HANT -> "充電盒"
         AppLocale.KO -> "케이스"
         AppLocale.EN -> "Case"
-    }
-
-    private fun budsCaseLongLabel(context: Context): String = when (appLocale(context)) {
-        AppLocale.VI -> "Hộp sạc"
-        else -> budsCaseLabel(context)
     }
 
     private fun budsAncOffText(context: Context): String = when (appLocale(context)) {
