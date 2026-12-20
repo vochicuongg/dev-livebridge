@@ -41,6 +41,8 @@ class BudsOfficialImage extends StatelessWidget {
       <String, Future<Uint8List>>{};
   static final Map<String, Future<ui.Image>> _imageCache =
       <String, Future<ui.Image>>{};
+  static final Map<String, Future<Rect>> _earSrcCache =
+      <String, Future<Rect>>{};
 
   static Future<Uint8List> _load(String asset) =>
       _cache.putIfAbsent(asset, () async {
@@ -54,6 +56,46 @@ class BudsOfficialImage extends StatelessWidget {
         final ui.Codec codec = await ui.instantiateImageCodec(bytes);
         final ui.FrameInfo frame = await codec.getNextFrame();
         return frame.image;
+      });
+
+  /// Round 332: tight alpha bounds of one earbud half, so
+  /// the painted earbud is centred in its box and the L/R
+  /// label under it lines up with the earbud itself, not
+  /// with the transparent margin of the pair PNG half.
+  static Future<Rect> _earSrc(String asset, bool left) =>
+      _earSrcCache.putIfAbsent('$asset|${left ? 'L' : 'R'}', () async {
+        final ui.Image image = await _loadImage(asset);
+        final double halfWidth = image.width / 2;
+        final Rect half = Rect.fromLTWH(
+          left ? 0 : halfWidth,
+          0,
+          halfWidth,
+          image.height.toDouble(),
+        );
+        final ByteData? data =
+            await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+        if (data == null) return half;
+        final Uint8List px = data.buffer.asUint8List();
+        int minX = image.width, minY = image.height, maxX = -1, maxY = -1;
+        final int x0 = half.left.floor();
+        final int x1 = half.right.ceil();
+        for (int y = 0; y < image.height; y++) {
+          for (int x = x0; x < x1; x++) {
+            if (px[(y * image.width + x) * 4 + 3] > 8) {
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+        if (maxX < minX || maxY < minY) return half;
+        return Rect.fromLTRB(
+          minX.toDouble(),
+          minY.toDouble(),
+          (maxX + 1).toDouble(),
+          (maxY + 1).toDouble(),
+        );
       });
 
   @override
@@ -97,11 +139,16 @@ class BudsOfficialImage extends StatelessWidget {
     // was defeated by the tight SizedBox around it, so each
     // side showed the whole pair again (owner screenshot:
     // pair under L and pair under R).
-    return FutureBuilder<ui.Image>(
-      future: _loadImage(asset),
-      builder: (BuildContext context, AsyncSnapshot<ui.Image> snapshot) {
-        final ui.Image? image = snapshot.data;
-        if (image == null) {
+    return FutureBuilder<(ui.Image, Rect)>(
+      future: () async {
+        final ui.Image image = await _loadImage(asset);
+        final Rect src = await _earSrc(asset, ear == 'left');
+        return (image, src);
+      }(),
+      builder: (BuildContext context,
+          AsyncSnapshot<(ui.Image, Rect)> snapshot) {
+        final (ui.Image, Rect)? data = snapshot.data;
+        if (data == null) {
           return SizedBox(width: width, height: height, child: fallback);
         }
         return SizedBox(
@@ -109,7 +156,7 @@ class BudsOfficialImage extends StatelessWidget {
           height: height,
           child: CustomPaint(
             size: Size(width, height),
-            painter: _EarCropPainter(image: image, left: ear == 'left'),
+            painter: _EarCropPainter(image: data.$1, src: data.$2),
           ),
         );
       },
@@ -121,20 +168,16 @@ class BudsOfficialImage extends StatelessWidget {
 /// and centred in the box. Nothing from the other half can
 /// appear: the source rect never crosses the midline.
 class _EarCropPainter extends CustomPainter {
-  const _EarCropPainter({required this.image, required this.left});
+  const _EarCropPainter({required this.image, required this.src});
 
   final ui.Image image;
-  final bool left;
+
+  /// Tight alpha bounds of this earbud; never crosses the
+  /// pair midline, and its centre is the earbud centre.
+  final Rect src;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final double halfWidth = image.width / 2;
-    final Rect src = Rect.fromLTWH(
-      left ? 0 : halfWidth,
-      0,
-      halfWidth,
-      image.height.toDouble(),
-    );
     final double scale = (size.width / src.width < size.height / src.height)
         ? size.width / src.width
         : size.height / src.height;
@@ -155,5 +198,5 @@ class _EarCropPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_EarCropPainter oldDelegate) =>
-      oldDelegate.image != image || oldDelegate.left != left;
+      oldDelegate.image != image || oldDelegate.src != src;
 }

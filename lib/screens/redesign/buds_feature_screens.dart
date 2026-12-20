@@ -948,6 +948,15 @@ class _FitTestBodyState extends State<FitTestBody>
           _timeoutTimer?.cancel();
           _timeoutTimer = Timer(const Duration(seconds: 5), () {
             if (mounted && _phase == _FitPhase.checking) {
+              // Round 332: never fail silently; no msg 158 in
+              // 9 s means the buds ignored the start.
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text(
+                      'Tai nghe không phản hồi kiểm tra độ vừa tai. '
+                      'Đeo cả hai tai, bật ANC rồi thử lại.'),
+                ),
+              );
               _endChecking(_FitPhase.tutorial);
             }
           });
@@ -1210,6 +1219,8 @@ class _FitTestBodyState extends State<FitTestBody>
     }
     return Expanded(
       child: Column(
+        // Round 332: L/R label centred under its earbud.
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: <Widget>[
           Opacity(
             opacity: _phase == _FitPhase.ready && !inEar ? 0.4 : 1,
@@ -1218,6 +1229,7 @@ class _FitTestBodyState extends State<FitTestBody>
           const SizedBox(height: 8),
           Text(
             label,
+            textAlign: TextAlign.center,
             style: const TextStyle(
               color: Color(0xFF9E9EA7),
               fontSize: 14,

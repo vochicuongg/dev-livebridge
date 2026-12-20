@@ -703,6 +703,15 @@ internal object GalaxyBudsSppClient {
     private val fitActiveUntilElapsedMs =
         ConcurrentHashMap<String, Long>()
 
+    // Round 332 diagnostics/retry state: ACK proves firmware
+    // accepted msg 157; no ACK + no msg 158 means it ignored
+    // the start (wrong prerequisite/session), not a UI issue.
+    private val fitAckAtElapsedMs = ConcurrentHashMap<String, Long>()
+    private val fitRestoreMode =
+        ConcurrentHashMap<String, GalaxyBudsNoiseMode>()
+    private val fitTokens = ConcurrentHashMap<String, Long>()
+    private val fitTokenSequence = AtomicLong(0L)
+
     private fun fitTestActive(address: String): Boolean {
         val until = fitActiveUntilElapsedMs[address] ?: return false
         if (SystemClock.elapsedRealtime() < until) return true
@@ -780,12 +789,177 @@ internal object GalaxyBudsSppClient {
         }
     }
 
+
+    private fun noiseFrame(
+        model: GalaxyBudsModel, mode: GalaxyBudsNoiseMode
+    ): Pair<Int, ByteArray> = when (model.noiseCommand) {
+        GalaxyBudsNoiseCommand.MODERN ->
+            MSG_NOISE_CONTROLS to byteArrayOf(mode.code.toByte())
+        GalaxyBudsNoiseCommand.LEGACY_AMBIENT ->
+            MSG_SET_AMBIENT_MODE to byteArrayOf(
+                if (mode == GalaxyBudsNoiseMode.AMBIENT) 1 else 0)
+        GalaxyBudsNoiseCommand.LEGACY_ANC ->
+            MSG_SET_NOISE_REDUCTION to byteArrayOf(
+                if (mode == GalaxyBudsNoiseMode.ANC) 1 else 0)
+    }
+
+    private fun writeNoiseModeQuiet(
+        session: Session, mode: GalaxyBudsNoiseMode, why: String
+    ): Boolean {
+        val socket = session.socket ?: return false
+        return runCatching {
+            val (id, payload) = noiseFrame(session.model, mode)
+            synchronized(session.writeLock) {
+                writeFrame(socket, session.model, id, payload)
+            }
+            cache[session.address]?.let { current ->
+                val updated = current.copy(noiseMode = mode)
+                cache[session.address] = updated
+                publishSnapshot(updated, why, session,
+                    forcePublish = true)
+            }
+            Log.i(TAG, "Buds fit noise mode=$mode why=$why")
+            true
+        }.onFailure {
+            Log.i(TAG, "Buds fit noise write failed mode=$mode: ${it.message}")
+        }.getOrDefault(false)
+    }
+
+    private fun restoreFitNoiseMode(session: Session, why: String) {
+        val restore = fitRestoreMode.remove(session.address) ?: return
+        if (restore != GalaxyBudsNoiseMode.ANC) {
+            writeNoiseModeQuiet(session, restore, why)
+        }
+    }
+
+    // Round 332 REA re-check: jellymgr FitTestActivity.V sends
+    // exactly f8.L(-99, 1) = msg 157 payload [1], no header
+    // flag, no ANC/audio-route setup in the activity; U()
+    // requires both worn flags and e0() only blocks calls.
+    // Owner device still hears nothing, so the remaining
+    // prerequisites are firmware-side: ANC state and a quiet
+    // channel. Force ANC temporarily (restored on stop /
+    // result-stop / watchdog), let it settle 450 ms, then
+    // send 157; resend once if neither ACK nor result lands.
+    private fun startFitTest(session: Session): Boolean {
+        if (!session.alive || session.socket == null) {
+            Log.i(TAG, "Buds fit test start refused: no live session " +
+                "alive=${session.alive} socket=${session.socket != null}")
+            return false
+        }
+        val token = fitTokenSequence.incrementAndGet()
+        fitTokens[session.address] = token
+        fitAckAtElapsedMs.remove(session.address)
+        fitActiveUntilElapsedMs[session.address] =
+            SystemClock.elapsedRealtime() + 12_000L
+        val snap = cache[session.address]
+        Log.i(TAG, "Buds fit test start queued token=$token " +
+            "model=${session.model} mode=${snap?.noiseMode} " +
+            "wornL=${snap?.wearingLeft} wornR=${snap?.wearingRight} " +
+            "placeL=${snap?.placementLeft} placeR=${snap?.placementRight} " +
+            "detail=${snap?.detailKnown} session=${snap?.sessionConnected} " +
+            "battL=${snap?.batteryLeft} battR=${snap?.batteryRight}")
+        updateFeatureState(session, "fit-start") {
+            it.copy(fitResultLeft = -1, fitResultRight = -1,
+                fitResultAtMs = 0L)
+        }
+        executor.execute {
+            runCatching {
+                val current = cache[session.address]
+                if (GalaxyBudsNoiseMode.ANC in session.model.noiseModes &&
+                    current?.noiseMode != GalaxyBudsNoiseMode.ANC
+                ) {
+                    fitRestoreMode[session.address] =
+                        current?.noiseMode ?: GalaxyBudsNoiseMode.OFF
+                    writeNoiseModeQuiet(session,
+                        GalaxyBudsNoiseMode.ANC, "fit-anc-on")
+                    Thread.sleep(450L)
+                }
+                if (fitTokens[session.address] != token ||
+                    !fitTestActive(session.address)) return@runCatching
+                val socket = session.socket ?: return@runCatching
+                synchronized(session.writeLock) {
+                    writeFrame(socket, session.model, MSG_FIT_TEST,
+                        byteArrayOf(1))
+                }
+                Log.i(TAG, "Buds fit test start written token=$token " +
+                    "msg=$MSG_FIT_TEST payload=1 mode=" +
+                    "${cache[session.address]?.noiseMode}")
+            }.onFailure {
+                Log.i(TAG, "Buds fit test start failed: ${it.message}")
+            }
+        }
+        executor.execute {
+            runCatching { Thread.sleep(2_800L) }
+            if (fitTokens[session.address] == token &&
+                fitTestActive(session.address) &&
+                (fitAckAtElapsedMs[session.address] ?: 0L) == 0L
+            ) {
+                val socket = session.socket
+                if (socket != null && session.alive) {
+                    runCatching {
+                        synchronized(session.writeLock) {
+                            writeFrame(socket, session.model,
+                                MSG_FIT_TEST, byteArrayOf(1))
+                        }
+                        Log.i(TAG, "Buds fit test start resent token=$token " +
+                            "no ack/result in 2800ms")
+                    }.onFailure {
+                        Log.i(TAG, "Buds fit test resend failed: ${it.message}")
+                    }
+                }
+            }
+        }
+        executor.execute {
+            runCatching { Thread.sleep(12_000L) }
+            if (fitTokens[session.address] == token &&
+                fitTestActive(session.address)
+            ) {
+                Log.i(TAG, "Buds fit test watchdog timeout token=$token " +
+                    "ackAt=${fitAckAtElapsedMs[session.address]}")
+                fitActiveUntilElapsedMs.remove(session.address)
+                restoreFitNoiseMode(session, "fit-timeout-restore")
+            }
+        }
+        return true
+    }
+
+    private fun stopFitTest(session: Session): Boolean {
+        val socket = session.socket ?: return false
+        fitTokens.remove(session.address)
+        val wasActive = fitTestActive(session.address)
+        fitActiveUntilElapsedMs.remove(session.address)
+        val sent = runCatching {
+            synchronized(session.writeLock) {
+                writeFrame(socket, session.model, MSG_FIT_TEST,
+                    byteArrayOf(0))
+            }
+            Log.i(TAG, "Buds fit test stop written wasActive=$wasActive " +
+                "ackAt=${fitAckAtElapsedMs[session.address]}")
+            true
+        }.onFailure {
+            Log.i(TAG, "Buds fit test stop failed: ${it.message}")
+        }.getOrDefault(false)
+        restoreFitNoiseMode(session, "fit-stop-restore")
+        return sent
+    }
+
     /** Round 290: one feature command on the live session. */
     fun sendFeatureCommand(
         address: String, model: GalaxyBudsModel,
         command: String, value: Int, left: Int, right: Int
     ): Boolean {
-        val session = liveSession(address, model) ?: return false
+        val session = liveSession(address, model) ?: run {
+            if (command == "fitTest") {
+                Log.i(TAG, "Buds fit test command refused: no live " +
+                    "session model=$model value=$value")
+            }
+            return false
+        }
+        if (command == "fitTest") {
+            return if (value != 0) startFitTest(session)
+            else stopFitTest(session)
+        }
         val socket = session.socket ?: return false
         val (id, payload) = when (command) {
             // REA TouchControlsActivity.T(): MSG 144 payload is
@@ -1235,6 +1409,12 @@ internal object GalaxyBudsSppClient {
     }
 
     private fun handleSessionFrame(session: Session, frame: SppFrame) {
+        if (fitTestActive(session.address)) {
+            Log.i(TAG, "Buds fit frame id=${frame.id} payload=" +
+                frame.payload.take(16).joinToString("") {
+                    "%02x".format(it.toInt() and 0xFF)
+                })
+        }
         when (frame.id) {
             MSG_EXTENDED_STATUS_UPDATED, MSG_STATUS_UPDATED -> {
                 val parsed = parseStatus(
@@ -1355,6 +1535,8 @@ internal object GalaxyBudsSppClient {
                 val ackedId = frame.payload.firstOrNull()
                     ?.toInt()?.and(0xFF)
                 if (ackedId == MSG_FIT_TEST) {
+                    fitAckAtElapsedMs[session.address] =
+                        SystemClock.elapsedRealtime()
                     Log.i(TAG, "Buds fit test ack msg=$ackedId " +
                         "active=${fitTestActive(session.address)}")
                 }
@@ -1500,8 +1682,20 @@ internal object GalaxyBudsSppClient {
         lastStatusRequestElapsedMs[session.address] = now
         val socket = session.socket ?: return
         executor.execute {
+            // Round 332: a status request queued before the fit
+            // start must not land mid-measurement; re-check at
+            // write time, not only at queue time (Round 331).
+            if (fitTestActive(session.address)) {
+                Log.i(TAG, "Buds fit suppressed queued manager-info")
+                return@execute
+            }
             runCatching {
                 synchronized(session.writeLock) {
+                    if (fitTestActive(session.address)) {
+                        Log.i(TAG, "Buds fit suppressed manager-info " +
+                            "under write lock")
+                        return@runCatching
+                    }
                     sendManagerInfo(socket, session.model)
                 }
             }.onFailure { error ->

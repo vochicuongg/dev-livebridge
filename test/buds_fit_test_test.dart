@@ -61,6 +61,12 @@ void main() {
     expect(find.byType(BudsOfficialImage), findsNWidgets(2));
     expect(find.text('L'), findsOneWidget);
     expect(find.text('R'), findsOneWidget);
+    // Round 332: each label is centred under its earbud box.
+    final Finder images = find.byType(BudsOfficialImage);
+    expect(tester.getCenter(find.text('L')).dx,
+        closeTo(tester.getCenter(images.at(0)).dx, 0.5));
+    expect(tester.getCenter(find.text('R')).dx,
+        closeTo(tester.getCenter(images.at(1)).dx, 0.5));
 
     await tester.tap(find.text('Bắt đầu'));
     await tester.pump();
