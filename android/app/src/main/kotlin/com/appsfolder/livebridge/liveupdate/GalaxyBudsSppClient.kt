@@ -2163,6 +2163,9 @@ internal object GalaxyBudsSppClient {
      */
     private data class PendingNoiseOverlay(
         val mode: GalaxyBudsNoiseMode,
+        // Round 307: confirmed mode the blue thumb slides away
+        // from, captured at tap time before any confirmation.
+        val fromMode: GalaxyBudsNoiseMode?,
         val generation: Long,
         @Volatile var fillStep: Int = 0
     )
@@ -2189,8 +2192,12 @@ internal object GalaxyBudsSppClient {
         mode: GalaxyBudsNoiseMode
     ): Long {
         val generation = pendingNoiseGeneration.incrementAndGet()
-        pendingNoiseOverlays[pendingKey(address, model)] =
-            PendingNoiseOverlay(mode, generation)
+        val key = pendingKey(address, model)
+        val fromMode = (cache[key] ?: cache[address]
+            ?: cache.values.firstOrNull { it.model == model })
+            ?.noiseMode
+        pendingNoiseOverlays[key] =
+            PendingNoiseOverlay(mode, fromMode, generation)
         return generation
     }
 
@@ -2209,9 +2216,19 @@ internal object GalaxyBudsSppClient {
         (pendingNoiseOverlays[pendingKey(address, model)]
             ?: pendingNoiseOverlays[address])?.generation == generation
 
-    // Round 177/296: blue spreads 25/50/75% while waiting and
-    // holds at 75% until the result; solid is the confirmed
-    // cache mode after the overlay clears, never a fill step.
+    /** Confirmed mode the pending blue thumb slides away from. */
+    fun pendingFromMode(
+        address: String,
+        model: GalaxyBudsModel? = null
+    ): GalaxyBudsNoiseMode? =
+        (pendingNoiseOverlays[pendingKey(address, model)]
+            ?: pendingNoiseOverlays[address])?.fromMode
+
+    // Round 307: blue thumb slides from the confirmed segment
+    // to the tapped one in six frames (12..75% on the target,
+    // 87..25% draining on the source) and holds there until
+    // the buds confirm; solid is the confirmed cache mode
+    // after the overlay clears, never a fill step.
     fun pendingFillStep(
         address: String,
         model: GalaxyBudsModel? = null
@@ -2228,7 +2245,7 @@ internal object GalaxyBudsSppClient {
         val overlay = pendingNoiseOverlays[pendingKey(address, model)]
             ?: pendingNoiseOverlays[address] ?: return
         if (overlay.generation != generation) return
-        overlay.fillStep = step.coerceIn(0, 2)
+        overlay.fillStep = step.coerceIn(0, 5)
     }
 
     /** Clears only the overlay of [generation], never a newer tap. */

@@ -1681,6 +1681,7 @@ object LiveUpdateNotifier {
             d.budsWearingLeft, d.budsWearingRight,
             d.budsInCaseLeft, d.budsInCaseRight, d.budsLidClosed,
             GalaxyBudsSppClient.pendingMode(d.address, d.budsModel),
+            GalaxyBudsSppClient.pendingFromMode(d.address, d.budsModel),
             GalaxyBudsSppClient.pendingFillStep(d.address, d.budsModel)
         ).joinToString(",")
     }
@@ -2229,16 +2230,56 @@ object LiveUpdateNotifier {
                     R.id.buds_mode_4
                 )
                 val modes = budsSegmentModes(device)
+                // Round 307: sliding blue thumb. While a switch
+                // is pending, the confirmed segment drains and
+                // the tapped segment fills from the shared edge,
+                // so the blue visibly travels button to button.
+                // It holds at 75%/25% until the buds confirm;
+                // solid is only the confirmed cache mode after
+                // the overlay clears (Round 306 ACK commit).
+                val pendingTarget = GalaxyBudsSppClient.pendingMode(
+                    device.address, device.budsModel
+                )
+                val pendingFrom = GalaxyBudsSppClient.pendingFromMode(
+                    device.address, device.budsModel
+                ) ?: currentMode
+                val slideStep = GalaxyBudsSppClient.pendingFillStep(
+                    device.address, device.budsModel
+                ).coerceIn(0, 5)
+                val targetIndex = modes.indexOf(pendingTarget)
+                val fromIndex = modes.indexOf(pendingFrom)
+                val sliding = pendingTarget != null &&
+                    pendingTarget != pendingFrom &&
+                    targetIndex >= 0 && fromIndex >= 0
+                // Blue enters the target from the source side
+                // and leaves the source toward the target side.
+                val targetFromLeft = targetIndex > fromIndex
+                fun slideDrawable(fromLeft: Boolean, percent: Int): Int =
+                    when (percent) {
+                        12 -> if (fromLeft) R.drawable.bg_buds_segment_slide_l12
+                            else R.drawable.bg_buds_segment_slide_r12
+                        25 -> if (fromLeft) R.drawable.bg_buds_segment_slide_l25
+                            else R.drawable.bg_buds_segment_slide_r25
+                        37 -> if (fromLeft) R.drawable.bg_buds_segment_slide_l37
+                            else R.drawable.bg_buds_segment_slide_r37
+                        50 -> if (fromLeft) R.drawable.bg_buds_segment_slide_l50
+                            else R.drawable.bg_buds_segment_slide_r50
+                        62 -> if (fromLeft) R.drawable.bg_buds_segment_slide_l62
+                            else R.drawable.bg_buds_segment_slide_r62
+                        75 -> if (fromLeft) R.drawable.bg_buds_segment_slide_l75
+                            else R.drawable.bg_buds_segment_slide_r75
+                        else -> if (fromLeft) R.drawable.bg_buds_segment_slide_l87
+                            else R.drawable.bg_buds_segment_slide_r87
+                    }
+                val targetPercents = listOf(12, 25, 37, 50, 62, 75)
+                val sourcePercents = listOf(87, 75, 62, 50, 37, 25)
                 segmentIds.forEachIndexed { index, segmentId ->
                     val mode = modes.getOrNull(index)
                     if (mode == null) {
                         setViewVisibility(segmentId, View.GONE)
                     } else {
                         val selected = mode == currentMode
-                        val pending = mode ==
-                            GalaxyBudsSppClient.pendingMode(
-                                device.address, device.budsModel
-                            )
+                        val pending = mode == pendingTarget
                         setViewVisibility(segmentId, View.VISIBLE)
                         setTextViewText(
                             segmentId,
@@ -2248,27 +2289,31 @@ object LiveUpdateNotifier {
                             segmentId,
                             "setBackgroundResource",
                             when {
-                                // Round 296: fill holds at 75%
-                                // until the typed result; solid
-                                // selected is only the confirmed
-                                // cache mode after the overlay
-                                // clears.
-                                pending -> when (
-                                    GalaxyBudsSppClient.pendingFillStep(
-                                        device.address, device.budsModel
+                                sliding && pending -> slideDrawable(
+                                    targetFromLeft,
+                                    targetPercents[slideStep]
+                                )
+                                sliding && mode == pendingFrom ->
+                                    slideDrawable(
+                                        !targetFromLeft,
+                                        sourcePercents[slideStep]
                                     )
-                                ) {
-                                    0 -> R.drawable.bg_buds_segment_fill_25
-                                    1 -> R.drawable.bg_buds_segment_fill_50
-                                    else -> R.drawable.bg_buds_segment_fill_75
-                                }
-                                selected -> R.drawable.bg_buds_segment_selected
-                                else -> R.drawable.bg_buds_segment_unselected
+                                pending -> slideDrawable(
+                                    true, targetPercents[slideStep]
+                                )
+                                selected ->
+                                    R.drawable.bg_buds_segment_selected
+                                else ->
+                                    R.drawable.bg_buds_segment_unselected
                             }
                         )
                         setTextColor(
                             segmentId,
-                            if (selected) 0xFFFFFFFF.toInt() else primaryText
+                            if (selected || pending) {
+                                0xFFFFFFFF.toInt()
+                            } else {
+                                primaryText
+                            }
                         )
                         setOnClickPendingIntent(
                             segmentId,

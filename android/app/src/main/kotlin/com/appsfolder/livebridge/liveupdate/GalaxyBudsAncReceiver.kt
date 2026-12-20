@@ -42,13 +42,16 @@ class GalaxyBudsAncReceiver : BroadcastReceiver() {
             GalaxyBudsSppClient.beginPendingNoiseMode(address, model, mode)
         refreshCapsule(appContext)
         val pending = goAsync()
-        // Round 177/296: spread the blue across the tapped
-        // segment in steps while the command is in flight, then
-        // hold at 75% until the typed result lands. Solid blue
-        // is the confirmed cache mode, never a fill step.
+        // Round 307: slide the blue thumb from the confirmed
+        // segment to the tapped one in six short frames while
+        // the command is in flight, then hold at 75% on the
+        // target until the buds confirm (the delay is real).
+        // Solid blue is the confirmed cache mode, never a
+        // fill step; on failure the overlay clears and the
+        // thumb reverts to the confirmed segment.
         Thread {
-            for (step in 1..2) {
-                Thread.sleep(220)
+            for (step in 1..5) {
+                Thread.sleep(110)
                 if (!GalaxyBudsSppClient.isPendingNoiseGeneration(
                         address, model, generation
                     )
