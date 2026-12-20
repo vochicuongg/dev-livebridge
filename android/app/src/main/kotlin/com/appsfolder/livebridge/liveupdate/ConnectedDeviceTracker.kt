@@ -70,6 +70,9 @@ internal data class ConnectedDeviceInfo(
     // once, even while the scan still lists the pair (proxy lag)
     // and stale L/R levels are still cached.
     val budsExplicitDisconnect: Boolean = false,
+    // Round 304: lid closed over an in-case earbud; case %
+    // hides at once, pill hides when both earbuds are inside.
+    val budsLidClosed: Boolean = false,
     // Round 296 REA fit/find state, folded from the SPP snapshot
     // so Buds home (MainActivity map) can expose it to Dart.
     // Fit values are raw: 1 = good, 2 = too noisy, other = poor;

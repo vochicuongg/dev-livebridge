@@ -1462,6 +1462,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                     budsSessionConnected = false,
                     budsDetailKnown = false,
                     budsExplicitDisconnect = false,
+                    budsLidClosed = false,
                     budsFitResultLeft = -1,
                     budsFitResultRight = -1,
                     budsFitResultAtMs = 0L,

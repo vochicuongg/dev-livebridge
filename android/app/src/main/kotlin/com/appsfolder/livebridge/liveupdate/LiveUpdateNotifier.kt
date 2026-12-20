@@ -1525,6 +1525,7 @@ object LiveUpdateNotifier {
                     "/chgCase=${it.budsChargingCase}" +
                     "/wornL=${it.budsWearingLeft}/wornR=${it.budsWearingRight}" +
                     "/inCaseL=${it.budsInCaseLeft}/inCaseR=${it.budsInCaseRight}" +
+                    "/lid=${it.budsLidClosed}" +
                     "/session=${it.budsSessionConnected}/known=${it.budsDetailKnown}"
             } + " pairs=" + budsPairs.size
         )
@@ -1633,6 +1634,13 @@ object LiveUpdateNotifier {
      */
     private fun budsPillVisible(device: ConnectedDeviceInfo): Boolean {
         if (device.budsExplicitDisconnect) return false
+        // Round 304: both earbuds in the closed case hides the
+        // pill now, even if a stale level is still folded in.
+        if (device.budsLidClosed &&
+            device.budsInCaseLeft && device.budsInCaseRight
+        ) {
+            return false
+        }
         if (!device.budsDetailKnown) return true
         if (!device.budsSessionConnected) return false
         return device.budsBatteryLeft != null ||
@@ -1662,7 +1670,7 @@ object LiveUpdateNotifier {
             d.budsChargingCase, d.budsConnectedLeft,
             d.budsConnectedRight, d.budsConnectedCase,
             d.budsWearingLeft, d.budsWearingRight,
-            d.budsInCaseLeft, d.budsInCaseRight,
+            d.budsInCaseLeft, d.budsInCaseRight, d.budsLidClosed,
             GalaxyBudsSppClient.pendingMode(d.address, d.budsModel),
             GalaxyBudsSppClient.pendingFillStep(d.address, d.budsModel)
         ).joinToString(",")

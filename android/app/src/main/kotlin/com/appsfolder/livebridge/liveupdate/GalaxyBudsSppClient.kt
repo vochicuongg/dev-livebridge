@@ -84,6 +84,13 @@ internal data class GalaxyBudsSnapshot(
     // while the scan still lists the pair). Never persisted: a
     // restored snapshot is provisional, not disconnected.
     val explicitDisconnect: Boolean = false,
+    // Round 304: lid closed over at least one in-case earbud,
+    // proven by BLE advertisement silence + an unanswered SPP
+    // probe, or by the LE-twin ACL drop while earbuds are in
+    // the case. Hides case % at once; both earbuds inside also
+    // hides the pill. A fresh SPP status frame (case reopened)
+    // parses with this false again. Never persisted.
+    val lidClosed: Boolean = false,
     // Round 296 REA fit/find state. Fit result msg 158 payload
     // [left, right], raw values: 1 = good, 2 = too noisy, any
     // other value = poor; -1 = no result. Find state is the
@@ -104,7 +111,7 @@ internal data class GalaxyBudsSnapshot(
         connectedLeft, connectedRight, connectedCase,
         wearingLeft, wearingRight, inCaseLeft, inCaseRight,
         placementLeft, placementRight, sessionConnected, detailKnown,
-        explicitDisconnect, fitResultLeft, fitResultRight,
+        explicitDisconnect, lidClosed, fitResultLeft, fitResultRight,
         fitResultAtMs, findRinging, findMuteLeft, findMuteRight
     ).joinToString("|")
 }
@@ -385,6 +392,11 @@ internal object GalaxyBudsSppClient {
                 "mute=${snapshot.findMuteLeft}/${snapshot.findMuteRight}"
         )
         applyInEarDetection(snapshot)
+        if ((snapshot.inCaseLeft || snapshot.inCaseRight) &&
+            !snapshot.lidClosed && !snapshot.explicitDisconnect
+        ) {
+            ensureCaseCloseWatchdog(snapshot.address)
+        }
         session?.onSnapshot?.invoke(snapshot)
         eventListeners.forEach { runCatching { it(snapshot) } }
         return true
@@ -465,6 +477,163 @@ internal object GalaxyBudsSppClient {
                 }
             }
         }
+    }
+
+    // Round 304 (owner report): charging updates fast, but
+    // closing the lid did not update Now Bar at once. Cause:
+    // every fast path waits for a confirming SPP status frame,
+    // and a closing lid sends none — advertisements stop, the
+    // SPP socket and ACL only die on supervision timeout, and
+    // the LE-twin ACL drop was ignored (Round 303 anti-flicker).
+    // So the stale charging/case state sat until timeout.
+    // Fix: while any earbud is in the case, watch BLE silence.
+    // Open-case advertisements are frequent (charging bolt/%
+    // already track them); 1s of silence plus a 300ms urgent
+    // SPP probe grace is a closed lid. The
+    // 1s in-case SPP probe also catches the one-worn case,
+    // where the worn earbud keeps the session alive and the
+    // in-case earbud vanishing from the status frame hides
+    // case % in mergeInto. A reopened case proves itself with
+    // a fresh status frame, which parses lidClosed=false.
+    private val caseCloseWatchTokens = ConcurrentHashMap<String, Long>()
+    private val caseCloseWatchSequence = AtomicLong(0L)
+
+    private fun ensureCaseCloseWatchdog(address: String) {
+        val token = caseCloseWatchSequence.incrementAndGet()
+        if (caseCloseWatchTokens.putIfAbsent(address, token) != null) {
+            return
+        }
+        executor.execute {
+            var lastProbeAtMs = 0L
+            var silenceProbeAtMs = 0L
+            var silenceAdvAtMs = 0L
+            try {
+                while (caseCloseWatchTokens[address] == token) {
+                    Thread.sleep(200L)
+                    val snapshot = cache[address] ?: break
+                    if (snapshot.lidClosed ||
+                        snapshot.explicitDisconnect ||
+                        (!snapshot.inCaseLeft && !snapshot.inCaseRight)
+                    ) {
+                        break
+                    }
+                    val nowMs = SystemClock.elapsedRealtime()
+                    val session = sessions[address]
+                        ?.takeIf { it.alive }
+                    // In-case SPP probe: lid-close placement /
+                    // charging changes reach Now Bar within 1s
+                    // even when advertisements keep coming from
+                    // a worn earbud. Own session, no churn.
+                    if (session != null && nowMs - lastProbeAtMs >= 1_000L) {
+                        lastProbeAtMs = nowMs
+                        requestSessionStatus(
+                            session, force = true, urgent = true
+                        )
+                    }
+                    val lastAdvAtMs =
+                        GalaxyBudsBleScanner.lastAdvAtElapsedMs
+                    if (lastAdvAtMs == 0L ||
+                        nowMs - lastAdvAtMs < 1_000L
+                    ) {
+                        silenceProbeAtMs = 0L
+                        silenceAdvAtMs = 0L
+                        continue
+                    }
+                    // BLE silent >=1s with an earbud in the case.
+                    if (silenceAdvAtMs != lastAdvAtMs) {
+                        silenceAdvAtMs = lastAdvAtMs
+                        silenceProbeAtMs = nowMs
+                        Log.i(
+                            TAG,
+                            "Buds case-close watchdog: BLE silent " +
+                                "${nowMs - lastAdvAtMs}ms " +
+                                "inCaseL=${snapshot.inCaseLeft} " +
+                                "inCaseR=${snapshot.inCaseRight} " +
+                                "wornL=${snapshot.wearingLeft} " +
+                                "wornR=${snapshot.wearingRight}, probing SPP"
+                        )
+                        if (session != null) {
+                            requestSessionStatus(
+                                session, force = true, urgent = true
+                            )
+                        }
+                        continue
+                    }
+                    if (nowMs - silenceProbeAtMs < 300L) continue
+                    // Still silent after the probe grace. A status
+                    // frame that cleared in-case would have ended
+                    // this loop above; one that still reports the
+                    // earbud in the case does not reopen the lid.
+                    if (GalaxyBudsBleScanner.lastAdvAtElapsedMs ==
+                        silenceAdvAtMs
+                    ) {
+                        markCaseClosed(address, "ble-silence")
+                    }
+                    break
+                }
+            } finally {
+                caseCloseWatchTokens.remove(address, token)
+                // A publish that raced this exit could not start
+                // a watchdog (token still present); restart if
+                // an earbud is still in the open case.
+                val snapshot = cache[address]
+                if (snapshot != null && !snapshot.lidClosed &&
+                    !snapshot.explicitDisconnect &&
+                    (snapshot.inCaseLeft || snapshot.inCaseRight)
+                ) {
+                    ensureCaseCloseWatchdog(address)
+                }
+            }
+        }
+    }
+
+    /**
+     * Round 304: lid closed over the in-case earbud(s). Case %
+     * and the in-case charging bolt hide now; a worn earbud
+     * keeps its pill, both inside hides the pill entirely.
+     * Noise mode is preserved untouched (ANC sync), and the
+     * session is left alone so a reopened case restores from
+     * its next status frame.
+     */
+    private fun markCaseClosed(address: String, source: String) {
+        val current = cache[address] ?: return
+        if (current.lidClosed) return
+        val wearingAny = current.wearingLeft || current.wearingRight
+        val closed = current.copy(
+            batteryLeft = if (current.wearingLeft) {
+                current.batteryLeft
+            } else {
+                null
+            },
+            batteryRight = if (current.wearingRight) {
+                current.batteryRight
+            } else {
+                null
+            },
+            chargingLeft = current.chargingLeft && current.wearingLeft,
+            chargingRight = current.chargingRight && current.wearingRight,
+            chargingCase = false,
+            connectedLeft = current.connectedLeft && current.wearingLeft,
+            connectedRight = current.connectedRight && current.wearingRight,
+            connectedCase = false,
+            lidClosed = true,
+            sessionConnected = wearingAny &&
+                (sessions[address]?.alive == true),
+            detailKnown = true,
+            explicitDisconnect = !wearingAny,
+            findRinging = false,
+            readAtElapsedMs = SystemClock.elapsedRealtime()
+        )
+        cache[address] = closed
+        Log.i(
+            TAG,
+            "Buds case closed source=$source " +
+                "addr=${address.takeLast(5)} wearingAny=$wearingAny"
+        )
+        publishSnapshot(
+            closed, "case-closed-$source",
+            sessions[address], forcePublish = true
+        )
     }
 
     // Round 296 REA: Samsung never touches phone volume for
@@ -792,7 +961,21 @@ internal object GalaxyBudsSppClient {
         val target = resolveAddress(address, model)
         // LE-twin ACL drop must not kill the classic session.
         if (address != target && sessions.containsKey(target)) {
-            Log.i(TAG, "Buds ACL twin disconnect ignored")
+            // Round 304: but with an earbud in the case, the
+            // twin drop is the lid closing — hide case % (and
+            // the pill, both inside) now instead of waiting
+            // for the classic ACL supervision timeout. The
+            // classic session stays up for a worn earbud and
+            // for the reopened case's next status frame.
+            val snapshot = cache[target]
+            if (snapshot != null &&
+                (snapshot.inCaseLeft || snapshot.inCaseRight) &&
+                !snapshot.lidClosed
+            ) {
+                markCaseClosed(target, "acl-twin")
+            } else {
+                Log.i(TAG, "Buds ACL twin disconnect ignored")
+            }
             return
         }
         cancelFindTimer(target)
@@ -1990,10 +2173,14 @@ internal object GalaxyBudsSppClient {
                 // that earbud sits in the case; hide it passively
                 // within seconds, no channel seizure, EQ intact.
                 budsBatteryLeft =
-                    if (!liveDetail || snapshot.batteryLeft == null) null
+                    if (!liveDetail || snapshot.batteryLeft == null ||
+                        (snapshot.lidClosed && !snapshot.wearingLeft)
+                    ) null
                     else snapshot.batteryLeft?.takeIf { it > 0 },
                 budsBatteryRight =
-                    if (!liveDetail || snapshot.batteryRight == null) null
+                    if (!liveDetail || snapshot.batteryRight == null ||
+                        (snapshot.lidClosed && !snapshot.wearingRight)
+                    ) null
                     else snapshot.batteryRight?.takeIf { it > 0 },
                 // Round 215: both earbuds charging means the
                 // case is closed; hide case percent and pill.
@@ -2005,9 +2192,16 @@ internal object GalaxyBudsSppClient {
                 // are worn (neither charging) or both are in
                 // the closed case (both charging, levels null).
                 budsBatteryCase =
-                    if (!liveDetail) null
-                    // Lid closed with both earbuds inside: hide
-                    // case % on Now Bar entirely.
+                    if (!liveDetail || snapshot.lidClosed) null
+                    // Round 304: case % shows only for an open
+                    // case holding an earbud. Neither earbud in
+                    // the case (both worn, or the in-case earbud
+                    // vanished from the status frame when the
+                    // lid closed over it) hides it at once.
+                    else if (!snapshot.inCaseLeft &&
+                        !snapshot.inCaseRight
+                    ) null
+                    // Both earbuds inside: hide case % entirely.
                     else if (snapshot.inCaseLeft &&
                         snapshot.inCaseRight &&
                         !snapshot.wearingLeft &&
@@ -2028,19 +2222,27 @@ internal object GalaxyBudsSppClient {
                 // snapshot mode owns the segment; the pending
                 // overlay (Round 296) only animates the fill.
                 budsNoiseMode = snapshot.noiseMode,
-                budsChargingLeft = liveDetail && snapshot.chargingLeft,
-                budsChargingRight = liveDetail && snapshot.chargingRight,
-                budsChargingCase = liveDetail && snapshot.chargingCase,
+                budsChargingLeft = liveDetail && snapshot.chargingLeft &&
+                    !(snapshot.lidClosed && !snapshot.wearingLeft),
+                budsChargingRight = liveDetail && snapshot.chargingRight &&
+                    !(snapshot.lidClosed && !snapshot.wearingRight),
+                budsChargingCase = liveDetail && snapshot.chargingCase &&
+                    !snapshot.lidClosed,
                 budsConnectedLeft = liveDetail && snapshot.connectedLeft,
                 budsConnectedRight = liveDetail && snapshot.connectedRight,
                 budsConnectedCase = liveDetail && snapshot.connectedCase,
-                budsWearingLeft = liveDetail && snapshot.wearingLeft,
-                budsWearingRight = liveDetail && snapshot.wearingRight,
-                budsInCaseLeft = liveDetail && snapshot.inCaseLeft,
-                budsInCaseRight = liveDetail && snapshot.inCaseRight,
+                budsWearingLeft = (liveDetail || snapshot.lidClosed) &&
+                    snapshot.wearingLeft,
+                budsWearingRight = (liveDetail || snapshot.lidClosed) &&
+                    snapshot.wearingRight,
+                budsInCaseLeft = (liveDetail || snapshot.lidClosed) &&
+                    snapshot.inCaseLeft,
+                budsInCaseRight = (liveDetail || snapshot.lidClosed) &&
+                    snapshot.inCaseRight,
                 budsSessionConnected = snapshot.sessionConnected,
                 budsDetailKnown = snapshot.detailKnown,
                 budsExplicitDisconnect = snapshot.explicitDisconnect,
+                budsLidClosed = snapshot.lidClosed,
                 budsFitResultLeft = snapshot.fitResultLeft,
                 budsFitResultRight = snapshot.fitResultRight,
                 budsFitResultAtMs = snapshot.fitResultAtMs,

@@ -43,6 +43,11 @@ internal object GalaxyBudsBleScanner {
     @Volatile var latestRightCharging: Boolean = false
     @Volatile var latestCaseCharging: Boolean = false
     @Volatile var latestAtElapsedMs: Long = 0L
+    // Round 304: last Buds advertisement of any payload, valid
+    // levels or not. Closing the lid stops the advertisements
+    // (and may zero the level bytes first), so silence here is
+    // the close-case signal the SPP channel never confirms.
+    @Volatile var lastAdvAtElapsedMs: Long = 0L
     @Volatile var onLevelsChanged: (() -> Unit)? = null
     // Round 194: advertisement byte 14 tracked the noise mode
     // in device logs (6 = OFF, 5 = ANC), so Customize changes
@@ -75,6 +80,16 @@ internal object GalaxyBudsBleScanner {
                         ?.contains("Buds", ignoreCase = true) == true &&
                     samsung.size >= 10
                 ) {
+                    val advNowMs =
+                        android.os.SystemClock.elapsedRealtime()
+                    val advGapMs = advNowMs - lastAdvAtElapsedMs
+                    if (lastAdvAtElapsedMs != 0L && advGapMs > 1_000L) {
+                        Log.i(
+                            TAG,
+                            "Buds BLE adv resumed gap=${advGapMs}ms"
+                        )
+                    }
+                    lastAdvAtElapsedMs = advNowMs
                     // Round 191: a level byte above 100 carries
                     // a charging flag (+16, seen as 0x65 for an
                     // 85% charging case in device logs).
@@ -197,6 +212,7 @@ internal object GalaxyBudsBleScanner {
         // first advertisement after a restart counts as a
         // resumption and triggers a sync.
         latestAtElapsedMs = 0L
+        lastAdvAtElapsedMs = 0L
         val cb = callback ?: return
         val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE)
             as? BluetoothManager)?.adapter
