@@ -25,15 +25,17 @@ List<double> budsNoiseSliderCenters(double width, int modeCount) {
 /// Round 342: compact battery ETA, mirroring native
 /// GalaxyBudsBatteryEta.formatCompact rounding (discharge
 /// 15 min, charging 5 min) so home and Now Bar agree.
+/// Round 343: same Vietnamese compact form as the charging
+/// Now Bar ("≈ 2h 30p" / "≈ 18h" / "≈ 35p"), not "g".
 String budsEtaCompact(int minutes, {required bool charging}) {
   final int step = (charging || minutes < 60) ? 5 : 15;
   int rounded = ((minutes + step ~/ 2) ~/ step) * step;
   if (rounded < step) rounded = step;
   final int hours = rounded ~/ 60;
   final int rest = rounded % 60;
-  if (hours == 0) return '~${rest}p';
-  if (rest == 0) return '~${hours}g';
-  return '~${hours}g${rest.toString().padLeft(2, '0')}';
+  if (hours == 0) return '≈ ${rest}p';
+  if (rest == 0) return '≈ ${hours}h';
+  return '≈ ${hours}h ${rest}p';
 }
 
 /// Round 286: Galaxy Buds home, Samsung One UI style.

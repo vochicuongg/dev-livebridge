@@ -10,7 +10,7 @@ import kotlin.math.roundToInt
  *
  * Firmware reports only integer percent + charging flags; there
  * is no ETA/voltage/current field in the SPP status frames, so
- * this is an estimate, always rendered with "~". Two inputs:
+ * this is an estimate, always rendered with "≈". Two inputs:
  *
  * 1. Model specs: Samsung's published playback time (ANC /
  *    off) and the extra listening time the case adds
@@ -138,7 +138,9 @@ internal object GalaxyBudsBatteryEta {
     }
 
     /**
-     * Compact "~2g30" / "~35p" (VI) or "~2h30" / "~35m".
+     * Compact form synced with the charging Now Bar chip
+     * (Round 343): "≈ 2h 30p" / "≈ 18h" / "≈ 35p" in
+     * Vietnamese, "≈ 2h 30m" / "≈ 18h" / "≈ 35m" otherwise.
      * Discharge rounds to 15 min (1% of a Buds3 earbud is
      * ~3 min, so minute precision would be fake), charging
      * to 5 min; under an hour both round to 5 min.
@@ -151,14 +153,13 @@ internal object GalaxyBudsBatteryEta {
         val step = if (charging || minutes < 60) 5 else 15
         val rounded = ((minutes + step / 2) / step * step)
             .coerceAtLeast(step)
-        val hourUnit = if (vietnamese) "g" else "h"
         val minuteUnit = if (vietnamese) "p" else "m"
         val hours = rounded / 60
         val rest = rounded % 60
         return when {
-            hours == 0 -> "~$rest$minuteUnit"
-            rest == 0 -> "~$hours$hourUnit"
-            else -> "~$hours$hourUnit" + rest.toString().padStart(2, '0')
+            hours == 0 -> "≈ $rest$minuteUnit"
+            rest == 0 -> "≈ ${hours}h"
+            else -> "≈ ${hours}h $rest$minuteUnit"
         }
     }
 

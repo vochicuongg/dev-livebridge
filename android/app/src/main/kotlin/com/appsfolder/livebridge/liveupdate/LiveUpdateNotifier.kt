@@ -2426,10 +2426,14 @@ object LiveUpdateNotifier {
                     setImageViewResource(iconId, iconRes)
                 }
                 // Round 342: ETA rides inside the existing
-                // 66dp label column ("Trái ~2g30", ETA span
-                // smaller + secondary) so card geometry,
-                // battery bar length, value column, slider
-                // and the pill title/content are untouched.
+                // 66dp label column (ETA span smaller +
+                // secondary) so card geometry, battery bar
+                // length, value column, slider and the pill
+                // title/content are untouched. Round 343:
+                // charging-Now-Bar form "Trái ≈ 2h 30p" is
+                // longer, so the ETA span drops to 0.68 to
+                // stay inside the same 66dp without
+                // ellipsizing; geometry unchanged.
                 if (etaMinutes != null) {
                     val etaText = " " + GalaxyBudsBatteryEta.formatCompact(
                         etaMinutes, charging,
@@ -2437,7 +2441,7 @@ object LiveUpdateNotifier {
                     )
                     val spanned = SpannableString(label + etaText)
                     spanned.setSpan(
-                        RelativeSizeSpan(0.75f), label.length,
+                        RelativeSizeSpan(0.68f), label.length,
                         spanned.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                     )
                     spanned.setSpan(

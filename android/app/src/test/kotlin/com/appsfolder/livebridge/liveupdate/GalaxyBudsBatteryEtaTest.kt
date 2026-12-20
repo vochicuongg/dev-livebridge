@@ -95,24 +95,29 @@ class GalaxyBudsBatteryEtaTest {
 
     @Test fun formatRoundsHonestly() {
         assertEquals(
-            "~2g30",
+            "≈ 2h 30p",
             GalaxyBudsBatteryEta.formatCompact(150, false, true)
         )
         assertEquals(
-            "~4g30",
+            "≈ 4h 30p",
             GalaxyBudsBatteryEta.formatCompact(276, false, true)
         )
         assertEquals(
-            "~35p",
+            "≈ 35p",
             GalaxyBudsBatteryEta.formatCompact(33, true, true)
         )
         assertEquals(
-            "~18g",
+            "≈ 18h",
             GalaxyBudsBatteryEta.formatCompact(1080, false, true)
         )
         assertEquals(
-            "~1h25",
+            "≈ 1h 25m",
             GalaxyBudsBatteryEta.formatCompact(87, true, false)
+        )
+        // Same no-zero-pad minute form as charging Now Bar.
+        assertEquals(
+            "≈ 1h 5p",
+            GalaxyBudsBatteryEta.formatCompact(65, true, true)
         )
     }
 
