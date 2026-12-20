@@ -14,10 +14,17 @@
     android:paddingTop="6dp"
     android:paddingBottom="0dp">
 
-    <!-- Round 345: battery bars lengthened by 29dp
-         (icon gap 9->8dp, label 42->38dp, value
-         112->88dp); ETA stays after percent and the
-         row/card/slider/pill geometry is unchanged.
+    <!-- Round 346: battery bars at maximum safe length.
+         Label/value columns wrap their text with minimum
+         widths (32/80dp, down from fixed 38/88dp) and the
+         value margin drops 6->4dp, giving the weighted
+         bar 16dp more than Round 345. Columns still
+         expand past the minimum for longer labels or
+         bolt+100%+ETA text instead of ellipsizing, so
+         no locale/ETA combination truncates; the bar
+         simply gives that width back. Icon gap, row/card
+         height, slider and pill geometry are unchanged.
+         Round 345: battery bars lengthened by 29dp.
          Round 341: Samsung clips this same RemoteViews for
          the lock-screen pill, reading only the title and
          subtitle head. The 6dp top padding plus 14dp gap
@@ -73,7 +80,8 @@
 
         <TextView
             android:id="@+id/buds_label_left"
-            android:layout_width="38dp"
+            android:layout_width="wrap_content"
+            android:minWidth="32dp"
             android:layout_height="match_parent"
             android:gravity="center_vertical"
             android:ellipsize="end"
@@ -93,9 +101,10 @@
 
         <TextView
             android:id="@+id/buds_value_left"
-            android:layout_width="88dp"
+            android:layout_width="wrap_content"
+            android:minWidth="80dp"
             android:layout_height="match_parent"
-            android:layout_marginStart="6dp"
+            android:layout_marginStart="4dp"
             android:gravity="center_vertical|start"
             android:ellipsize="end"
             android:maxLines="1"
@@ -123,7 +132,8 @@
 
         <TextView
             android:id="@+id/buds_label_right"
-            android:layout_width="38dp"
+            android:layout_width="wrap_content"
+            android:minWidth="32dp"
             android:layout_height="match_parent"
             android:gravity="center_vertical"
             android:ellipsize="end"
@@ -143,9 +153,10 @@
 
         <TextView
             android:id="@+id/buds_value_right"
-            android:layout_width="88dp"
+            android:layout_width="wrap_content"
+            android:minWidth="80dp"
             android:layout_height="match_parent"
-            android:layout_marginStart="6dp"
+            android:layout_marginStart="4dp"
             android:gravity="center_vertical|start"
             android:ellipsize="end"
             android:maxLines="1"
@@ -172,7 +183,8 @@
 
         <TextView
             android:id="@+id/buds_label_case"
-            android:layout_width="38dp"
+            android:layout_width="wrap_content"
+            android:minWidth="32dp"
             android:layout_height="match_parent"
             android:gravity="center_vertical"
             android:ellipsize="end"
@@ -192,9 +204,10 @@
 
         <TextView
             android:id="@+id/buds_value_case"
-            android:layout_width="88dp"
+            android:layout_width="wrap_content"
+            android:minWidth="80dp"
             android:layout_height="match_parent"
-            android:layout_marginStart="6dp"
+            android:layout_marginStart="4dp"
             android:gravity="center_vertical|start"
             android:ellipsize="end"
             android:maxLines="1"
