@@ -431,12 +431,20 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                 for (int i = 0; i < modes.length; i++)
                   edgeInset + i * spacing,
               ];
-              // Label box: wide enough for the long two-mode
-              // ANC label, clamped inside the card; narrower
-              // for three/four short labels.
-              final double labelWidth = modes.length == 2
-                  ? (width < 176 ? width : 176)
-                  : (spacing + 24 > 96 ? 96 : spacing + 24);
+              // Label box per stop: wide only for the long
+              // two-mode ANC label, clamped inside the card
+              // like the Now Bar bitmap. Short labels get a
+              // narrow box so their text stays centred under
+              // the circle near the card edge instead of
+              // drifting toward the middle of a wide box.
+              double labelWidthFor(int i) {
+                final double wanted =
+                    modes.length == 2 && modes[i] == 'ANC'
+                        ? 176
+                        : 72;
+                return width < wanted ? width : wanted;
+              }
+
               double clampD(double v, double lo, double hi) =>
                   v < lo ? lo : (v > hi ? hi : v);
               return SizedBox(
@@ -457,23 +465,24 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                     ),
                     for (int i = 0; i < modes.length; i++) ...<Widget>[
                       Positioned(
-                        left: clampD(centers[i] - labelWidth / 2, 0,
-                            width - labelWidth),
-                        width: labelWidth,
+                        left: clampD(centers[i] - labelWidthFor(i) / 2, 0,
+                            width - labelWidthFor(i)),
+                        width: labelWidthFor(i),
                         child: IgnorePointer(
                           child: Column(
                             children: <Widget>[
                               SizedBox(
-                                width: labelWidth,
+                                width: labelWidthFor(i),
                                 height: 44,
                                 child: Stack(
                                   children: <Widget>[
                                     Positioned(
                                       left: centers[i] -
                                           clampD(
-                                              centers[i] - labelWidth / 2,
+                                              centers[i] -
+                                                  labelWidthFor(i) / 2,
                                               0,
-                                              width - labelWidth) -
+                                              width - labelWidthFor(i)) -
                                           22,
                                       child: AnimatedContainer(
                                         duration:
