@@ -399,6 +399,17 @@ object LiveUpdateNotifier {
     // feature being switched off) cancels exactly its own pill.
     private val postedBudsCapsuleIds = mutableSetOf<Int>()
     private val postedCapsuleSignatures = mutableMapOf<Int, String>()
+    // Round 319: capsule refreshes arrive on several threads
+    // (SPP fast path, 60-120Hz animation driver, confirmation
+    // finish, listener sync). Signature check, bitmap build
+    // and notify were not atomic, so an animation frame built
+    // before confirmation could notify after the final frame
+    // and leave the slider stuck mid-effect (ANC->Tắt) with
+    // nothing left to repaint it. Serializing the whole
+    // refresh makes every post re-read the live pending /
+    // confirmed mode inside the lock, so a late frame either
+    // renders the final state or dedupes against it.
+    private val capsulePostLock = Any()
     private var lastBudsPair: ConnectedDeviceInfo? = null
     private var chargingInfoDelayScheduled = false
     private var chargingInfoDelayGeneration = 0L
@@ -1474,6 +1485,14 @@ object LiveUpdateNotifier {
         context: Context,
         prefs: ConverterPrefs,
         devices: List<ConnectedDeviceInfo>
+    ): Boolean = synchronized(capsulePostLock) {
+        refreshConnectedDevicesCapsuleLocked(context, prefs, devices)
+    }
+
+    private fun refreshConnectedDevicesCapsuleLocked(
+        context: Context,
+        prefs: ConverterPrefs,
+        devices: List<ConnectedDeviceInfo>
     ): Boolean {
         lastConnectedDevices = devices
         if (
@@ -1723,7 +1742,12 @@ object LiveUpdateNotifier {
         }.getOrDefault(emptySet())
     }
 
-    fun cancelConnectedDevicesCapsule(context: Context) {
+    fun cancelConnectedDevicesCapsule(context: Context) =
+        synchronized(capsulePostLock) {
+            cancelConnectedDevicesCapsuleLocked(context)
+        }
+
+    private fun cancelConnectedDevicesCapsuleLocked(context: Context) {
         val manager = NotificationManagerCompat.from(context)
         runCatching {
             manager.cancel(DEVICES_CAPSULE_ID)

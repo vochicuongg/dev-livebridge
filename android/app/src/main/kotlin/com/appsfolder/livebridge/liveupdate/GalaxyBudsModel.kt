@@ -24,6 +24,53 @@ internal enum class GalaxyBudsNoiseMode(val code: Int) {
 }
 
 /**
+ * Round 319: one stale-frame / cooldown policy for both
+ * surfaces (Galaxy Buds home and Now Bar), kept pure so the
+ * full switch matrix is unit-testable.
+ *
+ * A frame matching the in-flight command is the newest truth
+ * and must win over the previous command's ACK guard: after
+ * ANC was ACK-confirmed, the 5s guard still said ANC, so the
+ * buds' own OFF report for the next switch was swallowed as
+ * "stale", the cache stayed ANC and Now Bar kept showing ANC
+ * (stuck at the 87% hold, then reverting) while Galaxy Buds
+ * home's optimistic slider already showed Tắt. The guard only
+ * arbitrates when no command is in flight.
+ */
+internal object GalaxyBudsNoiseFramePolicy {
+    fun isStale(
+        reported: GalaxyBudsNoiseMode,
+        pendingMode: GalaxyBudsNoiseMode?,
+        ackGuardMode: GalaxyBudsNoiseMode?
+    ): Boolean = when {
+        pendingMode != null -> reported != pendingMode
+        ackGuardMode != null -> reported != ackGuardMode
+        else -> false
+    }
+
+    /**
+     * Rest interval between switches (Samsung): taps inside
+     * [cooldownMs] of the accepted tap are ignored on either
+     * surface; a duplicate tap on the mode already switching
+     * stays rested until that switch resolves.
+     */
+    fun cooldownRemainingMs(
+        lastTapAtElapsedMs: Long?,
+        nowElapsedMs: Long,
+        cooldownMs: Long,
+        duplicateTarget: Boolean
+    ): Long {
+        val lastTapAt = lastTapAtElapsedMs ?: return 0L
+        val remaining = cooldownMs - (nowElapsedMs - lastTapAt)
+        return if (duplicateTarget) {
+            remaining.coerceAtLeast(1L)
+        } else {
+            remaining.coerceAtLeast(0L)
+        }
+    }
+}
+
+/**
  * User-facing Galaxy Buds features (Round 286). The home UI is
  * driven only by this catalog: a feature a model does not list
  * is hidden, never shown as a dead button. UNKNOWN lists only

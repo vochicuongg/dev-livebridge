@@ -1,6 +1,7 @@
 package com.kakao.taxi.liveupdate
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -164,5 +165,62 @@ class GalaxyBudsModelTest {
         assertEquals(GalaxyBudsNoiseMode.ADAPTIVE, GalaxyBudsNoiseMode.fromCode(3))
         assertNull(GalaxyBudsNoiseMode.fromCode(4))
         assertNull(GalaxyBudsNoiseMode.fromCode(null))
+    }
+
+    // Round 319 switch matrix, both surfaces share this policy:
+    // Now Bar Tắt->ANC, home ANC->Tắt, Now Bar ANC->Tắt and
+    // home Tắt->ANC all run the same pending/guard arbitration.
+    @Test fun pendingMatchWinsOverPreviousAckGuardBothDirections() {
+        val off = GalaxyBudsNoiseMode.OFF
+        val anc = GalaxyBudsNoiseMode.ANC
+        // ANC->Tắt while the ANC ACK guard is still active:
+        // the buds' OFF report is the new truth, not stale.
+        assertFalse(GalaxyBudsNoiseFramePolicy.isStale(off, off, anc))
+        // A pre-switch ANC frame during that switch is stale.
+        assertTrue(GalaxyBudsNoiseFramePolicy.isStale(anc, off, anc))
+        // Tắt->ANC while the OFF ACK guard is still active.
+        assertFalse(GalaxyBudsNoiseFramePolicy.isStale(anc, anc, off))
+        assertTrue(GalaxyBudsNoiseFramePolicy.isStale(off, anc, off))
+        // Late confirmation after the guard expired still wins.
+        assertFalse(GalaxyBudsNoiseFramePolicy.isStale(off, off, null))
+        assertFalse(GalaxyBudsNoiseFramePolicy.isStale(anc, anc, null))
+    }
+
+    @Test fun ackGuardArbitratesOnlyWithNoCommandInFlight() {
+        val off = GalaxyBudsNoiseMode.OFF
+        val anc = GalaxyBudsNoiseMode.ANC
+        // External change (pinch-hold) inside the guard window:
+        // a contradicting frame is treated as pre-ACK stale and
+        // reconciled by the guard-expiry status request.
+        assertTrue(GalaxyBudsNoiseFramePolicy.isStale(off, null, anc))
+        assertFalse(GalaxyBudsNoiseFramePolicy.isStale(anc, null, anc))
+        assertTrue(GalaxyBudsNoiseFramePolicy.isStale(anc, null, off))
+        assertFalse(GalaxyBudsNoiseFramePolicy.isStale(off, null, off))
+        // No command, no guard: every real report is accepted.
+        assertFalse(GalaxyBudsNoiseFramePolicy.isStale(off, null, null))
+        assertFalse(GalaxyBudsNoiseFramePolicy.isStale(anc, null, null))
+    }
+
+    @Test fun cooldownRestsReverseTapAndDuplicateTarget() {
+        fun remaining(
+            lastTapAt: Long?,
+            now: Long,
+            duplicate: Boolean
+        ) = GalaxyBudsNoiseFramePolicy.cooldownRemainingMs(
+            lastTapAt, now, cooldownMs = 1_000L,
+            duplicateTarget = duplicate
+        )
+        // No accepted tap yet: either surface may switch.
+        assertEquals(0L, remaining(null, 5_000L, duplicate = false))
+        // Reverse tap 500ms after the accepted tap: rested.
+        assertEquals(500L, remaining(1_000L, 1_500L, duplicate = false))
+        // Reverse tap after the 1s rest: accepted, even while
+        // the first command is still awaiting confirmation.
+        assertEquals(0L, remaining(1_000L, 2_000L, duplicate = false))
+        assertEquals(0L, remaining(1_000L, 2_500L, duplicate = false))
+        // Duplicate tap on the mode already switching stays
+        // rested past the cooldown until the switch resolves.
+        assertEquals(500L, remaining(1_000L, 1_500L, duplicate = true))
+        assertEquals(1L, remaining(1_000L, 2_500L, duplicate = true))
     }
 }

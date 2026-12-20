@@ -1205,13 +1205,17 @@ internal object GalaxyBudsSppClient {
                         session.ackConfirmedUntilElapsedMs
                 }
                 val snapshot = if (parsed.noiseMode != null &&
-                    ((session.pendingMode != null &&
-                        parsed.noiseMode != session.pendingMode) ||
-                        (ackGuardMode != null &&
-                            parsed.noiseMode != ackGuardMode))
+                    GalaxyBudsNoiseFramePolicy.isStale(
+                        parsed.noiseMode,
+                        session.pendingMode,
+                        ackGuardMode
+                    )
                 ) {
                     // Round 306: stale frame generated before the
                     // ACK-confirmed mode applied; keep cache mode.
+                    // Round 319: a frame matching the in-flight
+                    // command is never stale, even against the
+                    // previous command's ACK guard.
                     parsed.copy(
                         noiseMode = cache[session.address]?.noiseMode
                     )
@@ -1222,7 +1226,8 @@ internal object GalaxyBudsSppClient {
                     // within a second (Round 306 REA review).
                     if (frame.id == MSG_EXTENDED_STATUS_UPDATED &&
                         parsed.noiseMode != null &&
-                        parsed.noiseMode == ackGuardMode
+                        (parsed.noiseMode == ackGuardMode ||
+                            parsed.noiseMode == session.pendingMode)
                     ) {
                         session.ackConfirmedMode = null
                     }
@@ -1269,14 +1274,18 @@ internal object GalaxyBudsSppClient {
                     SystemClock.elapsedRealtime() <
                         session.ackConfirmedUntilElapsedMs
                 }
-                if ((session.pendingMode != null &&
-                        reported != session.pendingMode) ||
-                    (ackGuardMode != null && reported != ackGuardMode)
+                if (GalaxyBudsNoiseFramePolicy.isStale(
+                        reported,
+                        session.pendingMode,
+                        ackGuardMode
+                    )
                 ) {
                     Log.i(TAG, "Buds SPP stale noise frame ignored")
                     return
                 }
-                if (reported == ackGuardMode) {
+                if (reported == ackGuardMode ||
+                    reported == session.pendingMode
+                ) {
                     session.ackConfirmedMode = null
                 }
                 val updated = cache[session.address]?.copy(
@@ -2298,17 +2307,14 @@ internal object GalaxyBudsSppClient {
         mode: GalaxyBudsNoiseMode
     ): Long {
         val key = pendingKey(address, model)
-        val lastTapAt = lastNoiseTapAtElapsedMs[key]
-            ?: lastNoiseTapAtElapsedMs[address]
-            ?: return 0L
-        val remaining = NOISE_SWITCH_COOLDOWN_MS -
-            (SystemClock.elapsedRealtime() - lastTapAt)
-        val duplicate = pendingOverlay(address, model)?.mode == mode
-        return if (duplicate) {
-            remaining.coerceAtLeast(1L)
-        } else {
-            remaining.coerceAtLeast(0L)
-        }
+        return GalaxyBudsNoiseFramePolicy.cooldownRemainingMs(
+            lastNoiseTapAtElapsedMs[key]
+                ?: lastNoiseTapAtElapsedMs[address],
+            SystemClock.elapsedRealtime(),
+            NOISE_SWITCH_COOLDOWN_MS,
+            duplicateTarget =
+                pendingOverlay(address, model)?.mode == mode
+        )
     }
 
     /**
@@ -2322,12 +2328,13 @@ internal object GalaxyBudsSppClient {
         model: GalaxyBudsModel? = null
     ): Long {
         val key = pendingKey(address, model)
-        val lastTapAt = lastNoiseTapAtElapsedMs[key]
-            ?: lastNoiseTapAtElapsedMs[address]
-            ?: return 0L
-        return (NOISE_SWITCH_COOLDOWN_MS -
-            (SystemClock.elapsedRealtime() - lastTapAt))
-            .coerceAtLeast(0L)
+        return GalaxyBudsNoiseFramePolicy.cooldownRemainingMs(
+            lastNoiseTapAtElapsedMs[key]
+                ?: lastNoiseTapAtElapsedMs[address],
+            SystemClock.elapsedRealtime(),
+            NOISE_SWITCH_COOLDOWN_MS,
+            duplicateTarget = false
+        )
     }
 
     fun pendingGeneration(
