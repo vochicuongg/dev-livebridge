@@ -2563,25 +2563,23 @@ object LiveUpdateNotifier {
         thumbPosition: Float,
         night: Boolean
     ): Bitmap {
-        // Round 318: pixel-for-pixel the Galaxy Buds home
-        // slider. Home geometry (buds_home_screen.dart):
-        // 48dp circles (Round 329, up from 44dp), Samsung
-        // noise-mode icon (Round 336), 6dp track centred on the
-        // circles, 8dp gap, 12sp labels, 8dp top padding.
-        // Drawn at 4px per dp on a 330dp-wide canvas; the
-        // height is 96dp so the long ANC label wraps to two
-        // lines centred under its circle, like home
-        // (Round 327). The layout height matches, so on a
-        // typical Now Bar card the circles render at exactly
-        // 48dp, the same absolute size as home, not
-        // scaled-down.
+        // Round 318/329/336: Galaxy Buds home slider with
+        // 48dp circles, exact Samsung noise-mode icons, 6dp
+        // track centred on the circles and 12sp labels.
+        // Round 340 compacts only the Now Bar card: drawn
+        // at 4px per dp on a 330x84dp canvas, the long ANC
+        // label still wraps to two lines centred under its
+        // circle (Round 327), and the layout wraps the
+        // bitmap aspect ratio instead of forcing a taller
+        // frame, so fitCenter cannot letterbox spare space
+        // under the labels on narrower cards.
         val scale = 4f
         val width = (330 * scale).toInt()
-        val height = (96 * scale).toInt()
+        val height = (84 * scale).toInt()
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val centerY = 32f * scale
+        val centerY = 27f * scale
         val radius = 24f * scale
         // Round 329: Round 327 fixed span restored for every
         // mode count (no per-count auto spacing), same
@@ -2691,7 +2689,7 @@ object LiveUpdateNotifier {
             }
         }
 
-        // Labels below: 8dp gap under the circle, 12sp,
+        // Labels below: compact gap under the circle, 12sp,
         // each line centred exactly under its circle (Tắt
         // under the left circle, the wrapped ANC lines
         // under the right one); colour cross-fades to blue
@@ -2721,10 +2719,11 @@ object LiveUpdateNotifier {
                 val textWidth = paint.measureText(line)
                 val x = (centers[index] - textWidth / 2f)
                     .coerceIn(2f, width - textWidth - 2f)
-                // First baseline: circle bottom (56dp) + 8dp
-                // gap + 12sp ascent, matching home's Column
-                // layout; second line one 14.4dp line below.
-                val baseline = (76f + lineIndex * 14.4f) * scale
+                // First baseline: circle bottom (51dp) +
+                // compact gap + 12sp ascent; second line one
+                // 14.4dp line below, ending just above the
+                // 84dp bitmap foot with no spare space.
+                val baseline = (64f + lineIndex * 14.4f) * scale
                 canvas.drawText(line, x, baseline, paint)
             }
         }
