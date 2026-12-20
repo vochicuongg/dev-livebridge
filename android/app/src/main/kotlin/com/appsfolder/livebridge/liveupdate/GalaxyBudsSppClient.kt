@@ -2399,7 +2399,7 @@ internal object GalaxyBudsSppClient {
             }.getOrNull() ?: 60f
             val fps = refreshRate.coerceIn(60f, 120f)
             val frameMs = (1000f / fps).toLong().coerceAtLeast(1L)
-            val durationMs = (740f * (0.87f - startProgress) / 0.87f)
+            val durationMs = (400f * (0.87f - startProgress) / 0.87f)
                 .toLong().coerceAtLeast(frameMs)
             Log.i(
                 TAG,
@@ -2417,9 +2417,21 @@ internal object GalaxyBudsSppClient {
                     SystemClock.elapsedRealtime() - startMs
                 val t = (elapsedMs.toFloat() / durationMs)
                     .coerceIn(0f, 1f)
-                val eased = 1f - Math.pow(
-                    (1f - t).toDouble(), 1.6
-                ).toFloat()
+                // Home AnimatedContainer curve:
+                // Cubic(0.33, 0, 0.67, 1), 400ms.
+                val eased = run {
+                    var lo = 0f
+                    var hi = 1f
+                    var mid = t
+                    repeat(12) {
+                        mid = (lo + hi) / 2f
+                        val x = 3f * (1f - mid) * (1f - mid) * mid * 0.33f +
+                            3f * (1f - mid) * mid * mid * 0.67f +
+                            mid * mid * mid
+                        if (x < t) lo = mid else hi = mid
+                    }
+                    3f * (1f - mid) * mid * mid + mid * mid * mid
+                }
                 setPendingProgress(
                     address, model, generation,
                     startProgress + (0.87f - startProgress) * eased

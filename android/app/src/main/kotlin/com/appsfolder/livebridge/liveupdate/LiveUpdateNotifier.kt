@@ -2349,24 +2349,34 @@ object LiveUpdateNotifier {
         thumbPosition: Float,
         night: Boolean
     ): Bitmap {
-        val width = 1000
-        val height = 256
+        // Round 318: pixel-for-pixel the Galaxy Buds home
+        // slider. Home geometry (buds_home_screen.dart):
+        // 44dp circles, 26dp Material person icon, 6dp track
+        // centred on the circles, 8dp gap, 12sp labels, 8dp
+        // top padding. Drawn at 4px per dp on a 330x76dp
+        // canvas; the layout height is 76dp, so on a typical
+        // Now Bar card the circles render at exactly 44dp,
+        // the same absolute size as home, not scaled-down.
+        val scale = 4f
+        val width = (330 * scale).toInt()
+        val height = (76 * scale).toInt()
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val centerY = 80f
-        val radius = 62f
+        val centerY = 30f * scale
+        val radius = 22f * scale
         // Home stops are Expanded halves: centres at 1/4 and
         // 3/4 width for two modes, evenly inset otherwise.
         val centers = modes.indices.map { index ->
             width * (index + 0.5f) / modes.size
         }
-        // Restored home colours: selected #387AFF, unselected
-        // circle/track #3E3E3E, unselected label #FAFAFF.
+        // Home colours exactly, day and night: selected
+        // #387AFF, unselected circle/track #3E3E3E,
+        // unselected label #FAFAFF, white person icon.
         val blue = 0xFF387AFF.toInt()
-        val trackColor = if (night) 0xFF3E3E3E.toInt() else 0xFFC9CED6.toInt()
-        val circleColor = if (night) 0xFF3E3E3E.toInt() else 0xFFD8DCE2.toInt()
-        val labelColor = if (night) 0xFFFAFAFF.toInt() else 0xFF1A1C20.toInt()
+        val trackColor = 0xFF3E3E3E.toInt()
+        val circleColor = 0xFF3E3E3E.toInt()
+        val labelColor = 0xFFFAFAFF.toInt()
 
         fun lerpColor(from: Int, to: Int, fraction: Float): Int {
             val f = fraction.coerceIn(0f, 1f)
@@ -2379,13 +2389,27 @@ object LiveUpdateNotifier {
                 (channel(8) shl 8) or channel(0)
         }
 
+        // Material Icons.person at 26dp, same proportions as
+        // home: head circle r=4/24 of the icon box centred
+        // at (12,8)/24, shoulders spanning x=4..20/24 with a
+        // flat bottom at y=22/24.
         fun person(cx: Float, color: Int) {
+            val unit = 26f * scale / 24f
             paint.style = Paint.Style.FILL
             paint.color = color
-            canvas.drawCircle(cx, centerY - 17f, 15f, paint)
+            canvas.drawCircle(cx, centerY - 4f * unit, 4f * unit, paint)
             val shoulders = Path().apply {
-                moveTo(cx - 31f, centerY + 36f)
-                quadTo(cx, centerY - 4f, cx + 31f, centerY + 36f)
+                moveTo(cx - 8f * unit, centerY + 10f * unit)
+                cubicTo(
+                    cx - 8f * unit, centerY + 4.7f * unit,
+                    cx - 4.5f * unit, centerY + 2f * unit,
+                    cx, centerY + 2f * unit
+                )
+                cubicTo(
+                    cx + 4.5f * unit, centerY + 2f * unit,
+                    cx + 8f * unit, centerY + 4.7f * unit,
+                    cx + 8f * unit, centerY + 10f * unit
+                )
                 close()
             }
             canvas.drawPath(shoulders, paint)
@@ -2395,9 +2419,10 @@ object LiveUpdateNotifier {
         fun selectionWeight(index: Int): Float =
             (1f - kotlin.math.abs(clamped - index)).coerceIn(0f, 1f)
 
-        // Fixed grey track behind the circles, as on home.
+        // Fixed 6dp grey track behind the circles, rounded
+        // ends, spanning centre to centre as on home.
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 17f
+        paint.strokeWidth = 6f * scale
         paint.strokeCap = Paint.Cap.ROUND
         paint.color = trackColor
         if (centers.size > 1) {
@@ -2415,38 +2440,36 @@ object LiveUpdateNotifier {
             } else {
                 1f
             }
-            val iconBase = if (night || weight > 0.5f) {
-                0xFFFFFFFF.toInt()
-            } else {
-                0xFF5A6472.toInt()
-            }
             person(
                 centers[index],
-                (iconBase and 0x00FFFFFF) or
-                    ((iconAlpha * 255f).toInt() shl 24)
+                (0x00FFFFFF) or ((iconAlpha * 255f).toInt() shl 24)
             )
         }
 
-        // Labels below, centred under their circle and clamped
-        // inside the bitmap; colour cross-fades to blue and
-        // weight turns semibold as selection arrives, as home.
+        // Labels below: 8dp gap under the circle, 12sp,
+        // centred under their circle and clamped inside the
+        // bitmap; colour cross-fades to blue and weight turns
+        // semibold as selection arrives, as home.
         paint.style = Paint.Style.FILL
         paint.textAlign = Paint.Align.LEFT
         modes.forEachIndexed { index, mode ->
             val weight = selectionWeight(index)
             val label = budsNoiseSliderLabel(context, mode, modes.size)
             paint.isFakeBoldText = weight > 0.5f
-            paint.textSize = 41f
-            val available = width.toFloat() / modes.size + 190f
+            paint.textSize = 12f * scale
+            val available = width.toFloat() / modes.size + 48f * scale
             val measured = paint.measureText(label)
             if (measured > available) {
-                paint.textSize = (41f * available / measured).coerceAtLeast(27f)
+                paint.textSize = (12f * scale * available / measured)
+                    .coerceAtLeast(7f * scale)
             }
             paint.color = lerpColor(labelColor, blue, weight)
             val textWidth = paint.measureText(label)
             val x = (centers[index] - textWidth / 2f)
                 .coerceIn(4f, width - textWidth - 4f)
-            canvas.drawText(label, x, 212f, paint)
+            // Baseline: circle bottom (52dp) + 8dp gap +
+            // 12sp ascent, matching home's Column layout.
+            canvas.drawText(label, x, 72f * scale, paint)
         }
         paint.isFakeBoldText = false
         return bitmap
