@@ -21,6 +21,8 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.NotificationListenerService.RankingMap
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import kotlin.math.min
 
 class LiveUpdateNotificationListenerService : NotificationListenerService() {
@@ -84,7 +86,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
     // trigger one), ACL payloads drive a provisional pill /
     // immediate disconnect hide, and resyncs coalesce instead
     // of stacking a 500ms + 1500ms pair per broadcast.
-    private val connectedDevicesSyncLock = Any()
+    private val connectedDevicesSyncLock = ReentrantLock()
     @Volatile private var budsFastPathRegistered = false
     private val budsFastPathListener: (GalaxyBudsSnapshot?) -> Unit = {
         // Fast path: SPP frame -> merge into last scan ->
@@ -95,14 +97,29 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             prefs.getSmartExternalDevicesEnabled() &&
             prefs.getConverterEnabled()
         ) {
-            synchronized(connectedDevicesSyncLock) {
-                if (connectedDevices.any { it.budsModel != null }) {
-                    val merged =
-                        GalaxyBudsSppClient.mergeInto(connectedDevices)
-                    connectedDevices = merged
-                    LiveUpdateNotifier.refreshConnectedDevicesCapsule(
-                        applicationContext, prefs, merged
-                    )
+            // Round 384: never make a tap/ACK reader wait
+            // behind a periodic Bluetooth scan holding the
+            // sync lock. If a sync is already running it
+            // merges the latest pending/confirmed state;
+            // the travel/arrival cached refresh is the
+            // other immediate path. Skipping here prevents
+            // lock wait from growing into switch delay.
+            if (connectedDevicesSyncLock.tryLock()) {
+                try {
+                    if (connectedDevices.any {
+                            it.budsModel != null
+                        }
+                    ) {
+                        val merged = GalaxyBudsSppClient
+                            .mergeInto(connectedDevices)
+                        connectedDevices = merged
+                        LiveUpdateNotifier
+                            .refreshConnectedDevicesCapsule(
+                                applicationContext, prefs, merged
+                            )
+                    }
+                } finally {
+                    connectedDevicesSyncLock.unlock()
                 }
             }
         }
@@ -172,7 +189,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                         BluetoothAdapter.EXTRA_STATE, -1
                     )
                     if (state == BluetoothAdapter.STATE_OFF) {
-                        synchronized(connectedDevicesSyncLock) {
+                        connectedDevicesSyncLock.withLock {
                             provisionalDevices.clear()
                             aclDisconnectedAtElapsedMs.clear()
                         }
@@ -187,7 +204,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
 
     private fun handleDeviceConnected(device: BluetoothDevice) {
         val info = ConnectedDeviceScanner.infoFor(device)
-        synchronized(connectedDevicesSyncLock) {
+        connectedDevicesSyncLock.withLock {
             aclDisconnectedAtElapsedMs.remove(device.address)
             if (info.kind == ConnectedDeviceKind.BUDS) {
                 provisionalDevices[device.address] =
@@ -207,7 +224,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             it.address == device.address
         }
         val model = info.budsModel ?: known?.budsModel
-        synchronized(connectedDevicesSyncLock) {
+        connectedDevicesSyncLock.withLock {
             provisionalDevices.remove(device.address)
             aclDisconnectedAtElapsedMs[device.address] =
                 SystemClock.elapsedRealtime() to
@@ -1353,7 +1370,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         // Round 296: serialize every trigger (broadcast, BLE,
         // proxy, poll, SPP callback) so connectedDevices and
         // the capsule post never interleave.
-        synchronized(connectedDevicesSyncLock) {
+        connectedDevicesSyncLock.withLock {
             syncConnectedDevicesMonitoringLocked()
         }
     }
@@ -1571,7 +1588,17 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                             (it.budsModel ?: GalaxyBudsModel.UNKNOWN)
                     }
             )
-            for (device in budsToRead) {
+            // Round 384: periodic sync must not request
+            // SPP status in the middle of a noise switch;
+            // the command path already owns confirmation.
+            val budsToRefresh = if (
+                GalaxyBudsSppClient.hasPendingNoiseMode()
+            ) {
+                emptyList()
+            } else {
+                budsToRead
+            }
+            for (device in budsToRefresh) {
                 // Round 157: a pair switched off in the app is
                 // not read at all.
                 if (!prefs.isDeviceCapsuleEnabled(device.capsuleKey)) continue

@@ -446,13 +446,24 @@ object LiveUpdateNotifier {
     // silently dropped. Noise transitions also schedule one
     // forced verification repost after the safe window.
     private var lastCapsuleNotifyAtElapsedMs: Long? = null
+    @Volatile
     private var capsuleTrailingScheduled = false
+    @Volatile
     private var capsuleTrailingForceBudsRepost = false
+    @Volatile
     private var capsuleTrailingGeneration = 0L
+    // Round 384: keep the actual runnables so a new switch
+    // can remove deferred work from the main queue instead
+    // of leaving generation-stale callbacks to wake later.
+    @Volatile
+    private var capsuleTrailingRunnable: Runnable? = null
+    @Volatile
+    private var capsuleVerificationRunnable: Runnable? = null
     // Round 381: settled verification has its own slot. It
     // must not be coalesced into an already-scheduled
     // deferred animation refresh, which could fire before
     // the rate-limit window and leave no later final post.
+    @Volatile
     private var capsuleVerificationGeneration = 0L
     private val lastPostedBudsNoiseMode =
         mutableMapOf<Int, GalaxyBudsNoiseMode?>()
@@ -1582,12 +1593,13 @@ object LiveUpdateNotifier {
         capsuleTrailingScheduled = true
         val generation = ++capsuleTrailingGeneration
         val appContext = context.applicationContext
-        mainHandler.postDelayed({
+        val runnable = Runnable {
             synchronized(capsulePostLock) {
                 if (generation != capsuleTrailingGeneration) {
                     return@synchronized
                 }
                 capsuleTrailingScheduled = false
+                capsuleTrailingRunnable = null
                 val force = capsuleTrailingForceBudsRepost
                 capsuleTrailingForceBudsRepost = false
                 Log.i(
@@ -1602,7 +1614,11 @@ object LiveUpdateNotifier {
                     isTrailingVerification = force
                 )
             }
-        }, delayMs.coerceAtLeast(1L))
+        }
+        capsuleTrailingRunnable = runnable
+        mainHandler.postDelayed(
+            runnable, delayMs.coerceAtLeast(1L)
+        )
     }
 
     /** Caller must hold [capsulePostLock]. */
@@ -1611,6 +1627,42 @@ object LiveUpdateNotifier {
         capsuleTrailingScheduled = false
         capsuleTrailingForceBudsRepost = false
         capsuleVerificationGeneration += 1
+        capsuleTrailingRunnable?.let {
+            mainHandler.removeCallbacks(it)
+        }
+        capsuleTrailingRunnable = null
+        capsuleVerificationRunnable?.let {
+            mainHandler.removeCallbacks(it)
+        }
+        capsuleVerificationRunnable = null
+    }
+
+    /**
+     * Round 384: a new noise switch supersedes every
+     * deferred capsule post from the previous switch.
+     * Removing them from the main queue prevents a stale
+     * trailing/verification refresh from landing beside
+     * the new travel post, restarting the host AVD or
+     * consuming notification update budget. The travel
+     * post itself carries the latest battery/device state.
+     */
+    internal fun cancelBudsCapsuleDeferredPosts() {
+        // Deliberately lock-free: a tap must not wait for
+        // an in-progress capsule build just to cancel old
+        // deferred work. Generation checks under the lock
+        // make any schedule/cancel race harmless.
+        capsuleTrailingGeneration += 1
+        capsuleVerificationGeneration += 1
+        capsuleTrailingRunnable?.let {
+            mainHandler.removeCallbacks(it)
+        }
+        capsuleTrailingRunnable = null
+        capsuleVerificationRunnable?.let {
+            mainHandler.removeCallbacks(it)
+        }
+        capsuleVerificationRunnable = null
+        capsuleTrailingScheduled = false
+        capsuleTrailingForceBudsRepost = false
     }
 
     /**
@@ -1625,13 +1677,17 @@ object LiveUpdateNotifier {
         val appContext = context.applicationContext
         synchronized(capsulePostLock) {
             val generation = ++capsuleVerificationGeneration
-            mainHandler.postDelayed({
+            capsuleVerificationRunnable?.let {
+                mainHandler.removeCallbacks(it)
+            }
+            val runnable = Runnable {
                 synchronized(capsulePostLock) {
                     if (generation !=
                         capsuleVerificationGeneration
                     ) {
                         return@synchronized
                     }
+                    capsuleVerificationRunnable = null
                     val devices = lastConnectedDevices
                     val stillPending = devices.any {
                         it.budsModel != null &&
@@ -1654,7 +1710,12 @@ object LiveUpdateNotifier {
                         isTrailingVerification = true
                     )
                 }
-            }, GalaxyBudsCapsulePostPolicy.MIN_POST_INTERVAL_MS + 100L)
+            }
+            capsuleVerificationRunnable = runnable
+            mainHandler.postDelayed(
+                runnable,
+                GalaxyBudsCapsulePostPolicy.MIN_POST_INTERVAL_MS + 100L
+            )
         }
     }
 
@@ -1850,9 +1911,17 @@ object LiveUpdateNotifier {
                     // returning silently.
                     if (noiseSettling) {
                         lastPostedBudsPendingMode[id] = null
-                        scheduleBudsCapsuleSettledVerification(
-                            context
-                        )
+                        if (GalaxyBudsCapsulePostPolicy
+                                .needsSettledVerification(
+                                    devices.firstOrNull()?.let {
+                                        budsSegmentModes(it).size
+                                    } ?: 0
+                                )
+                        ) {
+                            scheduleBudsCapsuleSettledVerification(
+                                context
+                            )
+                        }
                     }
                     return true
                 }
@@ -1960,7 +2029,12 @@ object LiveUpdateNotifier {
                                 previousPendingMode != pendingMode
                             )
                     if (!isTrailingVerification &&
-                        noiseTransition
+                        noiseTransition &&
+                        device != null &&
+                        GalaxyBudsCapsulePostPolicy
+                            .needsSettledVerification(
+                                budsSegmentModes(device).size
+                            )
                     ) {
                         scheduleBudsCapsuleSettledVerification(
                             context
@@ -2127,6 +2201,7 @@ object LiveUpdateNotifier {
         cancelCapsuleTrailingRefreshLocked()
         lastPostedBudsNoiseMode.clear()
         lastPostedBudsPendingMode.clear()
+        lastPostedBudsTrainArriving.clear()
         val manager = NotificationManagerCompat.from(context)
         runCatching {
             manager.cancel(DEVICES_CAPSULE_ID)

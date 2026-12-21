@@ -257,6 +257,7 @@ internal object GalaxyBudsSppClient {
     private val executor = Executors.newCachedThreadPool { runnable ->
         Thread(runnable, "galaxy-buds-spp").apply { isDaemon = true }
     }
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val cache = ConcurrentHashMap<String, GalaxyBudsSnapshot>()
     private val lastAttemptElapsedMs = ConcurrentHashMap<String, Long>()
     private val lastAttemptSucceeded = ConcurrentHashMap<String, Boolean>()
@@ -291,6 +292,13 @@ internal object GalaxyBudsSppClient {
         // before the buds applied it.
         @Volatile var ackConfirmedMode: GalaxyBudsNoiseMode? = null
         @Volatile var ackConfirmedUntilElapsedMs: Long = 0L
+        // Round 384: at most one queued manager-info write
+        // and one ACK-guard reconcile callback per session.
+        // Repeated switches previously queued urgent status
+        // writes and left one sleeping executor thread per
+        // ACK for 5.2s; both are replaced/coalesced now.
+        val statusRequestQueued = AtomicBoolean(false)
+        @Volatile var ackReconcileRunnable: Runnable? = null
         val buffer = mutableListOf<Byte>()
         val writeLock = Any()
         // Round 278 EQ state, only touched under eqLock / reader.
@@ -595,6 +603,13 @@ internal object GalaxyBudsSppClient {
             return
         }
         for (session in aliveSessions) {
+            // Round 384: a noise switch already requests its
+            // confirming status. BLE payload changes caused
+            // by that same switch must not add urgent status
+            // writes/retries competing with the command.
+            if (pendingOverlay(session.address, session.model) != null) {
+                continue
+            }
             // Earbud dropped into open case: ask now, retry at
             // 150ms/600ms for placement settling. SPP remains
             // the only source of charging/% shown.
@@ -1601,9 +1616,18 @@ internal object GalaxyBudsSppClient {
                     }
                     parsed
                 }
+                val previousSnapshot = cache[session.address]
                 cache[session.address] = snapshot
-                persist(snapshot)
-                recordAttempt(session.address, snapshot)
+                // Round 384: repeated status replies during
+                // confirmation retries carry identical state;
+                // do not queue a SharedPreferences write for
+                // every one. A real state change persists.
+                if (previousSnapshot?.eventSignature() !=
+                    snapshot.eventSignature()
+                ) {
+                    persist(snapshot)
+                    recordAttempt(session.address, snapshot)
+                }
                 if (snapshot.noiseMode != null &&
                     snapshot.noiseMode == session.pendingMode
                 ) {
@@ -1717,25 +1741,34 @@ internal object GalaxyBudsSppClient {
                     session.ackConfirmedMode = ackMode
                     session.ackConfirmedUntilElapsedMs =
                         SystemClock.elapsedRealtime() + 5_000L
-                    cache[session.address]?.let { current ->
-                        val updated = current.copy(
-                            noiseMode = ackMode,
-                            readAtElapsedMs =
-                                SystemClock.elapsedRealtime()
-                        )
-                        cache[session.address] = updated
-                        persist(updated)
+                    val ackSnapshot =
+                        cache[session.address]?.let { current ->
+                            val updated = current.copy(
+                                noiseMode = ackMode,
+                                readAtElapsedMs =
+                                    SystemClock.elapsedRealtime()
+                            )
+                            cache[session.address] = updated
+                            persist(updated)
+                            updated
+                        }
+                    // Round 384: confirm before publishing.
+                    // Publishing wakes the Now Bar fast path,
+                    // which can wait on sync/capsule locks;
+                    // the SPP reader must not hold the
+                    // confirmation latch behind that work or
+                    // arrival starts late after repeated use.
+                    session.pendingConfirmed = true
+                    session.pendingLatch?.countDown()
+                    ackSnapshot?.let { updated ->
                         publishSnapshot(
                             updated, "spp-noise-ack", session,
                             forcePublish = true
                         )
                     }
-                    session.pendingConfirmed = true
-                    session.pendingLatch?.countDown()
                     val guardUntilMs =
                         session.ackConfirmedUntilElapsedMs
-                    executor.execute {
-                        runCatching { Thread.sleep(5_200L) }
+                    val reconcile = Runnable {
                         // Deadline token: a newer tap same mode
                         // extends the guard; this timer must not
                         // clear the newer tap's guard early.
@@ -1745,11 +1778,17 @@ internal object GalaxyBudsSppClient {
                                 guardUntilMs
                         ) {
                             session.ackConfirmedMode = null
+                            session.ackReconcileRunnable = null
                             requestSessionStatus(
                                 session, force = true, urgent = true
                             )
                         }
                     }
+                    session.ackReconcileRunnable?.let {
+                        mainHandler.removeCallbacks(it)
+                    }
+                    session.ackReconcileRunnable = reconcile
+                    mainHandler.postDelayed(reconcile, 5_200L)
                 }
             }
             // Round 296 REA fit result: payload [left, right],
@@ -1824,9 +1863,21 @@ internal object GalaxyBudsSppClient {
         // Round 290: a placement/charging event must never be
         // swallowed by the duplicate window; force bypasses it.
         if (!urgent && now - last < if (force) 500L else 250L) return
+        // Round 384: urgent callers bypass the time window,
+        // not coalescing. One queued manager-info write is
+        // enough; extra BLE/noise/unknown-frame triggers
+        // while it waits must not stack executor work and
+        // status replies behind the next switch.
+        if (!session.statusRequestQueued.compareAndSet(false, true)) {
+            return
+        }
         lastStatusRequestElapsedMs[session.address] = now
-        val socket = session.socket ?: return
+        val socket = session.socket ?: run {
+            session.statusRequestQueued.set(false)
+            return
+        }
         executor.execute {
+            session.statusRequestQueued.set(false)
             // Round 332: a status request queued before the fit
             // start must not land mid-measurement; re-check at
             // write time, not only at queue time (Round 331).
@@ -2879,6 +2930,9 @@ internal object GalaxyBudsSppClient {
         } else {
             0f
         }
+        // Round 384: previous switch deferred posts are
+        // obsolete the moment this tap is accepted.
+        LiveUpdateNotifier.cancelBudsCapsuleDeferredPosts()
         pendingNoiseOverlays[key] = PendingNoiseOverlay(
             model, mode, fromMode, generation, startProgress
         )
@@ -2975,7 +3029,28 @@ internal object GalaxyBudsSppClient {
     private val capsuleFrameRunning = AtomicBoolean(false)
     private val capsuleFrameDirty = AtomicBoolean(false)
 
-    private fun refreshNoiseCapsuleFrame(context: Context) {
+    private fun refreshNoiseCapsuleFrame(
+        context: Context,
+        urgent: Boolean = false
+    ) {
+        if (urgent) {
+            // Round 384: travel/arrival/settled posts do
+            // not queue behind coalesced background refresh
+            // work. CapsulePostLock still serializes the
+            // actual notify, so ordering cannot invert.
+            executor.execute {
+                runCatching {
+                    if (!LiveUpdateNotifier
+                            .refreshConnectedDevicesCapsuleCached(
+                                context
+                            )
+                    ) {
+                        refreshNoiseCapsule(context)
+                    }
+                }
+            }
+            return
+        }
         // Round 381: keep the running flag for the whole
         // refresh. Clearing it before the work let vsync
         // queue a backlog of stale animation frames on the
@@ -3049,7 +3124,8 @@ internal object GalaxyBudsSppClient {
         // the first vsync/background frame. If the begin
         // listener already posted it, host-train suppression
         // dedupes this refresh without restarting the AVD.
-        refreshNoiseCapsuleFrame(appContext)
+        refreshNoiseCapsuleFrame(appContext, urgent = true)
+        val hostTrain = model.noiseModes.size == 2
         Handler(Looper.getMainLooper()).post {
             var startFrameNs = 0L
             var lastCapsuleFrameNs = 0L
@@ -3102,7 +3178,12 @@ internal object GalaxyBudsSppClient {
                     frameTimeNs - lastCapsuleFrameNs >=
                     GalaxyBudsCapsulePostPolicy
                         .NOISE_ANIMATION_POST_INTERVAL_MS * 1_000_000L
-                if (t >= 1f || capsuleDue) {
+                // Round 384: two-mode Now Bar animates in
+                // SystemUI. Intermediate capsule refreshes
+                // were suppressed only after lock/IPC/log
+                // work and could starve arrival; progress
+                // still updates for Galaxy Buds home.
+                if (!hostTrain && (t >= 1f || capsuleDue)) {
                     lastCapsuleFrameNs = frameTimeNs
                     refreshNoiseCapsuleFrame(appContext)
                 }
@@ -3219,7 +3300,9 @@ internal object GalaxyBudsSppClient {
                         // not on the arrival driver's first
                         // vsync frame through the background
                         // capsule executor.
-                        refreshNoiseCapsuleFrame(appContext)
+                        refreshNoiseCapsuleFrame(
+                            appContext, urgent = true
+                        )
                         val startProgress = overlay.progress
                             .coerceIn(0f, 1f)
                         val initialVelocity =
@@ -3265,7 +3348,9 @@ internal object GalaxyBudsSppClient {
                                             GalaxyBudsCapsulePostPolicy
                                                 .NOISE_ANIMATION_POST_INTERVAL_MS *
                                                 1_000_000L
-                                    if (t >= 1f || capsuleDue) {
+                                    if (model.noiseModes.size != 2 &&
+                                        (t >= 1f || capsuleDue)
+                                    ) {
                                         lastCapsuleFrameNs =
                                             frameTimeNs
                                         refreshNoiseCapsuleFrame(
@@ -3296,14 +3381,22 @@ internal object GalaxyBudsSppClient {
                 // Round 383: settled frame from the cached
                 // scan; a full Bluetooth re-scan here delayed
                 // the final button/tail state after arrival.
-                refreshNoiseCapsuleFrame(appContext)
-                // Guaranteed settled verification on its own
-                // slot, not coalesced with a deferred
-                // animation trailing refresh.
-                LiveUpdateNotifier
-                    .scheduleBudsCapsuleSettledVerification(
-                        appContext
-                    )
+                refreshNoiseCapsuleFrame(
+                    appContext, urgent = true
+                )
+                // Round 384: bitmap-frame sliders keep the
+                // settled verification; two-mode host train
+                // does not spend a fourth notify per switch.
+                if (GalaxyBudsCapsulePostPolicy
+                        .needsSettledVerification(
+                            model.noiseModes.size
+                        )
+                ) {
+                    LiveUpdateNotifier
+                        .scheduleBudsCapsuleSettledVerification(
+                            appContext
+                        )
+                }
             } finally {
                 onFinished(confirmed)
             }
@@ -3315,6 +3408,9 @@ internal object GalaxyBudsSppClient {
         model: GalaxyBudsModel? = null
     ): GalaxyBudsNoiseMode? =
         pendingOverlay(address, model)?.mode
+
+    fun hasPendingNoiseMode(): Boolean =
+        pendingNoiseOverlays.isNotEmpty()
 
     /** Round 380: real confirmation landed, arrival leg running. */
     fun pendingArriving(

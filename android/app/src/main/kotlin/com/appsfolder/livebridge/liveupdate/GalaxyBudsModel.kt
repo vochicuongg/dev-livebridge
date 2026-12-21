@@ -233,6 +233,16 @@ internal object GalaxyBudsCapsulePostPolicy {
     // Android silently dropped frames including settled.
     const val NOISE_ANIMATION_POST_INTERVAL_MS = 200L
 
+    // Round 384: a two-mode switch already posts travel,
+    // arrival and a completed-progress settled frame. A
+    // fourth routine verification notify/build per switch
+    // only consumed Android's update budget and could land
+    // beside the next tap after repeated switches, making
+    // later switches look delayed. Bitmap-frame sliders
+    // (three/four modes) keep the verification insurance.
+    fun needsSettledVerification(modeCount: Int): Boolean =
+        modeCount != 2
+
     enum class Decision { POST, DEFER, DEDUPE }
 
     fun decision(
