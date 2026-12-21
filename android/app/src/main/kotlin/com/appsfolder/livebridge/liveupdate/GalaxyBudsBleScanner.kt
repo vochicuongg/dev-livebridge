@@ -62,7 +62,6 @@ internal object GalaxyBudsBleScanner {
                 context, Manifest.permission.BLUETOOTH_SCAN
             ) != PackageManager.PERMISSION_GRANTED
         ) {
-            Log.i(TAG, "Buds BLE scan: BLUETOOTH_SCAN not granted")
             return
         }
         val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE)
@@ -82,13 +81,6 @@ internal object GalaxyBudsBleScanner {
                 ) {
                     val advNowMs =
                         android.os.SystemClock.elapsedRealtime()
-                    val advGapMs = advNowMs - lastAdvAtElapsedMs
-                    if (lastAdvAtElapsedMs != 0L && advGapMs > 1_000L) {
-                        Log.i(
-                            TAG,
-                            "Buds BLE adv resumed gap=${advGapMs}ms"
-                        )
-                    }
                     lastAdvAtElapsedMs = advNowMs
                     // Round 191: a level byte above 100 carries
                     // a charging flag (+16, seen as 0x65 for an
@@ -132,12 +124,6 @@ internal object GalaxyBudsBleScanner {
                         latestCaseCharging = caseCharging
                         latestAtElapsedMs =
                             android.os.SystemClock.elapsedRealtime()
-                        Log.i(
-                            TAG,
-                            "Buds event source=ble L=$left chg=$leftCharging " +
-                                "R=$right chg=$rightCharging " +
-                                "case=$case chg=$caseCharging"
-                        )
                         onLevelsChanged?.invoke()
                     }
                     if (samsung.size > 14) {
@@ -176,15 +162,9 @@ internal object GalaxyBudsBleScanner {
                         onLevelsChanged?.invoke()
                     }
                 }
-                Log.i(
-                    TAG,
-                    "Buds BLE adv ${address.takeLast(5)} " +
-                        "name=${record.deviceName} rssi=${result.rssi} $payload"
-                )
             }
 
             override fun onScanFailed(errorCode: Int) {
-                Log.i(TAG, "Buds BLE scan failed: $errorCode")
                 scanning = false
             }
         }
@@ -203,7 +183,6 @@ internal object GalaxyBudsBleScanner {
             scanner.startScan(filters, settings, cb)
             callback = cb
             scanning = true
-            Log.i(TAG, "Buds BLE scan started")
         }.onFailure { Log.i(TAG, "Buds BLE scan start failed: ${it.message}") }
     }
 

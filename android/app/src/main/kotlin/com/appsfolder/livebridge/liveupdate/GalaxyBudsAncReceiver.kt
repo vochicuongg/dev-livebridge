@@ -3,7 +3,6 @@ package com.kakao.taxi.liveupdate
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.util.Log
 
 /**
  * Noise-mode slider on the connected-devices capsule (round 151;
@@ -43,7 +42,6 @@ class GalaxyBudsAncReceiver : BroadcastReceiver() {
             ?.let { name -> GalaxyBudsModel.entries.firstOrNull { it.name == name } }
             ?: GalaxyBudsModel.UNKNOWN
         if (!GalaxyBudsCommandPolicy.allowsNoiseMode(model, mode)) {
-            Log.i(TAG, "Buds noise tap refused model=$model mode=$mode")
             return
         }
         val appContext = context.applicationContext
@@ -54,7 +52,6 @@ class GalaxyBudsAncReceiver : BroadcastReceiver() {
         if (GalaxyBudsSppClient.pendingMode(address, model) == null &&
             GalaxyBudsSppClient.confirmedNoiseMode(address, model) == mode
         ) {
-            Log.i(TAG, "Buds noise tap ignored same mode=$mode")
             return
         }
         // Round 309/314: shared rest interval between switches.
@@ -65,11 +62,6 @@ class GalaxyBudsAncReceiver : BroadcastReceiver() {
                 address, model, mode
             )
         if (cooldownMs > 0L) {
-            Log.i(
-                TAG,
-                "Buds noise tap ignored cooldown=${cooldownMs}ms " +
-                    "model=$model mode=$mode"
-            )
             return
         }
         // Pending overlay only; cache.noiseMode stays confirmed.
@@ -111,7 +103,6 @@ class GalaxyBudsAncReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        private const val TAG = "LiveUpdateListener"
         const val ACTION_SET_ANC = "com.kakao.taxi.action.SET_GALAXY_BUDS_ANC"
         const val EXTRA_ADDRESS = "buds_address"
         const val EXTRA_ANC_ENABLED = "anc_enabled"

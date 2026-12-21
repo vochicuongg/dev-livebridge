@@ -1,7 +1,6 @@
 package com.kakao.taxi.liveupdate
 
 import android.content.Context
-import android.util.Log
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -512,7 +511,6 @@ internal object GalaxyBudsBatteryEta {
  */
 internal object GalaxyBudsBatteryHistory {
 
-    private const val TAG = "LiveUpdateListener"
     private const val PREFS = "buds_battery_history_v4"
     private const val MAX_ANCHOR_AGE_MS = 3 * 60 * 60 * 1000L
     private const val MAX_RECORD_GAP_MS = 20 * 60 * 1000L
@@ -831,12 +829,6 @@ internal object GalaxyBudsBatteryHistory {
                         sibling.weight = updated.second
                         persist(context, siblingKey)
                     }
-                    Log.i(
-                        TAG,
-                        "Buds ETA learned part=$part bucket=$bucket " +
-                            "rate=${"%.1f".format(updated.first)}%/h " +
-                            "weight=${updated.second.toInt()}"
-                    )
                 }
                 // Unusable segment (too short/small): keep the
                 // anchor so the segment can grow into evidence.

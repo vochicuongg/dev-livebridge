@@ -52,3 +52,7 @@ app.*.map.json
 *.jks
 *.keystore
 .aider*
+
+# Local tooling / secrets
+node_modules/
+config.yaml
