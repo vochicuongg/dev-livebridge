@@ -417,12 +417,12 @@ class GalaxyBudsModelTest {
                 changed = false, force = true
             )
         )
-        // Round 380: pending noise animation frames post at
-        // 50ms so the blue bar is visible on Now Bar; the
-        // old 250ms window swallowed the whole animation.
+        // Round 382: bitmap animation frames (three/four
+        // modes only; two modes animate in the host) post at
+        // 200ms = 5/sec, the AOSP update rate limit.
         val animInterval =
             GalaxyBudsCapsulePostPolicy.NOISE_ANIMATION_POST_INTERVAL_MS
-        assertEquals(50L, animInterval)
+        assertEquals(200L, animInterval)
         // Round 381: slightly slower travel/arrival.
         assertEquals(
             520L,
@@ -435,17 +435,17 @@ class GalaxyBudsModelTest {
         assertEquals(
             defer,
             GalaxyBudsCapsulePostPolicy.decision(
-                1_000L, 1_049L, true, false, animInterval
+                1_000L, 1_199L, true, false, animInterval
             )
         )
         assertEquals(
             post,
             GalaxyBudsCapsulePostPolicy.decision(
-                1_000L, 1_050L, true, false, animInterval
+                1_000L, 1_200L, true, false, animInterval
             )
         )
         assertEquals(
-            42L,
+            192L,
             GalaxyBudsCapsulePostPolicy.delayRemainingMs(
                 1_000L, 1_008L, animInterval
             )

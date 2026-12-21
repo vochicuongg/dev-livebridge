@@ -456,6 +456,14 @@ object LiveUpdateNotifier {
         mutableMapOf<Int, GalaxyBudsNoiseMode?>()
     private val lastPostedBudsPendingMode =
         mutableMapOf<Int, GalaxyBudsNoiseMode?>()
+    // Round 382: host-animated train phase last posted per
+    // capsule: null = settled, false = travel, true = arrival.
+    // Intermediate pending refreshes are suppressed so the
+    // AnimatedVectorDrawable in SystemUI is never restarted
+    // and notify() stays far below Android's ~5/sec update
+    // rate limit that dropped frames and stuck Round 380/381.
+    private val lastPostedBudsTrainArriving =
+        mutableMapOf<Int, Boolean?>()
     private var lastBudsPair: ConnectedDeviceInfo? = null
     private var chargingInfoDelayScheduled = false
     private var chargingInfoDelayGeneration = 0L
@@ -1776,6 +1784,35 @@ object LiveUpdateNotifier {
                     it.address, it.budsModel
                 ) != null
             }
+            // Round 382: two-mode pending switches post only
+            // twice (travel start, arrival start); SystemUI
+            // animates the bar between those posts. Every
+            // intermediate refresh is suppressed here, even
+            // battery-driven ones, so the host animation is
+            // never restarted and the notify rate stays at
+            // ~3 posts per switch instead of 20/sec.
+            val pendingDevice = devices.firstOrNull {
+                GalaxyBudsSppClient.pendingMode(
+                    it.address, it.budsModel
+                ) != null
+            }
+            val hostTrain = pendingDevice != null &&
+                budsSegmentModes(pendingDevice).size == 2
+            val trainArriving = pendingDevice?.let {
+                GalaxyBudsSppClient.pendingArriving(
+                    it.address, it.budsModel
+                )
+            } ?: false
+            if (hostTrain && !force &&
+                lastPostedBudsPendingMode[id] ==
+                    GalaxyBudsSppClient.pendingMode(
+                        pendingDevice.address,
+                        pendingDevice.budsModel
+                    ) &&
+                lastPostedBudsTrainArriving[id] == trainArriving
+            ) {
+                return true
+            }
             // Settled frame right after a pending animation
             // posts immediately, so the destination button
             // turns blue exactly when the feature activates
@@ -1784,6 +1821,10 @@ object LiveUpdateNotifier {
                 lastPostedBudsPendingMode[id] != null
             val postIntervalMs = when {
                 noiseSettling -> 0L
+                // Arrival start posts immediately: it swaps
+                // the travel drawable for the arrival one at
+                // the real confirmation moment.
+                hostTrain -> 0L
                 noisePending -> GalaxyBudsCapsulePostPolicy
                     .NOISE_ANIMATION_POST_INTERVAL_MS
                 else -> GalaxyBudsCapsulePostPolicy
@@ -1843,7 +1884,14 @@ object LiveUpdateNotifier {
                 // the pair with no notification at all.
                 val notification =
                     buildConnectedDevicesNotification(
-                        context, devices, budsCapsule = budsCapsule
+                        context, devices, budsCapsule = budsCapsule,
+                        // Round 382: AOSP exempts completed
+                        // progress notifications from the
+                        // ~5/sec update rate limit, so the
+                        // settled frame can never be dropped
+                        // behind animation posts.
+                        completedProgress = budsCapsule &&
+                            (noiseSettling || isTrailingVerification)
                     )
                 if (cleanRepost) {
                     Log.i(
@@ -1895,6 +1943,9 @@ object LiveUpdateNotifier {
                         lastPostedBudsNoiseMode.containsKey(id)
                     lastPostedBudsNoiseMode[id] = confirmedMode
                     lastPostedBudsPendingMode[id] = pendingMode
+                    lastPostedBudsTrainArriving[id] =
+                        if (pendingMode == null) null
+                        else trainArriving
                     // Round 380: verify only the settled
                     // frame. Scheduling a forced repost on
                     // every pending animation frame filled
@@ -1948,6 +1999,7 @@ object LiveUpdateNotifier {
                 postedCapsuleSignatures.remove(staleId)
                 lastPostedBudsNoiseMode.remove(staleId)
                 lastPostedBudsPendingMode.remove(staleId)
+                lastPostedBudsTrainArriving.remove(staleId)
             }
             postedBudsCapsuleIds.clear()
             postedBudsCapsuleIds.addAll(desiredBudsIds)
@@ -2134,7 +2186,8 @@ object LiveUpdateNotifier {
     private fun buildConnectedDevicesNotification(
         context: Context,
         devices: List<ConnectedDeviceInfo>,
-        budsCapsule: Boolean = false
+        budsCapsule: Boolean = false,
+        completedProgress: Boolean = false
     ): Notification {
         val first = devices.first()
         val single = devices.size == 1
@@ -2245,6 +2298,9 @@ object LiveUpdateNotifier {
             .setRequestPromotedOngoing(true)
             .setShortCriticalText(chipText)
 
+        if (completedProgress) {
+            builder.setProgress(100, 100, false)
+        }
         samsungBitmap?.let(builder::setLargeIcon)
         // Round 289: Buds tap opens LiveBridge Galaxy Buds;
         // Watch/other devices keep their existing destination.
@@ -3080,6 +3136,23 @@ object LiveUpdateNotifier {
                 } else {
                     selectedIndex.toFloat()
                 }
+                // Round 382: two-mode sliders animate the blue
+                // bar in the host process. A ProgressBar whose
+                // indeterminate drawable is an
+                // AnimatedVectorDrawable is started by SystemUI
+                // itself and interpolates at display vsync; no
+                // notify() frame stream exists to be rate
+                // limited (AOSP caps notification updates at
+                // ~5/sec and drops the excess, which is why
+                // the 50ms bitmap flipbook stuck). The bitmap
+                // then carries only track/circles/labels.
+                // Three/four-mode sliders keep bitmap frames
+                // at the rate-safe cadence.
+                val hostTrain = sliding && modes.size == 2
+                val arriving = hostTrain &&
+                    GalaxyBudsSppClient.pendingArriving(
+                        device.address, device.budsModel
+                    )
                 setImageViewBitmap(
                     R.id.buds_mode_slider_image,
                     budsNoiseSliderBitmap(
@@ -3087,11 +3160,79 @@ object LiveUpdateNotifier {
                         modes,
                         thumbPosition,
                         nightMode == Configuration.UI_MODE_NIGHT_YES,
-                        trainFromIndex = if (sliding) fromIndex else -1,
-                        trainTargetIndex = if (sliding) targetIndex else -1,
+                        trainFromIndex = if (sliding && !hostTrain) fromIndex else -1,
+                        trainTargetIndex = if (sliding && !hostTrain) targetIndex else -1,
                         trainProgress = if (sliding) travel else 0f
                     )
                 )
+                val trainOverlays = listOf(
+                    R.id.buds_train_travel_lr,
+                    R.id.buds_train_travel_rl,
+                    R.id.buds_train_arrival_lr_a0,
+                    R.id.buds_train_arrival_lr_a30,
+                    R.id.buds_train_arrival_lr_a55,
+                    R.id.buds_train_arrival_lr_a75,
+                    R.id.buds_train_arrival_lr_a87,
+                    R.id.buds_train_arrival_rl_a0,
+                    R.id.buds_train_arrival_rl_a30,
+                    R.id.buds_train_arrival_rl_a55,
+                    R.id.buds_train_arrival_rl_a75,
+                    R.id.buds_train_arrival_rl_a87
+                )
+                val activeTrainOverlay = if (!hostTrain) {
+                    null
+                } else if (!arriving) {
+                    if (targetIndex > fromIndex) {
+                        R.id.buds_train_travel_lr
+                    } else {
+                        R.id.buds_train_travel_rl
+                    }
+                } else {
+                    // Arrival variant nearest the bar's real
+                    // position at confirmation, so an early
+                    // confirmation does not jump to the hold.
+                    val lr = targetIndex > fromIndex
+                    when {
+                        travel < 0.15f -> if (lr) {
+                            R.id.buds_train_arrival_lr_a0
+                        } else {
+                            R.id.buds_train_arrival_rl_a0
+                        }
+                        travel < 0.42f -> if (lr) {
+                            R.id.buds_train_arrival_lr_a30
+                        } else {
+                            R.id.buds_train_arrival_rl_a30
+                        }
+                        travel < 0.65f -> if (lr) {
+                            R.id.buds_train_arrival_lr_a55
+                        } else {
+                            R.id.buds_train_arrival_rl_a55
+                        }
+                        travel < 0.81f -> if (lr) {
+                            R.id.buds_train_arrival_lr_a75
+                        } else {
+                            R.id.buds_train_arrival_rl_a75
+                        }
+                        else -> if (lr) {
+                            R.id.buds_train_arrival_lr_a87
+                        } else {
+                            R.id.buds_train_arrival_rl_a87
+                        }
+                    }
+                }
+                trainOverlays.forEach { overlayId ->
+                    setViewVisibility(
+                        overlayId,
+                        if (overlayId == activeTrainOverlay) {
+                            View.VISIBLE
+                        } else {
+                            View.GONE
+                        }
+                    )
+                    if (overlayId == activeTrainOverlay) {
+                        setProgressBar(overlayId, 100, 0, true)
+                    }
+                }
                 segmentIds.forEachIndexed { index, segmentId ->
                     val mode = modes.getOrNull(index)
                     if (mode == null) {

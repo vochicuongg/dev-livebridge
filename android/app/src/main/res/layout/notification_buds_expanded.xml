@@ -388,6 +388,131 @@
             android:adjustViewBounds="true"
             android:scaleType="fitCenter" />
 
+        <!-- Round 382: host-animated blue train overlays.
+             Exactly one is visible while a two-mode switch is
+             pending; its ProgressBar indeterminate drawable is
+             an AnimatedVectorDrawable SystemUI runs at vsync,
+             so no notify() frame stream is needed. -->
+        <ProgressBar
+            android:id="@+id/buds_train_travel_lr"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_train_travel_lr"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_train_travel_rl"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_train_travel_rl"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_train_arrival_lr_a0"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_train_arrival_lr_a0"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_train_arrival_lr_a30"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_train_arrival_lr_a30"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_train_arrival_lr_a55"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_train_arrival_lr_a55"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_train_arrival_lr_a75"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_train_arrival_lr_a75"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_train_arrival_lr_a87"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_train_arrival_lr_a87"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_train_arrival_rl_a0"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_train_arrival_rl_a0"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_train_arrival_rl_a30"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_train_arrival_rl_a30"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_train_arrival_rl_a55"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_train_arrival_rl_a55"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_train_arrival_rl_a75"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_train_arrival_rl_a75"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_train_arrival_rl_a87"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_train_arrival_rl_a87"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
         <LinearLayout
             android:id="@+id/buds_mode_labels"
             android:layout_width="match_parent"

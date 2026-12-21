@@ -210,7 +210,13 @@ internal object GalaxyBudsCapsulePostPolicy {
     // flipbook that lost frames); ordinary capsule updates
     // keep the 250ms window, and the final settled state
     // still gets a forced verification repost after 250ms.
-    const val NOISE_ANIMATION_POST_INTERVAL_MS = 50L
+    // Round 382: two-mode sliders no longer post animation
+    // frames at all (host AnimatedVectorDrawable). The
+    // bitmap-frame path remains only for three/four-mode
+    // sliders, at 200ms = 5/sec, the AOSP notification
+    // update rate limit; 50ms (20/sec) exceeded it and
+    // Android silently dropped frames including settled.
+    const val NOISE_ANIMATION_POST_INTERVAL_MS = 200L
 
     enum class Decision { POST, DEFER, DEDUPE }
 
