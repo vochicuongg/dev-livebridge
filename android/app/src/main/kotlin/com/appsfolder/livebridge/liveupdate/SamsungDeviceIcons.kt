@@ -468,51 +468,6 @@ internal object SamsungDeviceIcons {
         }
     }
 
-    // Round 365 probe: standby pill has no inline icon
-    // slot before L. When L is first and charging, append
-    // the real Samsung bolt to the Buds chip bitmap. Buds
-    // keeps its original pixel height; only canvas width
-    // grows. Samsung may still scale the wider bitmap to
-    // fit its chip slot, which is what this probe checks.
-    @Volatile
-    private var budsWithBoltCache: Bitmap? = null
-
-    fun budsWithChargingBoltBitmap(context: Context): Bitmap? {
-        budsWithBoltCache?.let { return it }
-        val buds = budsIconBitmap(context) ?: return null
-        val bolt = chargingBoltBitmap(context, 0xFFFFFFFF.toInt())
-            ?: return null
-        val boltHeight = (buds.height * 0.69f).toInt()
-            .coerceAtLeast(1)
-        val boltWidth = (bolt.width * boltHeight / bolt.height)
-            .coerceAtLeast(1)
-        val gap = (buds.width * 0.05f).toInt().coerceAtLeast(1)
-        val canvasWidth = buds.width + gap + boltWidth
-        val composite = Bitmap.createBitmap(
-            canvasWidth, buds.height, Bitmap.Config.ARGB_8888
-        )
-        val canvas = Canvas(composite)
-        canvas.drawBitmap(buds, 0f, 0f, null)
-        val scaledBolt = Bitmap.createScaledBitmap(
-            bolt, boltWidth, boltHeight, true
-        )
-        canvas.drawBitmap(
-            scaledBolt,
-            (buds.width + gap).toFloat(),
-            ((buds.height - boltHeight) / 2).toFloat(),
-            null
-        )
-        Log.i(
-            TAG,
-            "Buds pill bolt probe composite buds=" +
-                "${buds.width}x${buds.height} bolt=" +
-                "${boltWidth}x${boltHeight} canvas=" +
-                "${canvasWidth}x${buds.height}"
-        )
-        budsWithBoltCache = composite
-        return composite
-    }
-
     private fun trimTransparent(source: Bitmap): Bitmap {
         var left = source.width
         var top = source.height

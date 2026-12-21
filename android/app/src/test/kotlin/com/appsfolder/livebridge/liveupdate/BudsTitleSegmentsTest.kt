@@ -50,7 +50,7 @@ class BudsTitleSegmentsTest {
         )
     }
 
-    @Test fun standbyCompositeOmitsOnlyLeftGlyph() {
+    @Test fun standbySolidBoltAttachesToEveryChargingPart() {
         val segments = LiveUpdateNotifier.budsBatteryTitleSegments(
             left = 98,
             right = 97,
@@ -61,18 +61,14 @@ class BudsTitleSegmentsTest {
             caseLabel = "Hộp"
         )
         assertEquals(
-            "L 98% · ⚡︎ R 97% · ⚡︎ Hộp 100%",
-            LiveUpdateNotifier.budsStandbyChipText(
-                segments,
-                compositeBoltBeforeLeft = true
-            )
+            "\u03DF\u200AL 98% · \u03DF\u200AR 97% · \u03DF\u200AHộp 100%",
+            LiveUpdateNotifier.budsStandbyChipPlainText(segments)
         )
+        // Expanded/plain title keeps the Round 358 fallback glyph;
+        // its RemoteViews row carries the real Samsung bitmap.
         assertEquals(
             "⚡︎ L 98% · ⚡︎ R 97% · ⚡︎ Hộp 100%",
-            LiveUpdateNotifier.budsStandbyChipText(
-                segments,
-                compositeBoltBeforeLeft = false
-            )
+            LiveUpdateNotifier.budsBatteryTitlePlainText(segments)
         )
     }
 

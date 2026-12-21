@@ -13,9 +13,11 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.provider.Settings
 import android.text.SpannableString
+import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
+import android.text.style.ScaleXSpan
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -2029,30 +2031,13 @@ object LiveUpdateNotifier {
                     } ?: "")
             }
         }
-        // Round 365 probe: only when L is first displayed
-        // and charging can chipIcon place the real Samsung
-        // bolt immediately before L. R/Hộp keep their text
-        // glyphs in place; order never changes.
-        val budsSegments = if (budsCapsule) {
-            budsBatteryTitleSegments(context, first)
-        } else {
-            emptyList()
-        }
-        val compositeBoltBitmap = if (
-            budsCapsule &&
-            first.budsBatteryLeft != null &&
-            first.budsChargingLeft &&
-            budsSegments.firstOrNull()?.text?.startsWith("L ") == true
-        ) {
-            SamsungDeviceIcons.budsWithChargingBoltBitmap(context)
+        // Round 366: standby pill text carries a solid
+        // koppa bolt immediately before each charging part.
+        // chipIcon stays the untouched Buds glyph.
+        val standbyTitle = if (budsCapsule && budsBatteryTitle != null) {
+            budsStandbyChipText(budsBatteryTitleSegments(context, first))
         } else {
             null
-        }
-        val standbyTitle = budsBatteryTitle?.let {
-            budsStandbyChipText(
-                budsSegments,
-                compositeBoltBeforeLeft = compositeBoltBitmap != null
-            ) ?: it
         }
         val chipText = if (budsBatteryTitle != null) {
             standbyTitle ?: budsBatteryTitle
@@ -2079,9 +2064,6 @@ object LiveUpdateNotifier {
         }
         val icon = samsungBitmap?.let { bitmap -> IconCompat.createWithBitmap(bitmap) }
             ?: IconCompat.createWithResource(context, iconRes)
-        val chipIcon = compositeBoltBitmap?.let { bitmap ->
-            IconCompat.createWithBitmap(bitmap)
-        } ?: icon
         val builder = NotificationCompat.Builder(
             context,
             MirrorNotificationChannel.CONNECTED_DEVICES.id
@@ -2215,7 +2197,7 @@ object LiveUpdateNotifier {
             nowBarPrimaryText = nowBarPrimary,
             nowBarSecondaryText = nowBarSecondary,
             chipText = chipText,
-            chipIcon = chipIcon,
+            chipIcon = icon,
             nowBarIcon = icon,
             rightIcon = null,
             suppressSourceRemoteViews = true,
@@ -2328,16 +2310,42 @@ object LiveUpdateNotifier {
         "${if (segment.charging) "⚡︎ " else ""}${segment.text}"
     }.takeIf { it.isNotBlank() }
 
+    // Round 366: U+03DF GREEK SMALL LETTER KOPPA is a solid
+    // monochrome zigzag in Noto Sans (Android's Greek fallback),
+    // unlike the outlined U+26A1 text glyph and without the
+    // supplementary-plane / pictograph risk of U+1F5F2 or the
+    // thin arrow stroke of U+21AF. Parcelable size/scale spans
+    // narrow it toward Samsung's digit-height bolt while it
+    // stays attached to L/R/Hộp in standby text only.
+    internal fun budsStandbyChipPlainText(
+        segments: List<BudsTitleSegment>
+    ): String? = segments.joinToString(" · ") { segment ->
+        "${if (segment.charging) "\u03DF\u200A" else ""}${segment.text}"
+    }.takeIf { it.isNotBlank() }
+
     internal fun budsStandbyChipText(
-        segments: List<BudsTitleSegment>,
-        compositeBoltBeforeLeft: Boolean
-    ): String? = segments.mapIndexed { index, segment ->
-        val omitGlyph = compositeBoltBeforeLeft &&
-            index == 0 &&
-            segment.charging &&
-            segment.text.startsWith("L ")
-        "${if (segment.charging && !omitGlyph) "⚡︎ " else ""}${segment.text}"
-    }.joinToString(" · ").takeIf { it.isNotBlank() }
+        segments: List<BudsTitleSegment>
+    ): CharSequence? {
+        val plain = budsStandbyChipPlainText(segments) ?: return null
+        val text = SpannableStringBuilder(plain)
+        plain.forEachIndexed { index, char ->
+            if (char == '\u03DF') {
+                text.setSpan(
+                    RelativeSizeSpan(0.92f),
+                    index,
+                    index + 1,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+                text.setSpan(
+                    ScaleXSpan(0.78f),
+                    index,
+                    index + 1,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+            }
+        }
+        return text
+    }
 
     private fun budsBatteryTitleText(
         context: Context,
