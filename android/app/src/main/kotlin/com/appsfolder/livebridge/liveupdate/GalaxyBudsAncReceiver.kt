@@ -42,6 +42,10 @@ class GalaxyBudsAncReceiver : BroadcastReceiver() {
         val model = intent.getStringExtra(EXTRA_MODEL)
             ?.let { name -> GalaxyBudsModel.entries.firstOrNull { it.name == name } }
             ?: GalaxyBudsModel.UNKNOWN
+        if (!GalaxyBudsCommandPolicy.allowsNoiseMode(model, mode)) {
+            Log.i(TAG, "Buds noise tap refused model=$model mode=$mode")
+            return
+        }
         val appContext = context.applicationContext
         // Round 322: tapping the already-confirmed mode (with
         // no switch in flight) is a no-op, exactly like home.

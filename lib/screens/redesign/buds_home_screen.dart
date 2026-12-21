@@ -17,9 +17,7 @@ List<double> budsNoiseSliderCenters(double width, int modeCount) {
   if (modeCount == 1) return <double>[width / 2];
   final double edgeInset = width / 4 < 38 ? width / 4 : 38;
   final double spacing = (width - 2 * edgeInset) / (modeCount - 1);
-  return <double>[
-    for (int i = 0; i < modeCount; i++) edgeInset + i * spacing,
-  ];
+  return <double>[for (int i = 0; i < modeCount; i++) edgeInset + i * spacing];
 }
 
 /// Round 342: compact battery ETA, mirroring native
@@ -44,8 +42,7 @@ String budsEtaLearningText(int day) =>
 /// side inset and scale-down text keep every line centred
 /// inside its own Trái/Phải/Hộp column — never overflowing
 /// into the next column, never moving bar/slider geometry.
-Widget budsBatteryStatusBlock(String statusText,
-    {required bool learning}) {
+Widget budsBatteryStatusBlock(String statusText, {required bool learning}) {
   return Padding(
     padding: const EdgeInsets.symmetric(horizontal: 3),
     child: SizedBox(
@@ -78,9 +75,8 @@ const Color budsBatteryChargingBarColor = Color(0xFF2E7CF6);
 const Color budsBatteryNotChargingBarColor = Colors.white;
 const Color budsBatteryBarTrackColor = Color(0xFF343A44);
 
-Color budsBatteryBarColor(bool charging) => charging
-    ? budsBatteryChargingBarColor
-    : budsBatteryNotChargingBarColor;
+Color budsBatteryBarColor(bool charging) =>
+    charging ? budsBatteryChargingBarColor : budsBatteryNotChargingBarColor;
 
 String budsEtaCompact(int minutes, {required bool charging}) {
   const int step = 5;
@@ -101,8 +97,8 @@ String budsEtaCompact(int minutes, {required bool charging}) {
 /// capability catalog decides which entries exist, so a model
 /// never shows a control its firmware does not have. Buds3 is
 /// wired end to end (battery, ANC/Tắt, Equalizer); supported
-/// entries whose protocol is not implemented yet are shown
-/// disabled with a "Sắp có" badge instead of a fake action.
+/// Phone-side/Samsung-private entries delegate to Samsung
+/// instead of showing a fake toggle.
 class BudsHomeScreen extends StatefulWidget {
   const BudsHomeScreen({super.key});
 
@@ -112,7 +108,8 @@ class BudsHomeScreen extends StatefulWidget {
 
 class _BudsHomeScreenState extends State<BudsHomeScreen> {
   BudsHomeState? _state;
-  bool _noiseBusy = false;
+  DateTime? _lastNoiseTapAt;
+  int _noiseTapSeq = 0;
   Timer? _poll;
   StreamSubscription<BudsHomeState>? _events;
 
@@ -124,16 +121,13 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
     });
     // Round 288: SPP/BLE/ACL events push straight to this page;
     // the slow poll is only a safety net if the stream drops.
-    _events = LiveBridgePlatform.budsHomeEvents().listen(
-      (BudsHomeState state) {
-        // Round 317: always accept the shared native state
-        // (confirmed + pending mode), even while a home tap
-        // is in flight, so a Now Bar switch animates here too
-        // and the two surfaces cannot diverge.
-        if (mounted) setState(() => _state = state);
-      },
-      onError: (_) {},
-    );
+    _events = LiveBridgePlatform.budsHomeEvents().listen((BudsHomeState state) {
+      // Round 317: always accept the shared native state
+      // (confirmed + pending mode), even while a home tap
+      // is in flight, so a Now Bar switch animates here too
+      // and the two surfaces cannot diverge.
+      if (mounted) setState(() => _state = state);
+    }, onError: (_) {});
     _poll = Timer.periodic(const Duration(seconds: 10), (_) {
       unawaited(_load());
     });
@@ -148,8 +142,9 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
 
   Future<void> _load({bool refresh = false}) async {
     try {
-      final BudsHomeState state =
-          await LiveBridgePlatform.getBudsHomeState(refresh: refresh);
+      final BudsHomeState state = await LiveBridgePlatform.getBudsHomeState(
+        refresh: refresh,
+      );
       if (mounted) setState(() => _state = state);
     } catch (_) {
       // Keep the last known state on a transient channel error.
@@ -157,9 +152,20 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
   }
 
   Future<void> _setNoiseMode(String mode) async {
-    if (_noiseBusy || _state?.noiseMode == mode) return;
+    if (_state?.noiseMode == mode && _state?.noisePendingMode == null) {
+      return;
+    }
+    // Shared 1s rest: reverse tap after the rest is
+    // accepted even while the first switch is unconfirmed;
+    // taps inside the rest are ignored, never queued.
+    final DateTime now = DateTime.now();
+    final DateTime? last = _lastNoiseTapAt;
+    if (last != null && now.difference(last) < const Duration(seconds: 1)) {
+      return;
+    }
+    _lastNoiseTapAt = now;
+    final int seq = ++_noiseTapSeq;
     setState(() {
-      _noiseBusy = true;
       final BudsHomeState? s = _state;
       if (s != null) {
         _state = BudsHomeState(
@@ -168,6 +174,9 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           model: s.model,
           modelName: s.modelName,
           colorName: s.colorName,
+          manualCode: s.manualCode,
+          touchProfile: s.touchProfile,
+          eqPresetCount: s.eqPresetCount,
           batteryLeft: s.batteryLeft,
           batteryRight: s.batteryRight,
           batteryCase: s.batteryCase,
@@ -197,7 +206,6 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           touchHoldRight: s.touchHoldRight,
           inEarDetection: s.inEarDetection,
           gamingMode: s.gamingMode,
-          voiceNotifications: s.voiceNotifications,
           fitResultLeft: s.fitResultLeft,
           fitResultRight: s.fitResultRight,
           fitResultAtMs: s.fitResultAtMs,
@@ -209,20 +217,25 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
       }
     });
     try {
-      final BudsHomeState state =
-          await LiveBridgePlatform.setBudsNoiseMode(mode);
-      if (mounted) setState(() => _state = state);
-    } finally {
-      if (mounted) setState(() => _noiseBusy = false);
+      final BudsHomeState state = await LiveBridgePlatform.setBudsNoiseMode(
+        mode,
+      );
+      // Only the latest tap may reconcile the slider; an
+      // older reply must not overwrite a reverse switch.
+      if (mounted && seq == _noiseTapSeq) {
+        setState(() => _state = state);
+      }
+    } catch (_) {
+      // Native state/events reconcile the slider.
     }
   }
 
   static String _noiseLabel(String mode) => switch (mode) {
-        'ANC' => 'ANC',
-        'AMBIENT' => 'Ambient',
-        'ADAPTIVE' => 'Adaptive',
-        _ => 'Tắt',
-      };
+    'ANC' => 'ANC',
+    'AMBIENT' => 'Ambient',
+    'ADAPTIVE' => 'Adaptive',
+    _ => 'Tắt',
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -267,11 +280,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                     child: const SizedBox(
                       width: 40,
                       height: 40,
-                      child: Icon(
-                        Icons.refresh,
-                        color: Colors.white,
-                        size: 22,
-                      ),
+                      child: Icon(Icons.refresh, color: Colors.white, size: 22),
                     ),
                   ),
                 ],
@@ -336,19 +345,52 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
             // label and % up out of line with the others.
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              _battery(state.model, BudsPart.left, 'Trái', state.batteryLeft, state.chargingLeft, state.etaLeftMinutes,
-                  state.etaLearningLeftDay,
-                  _status(state.connectedLeft, state.wearingLeft,
-                      state.inCaseLeft, state.chargingLeft)),
-              _battery(state.model, BudsPart.right, 'Phải', state.batteryRight, state.chargingRight, state.etaRightMinutes,
-                  state.etaLearningRightDay,
-                  _status(state.connectedRight, state.wearingRight,
-                      state.inCaseRight, state.chargingRight)),
+              _battery(
+                state.model,
+                BudsPart.left,
+                'Trái',
+                state.batteryLeft,
+                state.chargingLeft,
+                state.etaLeftMinutes,
+                state.etaLearningLeftDay,
+                _status(
+                  state.connectedLeft,
+                  state.wearingLeft,
+                  state.inCaseLeft,
+                  state.chargingLeft,
+                ),
+              ),
+              _battery(
+                state.model,
+                BudsPart.right,
+                'Phải',
+                state.batteryRight,
+                state.chargingRight,
+                state.etaRightMinutes,
+                state.etaLearningRightDay,
+                _status(
+                  state.connectedRight,
+                  state.wearingRight,
+                  state.inCaseRight,
+                  state.chargingRight,
+                ),
+              ),
               if (state.reportsCaseBattery)
-                _battery(state.model, BudsPart.chargingCase, 'Hộp', state.batteryCase, state.chargingCase, state.etaCaseMinutes,
-                    state.etaLearningCaseDay,
-                    _status(state.connectedCase, false, false,
-                        state.chargingCase)),
+                _battery(
+                  state.model,
+                  BudsPart.chargingCase,
+                  'Hộp',
+                  state.batteryCase,
+                  state.chargingCase,
+                  state.etaCaseMinutes,
+                  state.etaLearningCaseDay,
+                  _status(
+                    state.connectedCase,
+                    false,
+                    false,
+                    state.chargingCase,
+                  ),
+                ),
             ],
           ),
         ],
@@ -357,19 +399,30 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
   }
 
   static String _status(
-          bool connected, bool wearing, bool inCase, bool charging) =>
-      charging
-          ? 'Đang sạc'
-          : wearing
-              ? 'Đang đeo'
-              : inCase
-                  ? 'Trong hộp'
-                  : connected
-                      ? 'Đã kết nối'
-                      : 'Đã ngắt kết nối';
+    bool connected,
+    bool wearing,
+    bool inCase,
+    bool charging,
+  ) => charging
+      ? 'Đang sạc'
+      : wearing
+      ? 'Đang đeo'
+      : inCase
+      ? 'Trong hộp'
+      : connected
+      ? 'Đã kết nối'
+      : 'Đã ngắt kết nối';
 
-  Widget _battery(String? model, BudsPart part, String label, int? level,
-      bool charging, int? etaMinutes, int? etaLearningDay, String status) {
+  Widget _battery(
+    String? model,
+    BudsPart part,
+    String label,
+    int? level,
+    bool charging,
+    int? etaMinutes,
+    int? etaLearningDay,
+    String status,
+  ) {
     // Round 342: ETA is the second line of the existing
     // fixed-height status block; column geometry unchanged.
     // Round 350/352: during the 7-day learning window the
@@ -377,11 +430,15 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
     // lines ("Đang học cách sử dụng pin" / "Ngày N/7"); the
     // block below keeps them inside this column.
     final String statusText = etaMinutes != null
-        ? '$status\n${charging ? 'Đầy sau' : part == BudsPart.chargingCase ? 'Nghe thêm' : 'Còn'} '
-            '${budsEtaCompact(etaMinutes, charging: charging)}'
+        ? '$status\n${charging
+                  ? 'Đầy sau'
+                  : part == BudsPart.chargingCase
+                  ? 'Nghe thêm'
+                  : 'Còn'} '
+              '${budsEtaCompact(etaMinutes, charging: charging)}'
         : etaLearningDay != null
-            ? '$status\n${budsEtaLearningText(etaLearningDay)}'
-            : status;
+        ? '$status\n${budsEtaLearningText(etaLearningDay)}'
+        : status;
     // Fixed-height rows so Trái/Phải/Hộp labels, % values and
     // status lines sit on the same horizontal lines even when
     // one earbud is disconnected ('--') or a status wraps to
@@ -493,8 +550,10 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
               // Round 329 fixed-span centres (see
               // budsNoiseSliderCenters): the track runs
               // centre to centre across the span.
-              final List<double> centers =
-                  budsNoiseSliderCenters(width, modes.length);
+              final List<double> centers = budsNoiseSliderCenters(
+                width,
+                modes.length,
+              );
               // Round 327: labels centred exactly under
               // their circle. The long two-mode ANC label
               // wraps to two compact lines in an 88dp box;
@@ -503,10 +562,9 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
               // edges instead of clamping, which used to
               // pull the text off-centre toward the middle.
               double labelWidthFor(int i) {
-                final double wanted =
-                    modes.length == 2 && modes[i] == 'ANC'
-                        ? 88
-                        : 72;
+                final double wanted = modes.length == 2 && modes[i] == 'ANC'
+                    ? 88
+                    : 72;
                 return width < wanted ? width : wanted;
               }
 
@@ -527,6 +585,31 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                         ),
                       ),
                     ),
+                    // Blue fill follows the selected stop with
+                    // the same 400ms curve as the circles, so
+                    // home and Now Bar read as one slider.
+                    Positioned(
+                      top: 21,
+                      left: centers.first,
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 400),
+                        curve: const Cubic(0.33, 0, 0.67, 1),
+                        width:
+                            (centers.last - centers.first) *
+                            (modes.indexOf(
+                                      state.noisePendingMode ??
+                                          state.noiseMode ??
+                                          modes.first,
+                                    ) /
+                                    (modes.length - 1))
+                                .clamp(0.0, 1.0),
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF387AFF),
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                      ),
+                    ),
                     for (int i = 0; i < modes.length; i++) ...<Widget>[
                       Positioned(
                         left: centers[i] - labelWidthFor(i) / 2,
@@ -542,14 +625,16 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                                     Positioned(
                                       left: labelWidthFor(i) / 2 - 24,
                                       child: AnimatedContainer(
-                                        duration:
-                                            const Duration(milliseconds: 400),
+                                        duration: const Duration(
+                                          milliseconds: 400,
+                                        ),
                                         curve: const Cubic(0.33, 0, 0.67, 1),
                                         width: 48,
                                         height: 48,
                                         decoration: BoxDecoration(
                                           shape: BoxShape.circle,
-                                          color: (state.noisePendingMode ??
+                                          color:
+                                              (state.noisePendingMode ??
                                                       state.noiseMode) ==
                                                   modes[i]
                                               ? const Color(0xFF387AFF)
@@ -565,11 +650,11 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                                             mode: modes[i],
                                             fallbackAlpha:
                                                 modes[i] == 'OFF' &&
-                                                        (state.noisePendingMode ??
-                                                                state.noiseMode) !=
-                                                            modes[i]
-                                                    ? 0.4
-                                                    : 1,
+                                                    (state.noisePendingMode ??
+                                                            state.noiseMode) !=
+                                                        modes[i]
+                                                ? 0.4
+                                                : 1,
                                           ),
                                         ),
                                       ),
@@ -586,14 +671,16 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                                   softWrap: true,
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
-                                    color: (state.noisePendingMode ??
+                                    color:
+                                        (state.noisePendingMode ??
                                                 state.noiseMode) ==
                                             modes[i]
                                         ? const Color(0xFF387AFF)
                                         : const Color(0xFFFAFAFF),
                                     fontSize: 12,
                                     height: 1.2,
-                                    fontWeight: (state.noisePendingMode ??
+                                    fontWeight:
+                                        (state.noisePendingMode ??
                                                 state.noiseMode) ==
                                             modes[i]
                                         ? FontWeight.w600
@@ -610,9 +697,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                       // so the wide span also means wide,
                       // unambiguous tap targets.
                       Positioned(
-                        left: i == 0
-                            ? 0
-                            : (centers[i - 1] + centers[i]) / 2,
+                        left: i == 0 ? 0 : (centers[i - 1] + centers[i]) / 2,
                         right: i == modes.length - 1
                             ? 0
                             : width - (centers[i] + centers[i + 1]) / 2,
@@ -620,11 +705,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                         bottom: 0,
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
-                          onTap: _noiseBusy
-                              ? null
-                              : () => unawaited(
-                                    _setNoiseMode(modes[i]),
-                                  ),
+                          onTap: () => unawaited(_setNoiseMode(modes[i])),
                         ),
                       ),
                     ],
@@ -643,18 +724,16 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
     Widget Function(
       BudsHomeState,
       Future<BudsHomeState> Function(String, {int value, int left, int right}),
-    ) builder,
+    )
+    builder,
   ) {
     final BudsHomeState? state = _state;
     if (state == null) return;
     unawaited(
       Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (BuildContext context) => BudsFeatureScreen(
-            title: title,
-            initial: state,
-            builder: builder,
-          ),
+          builder: (BuildContext context) =>
+              BudsFeatureScreen(title: title, initial: state, builder: builder),
         ),
       ),
     );
@@ -670,31 +749,26 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           subtitle: customEq
               ? 'Cân bằng, Tăng âm trầm, Tùy chỉnh 9 dải tần'
               : 'Preset của ${state.modelName ?? 'Galaxy Buds'}',
-          // Preset-only models: protocol not wired yet, so the
-          // entry is disabled rather than opening a dead page.
-          comingSoon: !customEq,
-          onTap: customEq
-              ? () {
-                  unawaited(
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (BuildContext context) =>
-                            const BudsEqScreen(),
-                      ),
-                    ),
-                  );
-                }
-              : null,
+          onTap: () {
+            unawaited(
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (BuildContext context) => BudsEqScreen(
+                    customEq: customEq,
+                    presetCount: state.eqPresetCount,
+                    modelName: state.modelName,
+                  ),
+                ),
+              ),
+            );
+          },
         ),
       if (state.hasFeature('TOUCH_CONTROLS'))
         _entry(
           icon: Icons.touch_app_outlined,
           title: 'Điều khiển cảm ứng',
           subtitle: 'Nhấn giữ tai trái/phải, khóa cảm ứng',
-          onTap: () => _openFeature(
-            'Điều khiển cảm ứng',
-            touchControlsBody,
-          ),
+          onTap: () => _openFeature('Điều khiển cảm ứng', touchControlsBody),
         ),
       if (state.hasFeature('IN_EAR_DETECTION'))
         _entry(
@@ -710,17 +784,72 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           subtitle: 'Phát tiếng tai trái / phải',
           onTap: () => _openFeature(
             'Tìm tai nghe',
-            (BudsHomeState s, send) =>
-                FindEarbudsBody(state: s, send: send),
+            (BudsHomeState s, send) => FindEarbudsBody(state: s, send: send),
           ),
         ),
       if (state.hasFeature('AUDIO'))
         _entry(
           icon: Icons.spatial_audio_outlined,
           title: 'Âm thanh',
-          subtitle:
-              'Nhận diện giọng nói, Adaptive EQ, cân bằng trái / phải',
+          subtitle: 'Âm thanh của ${state.modelName ?? 'Galaxy Buds'}',
           onTap: () => _openFeature('Âm thanh', audioBody),
+        ),
+      if (state.hasFeature('EARBUD_LIGHTS'))
+        _entry(
+          icon: Icons.lightbulb_outlined,
+          title: 'Đèn tai nghe',
+          subtitle: 'Blade Lights, cài trong ứng dụng Samsung',
+          onTap: () => _openFeature(
+            'Đèn tai nghe',
+            (BudsHomeState s, send) => delegatedBody(
+              s,
+              'Blade Lights cần giao thức riêng của Samsung; '
+              'LiveBridge không giả lập công tắc đèn.',
+            ),
+          ),
+        ),
+      if (state.hasFeature('HEARING_ENHANCEMENTS'))
+        _entry(
+          icon: Icons.hearing_outlined,
+          title: 'Hỗ trợ nghe',
+          subtitle: 'Cân chỉnh nghe, cài trong ứng dụng Samsung',
+          onTap: () => _openFeature(
+            'Hỗ trợ nghe',
+            (BudsHomeState s, send) => delegatedBody(
+              s,
+              'Hearing enhancements / adapt sound phụ thuộc '
+              'điện thoại, thị trường và firmware Samsung; '
+              'cài đặt trong ứng dụng Samsung.',
+            ),
+          ),
+        ),
+      if (state.hasFeature('AUDIO_360'))
+        _entry(
+          icon: Icons.surround_sound_outlined,
+          title: '360 audio',
+          subtitle: 'Âm thanh không gian phía điện thoại Samsung',
+          onTap: () => _openFeature(
+            '360 audio',
+            (BudsHomeState s, send) => delegatedBody(
+              s,
+              '360 audio chạy bằng thư viện phía điện thoại '
+              'Samsung, không phải công tắc SPP trên tai nghe.',
+            ),
+          ),
+        ),
+      if (state.hasFeature('NECK_STRETCH'))
+        _entry(
+          icon: Icons.accessibility_new_outlined,
+          title: 'Giãn cổ',
+          subtitle: 'Nhắc tư thế trong ứng dụng Samsung',
+          onTap: () => _openFeature(
+            'Giãn cổ',
+            (BudsHomeState s, send) => delegatedBody(
+              s,
+              'Neck stretch/posture dùng cảm biến và lịch nhắc '
+              'phía Samsung; LiveBridge không giả lập lịch này.',
+            ),
+          ),
         ),
       if (state.hasFeature('FIT_TEST'))
         _entry(
@@ -729,8 +858,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           subtitle: 'Đeo cả hai tai để kiểm tra',
           onTap: () => _openFeature(
             'Kiểm tra độ vừa tai',
-            (BudsHomeState s, send) =>
-                FitTestBody(state: s, send: send),
+            (BudsHomeState s, send) => FitTestBody(state: s, send: send),
           ),
         ),
       if (state.hasFeature('SEAMLESS_CONNECTION'))
@@ -738,16 +866,14 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           icon: Icons.swap_horiz,
           title: 'Kết nối liền mạch',
           subtitle: 'Tự chuyển giữa thiết bị Samsung',
-          onTap: () =>
-              _openFeature('Kết nối liền mạch', seamlessBody),
+          onTap: () => _openFeature('Kết nối liền mạch', seamlessBody),
         ),
       if (state.hasFeature('VOICE_CONTROLS'))
         _entry(
           icon: Icons.mic_outlined,
           title: 'Điều khiển giọng nói',
           subtitle: 'Bixby, cài đặt trong ứng dụng Samsung',
-          onTap: () => _openFeature(
-              'Điều khiển giọng nói', voiceControlsBody),
+          onTap: () => _openFeature('Điều khiển giọng nói', voiceControlsBody),
         ),
       if (state.hasFeature('GAMING_MODE'))
         _entry(
@@ -768,8 +894,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           icon: Icons.lightbulb_outline,
           title: 'Mẹo và hướng dẫn',
           subtitle: 'Cử chỉ, ghép nối, manual',
-          onTap: () =>
-              _openFeature('Mẹo và hướng dẫn', tipsBody),
+          onTap: () => _openFeature('Mẹo và hướng dẫn', tipsBody),
         ),
       if (state.hasFeature('ABOUT'))
         _entry(
@@ -789,11 +914,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           for (int i = 0; i < rows.length; i++) ...<Widget>[
             rows[i],
             if (i != rows.length - 1)
-              const Divider(
-                height: 1,
-                indent: 68,
-                color: Color(0xFF2C2C2E),
-              ),
+              const Divider(height: 1, indent: 68, color: Color(0xFF2C2C2E)),
           ],
         ],
       ),
@@ -804,10 +925,9 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
     required IconData icon,
     required String title,
     required String subtitle,
-    bool comingSoon = false,
     VoidCallback? onTap,
   }) {
-    final bool enabled = !comingSoon && onTap != null;
+    final bool enabled = onTap != null;
     return GestureDetector(
       onTap: enabled ? onTap : null,
       behavior: HitTestBehavior.opaque,
@@ -828,8 +948,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                   Text(
                     title,
                     style: TextStyle(
-                      color:
-                          enabled ? Colors.white : const Color(0xFF9E9EA7),
+                      color: enabled ? Colors.white : const Color(0xFF9E9EA7),
                       fontSize: 16,
                       fontWeight: FontWeight.w500,
                     ),
@@ -845,29 +964,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                 ],
               ),
             ),
-            if (comingSoon)
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF3A3A3C),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Text(
-                  'Sắp có',
-                  style: TextStyle(
-                    color: Color(0xFF9E9EA7),
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              )
-            else
-              const Icon(
-                Icons.chevron_right,
-                color: Color(0xFF636366),
-                size: 22,
-              ),
+            const Icon(Icons.chevron_right, color: Color(0xFF636366), size: 22),
           ],
         ),
       ),
@@ -876,10 +973,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
 }
 
 class _Card extends StatelessWidget {
-  const _Card({
-    required this.child,
-    this.padding = const EdgeInsets.all(20),
-  });
+  const _Card({required this.child, this.padding = const EdgeInsets.all(20)});
 
   final Widget child;
   final EdgeInsets padding;

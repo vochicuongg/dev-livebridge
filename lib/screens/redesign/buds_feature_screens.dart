@@ -24,8 +24,10 @@ class BudsFeatureScreen extends StatefulWidget {
   final BudsHomeState initial;
   final Widget Function(
     BudsHomeState state,
-    Future<BudsHomeState> Function(String, {int value, int left, int right}) send,
-  ) builder;
+    Future<BudsHomeState> Function(String, {int value, int left, int right})
+    send,
+  )
+  builder;
 
   @override
   State<BudsFeatureScreen> createState() => _BudsFeatureScreenState();
@@ -38,12 +40,9 @@ class _BudsFeatureScreenState extends State<BudsFeatureScreen> {
   @override
   void initState() {
     super.initState();
-    _events = LiveBridgePlatform.budsHomeEvents().listen(
-      (BudsHomeState s) {
-        if (mounted) setState(() => _state = s);
-      },
-      onError: (_) {},
-    );
+    _events = LiveBridgePlatform.budsHomeEvents().listen((BudsHomeState s) {
+      if (mounted) setState(() => _state = s);
+    }, onError: (_) {});
   }
 
   @override
@@ -158,10 +157,7 @@ Widget budsSwitchRow({
             const SizedBox(height: 2),
             Text(
               subtitle,
-              style: const TextStyle(
-                color: Color(0xFF9E9EA7),
-                fontSize: 13,
-              ),
+              style: const TextStyle(color: Color(0xFF9E9EA7), fontSize: 13),
             ),
           ],
         ),
@@ -216,13 +212,43 @@ Widget budsChips({
 // pinch-hold volume on Buds3; volume is swipe up/down in
 // MediaControlActivity (pinch play/pause, double pinch next,
 // triple pinch previous, swipe volume).
-Map<int, String> touchHoldActions(BudsHomeState state) => <int, String>{
+Map<int, String> touchHoldActions(BudsHomeState state) {
+  final bool pinch =
+      state.touchProfile == 'PINCH' || state.touchProfile == 'PINCH_BUDS4';
+  if (pinch) {
+    return <int, String>{
       2: 'Điều khiển tiếng ồn',
       1: 'Trợ lý giọng nói',
       3: 'Phiên dịch',
       if (state.mindfulnessAvailable) 4: 'Mindfulness',
       if (state.spotifyAvailable) 5: 'Spotify',
     };
+  }
+  // Tap generations: hold codes are assistant / noise /
+  // volume / Spotify. Original Buds assistant is code 0,
+  // so it has no separate hold-off state.
+  return switch (state.model) {
+    'BUDS' => <int, String>{
+      0: 'Trợ lý giọng nói',
+      1: 'Ambient nhanh',
+      2: 'Âm lượng',
+      3: 'Ambient',
+      if (state.spotifyAvailable) 4: 'Spotify',
+    },
+    'BUDS_LIVE' => <int, String>{
+      1: 'Trợ lý giọng nói',
+      2: 'ANC',
+      3: 'Âm lượng',
+      if (state.spotifyAvailable) 4: 'Spotify',
+    },
+    _ => <int, String>{
+      1: 'Trợ lý giọng nói',
+      2: state.model == 'BUDS_PLUS' ? 'Ambient' : 'Điều khiển tiếng ồn',
+      3: 'Âm lượng',
+      if (state.spotifyAvailable) 4: 'Spotify',
+    },
+  };
+}
 
 Widget touchControlsBody(
   BudsHomeState state,
@@ -230,30 +256,50 @@ Widget touchControlsBody(
 ) {
   final Map<int, String> actions = touchHoldActions(state);
   Widget holdSection(String title, int selected, bool isLeft) {
-    final bool on = selected > 0;
+    final bool pinch =
+        state.touchProfile == 'PINCH' || state.touchProfile == 'PINCH_BUDS4';
+    final bool originalBuds = state.model == 'BUDS';
+    final bool on = originalBuds || selected > 0;
+    final int defaultAction = pinch
+        ? 2
+        : originalBuds
+        ? 1
+        : 2;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         budsSwitchRow(
           title: title,
-          subtitle: on ? (actions[selected] ?? 'Điều khiển tiếng ồn') : 'Tắt',
+          // Original Buds code 0 is assistant, not off, so
+          // its hold cannot be switched off; show the action
+          // chips with a disabled switch instead of fake off.
+          subtitle: originalBuds
+              ? '${actions[selected] ?? 'Chưa đặt'} • luôn bật'
+              : on
+              ? (actions[selected] ?? 'Chưa đặt')
+              : 'Tắt',
           value: on,
-          onChanged: (bool v) => unawaited(send(
-            'touchHold',
-            left: isLeft ? (v ? 2 : 0) : state.touchHoldLeft,
-            right: isLeft ? state.touchHoldRight : (v ? 2 : 0),
-          )),
+          enabled: !originalBuds,
+          onChanged: (bool v) => unawaited(
+            send(
+              'touchHold',
+              left: isLeft ? (v ? defaultAction : 0) : state.touchHoldLeft,
+              right: isLeft ? state.touchHoldRight : (v ? defaultAction : 0),
+            ),
+          ),
         ),
         if (on) ...<Widget>[
           const SizedBox(height: 12),
           budsChips(
             options: actions,
             selected: selected,
-            onSelected: (int v) => unawaited(send(
-              'touchHold',
-              left: isLeft ? v : state.touchHoldLeft,
-              right: isLeft ? state.touchHoldRight : v,
-            )),
+            onSelected: (int v) => unawaited(
+              send(
+                'touchHold',
+                left: isLeft ? v : state.touchHoldLeft,
+                right: isLeft ? state.touchHoldRight : v,
+              ),
+            ),
           ),
         ],
       ],
@@ -268,8 +314,12 @@ Widget touchControlsBody(
             budsSwitchRow(
               title: 'Điều khiển media',
               subtitle:
-                  'Nhấn: phát/tạm dừng • Nhấn hai lần: bài tiếp theo • '
-                  'Nhấn ba lần: bài trước • Vuốt lên/xuống: âm lượng',
+                  state.touchProfile == 'PINCH' ||
+                      state.touchProfile == 'PINCH_BUDS4'
+                  ? 'Bóp: phát/tạm dừng • Bóp hai lần: bài tiếp theo • '
+                        'Bóp ba lần: bài trước • Vuốt lên/xuống: âm lượng'
+                  : 'Chạm: phát/tạm dừng • Chạm hai lần: bài tiếp theo • '
+                        'Chạm ba lần: bài trước',
               value: state.mediaControls,
               onChanged: (bool v) =>
                   unawaited(send('mediaControls', value: v ? 1 : 0)),
@@ -277,7 +327,7 @@ Widget touchControlsBody(
             const SizedBox(height: 20),
             budsSwitchRow(
               title: 'Khóa cảm ứng',
-              subtitle: 'Chặn thao tác nhấn và vuốt trên tai nghe',
+              subtitle: 'Chặn thao tác cảm ứng trên tai nghe',
               value: state.touchLocked,
               onChanged: (bool v) =>
                   unawaited(send('touchLock', value: v ? 1 : 0)),
@@ -290,34 +340,36 @@ Widget touchControlsBody(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            holdSection('Nhấn giữ tai trái', state.touchHoldLeft, true),
+            holdSection('Giữ tai trái', state.touchHoldLeft, true),
             const SizedBox(height: 20),
-            holdSection('Nhấn giữ tai phải', state.touchHoldRight, false),
+            holdSection('Giữ tai phải', state.touchHoldRight, false),
           ],
         ),
       ),
-      const SizedBox(height: 16),
-      BudsCard(
-        child: Column(
-          children: <Widget>[
-            budsSwitchRow(
-              title: 'Cuộc gọi: nhấn hai lần',
-              subtitle: 'Trả lời / kết thúc cuộc gọi',
-              value: state.callPinch,
-              onChanged: (bool v) =>
-                  unawaited(send('callPinch', value: v ? 1 : 0)),
-            ),
-            const SizedBox(height: 20),
-            budsSwitchRow(
-              title: 'Cuộc gọi: nhấn giữ',
-              subtitle: 'Từ chối cuộc gọi',
-              value: state.callPinchHold,
-              onChanged: (bool v) =>
-                  unawaited(send('callPinchHold', value: v ? 1 : 0)),
-            ),
-          ],
+      if (state.hasFeature('TOUCH_CALL_CONTROLS')) ...<Widget>[
+        const SizedBox(height: 16),
+        BudsCard(
+          child: Column(
+            children: <Widget>[
+              budsSwitchRow(
+                title: 'Cuộc gọi: chạm/bóp hai lần',
+                subtitle: 'Trả lời / kết thúc cuộc gọi',
+                value: state.callPinch,
+                onChanged: (bool v) =>
+                    unawaited(send('callPinch', value: v ? 1 : 0)),
+              ),
+              const SizedBox(height: 20),
+              budsSwitchRow(
+                title: 'Cuộc gọi: giữ',
+                subtitle: 'Từ chối cuộc gọi',
+                value: state.callPinchHold,
+                onChanged: (bool v) =>
+                    unawaited(send('callPinchHold', value: v ? 1 : 0)),
+              ),
+            ],
+          ),
         ),
-      ),
+      ],
     ],
   );
 }
@@ -331,8 +383,7 @@ Widget inEarBody(
       title: 'Nhận diện đeo tai',
       subtitle: 'Tháo cả hai tai thì tạm dừng nhạc, đeo lại thì phát tiếp',
       value: state.inEarDetection,
-      onChanged: (bool v) =>
-          unawaited(send('inEar', value: v ? 1 : 0)),
+      onChanged: (bool v) => unawaited(send('inEar', value: v ? 1 : 0)),
     ),
   );
 }
@@ -345,7 +396,8 @@ Widget inEarBody(
 class FindEarbudsBody extends StatefulWidget {
   const FindEarbudsBody({super.key, required this.state, required this.send});
   final BudsHomeState state;
-  final Future<BudsHomeState> Function(String, {int value, int left, int right}) send;
+  final Future<BudsHomeState> Function(String, {int value, int left, int right})
+  send;
 
   @override
   State<FindEarbudsBody> createState() => _FindEarbudsBodyState();
@@ -515,8 +567,29 @@ Widget gamingBody(
       title: 'Chế độ chơi game',
       subtitle: 'Giảm độ trễ âm thanh khi chơi game',
       value: state.gamingMode,
-      onChanged: (bool v) =>
-          unawaited(send('gaming', value: v ? 1 : 0)),
+      onChanged: (bool v) => unawaited(send('gaming', value: v ? 1 : 0)),
+    ),
+  );
+}
+
+Widget delegatedBody(BudsHomeState state, String explanation) {
+  return BudsCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          explanation,
+          style: const TextStyle(color: Color(0xFF9E9EA7), fontSize: 14),
+        ),
+        const SizedBox(height: 16),
+        Builder(
+          builder: (BuildContext context) => _budsActionRow(
+            'Mở ứng dụng Samsung',
+            'Cài đặt tính năng này tại đó',
+            () => unawaited(_openSamsung(context)),
+          ),
+        ),
+      ],
     ),
   );
 }
@@ -525,35 +598,31 @@ Widget notificationsBody(
   BudsHomeState state,
   Future<BudsHomeState> Function(String, {int value, int left, int right}) send,
 ) {
-  return BudsCard(
-    child: budsSwitchRow(
-      title: 'Thông báo giọng nói',
-      subtitle: 'Đọc thông báo là tính năng phía điện thoại (TTS), không qua SPP; tránh bật cùng lúc với Samsung để không đọc hai lần',
-      value: state.voiceNotifications,
-      onChanged: (bool v) =>
-          unawaited(send('voiceNoti', value: v ? 1 : 0)),
-    ),
+  // Voice notifications are phone-side TTS. The old SPP
+  // msg-164 switch alone never read anything, so it was a
+  // fake control; delegate instead of sending it.
+  return delegatedBody(
+    state,
+    'Đọc thông báo bằng giọng nói chạy phía điện thoại '
+    '(TTS + quyền thông báo của Samsung), không phải công '
+    'tắc trên tai nghe. LiveBridge không giả lập để tránh '
+    'đọc hai lần hoặc lệch trạng thái.',
   );
 }
-
 
 Future<void> _openSamsung(BuildContext context) async {
   final bool ok = await LiveBridgePlatform.openSamsungBudsApp();
   if (!ok && context.mounted) {
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Không mở được ứng dụng Samsung'),
-      ),
+      const SnackBar(content: Text('Không mở được ứng dụng Samsung')),
     );
   }
 }
 
-Future<void> _renameBuds(
-  BuildContext context,
-  BudsHomeState state,
-) async {
-  final TextEditingController controller =
-      TextEditingController(text: state.deviceName ?? '');
+Future<void> _renameBuds(BuildContext context, BudsHomeState state) async {
+  final TextEditingController controller = TextEditingController(
+    text: state.deviceName ?? '',
+  );
   controller.selection = TextSelection(
     baseOffset: 0,
     extentOffset: controller.text.length,
@@ -575,8 +644,7 @@ Future<void> _renameBuds(
           hintText: 'Tên tai nghe',
           hintStyle: TextStyle(color: Color(0xFF9E9EA7)),
         ),
-        onSubmitted: (String v) =>
-            Navigator.of(dialogContext).pop(v.trim()),
+        onSubmitted: (String v) => Navigator.of(dialogContext).pop(v.trim()),
       ),
       actions: <Widget>[
         TextButton(
@@ -584,8 +652,8 @@ Future<void> _renameBuds(
           child: const Text('Hủy'),
         ),
         TextButton(
-          onPressed: () => Navigator.of(dialogContext)
-              .pop(controller.text.trim()),
+          onPressed: () =>
+              Navigator.of(dialogContext).pop(controller.text.trim()),
           child: const Text('Đổi tên'),
         ),
       ],
@@ -597,63 +665,63 @@ Future<void> _renameBuds(
   if (!context.mounted) return;
   // Round 305: a rename failure only reports; it must not
   // yank the user into the Samsung app unasked.
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(content: Text(result.message)),
-  );
+  ScaffoldMessenger.of(
+    context,
+  ).showSnackBar(SnackBar(content: Text(result.message)));
 }
 
 Widget aboutBody(
   BudsHomeState state, [
-  Future<BudsHomeState> Function(String, {int value, int left, int right})? send,
+  Future<BudsHomeState> Function(String, {int value, int left, int right})?
+  send,
 ]) {
   Widget row(String label, String value) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Row(
-          children: <Widget>[
-            Expanded(
-              child: Text(
-                label,
-                style: const TextStyle(
-                  color: Color(0xFF9E9EA7),
-                  fontSize: 15,
-                ),
-              ),
-            ),
-            Text(
-              value,
-              style: const TextStyle(color: Colors.white, fontSize: 15),
-            ),
-          ],
+    padding: const EdgeInsets.symmetric(vertical: 8),
+    child: Row(
+      children: <Widget>[
+        Expanded(
+          child: Text(
+            label,
+            style: const TextStyle(color: Color(0xFF9E9EA7), fontSize: 15),
+          ),
         ),
-      );
+        Text(value, style: const TextStyle(color: Colors.white, fontSize: 15)),
+      ],
+    ),
+  );
   return BudsCard(
     child: Column(
       children: <Widget>[
         row('Model', state.modelName ?? 'Galaxy Buds'),
+        if (state.manualCode != null) row('Mã model', state.manualCode!),
         row('Tên thiết bị', state.deviceName ?? '--'),
         row('Kết nối', state.sessionConnected ? 'Đã kết nối' : 'Chưa kết nối'),
         const Divider(height: 24, color: Color(0xFF2C2C2E)),
         // REA: rename uses Samsung signature provider/metadata;
         // serial/case version messages unproven, so no fake
         // rows. Rename opens Samsung instead.
-        Builder(
-          builder: (BuildContext context) => _budsActionRow(
-            'Đổi tên tai nghe',
-            state.deviceName ?? 'Đặt tên mới cho tai nghe',
-            () => unawaited(_renameBuds(context, state)),
+        if (state.hasFeature('RENAME'))
+          Builder(
+            builder: (BuildContext context) => _budsActionRow(
+              'Đổi tên tai nghe',
+              state.deviceName ?? 'Đặt tên mới cho tai nghe',
+              () => unawaited(_renameBuds(context, state)),
+            ),
           ),
-        ),
-        if (state.model == 'BUDS3')
+        if (state.manualCode != null)
           _budsActionRow(
-            'Hướng dẫn sử dụng SM-R530',
+            'Hướng dẫn sử dụng ${state.manualCode}',
             'Mở manual chính thức của Samsung',
-            () => unawaited(launchUrl(
-              Uri.parse(
-                  'https://www.samsung.com/m-manual/mod/SM-R530/nos'),
-              mode: LaunchMode.externalApplication,
-            )),
+            () => unawaited(
+              launchUrl(
+                Uri.parse(
+                  'https://www.samsung.com/m-manual/mod/${state.manualCode}/nos',
+                ),
+                mode: LaunchMode.externalApplication,
+              ),
+            ),
           ),
-        if (state.model == 'BUDS3' && send != null)
+        if (state.hasFeature('RESET') && send != null)
           Builder(
             builder: (BuildContext context) => _budsActionRow(
               'Đặt lại tai nghe',
@@ -666,7 +734,6 @@ Widget aboutBody(
     ),
   );
 }
-
 
 Widget _budsActionRow(
   String title,
@@ -688,9 +755,7 @@ Widget _budsActionRow(
                 Text(
                   title,
                   style: TextStyle(
-                    color: danger
-                        ? const Color(0xFFFF453A)
-                        : Colors.white,
+                    color: danger ? const Color(0xFFFF453A) : Colors.white,
                     fontSize: 16,
                     fontWeight: FontWeight.w500,
                   ),
@@ -717,10 +782,8 @@ Future<void> _confirmReset(
   BudsHomeState state,
   Future<BudsHomeState> Function(String, {int value, int left, int right}) send,
 ) async {
-  final int battery = state.batteryCase ??
-      state.batteryLeft ??
-      state.batteryRight ??
-      0;
+  final int battery =
+      state.batteryCase ?? state.batteryLeft ?? state.batteryRight ?? 0;
   final bool allowed = state.sessionConnected && battery >= 15;
   final bool? yes = await showDialog<bool>(
     context: context,
@@ -733,9 +796,9 @@ Future<void> _confirmReset(
       content: Text(
         allowed
             ? 'Tai nghe sẽ mất ghép nối và toàn bộ cài đặt, '
-                'phải ghép lại từ đầu. Chỉ gửi một lần.'
+                  'phải ghép lại từ đầu. Chỉ gửi một lần.'
             : 'Cần đang kết nối và pin từ 15% trở lên '
-                '(hiện tại $battery%).',
+                  '(hiện tại $battery%).',
         style: const TextStyle(color: Color(0xFF9E9EA7)),
       ),
       actions: <Widget>[
@@ -767,52 +830,77 @@ Widget audioBody(
   BudsHomeState state,
   Future<BudsHomeState> Function(String, {int value, int left, int right}) send,
 ) {
-  return Column(
-    children: <Widget>[
+  final List<Widget> cards = <Widget>[];
+  final List<Widget> switches = <Widget>[];
+  void addSwitch(Widget row) {
+    if (switches.isNotEmpty) {
+      switches.add(const SizedBox(height: 18));
+    }
+    switches.add(row);
+  }
+
+  if (state.hasFeature('VOICE_DETECT')) {
+    addSwitch(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          budsSwitchRow(
+            title: 'Nhận diện giọng nói',
+            subtitle: 'Phát hiện hội thoại, tạm giảm tiếng ồn',
+            value: state.voiceDetect,
+            onChanged: (bool v) =>
+                unawaited(send('voiceDetect', value: v ? 1 : 0)),
+          ),
+          if (state.voiceDetect) ...<Widget>[
+            const SizedBox(height: 14),
+            budsChips(
+              options: const <int, String>{
+                0: '5 giây',
+                1: '10 giây',
+                2: '15 giây',
+              },
+              selected: state.voiceDetectDuration,
+              onSelected: (int v) =>
+                  unawaited(send('voiceDetectDuration', value: v)),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+  if (state.hasFeature('ADAPTIVE_EQ')) {
+    addSwitch(
+      budsSwitchRow(
+        title: 'Adaptive EQ',
+        subtitle: 'Tự cân chỉnh EQ theo tai đeo',
+        value: state.adaptiveEq,
+        onChanged: (bool v) => unawaited(send('adaptiveEq', value: v ? 1 : 0)),
+      ),
+    );
+  }
+  if (state.hasFeature('ONE_EAR_NOISE')) {
+    addSwitch(
+      budsSwitchRow(
+        title: 'Điều khiển tiếng ồn một tai',
+        subtitle: 'Cho phép ANC khi chỉ đeo một tai',
+        value: state.oneEarNoise,
+        onChanged: (bool v) => unawaited(send('oneEarNoise', value: v ? 1 : 0)),
+      ),
+    );
+  }
+  if (switches.isNotEmpty) {
+    cards.add(
       BudsCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            budsSwitchRow(
-              title: 'Nhận diện giọng nói',
-              subtitle: 'Phát hiện hội thoại, tạm giảm tiếng ồn',
-              value: state.voiceDetect,
-              onChanged: (bool v) =>
-                  unawaited(send('voiceDetect', value: v ? 1 : 0)),
-            ),
-            if (state.voiceDetect) ...<Widget>[
-              const SizedBox(height: 14),
-              budsChips(
-                options: const <int, String>{
-                  0: '5 giây',
-                  1: '10 giây',
-                  2: '15 giây',
-                },
-                selected: state.voiceDetectDuration,
-                onSelected: (int v) => unawaited(
-                    send('voiceDetectDuration', value: v)),
-              ),
-            ],
-            const SizedBox(height: 18),
-            budsSwitchRow(
-              title: 'Adaptive EQ',
-              subtitle: 'Tự cân chỉnh EQ theo tai đeo',
-              value: state.adaptiveEq,
-              onChanged: (bool v) =>
-                  unawaited(send('adaptiveEq', value: v ? 1 : 0)),
-            ),
-            const SizedBox(height: 18),
-            budsSwitchRow(
-              title: 'Điều khiển tiếng ồn một tai',
-              subtitle: 'Cho phép ANC khi chỉ đeo một tai',
-              value: state.oneEarNoise,
-              onChanged: (bool v) =>
-                  unawaited(send('oneEarNoise', value: v ? 1 : 0)),
-            ),
-          ],
+          children: switches,
         ),
       ),
-      const SizedBox(height: 16),
+    );
+  }
+  if (state.hasFeature('SOUND_BALANCE')) {
+    if (cards.isNotEmpty) cards.add(const SizedBox(height: 16));
+    cards.add(
       BudsCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -825,65 +913,85 @@ Widget audioBody(
                 fontWeight: FontWeight.w500,
               ),
             ),
-            _BalanceSlider(
-              initial: state.soundBalance,
-              send: send,
-            ),
+            _BalanceSlider(initial: state.soundBalance, send: send),
             const Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: <Widget>[
-                Text('Trái',
-                    style: TextStyle(color: Color(0xFF9E9EA7))),
-                Text('Giữa',
-                    style: TextStyle(color: Color(0xFF9E9EA7))),
-                Text('Phải',
-                    style: TextStyle(color: Color(0xFF9E9EA7))),
+                Text('Trái', style: TextStyle(color: Color(0xFF9E9EA7))),
+                Text('Giữa', style: TextStyle(color: Color(0xFF9E9EA7))),
+                Text('Phải', style: TextStyle(color: Color(0xFF9E9EA7))),
               ],
             ),
           ],
         ),
       ),
-      if (state.voiceBoostAvailable) ...<Widget>[
-        const SizedBox(height: 16),
-        BudsCard(
-          child: Column(
-            children: <Widget>[
-              budsSwitchRow(
-                title: 'Tăng giọng nói',
-                subtitle: 'Làm rõ giọng trong cuộc gọi',
-                value: state.voiceBoost,
-                onChanged: (bool v) => unawaited(send(
+    );
+  }
+  if (state.voiceBoostAvailable && state.hasFeature('VOICE_BOOST')) {
+    if (cards.isNotEmpty) cards.add(const SizedBox(height: 16));
+    cards.add(
+      BudsCard(
+        child: Column(
+          children: <Widget>[
+            budsSwitchRow(
+              title: 'Tăng giọng nói',
+              subtitle: 'Làm rõ giọng trong cuộc gọi',
+              value: state.voiceBoost,
+              onChanged: (bool v) => unawaited(
+                send(
                   'voiceBoostPair',
                   left: v ? 1 : 0,
                   right: state.loudnessNormalization ? 1 : 0,
-                )),
+                ),
               ),
-              const SizedBox(height: 18),
-              budsSwitchRow(
-                title: 'Chuẩn hóa âm lượng',
-                subtitle: 'Giữ âm lượng đều giữa các nội dung',
-                value: state.loudnessNormalization,
-                onChanged: (bool v) => unawaited(send(
+            ),
+            const SizedBox(height: 18),
+            budsSwitchRow(
+              title: 'Chuẩn hóa âm lượng',
+              subtitle: 'Giữ âm lượng đều giữa các nội dung',
+              value: state.loudnessNormalization,
+              onChanged: (bool v) => unawaited(
+                send(
                   'voiceBoostPair',
                   left: state.voiceBoost ? 1 : 0,
                   right: v ? 1 : 0,
-                )),
+                ),
               ),
-            ],
-          ),
-        ),
-      ],
-      const SizedBox(height: 16),
-      const BudsCard(
-        child: Text(
-          '360 audio chạy bằng thư viện phía điện thoại Samsung '
-          '(ShtCore), không phải công tắc trên tai nghe, nên '
-          'LiveBridge không giả lập mục này.',
-          style: TextStyle(color: Color(0xFF9E9EA7), fontSize: 14),
+            ),
+          ],
         ),
       ),
-    ],
-  );
+    );
+  }
+  if (state.hasFeature('HEARING_ENHANCEMENTS')) {
+    if (cards.isNotEmpty) cards.add(const SizedBox(height: 16));
+    cards.add(
+      delegatedBody(
+        state,
+        'Hearing enhancements / adapt sound phụ thuộc điện '
+        'thoại, thị trường và firmware Samsung; cài đặt trong '
+        'ứng dụng Samsung.',
+      ),
+    );
+  }
+  if (state.hasFeature('AUDIO_360')) {
+    if (cards.isNotEmpty) cards.add(const SizedBox(height: 16));
+    cards.add(
+      delegatedBody(
+        state,
+        '360 audio chạy bằng thư viện phía điện thoại Samsung, '
+        'không phải công tắc SPP trên tai nghe.',
+      ),
+    );
+  }
+  if (cards.isEmpty) {
+    return delegatedBody(
+      state,
+      'Model này không có mục âm thanh nâng cao mà '
+      'LiveBridge điều khiển trực tiếp.',
+    );
+  }
+  return Column(children: cards);
 }
 
 /// Round 330: Earbud fit test, REA of jellymgr
@@ -910,7 +1018,7 @@ class FitTestBody extends StatefulWidget {
   const FitTestBody({super.key, required this.state, required this.send});
   final BudsHomeState state;
   final Future<BudsHomeState> Function(String, {int value, int left, int right})
-      send;
+  send;
   @override
   State<FitTestBody> createState() => _FitTestBodyState();
 }
@@ -931,37 +1039,37 @@ class _FitTestBodyState extends State<FitTestBody>
   @override
   void initState() {
     super.initState();
-    _progress = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 4),
-    )..addStatusListener((AnimationStatus status) {
-        if (status != AnimationStatus.completed ||
-            !mounted ||
-            _phase != _FitPhase.checking) {
-          return;
-        }
-        if (_pendingLeft != null) {
-          _showPending();
-        } else {
-          // Samsung: no result in 4 s, wait 5 s more, then
-          // silently back to tutorial.
-          _timeoutTimer?.cancel();
-          _timeoutTimer = Timer(const Duration(seconds: 5), () {
-            if (mounted && _phase == _FitPhase.checking) {
-              // Round 332: never fail silently; no msg 158 in
-              // 9 s means the buds ignored the start.
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text(
-                      'Tai nghe không phản hồi kiểm tra độ vừa tai. '
-                      'Đeo cả hai tai, bật ANC rồi thử lại.'),
-                ),
-              );
-              _endChecking(_FitPhase.tutorial);
+    _progress =
+        AnimationController(vsync: this, duration: const Duration(seconds: 4))
+          ..addStatusListener((AnimationStatus status) {
+            if (status != AnimationStatus.completed ||
+                !mounted ||
+                _phase != _FitPhase.checking) {
+              return;
+            }
+            if (_pendingLeft != null) {
+              _showPending();
+            } else {
+              // Samsung: no result in 4 s, wait 5 s more, then
+              // silently back to tutorial.
+              _timeoutTimer?.cancel();
+              _timeoutTimer = Timer(const Duration(seconds: 5), () {
+                if (mounted && _phase == _FitPhase.checking) {
+                  // Round 332: never fail silently; no msg 158 in
+                  // 9 s means the buds ignored the start.
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Tai nghe không phản hồi kiểm tra độ vừa tai. '
+                        'Đeo cả hai tai, bật ANC rồi thử lại.',
+                      ),
+                    ),
+                  );
+                  _endChecking(_FitPhase.tutorial);
+                }
+              });
             }
           });
-        }
-      });
   }
 
   bool get _bothInEar =>
@@ -982,8 +1090,7 @@ class _FitTestBodyState extends State<FitTestBody>
       // cancelled the test with fitTest 0 and threw the
       // real result away: checking, then nothing.
       final BudsHomeState state = widget.state;
-      if (state.fitResultAtMs != _baselineAtMs &&
-          state.fitResultAtMs != 0) {
+      if (state.fitResultAtMs != _baselineAtMs && state.fitResultAtMs != 0) {
         _wearingLossTimer?.cancel();
         _pendingLeft = state.fitResultLeft;
         _pendingRight = state.fitResultRight;
@@ -1036,8 +1143,7 @@ class _FitTestBodyState extends State<FitTestBody>
   void _toastCall() {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content:
-            Text('Không thể kiểm tra độ vừa tai trong khi gọi điện.'),
+        content: Text('Không thể kiểm tra độ vừa tai trong khi gọi điện.'),
       ),
     );
   }
@@ -1068,19 +1174,17 @@ class _FitTestBodyState extends State<FitTestBody>
         // left the phone, yet the old code ran the full
         // checking phase and silently timed out. Native now
         // restarts the session on this path; retry once.
-        await Future<void>.delayed(
-            const Duration(milliseconds: 1500));
+        await Future<void>.delayed(const Duration(milliseconds: 1500));
         if (!mounted || _phase != _FitPhase.checking) return;
         sent = await widget.send('fitTest', value: 1);
       }
-      if (!sent.featureCommandSent &&
-          mounted &&
-          _phase == _FitPhase.checking) {
+      if (!sent.featureCommandSent && mounted && _phase == _FitPhase.checking) {
         _testActive = false;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-                'Chưa kết nối được tai nghe để kiểm tra. Thử lại sau.'),
+              'Chưa kết nối được tai nghe để kiểm tra. Thử lại sau.',
+            ),
           ),
         );
         _endChecking(_FitPhase.tutorial);
@@ -1124,26 +1228,28 @@ class _FitTestBodyState extends State<FitTestBody>
       });
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        unawaited(showDialog<void>(
-          context: context,
-          builder: (BuildContext context) => AlertDialog(
-            backgroundColor: const Color(0xFF1C1C1E),
-            title: const Text(
-              'Không thể kiểm tra độ vừa tai',
-              style: TextStyle(color: Colors.white),
-            ),
-            content: const Text(
-              'Có quá nhiều tiếng ồn.',
-              style: TextStyle(color: Color(0xFF9E9EA7)),
-            ),
-            actions: <Widget>[
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('Đã hiểu'),
+        unawaited(
+          showDialog<void>(
+            context: context,
+            builder: (BuildContext context) => AlertDialog(
+              backgroundColor: const Color(0xFF1C1C1E),
+              title: const Text(
+                'Không thể kiểm tra độ vừa tai',
+                style: TextStyle(color: Colors.white),
               ),
-            ],
+              content: const Text(
+                'Có quá nhiều tiếng ồn.',
+                style: TextStyle(color: Color(0xFF9E9EA7)),
+              ),
+              actions: <Widget>[
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Đã hiểu'),
+                ),
+              ],
+            ),
           ),
-        ));
+        );
       });
       return;
     }
@@ -1178,11 +1284,11 @@ class _FitTestBodyState extends State<FitTestBody>
   }
 
   String get _title => switch (_phase) {
-        _FitPhase.tutorial => 'Kiểm tra độ vừa tai của tai nghe',
-        _FitPhase.ready => 'Đến nơi yên tĩnh và đeo tai nghe vào',
-        _FitPhase.checking => 'Giữ tai nghe trong tai',
-        _FitPhase.result => _resultTitle,
-      };
+    _FitPhase.tutorial => 'Kiểm tra độ vừa tai của tai nghe',
+    _FitPhase.ready => 'Đến nơi yên tĩnh và đeo tai nghe vào',
+    _FitPhase.checking => 'Giữ tai nghe trong tai',
+    _FitPhase.result => _resultTitle,
+  };
 
   String get _resultTitle {
     final bool leftGood = _resultLeft == 1;
@@ -1195,8 +1301,7 @@ class _FitTestBodyState extends State<FitTestBody>
 
   Widget _ear(String side, String label) {
     final BudsHomeState state = widget.state;
-    final bool inEar =
-        side == 'left' ? state.wearingLeft : state.wearingRight;
+    final bool inEar = side == 'left' ? state.wearingLeft : state.wearingRight;
     final int result = side == 'left' ? _resultLeft : _resultRight;
     final bool good = result == 1;
     final Color statusColor = _phase == _FitPhase.result
@@ -1312,18 +1417,12 @@ class _FitTestBodyState extends State<FitTestBody>
             // right half the single R earbud, cropped apart.
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                _ear('left', 'L'),
-                _ear('right', 'R'),
-              ],
+              children: <Widget>[_ear('left', 'L'), _ear('right', 'R')],
             )
           else
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                _ear('left', 'L'),
-                _ear('right', 'R'),
-              ],
+              children: <Widget>[_ear('left', 'L'), _ear('right', 'R')],
             ),
           if (_phase == _FitPhase.checking) ...<Widget>[
             const SizedBox(height: 24),
@@ -1360,8 +1459,7 @@ Widget seamlessBody(
       subtitle:
           'Cài đặt trên tai nghe; tự chuyển thiết bị còn phụ thuộc tài khoản Samsung và máy kia',
       value: state.seamlessConnection,
-      onChanged: (bool v) =>
-          unawaited(send('seamless', value: v ? 1 : 0)),
+      onChanged: (bool v) => unawaited(send('seamless', value: v ? 1 : 0)),
     ),
   );
 }
@@ -1398,52 +1496,62 @@ Widget tipsBody(
   Future<BudsHomeState> Function(String, {int value, int left, int right}) send,
 ) {
   Widget tip(String title, String body) => Padding(
-        padding: const EdgeInsets.only(bottom: 18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text(
-              title,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              body,
-              style: const TextStyle(
-                  color: Color(0xFF9E9EA7), fontSize: 14),
-            ),
-          ],
+    padding: const EdgeInsets.only(bottom: 18),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          title,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+          ),
         ),
-      );
+        const SizedBox(height: 4),
+        Text(
+          body,
+          style: const TextStyle(color: Color(0xFF9E9EA7), fontSize: 14),
+        ),
+      ],
+    ),
+  );
   return BudsCard(
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        tip('Cử chỉ cảm ứng',
-            'Nhấn để phát/tạm dừng, nhấn hai lần để chuyển bài '
-            'tiếp theo, nhấn ba lần để về bài trước, vuốt '
-            'lên/xuống để chỉnh âm lượng.'),
-        tip('Ghép nối',
-            'Mở hộp, giữ nút ghép nối tới khi đèn nhấp nháy rồi chọn tai nghe trong Bluetooth.'),
-        if (state.model == 'BUDS3')
+        tip(
+          'Cử chỉ cảm ứng',
+          state.touchProfile == 'PINCH' || state.touchProfile == 'PINCH_BUDS4'
+              ? 'Bóp để phát/tạm dừng, bóp hai lần để chuyển '
+                    'bài tiếp theo, bóp ba lần để về bài trước, '
+                    'vuốt lên/xuống để chỉnh âm lượng.'
+              : 'Chạm để phát/tạm dừng, chạm hai lần để '
+                    'chuyển bài tiếp theo, chạm ba lần để về '
+                    'bài trước. Giữ tai để dùng hành động đã '
+                    'chọn trong Điều khiển cảm ứng.',
+        ),
+        tip(
+          'Ghép nối',
+          'Mở hộp, giữ nút ghép nối tới khi đèn nhấp nháy rồi chọn tai nghe trong Bluetooth.',
+        ),
+        if (state.manualCode != null)
           _budsActionRow(
-            'Hướng dẫn sử dụng SM-R530',
+            'Hướng dẫn sử dụng ${state.manualCode}',
             'Manual chính thức của Samsung',
-            () => unawaited(launchUrl(
-              Uri.parse(
-                  'https://www.samsung.com/m-manual/mod/SM-R530/nos'),
-              mode: LaunchMode.externalApplication,
-            )),
+            () => unawaited(
+              launchUrl(
+                Uri.parse(
+                  'https://www.samsung.com/m-manual/mod/${state.manualCode}/nos',
+                ),
+                mode: LaunchMode.externalApplication,
+              ),
+            ),
           ),
       ],
     ),
   );
 }
-
 
 /// REA: Samsung debounces balance sends (~200 ms); send on
 /// release instead of flooding SPP while dragging.
@@ -1451,7 +1559,7 @@ class _BalanceSlider extends StatefulWidget {
   const _BalanceSlider({required this.initial, required this.send});
   final int initial;
   final Future<BudsHomeState> Function(String, {int value, int left, int right})
-      send;
+  send;
   @override
   State<_BalanceSlider> createState() => _BalanceSliderState();
 }

@@ -29,30 +29,22 @@ class GalaxyBudsModelTest {
         }
     }
 
-    @Test fun fitTestOnlyOnBuds3ProAndFe() {
-        // Round 333: Samsung fit test is not available on
-        // open-type Buds3 (firmware ignores msg 157, proven
-        // on device 21/12/2026); Buds3 Pro/FE only here.
-        assertFalse(
-            GalaxyBudsFeature.FIT_TEST in
-                GalaxyBudsModel.BUDS3.features
+    @Test fun fitTestMatrixMatchesSamsungManuals() {
+        // Round 333: open-type Buds3 firmware ignores msg
+        // 157 (device proof 21/12/2026). Samsung lists fit
+        // test for these sealed/Pro/FE models only; Buds4
+        // (non-Pro) and Buds Core stay hidden.
+        val expected = setOf(
+            GalaxyBudsModel.BUDS2, GalaxyBudsModel.BUDS2_PRO,
+            GalaxyBudsModel.BUDS_FE, GalaxyBudsModel.BUDS3_PRO,
+            GalaxyBudsModel.BUDS3_FE, GalaxyBudsModel.BUDS4_PRO
         )
-        assertTrue(
-            GalaxyBudsFeature.FIT_TEST in
-                GalaxyBudsModel.BUDS3_PRO.features
-        )
-        assertTrue(
-            GalaxyBudsFeature.FIT_TEST in
-                GalaxyBudsModel.BUDS3_FE.features
-        )
-        assertFalse(
-            GalaxyBudsFeature.FIT_TEST in
-                GalaxyBudsModel.BUDS4.features
-        )
-        assertFalse(
-            GalaxyBudsFeature.FIT_TEST in
-                GalaxyBudsModel.UNKNOWN.features
-        )
+        for (model in GalaxyBudsModel.entries) {
+            assertEquals(
+                model.name, model in expected,
+                GalaxyBudsFeature.FIT_TEST in model.features
+            )
+        }
     }
 
     @Test fun proAndFeNamesNeverMatchTheBaseModel() {
@@ -120,6 +112,17 @@ class GalaxyBudsModelTest {
             GalaxyBudsModel.detect("Tai nghe", listOf(GalaxyBudsModel.SPP_NEW_UUID))
         )
         assertNull(GalaxyBudsModel.detect("Pixel Buds Pro", emptyList()))
+        assertNull(GalaxyBudsModel.detect("Redmi Buds 5", emptyList()))
+        // Future Galaxy models are UNKNOWN read-only, never
+        // an old model with legacy UUID/frame.
+        assertEquals(
+            GalaxyBudsModel.UNKNOWN,
+            GalaxyBudsModel.detect("Galaxy Buds5", emptyList())
+        )
+        assertEquals(
+            GalaxyBudsModel.UNKNOWN,
+            GalaxyBudsModel.detect("Galaxy Buds4 FE", emptyList())
+        )
         assertNull(GalaxyBudsModel.detect(null, emptyList()))
     }
 
@@ -153,8 +156,9 @@ class GalaxyBudsModelTest {
         }
     }
 
-    @Test fun everyModelEndsItsSegmentWithOff() {
+    @Test fun everyKnownModelEndsItsSegmentWithOff() {
         for (model in GalaxyBudsModel.entries) {
+            if (model == GalaxyBudsModel.UNKNOWN) continue
             assertEquals(model.name, GalaxyBudsNoiseMode.OFF, model.noiseModes.last())
             assertTrue(model.name, model.noiseModes.size in 2..4)
             assertEquals(model.name, model.noiseModes.size, model.noiseModes.toSet().size)
@@ -177,7 +181,8 @@ class GalaxyBudsModelTest {
             GalaxyBudsModel.BUDS_LIVE.noiseCommand
         )
         for (model in GalaxyBudsModel.entries) {
-            if (model.noiseCommand == GalaxyBudsNoiseCommand.MODERN) {
+            if (model != GalaxyBudsModel.UNKNOWN &&
+                model.noiseCommand == GalaxyBudsNoiseCommand.MODERN) {
                 assertTrue(model.name, GalaxyBudsNoiseMode.ANC in model.noiseModes)
             }
         }
@@ -407,6 +412,341 @@ class GalaxyBudsModelTest {
         assertTrue(
             GalaxyBudsChargingPolicy.shouldMarkCaseClosed(
                 sessionAlive = false, bleSilenceMs = 2_500L
+            )
+        )
+    }
+
+    @Test fun unknownGuessesNoCapability() {
+        val unknown = GalaxyBudsModel.UNKNOWN
+        assertTrue(unknown.noiseModes.isEmpty())
+        assertEquals(
+            setOf(GalaxyBudsFeature.ABOUT), unknown.features
+        )
+        assertNull(unknown.manualCode)
+        assertTrue(unknown.touchHoldOptions.isEmpty())
+        for (mode in GalaxyBudsNoiseMode.entries) {
+            assertFalse(
+                GalaxyBudsCommandPolicy.allowsNoiseMode(
+                    unknown, mode
+                )
+            )
+        }
+        for (command in listOf(
+            "touchLock", "inEar", "gaming", "fitTest",
+            "resetBuds", "findStart", "voiceNoti"
+        )) {
+            assertFalse(
+                command,
+                GalaxyBudsCommandPolicy.allows(unknown, command)
+            )
+        }
+    }
+
+    @Test fun featureMatrixSpotChecksWholeLine() {
+        fun modelsWith(feature: GalaxyBudsFeature) =
+            GalaxyBudsModel.entries
+                .filter { feature in it.features }.toSet()
+        assertEquals(
+            setOf(GalaxyBudsModel.BUDS3_PRO),
+            modelsWith(GalaxyBudsFeature.EARBUD_LIGHTS)
+        )
+        assertEquals(
+            setOf(
+                GalaxyBudsModel.BUDS_PRO,
+                GalaxyBudsModel.BUDS2_PRO,
+                GalaxyBudsModel.BUDS3_PRO,
+                GalaxyBudsModel.BUDS4_PRO
+            ),
+            modelsWith(GalaxyBudsFeature.VOICE_DETECT)
+        )
+        assertEquals(
+            setOf(
+                GalaxyBudsModel.BUDS3,
+                GalaxyBudsModel.BUDS3_PRO,
+                GalaxyBudsModel.BUDS4,
+                GalaxyBudsModel.BUDS4_PRO
+            ),
+            modelsWith(GalaxyBudsFeature.ADAPTIVE_EQ)
+        )
+        assertEquals(
+            setOf(
+                GalaxyBudsModel.BUDS3,
+                GalaxyBudsModel.BUDS3_PRO,
+                GalaxyBudsModel.BUDS4,
+                GalaxyBudsModel.BUDS4_PRO
+            ),
+            modelsWith(GalaxyBudsFeature.CUSTOM_EQUALIZER)
+        )
+        assertFalse(
+            GalaxyBudsFeature.GAMING_MODE in
+                GalaxyBudsModel.BUDS.features
+        )
+        assertFalse(
+            GalaxyBudsFeature.SEAMLESS_CONNECTION in
+                GalaxyBudsModel.BUDS.features
+        )
+        assertFalse(
+            GalaxyBudsFeature.AUDIO_360 in
+                GalaxyBudsModel.BUDS_FE.features
+        )
+        assertFalse(
+            GalaxyBudsFeature.AUDIO_360 in
+                GalaxyBudsModel.BUDS_CORE.features
+        )
+        assertTrue(
+            GalaxyBudsFeature.NECK_STRETCH in
+                GalaxyBudsModel.BUDS2_PRO.features
+        )
+        assertFalse(
+            GalaxyBudsFeature.NECK_STRETCH in
+                GalaxyBudsModel.BUDS3_FE.features
+        )
+        // Every identified model has manual/rename/reset.
+        for (model in GalaxyBudsModel.entries) {
+            if (model == GalaxyBudsModel.UNKNOWN) continue
+            assertTrue(model.name, model.manualCode != null)
+            assertTrue(
+                model.name,
+                GalaxyBudsFeature.RENAME in model.features
+            )
+            assertTrue(
+                model.name,
+                GalaxyBudsFeature.RESET in model.features
+            )
+            assertTrue(
+                model.name,
+                GalaxyBudsFeature.EQUALIZER in model.features
+            )
+        }
+    }
+
+    @Test fun revisionGatesHideUntilProven() {
+        assertFalse(
+            GalaxyBudsModel.BUDS_PLUS.hasFeature(
+                GalaxyBudsFeature.SEAMLESS_CONNECTION, null
+            )
+        )
+        assertFalse(
+            GalaxyBudsModel.BUDS_PLUS.hasFeature(
+                GalaxyBudsFeature.SEAMLESS_CONNECTION, 10
+            )
+        )
+        assertTrue(
+            GalaxyBudsModel.BUDS_PLUS.hasFeature(
+                GalaxyBudsFeature.SEAMLESS_CONNECTION, 11
+            )
+        )
+        assertFalse(
+            GalaxyBudsCommandPolicy.allows(
+                GalaxyBudsModel.BUDS2, "callPinch",
+                value = 1, extRevision = 6
+            )
+        )
+        assertTrue(
+            GalaxyBudsCommandPolicy.allows(
+                GalaxyBudsModel.BUDS2, "callPinch",
+                value = 1, extRevision = 7
+            )
+        )
+        assertFalse(
+            GalaxyBudsModel.BUDS3.hasFeature(
+                GalaxyBudsFeature.VOICE_BOOST, 2
+            )
+        )
+        assertTrue(
+            GalaxyBudsModel.BUDS3.hasFeature(
+                GalaxyBudsFeature.VOICE_BOOST, 3
+            )
+        )
+    }
+
+    @Test fun commandPolicyRefusesUnsupportedAndBadValues() {
+        assertFalse(
+            GalaxyBudsCommandPolicy.allows(
+                GalaxyBudsModel.BUDS, "gaming", value = 1
+            )
+        )
+        assertTrue(
+            GalaxyBudsCommandPolicy.allows(
+                GalaxyBudsModel.BUDS_PLUS, "gaming", value = 1
+            )
+        )
+        assertFalse(
+            GalaxyBudsCommandPolicy.allows(
+                GalaxyBudsModel.BUDS3, "voiceDetect", value = 1
+            )
+        )
+        assertTrue(
+            GalaxyBudsCommandPolicy.allows(
+                GalaxyBudsModel.BUDS3_PRO, "voiceDetect",
+                value = 1
+            )
+        )
+        assertFalse(
+            GalaxyBudsCommandPolicy.allows(
+                GalaxyBudsModel.BUDS3_PRO,
+                "voiceDetectDuration", value = 3
+            )
+        )
+        assertFalse(
+            GalaxyBudsCommandPolicy.allows(
+                GalaxyBudsModel.BUDS3, "soundBalance", value = 33
+            )
+        )
+        assertFalse(
+            GalaxyBudsCommandPolicy.allows(
+                GalaxyBudsModel.BUDS3, "voiceNoti", value = 1
+            )
+        )
+        // Original Buds hold 0 is assistant, not off; other
+        // models accept 0 as off and reject pinch-only codes.
+        assertTrue(
+            GalaxyBudsCommandPolicy.allows(
+                GalaxyBudsModel.BUDS, "touchHold",
+                left = 0, right = 4
+            )
+        )
+        assertFalse(
+            GalaxyBudsCommandPolicy.allows(
+                GalaxyBudsModel.BUDS, "touchHold",
+                left = 5, right = 0
+            )
+        )
+        assertTrue(
+            GalaxyBudsCommandPolicy.allows(
+                GalaxyBudsModel.BUDS3, "touchHold",
+                left = 0, right = 5
+            )
+        )
+        assertFalse(
+            GalaxyBudsCommandPolicy.allows(
+                GalaxyBudsModel.BUDS2, "touchHold",
+                left = 5, right = 2, extRevision = 7
+            )
+        )
+    }
+
+    @Test fun touchPayloadAndGamingMessageByGeneration() {
+        fun payload(
+            model: GalaxyBudsModel,
+            extRevision: Int? = null
+        ) = GalaxyBudsCommandPolicy.touchOptionsPayload(
+            model, locked = false, media = true,
+            callPinch = true, callHold = false,
+            extRevision = extRevision
+        ).toList()
+        assertEquals(
+            listOf<Byte>(1, 1, 1, 1, 1),
+            payload(GalaxyBudsModel.BUDS)
+        )
+        assertEquals(
+            listOf<Byte>(1, 1, 1, 1, 1),
+            payload(GalaxyBudsModel.BUDS2, extRevision = 6)
+        )
+        assertEquals(
+            listOf<Byte>(1, 1, 1, 1, 1, 1, 0),
+            payload(GalaxyBudsModel.BUDS2, extRevision = 7)
+        )
+        assertEquals(
+            listOf<Byte>(1, 1, 1, 1, 1, 1, 0, 1, 0),
+            payload(GalaxyBudsModel.BUDS3)
+        )
+        assertEquals(
+            listOf<Byte>(1, 1, 1, 1, 1, 1, 0, 1, 1, 1),
+            payload(GalaxyBudsModel.BUDS4_PRO)
+        )
+        assertEquals(
+            135,
+            GalaxyBudsCommandPolicy.gamingMessageId(
+                GalaxyBudsModel.BUDS2_PRO
+            )
+        )
+        assertEquals(
+            133,
+            GalaxyBudsCommandPolicy.gamingMessageId(
+                GalaxyBudsModel.BUDS3
+            )
+        )
+        assertEquals(
+            133,
+            GalaxyBudsCommandPolicy.gamingMessageId(
+                GalaxyBudsModel.BUDS4
+            )
+        )
+        assertEquals(
+            listOf<Byte>(2),
+            GalaxyBudsCommandPolicy.gamingPayload(
+                GalaxyBudsModel.BUDS2, true
+            ).toList()
+        )
+        assertEquals(
+            listOf<Byte>(1),
+            GalaxyBudsCommandPolicy.gamingPayload(
+                GalaxyBudsModel.BUDS3, true
+            ).toList()
+        )
+    }
+
+    @Test fun eqPresetPayloadByGeneration() {
+        fun payload(
+            model: GalaxyBudsModel,
+            preset: Int?,
+            enabled: Boolean = true
+        ) = GalaxyBudsCommandPolicy.eqPresetPayload(
+            model, preset, enabled
+        )?.toList()
+        assertEquals(
+            listOf<Byte>(1, 5),
+            payload(GalaxyBudsModel.BUDS, 0)
+        )
+        assertEquals(
+            listOf<Byte>(1, 9),
+            payload(GalaxyBudsModel.BUDS, 4)
+        )
+        assertEquals(
+            listOf<Byte>(0),
+            payload(GalaxyBudsModel.BUDS2, null, false)
+        )
+        assertEquals(
+            listOf<Byte>(1),
+            payload(GalaxyBudsModel.BUDS2, 0)
+        )
+        assertEquals(
+            listOf<Byte>(5),
+            payload(GalaxyBudsModel.BUDS2_PRO, 4)
+        )
+        assertNull(payload(GalaxyBudsModel.BUDS2, 5))
+        assertEquals(
+            listOf<Byte>(0),
+            payload(GalaxyBudsModel.BUDS3, 0)
+        )
+        assertEquals(
+            listOf<Byte>(5),
+            payload(GalaxyBudsModel.BUDS3, 5)
+        )
+        // Buds3 FE: Balanced preset generation, no custom.
+        assertEquals(
+            listOf<Byte>(0),
+            payload(GalaxyBudsModel.BUDS3_FE, 0)
+        )
+        assertFalse(GalaxyBudsModel.BUDS3_FE.supportsCustomEq)
+        assertNull(payload(GalaxyBudsModel.UNKNOWN, 0))
+        assertEquals(
+            5,
+            GalaxyBudsCommandPolicy.eqPresetCount(
+                GalaxyBudsModel.BUDS_FE
+            )
+        )
+        assertEquals(
+            6,
+            GalaxyBudsCommandPolicy.eqPresetCount(
+                GalaxyBudsModel.BUDS4_PRO
+            )
+        )
+        assertEquals(
+            6,
+            GalaxyBudsCommandPolicy.eqPresetCount(
+                GalaxyBudsModel.BUDS3_FE
             )
         )
     }

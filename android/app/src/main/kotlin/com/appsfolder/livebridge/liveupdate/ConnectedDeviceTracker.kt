@@ -212,19 +212,27 @@ internal object ConnectedDeviceScanner {
         } else {
             null
         }
-        val kind = classify(
+        // Round 354: "buds" in a name is not Samsung
+        // identity. Only a known Galaxy Buds model, a
+        // Galaxy Buds name (future model = UNKNOWN), a
+        // Samsung device-ID UUID or a Samsung SPP UUID
+        // makes this a Buds entry; Pixel/Redmi Buds stay
+        // generic headphones and get no Samsung session.
+        val identity = GalaxyBudsModel.detectIdentity(
             name = rawName,
-            bluetoothClass = runCatching { device.bluetoothClass }.getOrNull()
+            serviceUuids = runCatching {
+                device.uuids?.map { it.uuid.toString() }
+            }.getOrNull().orEmpty()
         )
-        val identity = if (kind == ConnectedDeviceKind.BUDS) {
-            GalaxyBudsModel.detectIdentity(
-                name = rawName,
-                serviceUuids = runCatching {
-                    device.uuids?.map { it.uuid.toString() }
-                }.getOrNull().orEmpty()
-            ) ?: GalaxyBudsIdentity(GalaxyBudsModel.UNKNOWN, null, null)
+        val kind = if (identity != null) {
+            ConnectedDeviceKind.BUDS
         } else {
-            null
+            classify(
+                name = rawName,
+                bluetoothClass = runCatching {
+                    device.bluetoothClass
+                }.getOrNull()
+            )
         }
         return ConnectedDeviceInfo(
             address = device.address,
@@ -339,7 +347,6 @@ internal object ConnectedDeviceScanner {
     ): ConnectedDeviceKind {
         val normalized = name?.lowercase(Locale.ROOT).orEmpty()
         when {
-            normalized.contains("buds") -> return ConnectedDeviceKind.BUDS
             normalized.contains("ring") -> return ConnectedDeviceKind.RING
             normalized.contains("glass") -> return ConnectedDeviceKind.GLASSES
             normalized.contains("fit") -> return ConnectedDeviceKind.BAND

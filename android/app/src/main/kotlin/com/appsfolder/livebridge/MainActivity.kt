@@ -37,6 +37,8 @@ import com.kakao.taxi.liveupdate.DeviceBlocker
 import com.kakao.taxi.liveupdate.DeviceProps
 import com.kakao.taxi.liveupdate.FlashlightController
 import com.kakao.taxi.liveupdate.GalaxyBudsEqState
+import com.kakao.taxi.liveupdate.GalaxyBudsCommandPolicy
+import com.kakao.taxi.liveupdate.GalaxyBudsFeature
 import com.kakao.taxi.liveupdate.GalaxyBudsModel
 import com.kakao.taxi.liveupdate.GalaxyBudsNoiseMode
 import com.kakao.taxi.liveupdate.ConnectedDeviceInfo
@@ -71,13 +73,16 @@ class MainActivity : FlutterActivity() {
     private var bluetoothConnectPermissionResult: MethodChannel.Result? = null
 
 
-    // Round 278: LiveBridge EQ. Finds the connected Buds pair
-    // that supports custom EQ and runs the SPP operation on the
-    // persistent session; result posted back on the main thread.
+    // Round 278/353: LiveBridge EQ. Finds the connected Buds
+    // pair with catalogued preset EQ (custom where supported)
+    // and runs the SPP operation on the persistent session;
+    // result posted back on the main thread.
     private fun budsEqDevice(): Triple<String, GalaxyBudsModel, String?>? =
         ConnectedDeviceScanner.scan(applicationContext)
             .firstOrNull {
-                it.budsModel?.supportsCustomEq == true
+                it.budsModel?.hasFeature(
+                    GalaxyBudsFeature.EQUALIZER
+                ) == true
             }?.let {
                 Triple(
                     it.address,
@@ -151,6 +156,12 @@ class MainActivity : FlutterActivity() {
         }
         val info = budsHomeDevice()
             ?: return result(false, "Chưa kết nối tai nghe")
+        if (info.budsModel?.hasFeature(
+                GalaxyBudsFeature.RENAME
+            ) != true
+        ) {
+            return result(false, "Chưa nhận diện được model tai nghe")
+        }
         if (ContextCompat.checkSelfPermission(
                 this, Manifest.permission.BLUETOOTH_CONNECT
             ) != PackageManager.PERMISSION_GRANTED
@@ -297,6 +308,11 @@ class MainActivity : FlutterActivity() {
             "deviceName" to device?.name,
             "model" to model?.name,
             "modelName" to model?.displayName,
+            "manualCode" to model?.manualCode,
+            "touchProfile" to model?.touchProfile?.name,
+            "eqPresetCount" to (model?.let {
+                GalaxyBudsCommandPolicy.eqPresetCount(it)
+            } ?: 0),
             "colorName" to device?.budsColorName,
             "batteryLeft" to device?.budsBatteryLeft,
             "batteryRight" to device?.budsBatteryRight,
@@ -352,8 +368,11 @@ class MainActivity : FlutterActivity() {
                 )
             } ?: 0L),
             "noiseTapAccepted" to false,
-            "features" to (model?.features?.map { it.name }
-                ?: emptyList<String>()),
+            // Round 353: revision-gated features stay hidden
+            // until a status frame proves the firmware.
+            "features" to (model?.availableFeatures(
+                GalaxyBudsSppClient.extRevision(model)
+            )?.map { it.name } ?: emptyList<String>()),
             // Round 290: per-model feature settings, persisted
             // so Buds3 / Buds3 Pro / FE each keep their own.
             "touchLocked" to budsSetting(model, "touchLocked", false),
@@ -367,10 +386,10 @@ class MainActivity : FlutterActivity() {
             "spotifyAvailable" to packageInstalled("com.spotify.music"),
             "mindfulnessAvailable" to
                 packageInstalled("com.sec.android.app.shealth"),
+            "interpreterAvailable" to
+                packageInstalled("com.samsung.android.app.interpreter"),
             "inEarDetection" to budsSetting(model, "inEar", true),
             "gamingMode" to budsSetting(model, "gaming", false),
-            "voiceNotifications" to
-                budsSetting(model, "voiceNoti", false),
             // Round 295 REA-proven Buds3 audio/system settings,
             // persisted per model like touch settings.
             "voiceDetect" to budsSetting(model, "voiceDetect", false),
@@ -382,9 +401,12 @@ class MainActivity : FlutterActivity() {
             "voiceBoost" to budsSetting(model, "voiceBoost", false),
             "loudnessNormalization" to
                 budsSetting(model, "loudnessNormalization", false),
-            // REA: msg 106 pair only proven at ext revision >= 3.
-            "voiceBoostAvailable" to
-                ((GalaxyBudsSppClient.extRevision(model) ?: 0) >= 3),
+            // REA: msg 106 pair only proven on Buds3 at ext
+            // revision >= 3 (catalog + revision gate).
+            "voiceBoostAvailable" to (model?.hasFeature(
+                GalaxyBudsFeature.VOICE_BOOST,
+                GalaxyBudsSppClient.extRevision(model)
+            ) ?: false),
             "seamlessConnection" to
                 budsSetting(model, "seamless", false),
             // Round 296 REA fit/find contract for Dart. Fit
@@ -1536,15 +1558,23 @@ class MainActivity : FlutterActivity() {
                 if (device == null || model == null) {
                     res.success(budsHomeMap(device))
                 } else {
-                    // REA reset gate: Buds3 only, connected,
+                    // Reset gate: catalogued model, connected,
                     // battery >= 15% (case, else L, else R).
+                    // In-ear detection is LiveBridge pause/resume
+                    // plus the SPP setting; it still needs the
+                    // catalog feature, and only an allowed
+                    // command may persist a setting.
                     val resetBattery = device.budsBatteryCase
                         ?: device.budsBatteryLeft
                         ?: device.budsBatteryRight ?: 0
-                    val sent = if (command == "resetBuds" &&
-                        (model != GalaxyBudsModel.BUDS3 ||
-                            !device.budsSessionConnected ||
-                            resetBattery < 15)
+                    val allowed = GalaxyBudsCommandPolicy.allows(
+                        model, command, value, left, right,
+                        GalaxyBudsSppClient.extRevision(model)
+                    )
+                    val sent = if (!allowed ||
+                        (command == "resetBuds" &&
+                            (!device.budsSessionConnected ||
+                                resetBattery < 15))
                     ) {
                         false
                     } else {
@@ -1553,7 +1583,7 @@ class MainActivity : FlutterActivity() {
                             left, right
                         )
                     }
-                    if (sent || command == "inEar") {
+                    if (sent || (allowed && command == "inEar")) {
                         val e = budsSettings().edit()
                         val prefix = "${model.name}_"
                         when (command) {
@@ -1571,8 +1601,6 @@ class MainActivity : FlutterActivity() {
                             }
                             "gaming" -> e.putBoolean(
                                 prefix + "gaming", value != 0)
-                            "voiceNoti" -> e.putBoolean(
-                                prefix + "voiceNoti", value != 0)
                             "inEar" -> e.putBoolean(
                                 prefix + "inEar", value != 0)
                             "voiceDetect" -> e.putBoolean(
@@ -1615,19 +1643,48 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
-            // REA: jellymgr has no LAUNCHER activity, so
-            // getLaunchIntentForPackage always returned null.
-            // Its LaunchActivity is exported with no permission.
+            // REA: jellymgr has no LAUNCHER activity; its
+            // LaunchActivity is exported. Buds4 uses
+            // budsunitemgr, older pairs Galaxy Wearable.
+            // Try each known Samsung route, then Bluetooth
+            // settings; never claim success without a start.
             "openSamsungBudsApp" -> {
-                val intent = Intent().setComponent(
-                    ComponentName(
-                        "com.samsung.accessory.jellymgr",
+                val components = listOf(
+                    "com.samsung.accessory.jellymgr" to
+                        "com.samsung.accessory.hearablemgr.module.LaunchActivity",
+                    "com.samsung.accessory.budsunitemgr" to
                         "com.samsung.accessory.hearablemgr.module.LaunchActivity"
-                    )
                 )
-                res.success(
-                    runCatching { startActivity(intent) }.isSuccess
-                )
+                var opened = components.any { (pkg, cls) ->
+                    runCatching {
+                        startActivity(
+                            Intent().setComponent(
+                                ComponentName(pkg, cls)
+                            )
+                        )
+                    }.isSuccess
+                }
+                if (!opened) {
+                    opened = listOf(
+                        "com.samsung.accessory.budsunitemgr",
+                        "com.samsung.accessory.jellymgr",
+                        "com.samsung.android.app.watchmanager"
+                    ).any { pkg ->
+                        val launch = packageManager
+                            .getLaunchIntentForPackage(pkg)
+                        launch != null && runCatching {
+                            startActivity(launch)
+                        }.isSuccess
+                    }
+                }
+                if (!opened) {
+                    opened = runCatching {
+                        startActivity(
+                            Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+                        )
+                    }.isSuccess
+                }
+                res.success(opened)
             }
             // REA rename: Samsung writes the remote name via
             // Bluetooth-stack metadata (semSetMetadata key

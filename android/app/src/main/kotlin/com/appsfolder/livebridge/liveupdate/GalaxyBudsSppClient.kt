@@ -195,7 +195,6 @@ internal object GalaxyBudsSppClient {
     private const val MSG_MUTE_EARBUD = 162
     private const val MSG_FIND_MUTE_STATUS = 163
     private const val FIND_AUTO_STOP_MS = 180_000L
-    private const val MSG_VOICE_NOTI_STATUS = 164
     // Round 295 REA jellymgr 8.5.26070351 (Buds3 SM-R530):
     private const val MSG_VOICE_BOOST_PAIR = 106
     private const val MSG_ONE_EARBUD_NOISE = 111
@@ -376,6 +375,10 @@ internal object GalaxyBudsSppClient {
     // so it pauses media when both earbuds leave the ears and
     // resumes only if it was the one that paused.
     private fun applyInEarDetection(snapshot: GalaxyBudsSnapshot) {
+        if (!snapshot.model.hasFeature(
+                GalaxyBudsFeature.IN_EAR_DETECTION
+            )
+        ) return
         val context = appContext ?: return
         val enabled = context.getSharedPreferences(
             "buds_feature_settings", Context.MODE_PRIVATE
@@ -504,8 +507,8 @@ internal object GalaxyBudsSppClient {
         address: String? = null
     ): GalaxyBudsSnapshot? {
         val candidates = cache.values.filter {
-            model == null || model == GalaxyBudsModel.UNKNOWN ||
-                it.model == model
+            // UNKNOWN never borrows another model's snapshot.
+            model != null && it.model == model
         }
         if (candidates.isEmpty()) return address?.let { cache[it] }
         return candidates.maxWithOrNull(
@@ -528,7 +531,11 @@ internal object GalaxyBudsSppClient {
 
     /** Round 295: extended-status revision for a model, if read. */
     fun extRevision(model: GalaxyBudsModel?): Int? =
-        bestSnapshot(model)?.extRevision
+        if (model == null || model == GalaxyBudsModel.UNKNOWN) {
+            null
+        } else {
+            bestSnapshot(model)?.extRevision
+        }
 
     /**
      * Round 286: Buds home refresh. Asks the live session for a
@@ -1036,16 +1043,23 @@ internal object GalaxyBudsSppClient {
             }
             return false
         }
+        // Round 353: one catalog/revision guard for every
+        // feature command (fit test included; Round 333 proved
+        // Buds3 ignores msg 157). UI hiding alone is not a
+        // guard against stale pages or model switches.
+        val extRevision = cache[session.address]?.extRevision
+        if (!GalaxyBudsCommandPolicy.allows(
+                session.model, command, value, left, right,
+                extRevision
+            )
+        ) {
+            Log.i(TAG, "Buds feature command refused: " +
+                "command=$command model=${session.model} " +
+                "value=$value left=$left right=$right " +
+                "extRevision=$extRevision")
+            return false
+        }
         if (command == "fitTest") {
-            // Round 333: Buds3 firmware ignores msg 157 (no
-            // ACK, no result; Samsung: fit test is Buds3
-            // Pro/FE only). Never send it to a model whose
-            // catalog does not list FIT_TEST.
-            if (GalaxyBudsFeature.FIT_TEST !in session.model.features) {
-                Log.i(TAG, "Buds fit test command refused: " +
-                    "unsupported model=${session.model} value=$value")
-                return false
-            }
             return if (value != 0) startFitTest(session)
             else stopFitTest(session)
         }
@@ -1065,10 +1079,13 @@ internal object GalaxyBudsSppClient {
                 byteArrayOf(left.toByte(), right.toByte())
             "touchNoiseCycle" -> MSG_TOUCH_HOLD_NOISE_CYCLE to
                 byteArrayOf(value.toByte())
-            // REA LabsActivity/GamingModeActivity: msg 133 [1/0]
-            // (old 135/[2,0] was unproven for Buds3).
-            "gaming" -> MSG_GAMING_MODE_REA to
-                byteArrayOf(if (value != 0) 1 else 0)
+            // Gaming: msg 135 legacy, msg 133 Buds3
+            // generation (REA jellymgr Labs/GamingMode).
+            "gaming" -> GalaxyBudsCommandPolicy
+                .gamingMessageId(model) to
+                GalaxyBudsCommandPolicy.gamingPayload(
+                    model, value != 0
+                )
             "voiceDetect" -> MSG_VOICE_DETECT to
                 byteArrayOf(if (value != 0) 1 else 0)
             "voiceDetectDuration" -> MSG_VOICE_DETECT_DURATION to
@@ -1090,16 +1107,18 @@ internal object GalaxyBudsSppClient {
             // REA SeamlessConnectionActivity: payload inverted.
             "seamless" -> MSG_SEAMLESS_CONNECTION to
                 byteArrayOf(if (value != 0) 0 else 1)
-            // REA reset: msg 80, no payload, Buds3 only; the
-            // caller enforces confirm + battery >= 15%.
-            "resetBuds" -> if (model == GalaxyBudsModel.BUDS3) {
-                MSG_RESET_EARBUDS to ByteArray(0)
-            } else {
-                return false
-            }
-            // Round 296 REA: Buds3 rings on msg 166 empty
-            // (ring-on-wearing), not 160; other models keep 160.
-            "findStart" -> (if (model == GalaxyBudsModel.BUDS3) {
+            // Reset: msg 80, no payload, every identified
+            // model (Samsung manual); caller enforces
+            // confirm + connected + battery >= 15%.
+            "resetBuds" -> MSG_RESET_EARBUDS to ByteArray(0)
+            // REA: Buds3 generation (incl. Pro/FE/Buds4)
+            // rings on msg 166 empty; older models msg 160.
+            "findStart" -> (if (
+                model.touchProfile ==
+                    GalaxyBudsTouchProfile.PINCH ||
+                model.touchProfile ==
+                    GalaxyBudsTouchProfile.PINCH_BUDS4
+            ) {
                 MSG_FIND_MY_EARBUDS_START_BUDS3
             } else {
                 MSG_FIND_MY_EARBUDS_START
@@ -1107,8 +1126,6 @@ internal object GalaxyBudsSppClient {
             "findStop" -> MSG_FIND_MY_EARBUDS_STOP to ByteArray(0)
             "findMute" -> MSG_MUTE_EARBUD to
                 byteArrayOf(left.toByte(), right.toByte())
-            "voiceNoti" -> MSG_VOICE_NOTI_STATUS to
-                byteArrayOf(if (value != 0) 1 else 0)
             else -> return false
         }
         return runCatching {
@@ -1191,10 +1208,13 @@ internal object GalaxyBudsSppClient {
         val media = setting("mediaControls", true)
         val callPinch = setting("callPinch", true)
         val callHold = setting("callPinchHold", true)
-        fun b(v: Boolean) = (if (v) 1 else 0).toByte()
-        val payload = byteArrayOf(
-            b(!locked), b(media), b(media), b(media), b(true),
-            b(callPinch), b(callHold), b(media), 0
+        // Round 353: payload length/fields by generation
+        // (5 legacy, 7 standard+call, 9 Buds3 pinch,
+        // 10 Buds4); the old 9-byte Buds3 payload was sent
+        // to every model.
+        val payload = GalaxyBudsCommandPolicy.touchOptionsPayload(
+            model, locked, media, callPinch, callHold,
+            extRevision(model)
         )
         Log.i(TAG, "Buds touch options locked=$locked media=$media " +
             "callPinch=$callPinch callHold=$callHold")
@@ -1202,7 +1222,12 @@ internal object GalaxyBudsSppClient {
     }
 
     private fun liveSession(address: String, model: GalaxyBudsModel): Session? =
-        sessions[resolveAddress(address, model)]?.takeIf { it.alive }
+        if (model == GalaxyBudsModel.UNKNOWN) {
+            null
+        } else {
+            sessions[resolveAddress(address, model)]
+                ?.takeIf { it.alive && it.model == model }
+        }
 
     /**
      * Starts (or reuses) the persistent session for a pair.
@@ -1215,9 +1240,11 @@ internal object GalaxyBudsSppClient {
         model: GalaxyBudsModel,
         onSnapshot: (GalaxyBudsSnapshot?) -> Unit = {}
     ): Boolean {
+        if (model == GalaxyBudsModel.UNKNOWN) return false
         appContext = context.applicationContext
         val target = resolveAddress(address, model)
         sessions[target]?.let { existing ->
+            if (existing.model != model) return false
             if (existing.wanted) {
                 existing.onSnapshot = onSnapshot
                 return true
@@ -2083,26 +2110,32 @@ internal object GalaxyBudsSppClient {
         enabled: Boolean
     ): Boolean {
         val socket = session.socket ?: return false
-        val wire = if (!enabled || presetIndex == null) {
-            0
-        } else if (presetIndex == EQ_CUSTOM_INDEX) {
-            EQ_CUSTOM_WIRE
+        // Round 353: payload by generation. Custom index is
+        // only valid where CUSTOM_EQUALIZER is catalogued;
+        // preset-only models get their own 5-preset payload
+        // and an out-of-range index is refused, never clamped
+        // into a different preset.
+        val payload = if (enabled &&
+            presetIndex == EQ_CUSTOM_INDEX
+        ) {
+            if (!session.model.supportsCustomEq) return false
+            byteArrayOf(EQ_CUSTOM_WIRE.toByte())
         } else {
-            // UI 0=Balanced(flat wire 0), 1..5 = Bass..Treble
-            // wire 1..5. Do not add 1: that shifted presets.
-            presetIndex.coerceIn(0, 5)
+            GalaxyBudsCommandPolicy.eqPresetPayload(
+                session.model, presetIndex, enabled
+            ) ?: return false
         }
         session.eqAckAtElapsedMs = 0L
         synchronized(session.writeLock) {
             writeFrame(
-                socket, session.model,
-                MSG_EQUALIZER,
-                byteArrayOf(wire.toByte())
+                socket, session.model, MSG_EQUALIZER, payload
             )
         }
         Log.i(
             TAG,
-            "Buds EQ preset sent enabled=$enabled preset=$presetIndex wire=$wire"
+            "Buds EQ preset sent model=${session.model} " +
+                "enabled=$enabled preset=$presetIndex " +
+                "payload=${payload.joinToString()}"
         )
         val deadline = SystemClock.elapsedRealtime() + 2_000L
         while (SystemClock.elapsedRealtime() < deadline) {
@@ -2165,7 +2198,9 @@ internal object GalaxyBudsSppClient {
         address: String,
         model: GalaxyBudsModel
     ): Session? = liveSession(address, model)
-        ?.takeIf { model.supportsCustomEq }
+        ?.takeIf {
+            model.hasFeature(GalaxyBudsFeature.EQUALIZER)
+        }
 
     /** Current EQ state for the app UI; refresh re-reads RECV. */
     fun eqState(
@@ -2180,7 +2215,7 @@ internal object GalaxyBudsSppClient {
         if (session == null) {
             onDone(
                 GalaxyBudsEqState(
-                    supported = model.supportsCustomEq,
+                    supported = model.hasFeature(GalaxyBudsFeature.EQUALIZER),
                     connected = false,
                     bands = null,
                     savedBands = null,
@@ -2188,7 +2223,7 @@ internal object GalaxyBudsSppClient {
                     enabled = true,
                     ownership = false,
                     confirmed = false,
-                    error = if (model.supportsCustomEq) {
+                    error = if (model.hasFeature(GalaxyBudsFeature.EQUALIZER)) {
                         "no_session"
                     } else {
                         "unsupported_model"
@@ -2203,6 +2238,12 @@ internal object GalaxyBudsSppClient {
         // later change, so cached state is authoritative until
         // reconnect. Only a session that has never read EQ
         // performs the blocking read, on the executor.
+        if (!model.supportsCustomEq) {
+            // Preset-only: no CUSTOM_EQUALIZE_RECV exists;
+            // saved preset selection is the honest state.
+            onDone(sessionEqState(session, confirmed = false))
+            return
+        }
         if (!refresh || session.eqReadDone) {
             onDone(sessionEqState(session, confirmed = session.eqReadDone))
             return
@@ -2226,10 +2267,11 @@ internal object GalaxyBudsSppClient {
     ) {
         ensureLoaded(context)
         val session = eqSession(address, model)
+            ?.takeIf { model.supportsCustomEq }
         if (session == null || bands.size != 9) {
             onDone(
                 GalaxyBudsEqState(
-                    supported = model.supportsCustomEq,
+                    supported = model.hasFeature(GalaxyBudsFeature.CUSTOM_EQUALIZER),
                     connected = session != null,
                     bands = session?.eqBands,
                     savedBands = session?.eqSavedBands,
@@ -2286,7 +2328,7 @@ internal object GalaxyBudsSppClient {
         if (session == null) {
             onDone(
                 GalaxyBudsEqState(
-                    supported = model.supportsCustomEq,
+                    supported = model.hasFeature(GalaxyBudsFeature.EQUALIZER),
                     connected = false,
                     bands = null,
                     savedBands = null,
@@ -2301,7 +2343,8 @@ internal object GalaxyBudsSppClient {
         }
         executor.execute {
             synchronized(session.eqLock) {
-                if (!session.eqReadDone &&
+                if (model.supportsCustomEq &&
+                    !session.eqReadDone &&
                     readCustomEqBlocking(session) == null
                 ) {
                     onDone(
@@ -2336,10 +2379,11 @@ internal object GalaxyBudsSppClient {
     ) {
         ensureLoaded(context)
         val session = eqSession(address, model)
+            ?.takeIf { model.supportsCustomEq }
         if (session == null) {
             onDone(
                 GalaxyBudsEqState(
-                    supported = model.supportsCustomEq,
+                    supported = model.hasFeature(GalaxyBudsFeature.CUSTOM_EQUALIZER),
                     connected = false,
                     bands = null,
                     savedBands = null,
@@ -3276,6 +3320,17 @@ internal object GalaxyBudsSppClient {
         generation: Long = 0L,
         onDone: (GalaxyBudsNoiseOutcome) -> Unit = {}
     ) {
+        // Round 353: never send a noise mode the model does
+        // not offer (UNKNOWN offers none).
+        if (!GalaxyBudsCommandPolicy.allowsNoiseMode(model, mode)) {
+            Log.i(TAG, "Buds noise command refused: " +
+                "model=$model mode=$mode")
+            onDone(GalaxyBudsNoiseOutcome(
+                cache[resolveAddress(address, model)],
+                GalaxyBudsNoiseResult.Failed, generation
+            ))
+            return
+        }
         val targetAddress = resolveAddress(address, model)
         val effectiveGeneration = if (generation != 0L) {
             generation

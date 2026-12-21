@@ -10,7 +10,17 @@ import '../../platform/livebridge_platform.dart';
 /// writes and saves the Custom table when released;
 /// the native side confirms by reading it back.
 class BudsEqScreen extends StatefulWidget {
-  const BudsEqScreen({super.key});
+  const BudsEqScreen({
+    super.key,
+    this.customEq = true,
+    this.presetCount = 6,
+    this.modelName,
+  });
+
+  /// False = preset-only model: no 9-band graph/custom pill.
+  final bool customEq;
+  final int presetCount;
+  final String? modelName;
 
   @override
   State<BudsEqScreen> createState() => _BudsEqScreenState();
@@ -39,6 +49,15 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
     'Rõ',
     'Tăng âm bổng',
   ];
+  // Pre-Buds3 preset order has no Balanced entry; index 0
+  // is Bass boost and EQ off is its own state.
+  static const List<String> _legacyPresetLabels = <String>[
+    'Tăng âm trầm',
+    'Mượt',
+    'Động',
+    'Rõ',
+    'Tăng âm bổng',
+  ];
 
   // Round 287: last known state survives leaving/re-entering
   // Equalizer, so modes and sliders paint correctly on the
@@ -46,6 +65,7 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
   static BudsEqState? _cachedState;
   static List<int>? _cachedBands;
   static int? _cachedPreset;
+  static String? _cachedModelName;
 
   BudsEqState? _state;
   List<int> _bands = List<int>.filled(9, 0);
@@ -56,17 +76,20 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
   @override
   void initState() {
     super.initState();
-    _state = _cachedState;
-    if (_cachedBands != null && _cachedBands!.length == 9) {
-      _bands = List<int>.from(_cachedBands!);
+    if (_cachedModelName == widget.modelName) {
+      _state = _cachedState;
+      if (_cachedBands != null && _cachedBands!.length == 9) {
+        _bands = List<int>.from(_cachedBands!);
+      }
+      _selectedPreset = _cachedPreset;
     }
-    _selectedPreset = _cachedPreset;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_load());
     });
   }
 
   void _remember() {
+    _cachedModelName = widget.modelName;
     _cachedState = _state;
     _cachedBands = List<int>.from(_bands);
     _cachedPreset = _selectedPreset;
@@ -77,8 +100,7 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
     try {
       // Cached native state first: no SPP round-trip, returns
       // immediately with saved preset/Custom bands.
-      final BudsEqState cached =
-          await LiveBridgePlatform.getBudsEqState();
+      final BudsEqState cached = await LiveBridgePlatform.getBudsEqState();
       if (!mounted) return;
       if (_interactionVersion == version) {
         setState(() {
@@ -91,14 +113,14 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
       // Background refresh only fills anything still missing
       // (first read on a fresh session). It never locks the
       // screen and never overwrites a tap made meanwhile.
-      final BudsEqState refreshed =
-          await LiveBridgePlatform.getBudsEqState(refresh: true);
+      final BudsEqState refreshed = await LiveBridgePlatform.getBudsEqState(
+        refresh: true,
+      );
       if (!mounted) return;
       setState(() {
         _state = refreshed;
         if (_interactionVersion == version && !_customPending) {
-          _selectedPreset =
-              refreshed.enabled ? refreshed.preset : null;
+          _selectedPreset = refreshed.enabled ? refreshed.preset : null;
           _bands = _bandsForState(refreshed);
         }
       });
@@ -142,8 +164,9 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
     final int version = ++_interactionVersion;
     _remember();
     try {
-      final BudsEqState state =
-          await LiveBridgePlatform.applyBudsEq(bandsToApply);
+      final BudsEqState state = await LiveBridgePlatform.applyBudsEq(
+        bandsToApply,
+      );
       if (!mounted) return;
       setState(() {
         _state = state;
@@ -198,8 +221,10 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
     });
     _remember();
     try {
-      final BudsEqState state =
-          await LiveBridgePlatform.applyBudsEqPreset(preset, enabled);
+      final BudsEqState state = await LiveBridgePlatform.applyBudsEqPreset(
+        preset,
+        enabled,
+      );
       if (!mounted) return;
       setState(() {
         _state = state;
@@ -218,7 +243,10 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
   Widget build(BuildContext context) {
     final BudsEqState? state = _state;
     final bool ready = state != null && state.connected;
-    final bool isCustom = _selectedPreset == 6;
+    final bool isCustom = widget.customEq && _selectedPreset == 6;
+    final List<String> labels = widget.customEq
+        ? _presetLabels
+        : _legacyPresetLabels;
     // Round 282 (owner screenshot): Samsung Galaxy Buds3
     // Equalizer exactly — black page, back arrow + Equalizer,
     // graph card on top, two-column pill presets below.
@@ -257,90 +285,102 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
                 ],
               ),
               const SizedBox(height: 24),
-              Container(
-                padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1C1C1E),
-                  borderRadius: BorderRadius.circular(28),
-                ),
-                child: SizedBox(
-                  height: 360,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      for (int i = 0; i < 9; i++)
-                        Expanded(
-                          child: _VerticalBandSlider(
-                            value: _bands[i],
-                            label: _bandLabels[i],
-                            enabled: ready,
-                            onChanged: (int value) {
-                              if (_bands[i] == value &&
-                                  _selectedPreset == 6) {
-                                return;
-                              }
-                              _interactionVersion++;
-                              setState(() {
-                                _bands[i] = value;
-                                _selectedPreset = 6;
-                                _customPending = true;
-                              });
-                            },
-                            onChangeEnd: _finishCustomDrag,
+              if (widget.customEq) ...<Widget>[
+                Container(
+                  padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1C1C1E),
+                    borderRadius: BorderRadius.circular(28),
+                  ),
+                  child: SizedBox(
+                    height: 360,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        for (int i = 0; i < 9; i++)
+                          Expanded(
+                            child: _VerticalBandSlider(
+                              value: _bands[i],
+                              label: _bandLabels[i],
+                              enabled: ready,
+                              onChanged: (int value) {
+                                if (_bands[i] == value &&
+                                    _selectedPreset == 6) {
+                                  return;
+                                }
+                                _interactionVersion++;
+                                setState(() {
+                                  _bands[i] = value;
+                                  _selectedPreset = 6;
+                                  _customPending = true;
+                                });
+                              },
+                              onChangeEnd: _finishCustomDrag,
+                            ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 20),
-              for (int row = 0; row < 3; row++) ...<Widget>[
+                const SizedBox(height: 20),
+              ],
+              for (int row = 0; row * 2 < labels.length; row++) ...<Widget>[
                 Row(
                   children: <Widget>[
                     Expanded(
                       child: _presetPill(
-                        label: _presetLabels[row * 2],
+                        label: labels[row * 2],
                         selected: _selectedPreset == row * 2,
                         enabled: ready,
-                        onTap: () =>
-                            unawaited(_applyPreset(row * 2, true)),
+                        onTap: () => unawaited(_applyPreset(row * 2, true)),
                       ),
                     ),
                     const SizedBox(width: 12),
-                    Expanded(
-                      child: _presetPill(
-                        label: _presetLabels[row * 2 + 1],
-                        selected: _selectedPreset == row * 2 + 1,
-                        enabled: ready,
-                        onTap: () =>
-                            unawaited(_applyPreset(row * 2 + 1, true)),
-                      ),
-                    ),
+                    if (row * 2 + 1 < labels.length)
+                      Expanded(
+                        child: _presetPill(
+                          label: labels[row * 2 + 1],
+                          selected: _selectedPreset == row * 2 + 1,
+                          enabled: ready,
+                          onTap: () =>
+                              unawaited(_applyPreset(row * 2 + 1, true)),
+                        ),
+                      )
+                    else
+                      const Expanded(child: SizedBox()),
                   ],
                 ),
                 const SizedBox(height: 12),
               ],
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: _presetPill(
-                      label: 'Tùy chỉnh',
-                      selected: isCustom,
-                      enabled: ready,
-                      onTap: () => unawaited(_restoreCustom()),
+              if (widget.customEq || widget.presetCount < 6)
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: _presetPill(
+                        label: widget.customEq ? 'Tùy chỉnh' : 'Tắt',
+                        selected: widget.customEq
+                            ? isCustom
+                            : _selectedPreset == null,
+                        enabled: ready,
+                        onTap: () => unawaited(
+                          widget.customEq
+                              ? _restoreCustom()
+                              : _applyPreset(null, false),
+                        ),
+                      ),
                     ),
-                  ),
-                  const Expanded(child: SizedBox()),
-                ],
-              ),
-              const SizedBox(height: 20),
-              const Text(
-                'Kéo các thanh trượt để tạo âm thanh riêng. '
-                'Cài đặt Tùy chỉnh được lưu tự động.',
-                style: TextStyle(
-                  color: Color(0xFF9E9EA7),
-                  fontSize: 13,
+                    const Expanded(child: SizedBox()),
+                  ],
                 ),
+              const SizedBox(height: 20),
+              Text(
+                widget.customEq
+                    ? 'Kéo các thanh trượt để tạo âm thanh riêng. '
+                          'Cài đặt Tùy chỉnh được lưu tự động.'
+                    : '${widget.modelName ?? 'Galaxy Buds'} dùng '
+                          'preset EQ của Samsung, không có '
+                          'Tùy chỉnh 9 dải tần.',
+                style: const TextStyle(color: Color(0xFF9E9EA7), fontSize: 13),
               ),
             ],
           ),
@@ -361,9 +401,7 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
         height: 56,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: selected
-              ? const Color(0xFF2E7CF6)
-              : const Color(0xFF3A3A3C),
+          color: selected ? const Color(0xFF2E7CF6) : const Color(0xFF3A3A3C),
           borderRadius: BorderRadius.circular(28),
         ),
         child: Text(
@@ -404,10 +442,7 @@ class _VerticalBandSlider extends StatelessWidget {
       children: <Widget>[
         Text(
           value > 0 ? '+$value' : '$value',
-          style: const TextStyle(
-            color: Color(0xFF9E9EA7),
-            fontSize: 13,
-          ),
+          style: const TextStyle(color: Color(0xFF9E9EA7), fontSize: 13),
         ),
         const SizedBox(height: 10),
         Expanded(
@@ -418,8 +453,7 @@ class _VerticalBandSlider extends StatelessWidget {
               final double thumbY = height * (1 - fraction);
               void update(Offset local) {
                 if (!enabled) return;
-                final double f =
-                    (1 - (local.dy / height)).clamp(0.0, 1.0);
+                final double f = (1 - (local.dy / height)).clamp(0.0, 1.0);
                 onChanged((f * 20 - 10).round().clamp(-10, 10));
               }
 
@@ -478,9 +512,7 @@ class _VerticalBandSlider extends StatelessWidget {
                           shape: BoxShape.circle,
                           color: const Color(0xFF1C1C1E),
                           border: Border.all(
-                            color: enabled
-                                ? blue
-                                : const Color(0xFF636366),
+                            color: enabled ? blue : const Color(0xFF636366),
                             width: 3,
                           ),
                         ),
@@ -495,10 +527,7 @@ class _VerticalBandSlider extends StatelessWidget {
         const SizedBox(height: 10),
         Text(
           label.replaceAll(' Hz', '').replaceAll(' kHz', 'k'),
-          style: const TextStyle(
-            color: Color(0xFF9E9EA7),
-            fontSize: 12,
-          ),
+          style: const TextStyle(color: Color(0xFF9E9EA7), fontSize: 12),
         ),
       ],
     );

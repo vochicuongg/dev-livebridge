@@ -73,8 +73,8 @@ class BudsEqState {
       bands: bandsOf(m['bands']),
       presetBands: m['presetBands'] is List
           ? (m['presetBands'] as List)
-              .map((Object? row) => bandsOf(row) ?? const <int>[])
-              .toList()
+                .map((Object? row) => bandsOf(row) ?? const <int>[])
+                .toList()
           : const <List<int>>[],
       savedBands: bandsOf(m['savedBands']),
       preset: (m['preset'] as num?)?.toInt(),
@@ -97,6 +97,9 @@ class BudsHomeState {
     required this.model,
     required this.modelName,
     this.colorName,
+    this.manualCode,
+    this.touchProfile,
+    this.eqPresetCount = 0,
     required this.batteryLeft,
     required this.batteryRight,
     required this.batteryCase,
@@ -135,9 +138,9 @@ class BudsHomeState {
     this.callPinchHold = true,
     this.spotifyAvailable = false,
     this.mindfulnessAvailable = false,
+    this.interpreterAvailable = false,
     this.inEarDetection = true,
     this.gamingMode = false,
-    this.voiceNotifications = false,
     this.voiceDetect = false,
     this.voiceDetectDuration = 1,
     this.adaptiveEq = false,
@@ -162,6 +165,9 @@ class BudsHomeState {
   final String? model;
   final String? modelName;
   final String? colorName;
+  final String? manualCode;
+  final String? touchProfile;
+  final int eqPresetCount;
   final int? batteryLeft;
   final int? batteryRight;
   final int? batteryCase;
@@ -209,9 +215,9 @@ class BudsHomeState {
   final bool callPinchHold;
   final bool spotifyAvailable;
   final bool mindfulnessAvailable;
+  final bool interpreterAvailable;
   final bool inEarDetection;
   final bool gamingMode;
-  final bool voiceNotifications;
   final bool voiceDetect;
   final int voiceDetectDuration;
   final bool adaptiveEq;
@@ -243,15 +249,17 @@ class BudsHomeState {
 
   static BudsHomeState fromMap(Map<dynamic, dynamic>? map) {
     final Map<dynamic, dynamic> m = map ?? const <dynamic, dynamic>{};
-    List<String> stringsOf(Object? value) => value is List
-        ? value.whereType<String>().toList()
-        : const <String>[];
+    List<String> stringsOf(Object? value) =>
+        value is List ? value.whereType<String>().toList() : const <String>[];
     return BudsHomeState(
       connected: m['connected'] as bool? ?? false,
       deviceName: m['deviceName'] as String?,
       model: m['model'] as String?,
       modelName: m['modelName'] as String?,
       colorName: m['colorName'] as String?,
+      manualCode: m['manualCode'] as String?,
+      touchProfile: m['touchProfile'] as String?,
+      eqPresetCount: (m['eqPresetCount'] as num?)?.toInt() ?? 0,
       batteryLeft: (m['batteryLeft'] as num?)?.toInt(),
       batteryRight: (m['batteryRight'] as num?)?.toInt(),
       batteryCase: (m['batteryCase'] as num?)?.toInt(),
@@ -292,18 +300,16 @@ class BudsHomeState {
       callPinchHold: m['callPinchHold'] as bool? ?? true,
       spotifyAvailable: m['spotifyAvailable'] as bool? ?? false,
       mindfulnessAvailable: m['mindfulnessAvailable'] as bool? ?? false,
+      interpreterAvailable: m['interpreterAvailable'] as bool? ?? false,
       inEarDetection: m['inEarDetection'] as bool? ?? true,
       gamingMode: m['gamingMode'] as bool? ?? false,
-      voiceNotifications: m['voiceNotifications'] as bool? ?? false,
       voiceDetect: m['voiceDetect'] as bool? ?? false,
-      voiceDetectDuration:
-          (m['voiceDetectDuration'] as num?)?.toInt() ?? 1,
+      voiceDetectDuration: (m['voiceDetectDuration'] as num?)?.toInt() ?? 1,
       adaptiveEq: m['adaptiveEq'] as bool? ?? false,
       soundBalance: (m['soundBalance'] as num?)?.toInt() ?? 16,
       oneEarNoise: m['oneEarNoise'] as bool? ?? false,
       voiceBoost: m['voiceBoost'] as bool? ?? false,
-      loudnessNormalization:
-          m['loudnessNormalization'] as bool? ?? false,
+      loudnessNormalization: m['loudnessNormalization'] as bool? ?? false,
       voiceBoostAvailable: m['voiceBoostAvailable'] as bool? ?? false,
       seamlessConnection: m['seamlessConnection'] as bool? ?? false,
       fitResultLeft: (m['fitResultLeft'] as num?)?.toInt() ?? -1,
@@ -405,8 +411,7 @@ class LiveBridgePlatform {
       _askBool('openPromotedNotificationSettings');
   static Future<bool> openAppNotificationSettings() =>
       _askBool('openAppNotificationSettings');
-  static Future<bool> openBatterySettings() =>
-      _askBool('openBatterySettings');
+  static Future<bool> openBatterySettings() => _askBool('openBatterySettings');
   // Round 120: "granted" | "requested" | "failed" (see MainActivity).
   static Future<String> requestDozeExemption() =>
       _askStr('requestDozeExemption');
@@ -718,16 +723,20 @@ class LiveBridgePlatform {
     if (res is! List) {
       return const <NowBarDevice>[];
     }
-    return res.whereType<Map<dynamic, dynamic>>().map((map) {
-      final Object? battery = map['batteryLevel'];
-      return NowBarDevice(
-        key: map['key'] as String? ?? '',
-        name: map['name'] as String?,
-        kind: map['kind'] as String? ?? 'GENERIC',
-        batteryLevel: battery is num ? battery.toInt() : null,
-        enabled: map['enabled'] as bool? ?? true,
-      );
-    }).where((device) => device.key.isNotEmpty).toList();
+    return res
+        .whereType<Map<dynamic, dynamic>>()
+        .map((map) {
+          final Object? battery = map['batteryLevel'];
+          return NowBarDevice(
+            key: map['key'] as String? ?? '',
+            name: map['name'] as String?,
+            kind: map['kind'] as String? ?? 'GENERIC',
+            batteryLevel: battery is num ? battery.toInt() : null,
+            enabled: map['enabled'] as bool? ?? true,
+          );
+        })
+        .where((device) => device.key.isNotEmpty)
+        .toList();
   }
 
   static Future<bool> setNowBarDeviceEnabled(String key, bool value) =>
@@ -746,11 +755,12 @@ class LiveBridgePlatform {
   /// Round 335: exact Samsung left/right/case battery icon
   /// PNG bytes loaded natively from SystemUI / the Samsung
   /// Buds manager package; null keeps the fallback painter.
-  static Future<Uint8List?> getBudsPartIcon(
-      String part, String? model) async {
+  static Future<Uint8List?> getBudsPartIcon(String part, String? model) async {
     try {
-      return await _channel.invokeMethod<Uint8List>(
-          'getBudsPartIcon', {'part': part, 'model': model});
+      return await _channel.invokeMethod<Uint8List>('getBudsPartIcon', {
+        'part': part,
+        'model': model,
+      });
     } catch (_) {
       return null;
     }
@@ -761,8 +771,9 @@ class LiveBridgePlatform {
   /// manager package; null keeps the person fallback.
   static Future<Uint8List?> getBudsNoiseIcon(String mode) async {
     try {
-      return await _channel
-          .invokeMethod<Uint8List>('getBudsNoiseIcon', {'mode': mode});
+      return await _channel.invokeMethod<Uint8List>('getBudsNoiseIcon', {
+        'mode': mode,
+      });
     } catch (_) {
       return null;
     }
@@ -771,10 +782,10 @@ class LiveBridgePlatform {
   static Future<BudsHomeState> getBudsHomeState({bool refresh = false}) =>
       _budsHome('getBudsHomeState', {'refresh': refresh});
   static Stream<BudsHomeState> budsHomeEvents() =>
-      const EventChannel('livebridge/buds_events')
-          .receiveBroadcastStream()
-          .map((Object? e) => BudsHomeState.fromMap(
-              e is Map ? e.cast<dynamic, dynamic>() : null));
+      const EventChannel('livebridge/buds_events').receiveBroadcastStream().map(
+        (Object? e) =>
+            BudsHomeState.fromMap(e is Map ? e.cast<dynamic, dynamic>() : null),
+      );
   static Future<BudsHomeState> setBudsNoiseMode(String mode) =>
       _budsHome('setBudsNoiseMode', {'mode': mode});
   static Future<BudsHomeState> budsFeatureCommand(
@@ -782,23 +793,20 @@ class LiveBridgePlatform {
     int value = 0,
     int left = 0,
     int right = 0,
-  }) =>
-      _budsHome('budsFeatureCommand', {
-        'command': command,
-        'value': value,
-        'left': left,
-        'right': right,
-      });
-  static Future<bool> openSamsungBudsApp() =>
-      _askBool('openSamsungBudsApp');
-  static Future<({bool ok, String message})> renameBuds(
-      String name) async {
-    final Object? res = await _channel.invokeMethod<Object?>(
-      'renameBuds',
-      {'name': name},
-    );
-    final Map<dynamic, dynamic> map =
-        res is Map ? res : const <dynamic, dynamic>{};
+  }) => _budsHome('budsFeatureCommand', {
+    'command': command,
+    'value': value,
+    'left': left,
+    'right': right,
+  });
+  static Future<bool> openSamsungBudsApp() => _askBool('openSamsungBudsApp');
+  static Future<({bool ok, String message})> renameBuds(String name) async {
+    final Object? res = await _channel.invokeMethod<Object?>('renameBuds', {
+      'name': name,
+    });
+    final Map<dynamic, dynamic> map = res is Map
+        ? res
+        : const <dynamic, dynamic>{};
     return (
       ok: map['ok'] == true,
       message: map['message']?.toString() ?? 'Không đổi được tên',

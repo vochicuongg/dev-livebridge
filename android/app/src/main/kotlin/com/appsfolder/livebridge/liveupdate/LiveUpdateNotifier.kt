@@ -2560,7 +2560,10 @@ object LiveUpdateNotifier {
             val currentMode = GalaxyBudsSppClient.confirmedNoiseMode(
                 device.address, device.budsModel
             ) ?: device.budsNoiseMode
-            if (currentMode == null) {
+            if (currentMode == null ||
+                budsSegmentModes(device).size < 2
+            ) {
+                // UNKNOWN / unidentified pair: no guessed slider.
                 setViewVisibility(R.id.buds_mode_segment, View.GONE)
             } else {
                 setViewVisibility(R.id.buds_mode_segment, View.VISIBLE)

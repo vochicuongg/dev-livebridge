@@ -1533,6 +1533,12 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             GalaxyBudsBleScanner.ensureScanning(applicationContext)
             val budsScanned = scanned
                 .filter { it.kind == ConnectedDeviceKind.BUDS }
+                // UNKNOWN is read-only: no SPP session or
+                // refresh until the exact model is known.
+                .filter {
+                    it.budsModel != null &&
+                        it.budsModel != GalaxyBudsModel.UNKNOWN
+                }
                 // Round 296: an ACL-disconnected pair gets no
                 // session/refresh until the mark expires or a
                 // reconnect broadcast clears it.
