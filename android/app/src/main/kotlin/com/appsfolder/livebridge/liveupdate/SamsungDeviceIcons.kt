@@ -338,6 +338,164 @@ internal object SamsungDeviceIcons {
         return candidates
     }
 
+    // Round 357 (owner request): the small white charging
+    // bolt Samsung draws in the status-bar battery pill,
+    // loaded as a real drawable at runtime — never redrawn
+    // here. REA evidence: jellymgr and budsunitemgr
+    // resources.arsc both map drawable
+    // widget_ic_battery_charging_white to a vector bolt
+    // (res/V_.xml; dark/low siblings share the same path).
+    // SystemUI is probed first with that exact name and
+    // bolt-specific status-bar patterns, then the two
+    // Samsung manager packages with the REA-proven name,
+    // then broader SystemUI battery-charging names last
+    // (those may be a whole battery glyph on some builds).
+    // The matched package + resource are logged so the
+    // owner can confirm the source on device. No match
+    // returns null and callers keep the current text bolt.
+    private val chargingBoltCache = ConcurrentHashMap<Int, Bitmap>()
+    private val chargingBoltMissing = ConcurrentHashMap.newKeySet<Int>()
+
+    internal fun chargingBoltCandidates(): List<Pair<String, String>> {
+        val candidates = mutableListOf<Pair<String, String>>()
+        for (name in listOf(
+            "widget_ic_battery_charging_white",
+            "ic_battery_charging_bolt",
+            "stat_sys_battery_charging_bolt",
+            "ic_charging_bolt",
+            "stat_sys_charging_bolt",
+            "sem_ic_battery_charging_bolt",
+            "ic_sem_battery_charging_bolt",
+            "ic_bolt_charging",
+            "stat_sys_bolt_charging"
+        )) {
+            candidates += SYSTEMUI_PACKAGE to name
+        }
+        candidates +=
+            "com.samsung.accessory.jellymgr" to
+                "widget_ic_battery_charging_white"
+        candidates +=
+            "com.samsung.accessory.budsunitemgr" to
+                "widget_ic_battery_charging_white"
+        for (name in listOf(
+            "stat_sys_battery_charging",
+            "ic_battery_charging",
+            "sem_stat_sys_battery_charging",
+            "ic_sem_battery_charging",
+            "ic_qs_battery_charging",
+            "qs_battery_charging",
+            "battery_charging_icon",
+            "stat_sys_battery_charge",
+            "ic_battery_charge"
+        )) {
+            candidates += SYSTEMUI_PACKAGE to name
+        }
+        return candidates.distinct()
+    }
+
+    fun chargingBoltBitmap(context: Context, tintColor: Int): Bitmap? {
+        chargingBoltCache[tintColor]?.let { return it }
+        if (tintColor in chargingBoltMissing) return null
+        val appContext = context.applicationContext
+        for ((sourcePackage, resourceName) in chargingBoltCandidates()) {
+            val raw = loadBitmapPreservingAspect(
+                appContext, sourcePackage, resourceName
+            ) ?: continue
+            val tinted = tintBitmap(trimTransparent(raw), tintColor)
+            Log.i(
+                TAG,
+                "SamsungIcons: charging bolt icon from " +
+                    "$sourcePackage $resourceName"
+            )
+            chargingBoltCache[tintColor] = tinted
+            return tinted
+        }
+        Log.i(
+            TAG,
+            "SamsungIcons: no Samsung charging bolt icon found, " +
+                "keeping text bolt"
+        )
+        chargingBoltMissing.add(tintColor)
+        return null
+    }
+
+    // The status-bar bolt is tall and narrow; rendering it
+    // into the square part/noise canvas would stretch it.
+    // Keep the drawable's own aspect, then trim transparent
+    // padding so the small inline slot shows the bolt at
+    // full height.
+    private fun loadBitmapPreservingAspect(
+        context: Context,
+        sourcePackage: String,
+        resourceName: String
+    ): Bitmap? {
+        return try {
+            val packageContext = context.createPackageContext(
+                sourcePackage,
+                Context.CONTEXT_IGNORE_SECURITY
+            )
+            val resources = packageContext.resources
+            val resourceId =
+                resources.getIdentifier(resourceName, "drawable", sourcePackage)
+            if (resourceId == 0) {
+                return null
+            }
+            @Suppress("DEPRECATION")
+            val drawable = resources.getDrawable(resourceId, null)
+                ?: return null
+            val intrinsicWidth = drawable.intrinsicWidth
+            val intrinsicHeight = drawable.intrinsicHeight
+            val width: Int
+            val height: Int
+            if (intrinsicWidth > 0 && intrinsicHeight > 0) {
+                val scale = RENDER_SIZE_PX.toFloat() /
+                    maxOf(intrinsicWidth, intrinsicHeight)
+                width = maxOf(1, (intrinsicWidth * scale).toInt())
+                height = maxOf(1, (intrinsicHeight * scale).toInt())
+            } else {
+                width = RENDER_SIZE_PX
+                height = RENDER_SIZE_PX
+            }
+            val bitmap = Bitmap.createBitmap(
+                width, height, Bitmap.Config.ARGB_8888
+            )
+            val canvas = Canvas(bitmap)
+            drawable.setBounds(0, 0, width, height)
+            drawable.draw(canvas)
+            bitmap
+        } catch (error: Exception) {
+            null
+        }
+    }
+
+    private fun trimTransparent(source: Bitmap): Bitmap {
+        var left = source.width
+        var top = source.height
+        var right = -1
+        var bottom = -1
+        val row = IntArray(source.width)
+        for (y in 0 until source.height) {
+            source.getPixels(row, 0, source.width, 0, y, source.width, 1)
+            for (x in row.indices) {
+                if (row[x] ushr 24 != 0) {
+                    if (x < left) left = x
+                    if (x > right) right = x
+                    if (y < top) top = y
+                    if (y > bottom) bottom = y
+                }
+            }
+        }
+        if (right < left || bottom < top) return source
+        if (left == 0 && top == 0 &&
+            right == source.width - 1 && bottom == source.height - 1
+        ) {
+            return source
+        }
+        return Bitmap.createBitmap(
+            source, left, top, right - left + 1, bottom - top + 1
+        )
+    }
+
     private fun tintBitmap(source: Bitmap, tintColor: Int): Bitmap {
         val out = Bitmap.createBitmap(
             source.width, source.height, Bitmap.Config.ARGB_8888

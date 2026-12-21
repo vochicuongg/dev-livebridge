@@ -469,10 +469,13 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.center,
               children: <Widget>[
-                // Round 290: white bolt icon, never the colored
-                // emoji glyph, matching the Now Bar bolt.
+                // Round 357: real Samsung charging bolt
+                // loaded at runtime (SystemUI / Samsung Buds
+                // manager), never redrawn; the text bolt
+                // stays only when no Samsung drawable
+                // answers. Same slot as the Now Bar bolt.
                 if (charging && level != null)
-                  const Icon(Icons.bolt, color: Colors.white, size: 16),
+                  const BudsChargingBoltIcon(),
                 Text(
                   level == null ? '--' : '$level%',
                   style: const TextStyle(

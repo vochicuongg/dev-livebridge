@@ -1453,6 +1453,23 @@ class MainActivity : FlutterActivity() {
                     stream.toByteArray()
                 })
             }
+            // Round 357: exact Samsung charging bolt
+            // (SystemUI / jellymgr / budsunitemgr runtime
+            // lookup) as PNG bytes for the Galaxy Buds home;
+            // null keeps the current text bolt. The bolt is
+            // never redrawn in this app.
+            "getBudsChargingBoltIcon" -> {
+                val bitmap = SamsungDeviceIcons.chargingBoltBitmap(
+                    applicationContext, 0xFFFFFFFF.toInt()
+                )
+                res.success(bitmap?.let {
+                    val stream = java.io.ByteArrayOutputStream()
+                    it.compress(
+                        android.graphics.Bitmap.CompressFormat.PNG, 100, stream
+                    )
+                    stream.toByteArray()
+                })
+            }
             // Round 286: Galaxy Buds home screen.
             "getBudsHomeState" -> {
                 val device = budsHomeDevice()

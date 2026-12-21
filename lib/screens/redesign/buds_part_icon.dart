@@ -217,3 +217,62 @@ class _BudsNoiseIconState extends State<BudsNoiseIcon> {
     );
   }
 }
+
+/// Round 357: the small white Samsung charging bolt, as
+/// drawn in the status-bar battery pill. The bitmap is
+/// loaded natively at runtime from SystemUI or the Samsung
+/// Buds manager package (jellymgr / budsunitemgr drawable
+/// widget_ic_battery_charging_white, REA-proven). It is
+/// never redrawn here: when no Samsung package answers,
+/// the current text bolt stays in the same 16dp slot.
+class BudsChargingBoltIcon extends StatefulWidget {
+  const BudsChargingBoltIcon({super.key});
+
+  @override
+  State<BudsChargingBoltIcon> createState() =>
+      _BudsChargingBoltIconState();
+}
+
+class _BudsChargingBoltIconState extends State<BudsChargingBoltIcon> {
+  Uint8List? _bytes;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final Uint8List? bytes =
+        await LiveBridgePlatform.getBudsChargingBoltIcon();
+    if (mounted && bytes != null) {
+      setState(() => _bytes = bytes);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Uint8List? bytes = _bytes;
+    return SizedBox(
+      width: 16,
+      height: 16,
+      child: bytes != null
+          ? Image.memory(
+              bytes,
+              width: 12,
+              height: 16,
+              fit: BoxFit.contain,
+            )
+          : const Center(
+              child: Text(
+                '⚡︎',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 16,
+                  height: 1,
+                ),
+              ),
+            ),
+    );
+  }
+}

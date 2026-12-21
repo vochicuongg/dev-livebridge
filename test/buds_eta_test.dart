@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:livebridge/screens/redesign/buds_home_screen.dart';
+import 'package:livebridge/screens/redesign/buds_part_icon.dart';
 
 void main() {
   test('ETA compact format mirrors native rounding', () {
@@ -79,5 +80,23 @@ void main() {
       expect(rect.center.dx, closeTo(60 + 120.0 * i, 1));
       expect(rect.height, lessThanOrEqualTo(42));
     }
+  });
+
+  testWidgets('charging bolt keeps text fallback without Samsung icon',
+      (WidgetTester tester) async {
+    // Round 357: the bolt is never redrawn. With no native
+    // Samsung drawable answering (test channel), the same
+    // 16dp slot keeps the current white text bolt and no
+    // Material bolt icon appears.
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: Center(child: BudsChargingBoltIcon())),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('⚡︎'), findsOneWidget);
+    expect(find.byIcon(Icons.bolt), findsNothing);
+    expect(tester.getSize(find.byType(BudsChargingBoltIcon)),
+        const Size(16, 16));
   });
 }

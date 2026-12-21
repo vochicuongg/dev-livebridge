@@ -2422,6 +2422,7 @@ object LiveUpdateNotifier {
                 iconRes: Int,
                 labelId: Int,
                 barId: Int,
+                boltId: Int,
                 valueId: Int,
                 label: String,
                 level: Int?,
@@ -2482,7 +2483,28 @@ object LiveUpdateNotifier {
                         )
                     )
                 )
-                val valueText = "${if (charging) "⚡︎ " else ""}$level%"
+                // Round 357: real Samsung charging bolt
+                // (SystemUI / jellymgr / budsunitemgr runtime
+                // drawable) in the 12dp slot before the
+                // percent, tinted to the card text colour —
+                // white on the dark card. No Samsung drawable
+                // found: slot stays gone and the current
+                // text bolt remains. Nothing is redrawn.
+                val boltIcon = if (charging) {
+                    SamsungDeviceIcons.chargingBoltBitmap(
+                        context, primaryText
+                    )
+                } else {
+                    null
+                }
+                if (boltIcon != null) {
+                    setImageViewBitmap(boltId, boltIcon)
+                    setViewVisibility(boltId, View.VISIBLE)
+                } else {
+                    setViewVisibility(boltId, View.GONE)
+                }
+                val valueText =
+                    "${if (charging && boltIcon == null) "⚡︎ " else ""}$level%"
                 // Round 350: while the 7-day learning window
                 // runs, the ETA slot after the percent reads
                 // "học N/7" instead of a number. The label is
@@ -2529,7 +2551,8 @@ object LiveUpdateNotifier {
                 if (nightMode == Configuration.UI_MODE_NIGHT_YES) R.drawable.ic_buds_left
                 else R.drawable.ic_buds_left_dark,
                 R.id.buds_label_left,
-                R.id.buds_bar_left, R.id.buds_value_left,
+                R.id.buds_bar_left, R.id.buds_bolt_left,
+                R.id.buds_value_left,
                 budsLeftLabel(context), device.budsBatteryLeft, device.budsChargingLeft,
                 device.budsEtaLeftMinutes, device.budsEtaLearningLeftDay
             )
@@ -2539,7 +2562,8 @@ object LiveUpdateNotifier {
                 if (nightMode == Configuration.UI_MODE_NIGHT_YES) R.drawable.ic_buds_right
                 else R.drawable.ic_buds_right_dark,
                 R.id.buds_label_right,
-                R.id.buds_bar_right, R.id.buds_value_right,
+                R.id.buds_bar_right, R.id.buds_bolt_right,
+                R.id.buds_value_right,
                 budsRightLabel(context), device.budsBatteryRight, device.budsChargingRight,
                 device.budsEtaRightMinutes, device.budsEtaLearningRightDay
             )
@@ -2549,7 +2573,8 @@ object LiveUpdateNotifier {
                 if (nightMode == Configuration.UI_MODE_NIGHT_YES) R.drawable.ic_buds_case
                 else R.drawable.ic_buds_case_dark,
                 R.id.buds_label_case,
-                R.id.buds_bar_case, R.id.buds_value_case,
+                R.id.buds_bar_case, R.id.buds_bolt_case,
+                R.id.buds_value_case,
                 budsCaseLabel(context), device.budsBatteryCase, device.budsChargingCase,
                 device.budsEtaCaseMinutes, device.budsEtaLearningCaseDay
             )

@@ -779,6 +779,20 @@ class LiveBridgePlatform {
     }
   }
 
+  /// Round 357: exact Samsung charging-bolt PNG bytes
+  /// loaded natively from SystemUI / the Samsung Buds
+  /// manager package; null keeps the current text bolt.
+  /// The bolt is never redrawn in this app.
+  static Future<Uint8List?> getBudsChargingBoltIcon() async {
+    try {
+      return await _channel.invokeMethod<Uint8List>(
+        'getBudsChargingBoltIcon',
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<BudsHomeState> getBudsHomeState({bool refresh = false}) =>
       _budsHome('getBudsHomeState', {'refresh': refresh});
   static Stream<BudsHomeState> budsHomeEvents() =>
