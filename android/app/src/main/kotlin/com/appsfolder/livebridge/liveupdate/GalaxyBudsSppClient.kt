@@ -8,8 +8,11 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
 import android.view.KeyEvent
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
@@ -20,6 +23,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -315,6 +319,59 @@ internal object GalaxyBudsSppClient {
     private val lastWearingAny = ConcurrentHashMap<String, Boolean>()
     private val pausedByInEar = ConcurrentHashMap.newKeySet<String>()
 
+    // Round 349: ETA discharge learning is gated on audio
+    // really playing (music or a call). Sampling at snapshot
+    // time alone would let a segment span a pause between
+    // status frames, so a playback callback drops every
+    // discharge anchor the moment audio goes inactive.
+    private val audioCallbackRegistered = AtomicBoolean(false)
+    private val audioPlaybackCallback =
+        object : AudioManager.AudioPlaybackCallback() {
+            override fun onPlaybackConfigChanged(
+                configs: MutableList<AudioPlaybackConfiguration>
+            ) {
+                val context = appContext ?: return
+                if (audioActive(context)) return
+                cache.keys.forEach { address ->
+                    runCatching {
+                        GalaxyBudsBatteryHistory
+                            .invalidateDischargeAnchors(
+                                context, address
+                            )
+                    }
+                }
+            }
+        }
+
+    private fun audioActive(context: Context): Boolean {
+        val audio = context.getSystemService(Context.AUDIO_SERVICE)
+            as? AudioManager ?: return false
+        return audio.isMusicActive ||
+            audio.mode == AudioManager.MODE_IN_CALL ||
+            audio.mode == AudioManager.MODE_IN_COMMUNICATION
+    }
+
+    private fun ensureAudioCallback(context: Context) {
+        if (!audioCallbackRegistered.compareAndSet(false, true)) {
+            return
+        }
+        val audio = context.getSystemService(Context.AUDIO_SERVICE)
+            as? AudioManager
+        if (audio == null) {
+            audioCallbackRegistered.set(false)
+            return
+        }
+        runCatching {
+            audio.registerAudioPlaybackCallback(
+                audioPlaybackCallback,
+                Handler(Looper.getMainLooper())
+            )
+        }.onFailure {
+            audioCallbackRegistered.set(false)
+            Log.i(TAG, "Buds ETA audio callback failed: ${it.message}")
+        }
+    }
+
     // Round 290: in-ear detection. LiveBridge owns the session,
     // so it pauses media when both earbuds leave the ears and
     // resumes only if it was the one that paused.
@@ -409,8 +466,13 @@ internal object GalaxyBudsSppClient {
         if (snapshot.detailKnown && snapshot.sessionConnected &&
             !snapshot.lidClosed && !snapshot.explicitDisconnect
         ) {
-            appContext?.let {
-                runCatching { GalaxyBudsBatteryHistory.record(it, snapshot) }
+            appContext?.let { context ->
+                ensureAudioCallback(context)
+                runCatching {
+                    GalaxyBudsBatteryHistory.record(
+                        context, snapshot, audioActive(context)
+                    )
+                }
             }
         } else {
             // Round 347: no ETA learning segment may span a

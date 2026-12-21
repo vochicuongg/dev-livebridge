@@ -6,8 +6,8 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
- * Round 342, recalibrated Round 347: estimated battery time
- * for Galaxy Buds.
+ * Round 342, recalibrated Rounds 347-349: estimated battery
+ * time for Galaxy Buds.
  *
  * Firmware reports only integer percent + charging flags; there
  * is no ETA/voltage/current field in the SPP status frames, so
@@ -27,12 +27,17 @@ import kotlin.math.roundToInt
  *    per-part rates let a dirtier left segment show 97% with a
  *    longer ETA than 98% on the right (owner screenshot,
  *    Round 344). A shared rate makes ETA monotonic in level
- *    for the same state. The prior weighs as 10 observed
- *    percent-points, so after a session that moved ~10% the
- *    pair's own rate counts as much as the spec, and after
- *    ~60 points it dominates. Learned rates are also clamped
- *    to a plausible band around the spec rate, so worn-but-idle
- *    drain can never inflate a listening estimate past spec.
+ *    for the same state. Round 349: discharge learning only
+ *    runs while audio is really active (music/call), and a
+ *    learned discharge rate is ignored until it rests on at
+ *    least 20 observed percent-points; even then the estimate
+ *    may only deviate gradually from the spec figure at the
+ *    current level (up to +8% / -25% at 60 points). One slow
+ *    segment at weight 3 previously blended 97% off from the
+ *    349-minute spec figure straight into the 359-minute cap,
+ *    reading the same 5h55p as 99% (owner report, Round 348).
+ *    Charging keeps the lighter 10-point prior: its taper
+ *    curve and rate band already behaved on device.
  *
  * Semantics: earbud discharging = listening time left at the
  * current noise mode; earbud/case charging = time to full;
@@ -77,7 +82,13 @@ internal object GalaxyBudsBatteryEta {
 
     private const val GENERIC_EARBUD_CHARGE_MINUTES = 65
     private const val GENERIC_CASE_CHARGE_MINUTES = 110
-    private const val PRIOR_WEIGHT = 10.0
+    private const val CHARGING_PRIOR_WEIGHT = 10.0
+    // Round 349 discharge evidence gate: below this many
+    // observed percent-points the spec figure stands alone,
+    // and the prior stays heavy once learning does count.
+    private const val DISCHARGE_PRIOR_WEIGHT = 30.0
+    private const val DISCHARGE_MIN_LEARNED_WEIGHT = 20.0
+    private const val MAX_LEARNED_WEIGHT = 60.0
 
     /**
      * Estimated minutes remaining (discharge) or to full
@@ -152,15 +163,51 @@ internal object GalaxyBudsBatteryEta {
                 remainingPercent / rate * 60.0
             }
         }
-        val minutes = when {
-            specMinutes != null && learnedMinutes != null -> {
-                val weight = learnedWeight.coerceIn(0.0, 60.0)
-                (specMinutes * PRIOR_WEIGHT + learnedMinutes * weight) /
-                    (PRIOR_WEIGHT + weight)
+        val weight = learnedWeight.coerceIn(0.0, MAX_LEARNED_WEIGHT)
+        // Round 349: with a spec to stand on, a discharge
+        // learned rate counts only once it rests on enough
+        // clean audio-active evidence. Below the gate the
+        // spec figure at the current level is the estimate,
+        // so near-full levels stay distinguishable (Buds3 off
+        // 97/98/99/100% = 5h45p/5h50p/5h55p/6h). Models with
+        // no spec still estimate from learned history alone.
+        val learnedCounts = charging || specMinutes == null ||
+            weight >= DISCHARGE_MIN_LEARNED_WEIGHT
+        val blended = when {
+            specMinutes != null && learnedMinutes != null &&
+                learnedCounts -> {
+                val prior = if (charging) {
+                    CHARGING_PRIOR_WEIGHT
+                } else {
+                    DISCHARGE_PRIOR_WEIGHT
+                }
+                (specMinutes * prior + learnedMinutes * weight) /
+                    (prior + weight)
             }
             specMinutes != null -> specMinutes
             learnedMinutes != null -> learnedMinutes
             else -> return null
+        }
+        // Round 349 deviation bound: even past the gate, a
+        // discharge estimate may only move gradually away
+        // from the spec figure at the current level as clean
+        // evidence accumulates: no deviation at 20 points,
+        // up to +8% (slower than spec: low volume, healthy
+        // cell) or -25% (talk time, worn cell) at 60 points.
+        // The blend alone let one slow segment at weight 3
+        // push 97% off into the full-charge cap.
+        val minutes = if (!charging && specMinutes != null &&
+            learnedMinutes != null && learnedCounts
+        ) {
+            val evidence = ((weight - DISCHARGE_MIN_LEARNED_WEIGHT) /
+                (MAX_LEARNED_WEIGHT - DISCHARGE_MIN_LEARNED_WEIGHT))
+                .coerceIn(0.0, 1.0)
+            blended.coerceIn(
+                specMinutes * (1.0 - 0.25 * evidence),
+                specMinutes * (1.0 + 0.08 * evidence)
+            )
+        } else {
+            blended
         }
         val cap = when {
             charging -> 240.0
@@ -306,14 +353,17 @@ internal object GalaxyBudsBatteryEta {
  * case, lid closed, disconnect) or records stop for over
  * 20 minutes, so a segment can never span idle/disconnected
  * time; segment rates must sit in the plausible band around
- * the model spec rate. The prefs name is versioned so rates
- * learned under the old dirty rules are discarded, not
- * carried into the recalibrated estimate.
+ * the model spec rate. Round 349: discharge segments only
+ * run while audio is really active (music/call) — worn-but-
+ * idle drain taught a standby rate that inflated the
+ * listening ETA — and the prefs name is versioned again so
+ * rates learned from worn-idle segments are discarded, not
+ * carried into the audio-gated estimate.
  */
 internal object GalaxyBudsBatteryHistory {
 
     private const val TAG = "LiveUpdateListener"
-    private const val PREFS = "buds_battery_history_v2"
+    private const val PREFS = "buds_battery_history_v3"
     private const val MAX_ANCHOR_AGE_MS = 3 * 60 * 60 * 1000L
     private const val MAX_RECORD_GAP_MS = 20 * 60 * 1000L
 
@@ -371,26 +421,62 @@ internal object GalaxyBudsBatteryHistory {
         return entry.rate!! to entry.weight
     }
 
+    /**
+     * Round 349: a discharge segment is listening evidence
+     * only while the earbud is worn AND audio is really
+     * active (music/call). Worn-but-idle drain is standby,
+     * not listening, and must never teach the ETA.
+     */
+    fun dischargeLearningActive(
+        wearing: Boolean,
+        charging: Boolean,
+        audioActive: Boolean
+    ): Boolean = wearing && !charging && audioActive
+
     /** Records one live snapshot's levels into history. */
     @Synchronized
-    fun record(context: Context, snapshot: GalaxyBudsSnapshot) {
+    fun record(
+        context: Context,
+        snapshot: GalaxyBudsSnapshot,
+        audioActive: Boolean
+    ) {
         ensureLoaded(context)
         val now = System.currentTimeMillis()
+        // Round 349: keep only the discharge bucket matching
+        // the current mode while audio is active; every other
+        // discharge anchor (audio stopped, mode switched away)
+        // ends here so no segment spans idle/other-mode time.
+        val keepBucket = if (audioActive) {
+            bucket(
+                GalaxyBudsBatteryEta.Part.LEFT, false,
+                snapshot.noiseMode
+            )
+        } else {
+            null
+        }
+        invalidateDischargeAnchors(
+            context, snapshot.address, keepBucket, now
+        )
         recordPart(
             context, snapshot.model, snapshot.address,
             GalaxyBudsBatteryEta.Part.LEFT,
             snapshot.batteryLeft, snapshot.chargingLeft,
-            // Discharge only counts while worn: an earbud in
-            // the case or in hand drains at standby rate and
-            // would teach the listening estimate wrong.
-            active = snapshot.chargingLeft || snapshot.wearingLeft,
+            active = snapshot.chargingLeft ||
+                dischargeLearningActive(
+                    snapshot.wearingLeft, snapshot.chargingLeft,
+                    audioActive
+                ),
             mode = snapshot.noiseMode, now = now
         )
         recordPart(
             context, snapshot.model, snapshot.address,
             GalaxyBudsBatteryEta.Part.RIGHT,
             snapshot.batteryRight, snapshot.chargingRight,
-            active = snapshot.chargingRight || snapshot.wearingRight,
+            active = snapshot.chargingRight ||
+                dischargeLearningActive(
+                    snapshot.wearingRight, snapshot.chargingRight,
+                    audioActive
+                ),
             mode = snapshot.noiseMode, now = now
         )
         recordPart(
@@ -524,6 +610,35 @@ internal object GalaxyBudsBatteryHistory {
                         persist(context, key)
                     }
                 }
+            }
+        }
+    }
+
+    /**
+     * Round 349: drop discharge anchors for a pair except
+     * [keepBucket] (audio stopped or mode switched), so no
+     * discharge segment spans idle/other-mode time. Charging
+     * anchors and learned rates are kept.
+     */
+    @Synchronized
+    fun invalidateDischargeAnchors(
+        context: Context?,
+        address: String,
+        keepBucket: String? = null,
+        now: Long = System.currentTimeMillis()
+    ) {
+        if (context == null) return
+        ensureLoaded(context)
+        entries.forEach { (key, entry) ->
+            val bucket = key.substringAfterLast('|')
+            if (key.startsWith("$address|") &&
+                bucket.startsWith("disch-") &&
+                bucket != keepBucket && entry.anchorLevel != 0
+            ) {
+                entry.anchorLevel = 0
+                entry.anchorAtMs = now
+                entry.lastSeenMs = now
+                persist(context, key)
             }
         }
     }

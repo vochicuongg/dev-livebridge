@@ -61,19 +61,31 @@ class GalaxyBudsBatteryEtaTest {
     }
 
     @Test fun learnedRateBlendsWithSpecPrior() {
-        // Round 347: learned drain 10%/h is below the plausible
-        // band for ANC spec 20%/h (low bound 13%/h = standby),
-        // so it is clamped to 13%/h before blending: 50% lasts
-        // ~219 min, not the idle-inflated 300.
-        val blended = eta(
-            level = 50, learnedRate = 10.0, learnedWeight = 60.0
+        // Round 349: below 20 points of clean evidence the
+        // learned discharge rate is ignored entirely; the
+        // spec figure stands alone.
+        assertEquals(
+            150,
+            eta(level = 50, learnedRate = 10.0, learnedWeight = 2.0)
+        )
+        assertEquals(
+            150,
+            eta(level = 50, learnedRate = 10.0, learnedWeight = 19.0)
+        )
+        // At full evidence a slow learned rate may lift the
+        // estimate at most 8% over spec (150 -> 162), never
+        // to the idle-inflated figure the raw rate implies.
+        assertEquals(
+            162,
+            eta(level = 50, learnedRate = 10.0, learnedWeight = 60.0)
+        )
+        // A fast learned rate (talk time / worn cell) may
+        // pull it down further, bounded at -25% of spec.
+        val fast = eta(
+            level = 50, mode = GalaxyBudsNoiseMode.OFF,
+            learnedRate = 30.0, learnedWeight = 60.0
         )!!
-        assertTrue(blended in 200..240)
-        // Small weight barely moves the spec estimate.
-        val slight = eta(
-            level = 50, learnedRate = 10.0, learnedWeight = 2.0
-        )!!
-        assertTrue(slight in 150..185)
+        assertTrue(fast in 127..135)
     }
 
     @Test fun unknownModelWaitsForHistory() {
@@ -253,6 +265,95 @@ class GalaxyBudsBatteryEtaTest {
                 assertTrue(dirty < full)
             }
         }
+    }
+
+    @Test fun ownerRound348CaseSeparatesNearFull() {
+        // Round 348 owner report: L 97% and R 99% both read
+        // ≈5h55p because a young slow learned rate blended
+        // L97 into the 359-minute cap. With insufficient
+        // clean evidence the spec figures stand: off
+        // 97/98/99/100% = 5h45p/5h50p/5h55p/6h.
+        for ((level, text) in listOf(
+            97 to "≈ 5h 45p", 98 to "≈ 5h 50p",
+            99 to "≈ 5h 55p", 100 to "≈ 6h"
+        )) {
+            val minutes = eta(
+                level = level, mode = GalaxyBudsNoiseMode.OFF,
+                learnedRate = 5.0, learnedWeight = 3.0
+            )!!
+            assertEquals(
+                text,
+                GalaxyBudsBatteryEta.formatCompact(
+                    minutes, false, true
+                )
+            )
+        }
+        // ANC 97% is 291 spec minutes, floored to 4h50p.
+        assertEquals(
+            "≈ 4h 50p",
+            GalaxyBudsBatteryEta.formatCompact(
+                eta(
+                    level = 97, learnedRate = 5.0,
+                    learnedWeight = 3.0
+                )!!, false, true
+            )
+        )
+        // R 99% charging shows time-to-full only: ~3 min by
+        // the taper curve, rendered ≈5p, never a discharge
+        // figure.
+        val charging99 = eta(level = 99, charging = true)!!
+        assertEquals(3, charging99)
+        assertEquals(
+            "≈ 5p",
+            GalaxyBudsBatteryEta.formatCompact(
+                charging99, true, true
+            )
+        )
+        // Case 94% off is extra listening time by spec:
+        // 1440 * 0.94 = 1354 min, floored to 22h30p. Kept.
+        val case94 = eta(
+            part = GalaxyBudsBatteryEta.Part.CASE,
+            level = 94, mode = GalaxyBudsNoiseMode.OFF
+        )!!
+        assertEquals(1354, case94)
+        assertEquals(
+            "≈ 22h 30p",
+            GalaxyBudsBatteryEta.formatCompact(case94, false, true)
+        )
+    }
+
+    @Test fun dischargeLearningNeedsRealAudio() {
+        // Worn but idle: standby, not listening evidence.
+        assertEquals(
+            false,
+            GalaxyBudsBatteryHistory.dischargeLearningActive(
+                wearing = true, charging = false,
+                audioActive = false
+            )
+        )
+        // Worn with music/call active: evidence.
+        assertEquals(
+            true,
+            GalaxyBudsBatteryHistory.dischargeLearningActive(
+                wearing = true, charging = false,
+                audioActive = true
+            )
+        )
+        // Charging or not worn never teaches discharge.
+        assertEquals(
+            false,
+            GalaxyBudsBatteryHistory.dischargeLearningActive(
+                wearing = true, charging = true,
+                audioActive = true
+            )
+        )
+        assertEquals(
+            false,
+            GalaxyBudsBatteryHistory.dischargeLearningActive(
+                wearing = false, charging = false,
+                audioActive = true
+            )
+        )
     }
 
     @Test fun chargingLearnedRateKeepsTaper() {
