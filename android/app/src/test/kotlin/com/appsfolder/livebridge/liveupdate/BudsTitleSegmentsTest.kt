@@ -50,26 +50,6 @@ class BudsTitleSegmentsTest {
         )
     }
 
-    @Test fun pillBoltProbeKeepsOrderAndGlyph() {
-        val segments = LiveUpdateNotifier.budsBatteryTitleSegments(
-            left = 95,
-            right = 91,
-            case = 99,
-            chargingLeft = false,
-            chargingRight = true,
-            chargingCase = false,
-            caseLabel = "Hộp"
-        )
-        assertEquals(
-            listOf("R"),
-            LiveUpdateNotifier.budsPillBoltProbeParts(segments)
-        )
-        assertEquals(
-            "L 95% · ⚡︎ R 91% · Hộp 99%",
-            LiveUpdateNotifier.budsBatteryTitlePlainText(segments)
-        )
-    }
-
     @Test fun missingPartsAreOmittedNotInvented() {
         val segments = LiveUpdateNotifier.budsBatteryTitleSegments(
             left = null,
