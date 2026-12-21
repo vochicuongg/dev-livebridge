@@ -72,6 +72,16 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
   int? _selectedPreset;
   bool _customPending = false;
   int _interactionVersion = 0;
+  // Round 355: last selection native accepted (or loaded),
+  // restored only when a write truly fails. A refresh that
+  // arrives mid-reconnect with preset=null must never erase
+  // the button/slider state already on screen.
+  int? _stablePreset;
+  List<int> _stableBands = List<int>.filled(9, 0);
+  bool _eqWriteInFlight = false;
+  ({int? preset, bool enabled})? _pendingPreset;
+  List<int>? _pendingBands;
+  int _loadAttempts = 0;
 
   @override
   void initState() {
@@ -82,6 +92,8 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
         _bands = List<int>.from(_cachedBands!);
       }
       _selectedPreset = _cachedPreset;
+      _stablePreset = _cachedPreset;
+      _stableBands = List<int>.from(_bands);
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_load());
@@ -95,26 +107,64 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
     _cachedPreset = _selectedPreset;
   }
 
+  BudsEqState _mergeState(BudsEqState incoming) {
+    final BudsEqState? old = _state;
+    if (old == null) return incoming;
+    final bool degraded =
+        !incoming.connected ||
+        incoming.error != null ||
+        incoming.preset == null;
+    return BudsEqState(
+      supported: incoming.supported || old.supported,
+      connected: incoming.connected,
+      bands: incoming.bands ?? old.bands,
+      presetBands: incoming.presetBands.isNotEmpty
+          ? incoming.presetBands
+          : old.presetBands,
+      savedBands: incoming.savedBands ?? old.savedBands,
+      // A degraded refresh (session reconnecting, profile
+      // not read yet) reports preset=null; that is missing
+      // data, not "no preset selected".
+      preset: degraded && incoming.preset == null
+          ? old.preset
+          : incoming.preset,
+      enabled: degraded && incoming.preset == null
+          ? old.enabled
+          : incoming.enabled,
+      ownership: incoming.ownership,
+      confirmed: incoming.confirmed,
+      error: incoming.error,
+      deviceName: incoming.deviceName ?? old.deviceName,
+    );
+  }
+
   Future<void> _load() async {
     final int version = _interactionVersion;
+    _loadAttempts++;
     try {
       // Cached native state first: no SPP round-trip, returns
       // immediately with saved preset/Custom bands.
-      final BudsEqState cached = await LiveBridgePlatform.getBudsEqState();
+      final BudsEqState cached = _mergeState(
+        await LiveBridgePlatform.getBudsEqState(),
+      );
       if (!mounted) return;
       if (_interactionVersion == version) {
         setState(() {
           _state = cached;
           _selectedPreset = cached.enabled ? cached.preset : null;
           _bands = _bandsForState(cached);
+          _stablePreset = _selectedPreset;
+          _stableBands = List<int>.from(_bands);
         });
         _remember();
+      } else {
+        _state = cached;
       }
       // Background refresh only fills anything still missing
       // (first read on a fresh session). It never locks the
       // screen and never overwrites a tap made meanwhile.
-      final BudsEqState refreshed = await LiveBridgePlatform.getBudsEqState(
-        refresh: true,
+      final BudsEqState refreshed = _mergeState(
+        await LiveBridgePlatform.getBudsEqState(refresh: true),
       );
       if (!mounted) return;
       setState(() {
@@ -122,9 +172,19 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
         if (_interactionVersion == version && !_customPending) {
           _selectedPreset = refreshed.enabled ? refreshed.preset : null;
           _bands = _bandsForState(refreshed);
+          _stablePreset = _selectedPreset;
+          _stableBands = List<int>.from(_bands);
         }
       });
       _remember();
+      // Session still reconnecting: keep retrying briefly
+      // instead of leaving grey, dead pills on screen.
+      if (!refreshed.connected && _loadAttempts < 6) {
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        if (mounted && _interactionVersion == version) {
+          await _load();
+        }
+      }
     } catch (_) {
       // The clean Samsung-style screen has no status area.
     }
@@ -161,27 +221,68 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
   Future<void> _applyBands() async {
     _customPending = false;
     final List<int> bandsToApply = List<int>.from(_bands);
-    final int version = ++_interactionVersion;
+    _interactionVersion++;
     _remember();
+    if (_eqWriteInFlight) {
+      // Latest wins: never queue a stale drag/preset
+      // sequence behind the write already on the wire.
+      _pendingBands = bandsToApply;
+      _pendingPreset = null;
+      return;
+    }
+    _eqWriteInFlight = true;
     try {
-      final BudsEqState state = await LiveBridgePlatform.applyBudsEq(
-        bandsToApply,
-      );
-      if (!mounted) return;
-      setState(() {
-        _state = state;
-        if (_interactionVersion == version) {
-          _selectedPreset = 6;
-          if (state.confirmed &&
-              state.bands != null &&
-              state.bands!.length == 9) {
-            _bands = List<int>.from(state.bands!);
+      List<int>? nextBands = bandsToApply;
+      while (nextBands != null) {
+        final List<int> sending = nextBands;
+        nextBands = null;
+        try {
+          final BudsEqState state = _mergeState(
+            await LiveBridgePlatform.applyBudsEq(sending),
+          );
+          if (!mounted) return;
+          if (state.error != null) {
+            if (_pendingBands == null && _pendingPreset == null) {
+              setState(() {
+                _state = state;
+                _selectedPreset = _stablePreset;
+                _bands = List<int>.from(_stableBands);
+              });
+            } else {
+              _state = state;
+            }
+          } else {
+            _stablePreset = 6;
+            _stableBands = List<int>.from(sending);
+            if (_pendingBands == null && _pendingPreset == null) {
+              setState(() {
+                _state = state;
+                _selectedPreset = 6;
+                _bands = List<int>.from(sending);
+              });
+            } else {
+              _state = state;
+            }
+          }
+          _remember();
+        } catch (_) {
+          if (_pendingBands == null && _pendingPreset == null) {
+            setState(() {
+              _selectedPreset = _stablePreset;
+              _bands = List<int>.from(_stableBands);
+            });
           }
         }
-      });
-      _remember();
-    } catch (_) {
-      // Optimistic bands stay; next entry reloads native state.
+        while (_pendingPreset != null) {
+          final ({int? preset, bool enabled}) pending = _pendingPreset!;
+          _pendingPreset = null;
+          await _sendPreset(pending.preset, pending.enabled);
+        }
+        nextBands = _pendingBands;
+        _pendingBands = null;
+      }
+    } finally {
+      _eqWriteInFlight = false;
     }
   }
 
@@ -189,60 +290,126 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
     _customPending = false;
     _interactionVersion++;
     final List<int>? saved = _state?.savedBands;
-    if (saved != null && saved.length == 9) {
-      setState(() {
+    setState(() {
+      if (saved != null && saved.length == 9) {
         _bands = List<int>.from(saved);
-        _selectedPreset = 6;
-      });
-      await _applyBands();
-    } else {
-      setState(() => _selectedPreset = 6);
+      }
+      _selectedPreset = 6;
+    });
+    // Always send: selecting Custom with no saved profile
+    // yet must not be a dead pill.
+    await _applyBands();
+  }
+
+  Future<void> _sendPreset(int? preset, bool enabled) async {
+    try {
+      final BudsEqState state = _mergeState(
+        await LiveBridgePlatform.applyBudsEqPreset(preset, enabled),
+      );
+      if (!mounted) return;
+      if (state.error != null) {
+        if (_pendingPreset == null && _pendingBands == null) {
+          setState(() {
+            _state = state;
+            _selectedPreset = _stablePreset;
+            _bands = List<int>.from(_stableBands);
+          });
+        } else {
+          _state = state;
+        }
+      } else {
+        _stablePreset = enabled ? preset : null;
+        _stableBands = List<int>.from(_bandsForPreset(state, preset, enabled));
+        if (_pendingPreset == null && _pendingBands == null) {
+          setState(() {
+            _state = state;
+            _selectedPreset = _stablePreset;
+            _bands = List<int>.from(_stableBands);
+          });
+        } else {
+          _state = state;
+        }
+      }
+      _remember();
+    } catch (_) {
+      if (_pendingPreset == null && _pendingBands == null) {
+        setState(() {
+          _selectedPreset = _stablePreset;
+          _bands = List<int>.from(_stableBands);
+        });
+      }
     }
+  }
+
+  List<int> _bandsForPreset(BudsEqState? state, int? preset, bool enabled) {
+    if (state != null &&
+        preset != null &&
+        preset >= 0 &&
+        preset < state.presetBands.length &&
+        state.presetBands[preset].length == 9) {
+      return List<int>.from(state.presetBands[preset]);
+    }
+    if (preset == 6 &&
+        state?.savedBands != null &&
+        state!.savedBands!.length == 9) {
+      return List<int>.from(state.savedBands!);
+    }
+    if (!enabled || preset == 0) {
+      return List<int>.filled(9, 0);
+    }
+    return List<int>.from(_bands);
   }
 
   Future<void> _applyPreset(int? preset, bool enabled) async {
     _customPending = false;
-    final int version = ++_interactionVersion;
-    // Optimistic: pill and sliders move on tap; the native
-    // ACK below is still the real confirmation and only the
-    // latest tap may reconcile the screen.
+    _interactionVersion++;
+    // Optimistic like Samsung (REA jellymgr): button and
+    // sliders move on tap, native saves on send, ACK is
+    // confirmation only — never a gate that can leave the
+    // screen stuck on the previous preset.
     setState(() {
       _selectedPreset = enabled ? preset : null;
-      final BudsEqState? current = _state;
-      if (current != null &&
-          preset != null &&
-          preset >= 0 &&
-          preset < current.presetBands.length &&
-          current.presetBands[preset].length == 9) {
-        _bands = List<int>.from(current.presetBands[preset]);
-      } else if (!enabled || preset == 0) {
-        _bands = List<int>.filled(9, 0);
-      }
+      _bands = _bandsForPreset(_state, preset, enabled);
     });
     _remember();
+    if (_eqWriteInFlight) {
+      _pendingPreset = (preset: preset, enabled: enabled);
+      _pendingBands = null;
+      return;
+    }
+    _eqWriteInFlight = true;
     try {
-      final BudsEqState state = await LiveBridgePlatform.applyBudsEqPreset(
-        preset,
-        enabled,
-      );
-      if (!mounted) return;
-      setState(() {
-        _state = state;
-        if (_interactionVersion == version) {
-          _selectedPreset = enabled ? preset : null;
-          _bands = _bandsForState(state);
+      ({int? preset, bool enabled})? next = (preset: preset, enabled: enabled);
+      while (next != null) {
+        final ({int? preset, bool enabled}) sending = next;
+        next = null;
+        await _sendPreset(sending.preset, sending.enabled);
+        if (_pendingBands != null) {
+          final List<int> bands = _pendingBands!;
+          _pendingBands = null;
+          _bands = List<int>.from(bands);
+          _selectedPreset = 6;
+          // Re-enter through the bands path without losing
+          // the in-flight guard.
+          _eqWriteInFlight = false;
+          await _applyBands();
+          return;
         }
-      });
-      _remember();
-    } catch (_) {
-      // Optimistic selection stays; next entry reloads state.
+        next = _pendingPreset;
+        _pendingPreset = null;
+      }
+    } finally {
+      _eqWriteInFlight = false;
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final BudsEqState? state = _state;
-    final bool ready = state != null && state.connected;
+    // Round 355: pills stay live while the SPP session
+    // reconnects; native apply waits for/reuses the
+    // session. Greying them out was the stuck screen.
+    final bool ready = state != null && state.supported;
     final bool isCustom = widget.customEq && _selectedPreset == 6;
     final List<String> labels = widget.customEq
         ? _presetLabels

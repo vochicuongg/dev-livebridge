@@ -750,4 +750,34 @@ class GalaxyBudsModelTest {
             )
         )
     }
+    @Test fun buds3EqWireSequenceAndCustom() {
+        // Round 355 regression: every Buds3 pill maps to
+        // its exact msg-134 byte in Samsung order, Custom
+        // UI index 6 is wire 7, and preset-only models
+        // refuse Custom instead of clamping it.
+        val sequence = (0..6).map { preset ->
+            GalaxyBudsCommandPolicy.eqWirePayload(
+                GalaxyBudsModel.BUDS3, preset, true
+            )?.single()
+        }
+        assertEquals(
+            listOf<Byte>(0, 1, 2, 3, 4, 5, 7),
+            sequence
+        )
+        assertNull(
+            GalaxyBudsCommandPolicy.eqWirePayload(
+                GalaxyBudsModel.BUDS3_FE, 6, true
+            )
+        )
+        assertNull(
+            GalaxyBudsCommandPolicy.eqWirePayload(
+                GalaxyBudsModel.BUDS2, 6, true
+            )
+        )
+        assertNull(
+            GalaxyBudsCommandPolicy.eqWirePayload(
+                GalaxyBudsModel.UNKNOWN, 2, true
+            )
+        )
+    }
 }

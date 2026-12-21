@@ -221,12 +221,13 @@ internal object GalaxyBudsBatteryEta {
      * their exact geometry.
      */
     fun formatLearningCompact(day: Int, vietnamese: Boolean): String {
+        // Round 355 (owner request): Now Bar shows only the
+        // fraction ("1/7") after the percent; the words live
+        // in Galaxy Buds home ("Đang học cách sử dụng pin /
+        // Ngày 1/7"). Shorter than the ETA it replaces, so
+        // the value column/bar/slider geometry is unchanged.
         val clamped = day.coerceIn(0, LEARNING_DAYS)
-        return if (vietnamese) {
-            "học $clamped/$LEARNING_DAYS"
-        } else {
-            "learn $clamped/$LEARNING_DAYS"
-        }
+        return "$clamped/$LEARNING_DAYS"
     }
 
     /**

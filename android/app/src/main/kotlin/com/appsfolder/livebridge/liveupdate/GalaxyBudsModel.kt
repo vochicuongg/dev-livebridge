@@ -879,6 +879,23 @@ internal object GalaxyBudsCommandPolicy {
         }
     }
 
+    /**
+     * Full EQUALIZER (134) wire payload including the Custom
+     * selection. UI index 6 is Custom only where the catalog
+     * proves a custom table; its Buds3 wire byte is 7
+     * (device-proven), never the UI index. Preset-only models
+     * refuse index 6 instead of clamping it into a preset.
+     */
+    fun eqWirePayload(
+        model: GalaxyBudsModel,
+        presetIndex: Int?,
+        enabled: Boolean
+    ): ByteArray? = if (enabled && presetIndex == 6) {
+        if (model.supportsCustomEq) byteArrayOf(7) else null
+    } else {
+        eqPresetPayload(model, presetIndex, enabled)
+    }
+
     fun eqPresetCount(model: GalaxyBudsModel): Int =
         if (model.touchProfile == GalaxyBudsTouchProfile.PINCH ||
             model.touchProfile == GalaxyBudsTouchProfile.PINCH_BUDS4

@@ -586,15 +586,15 @@ class GalaxyBudsBatteryEtaTest {
 
     @Test fun learningLabelFitsEtaSlot() {
         assertEquals(
-            "học 0/7",
+            "0/7",
             GalaxyBudsBatteryEta.formatLearningCompact(0, true)
         )
         assertEquals(
-            "học 3/7",
+            "3/7",
             GalaxyBudsBatteryEta.formatLearningCompact(3, true)
         )
         assertEquals(
-            "học 7/7",
+            "7/7",
             GalaxyBudsBatteryEta.formatLearningCompact(9, true)
         )
         // No longer than the numeric ETA it replaces, so the

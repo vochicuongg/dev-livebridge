@@ -77,19 +77,20 @@ class MainActivity : FlutterActivity() {
     // pair with catalogued preset EQ (custom where supported)
     // and runs the SPP operation on the persistent session;
     // result posted back on the main thread.
-    private fun budsEqDevice(): Triple<String, GalaxyBudsModel, String?>? =
-        ConnectedDeviceScanner.scan(applicationContext)
-            .firstOrNull {
-                it.budsModel?.hasFeature(
-                    GalaxyBudsFeature.EQUALIZER
-                ) == true
-            }?.let {
-                Triple(
-                    it.address,
-                    it.budsModel ?: GalaxyBudsModel.UNKNOWN,
-                    it.name
-                )
-            }
+    private fun budsEqDevice(): Triple<String, GalaxyBudsModel, String?>? {
+        // Round 355: EQ must bind to the same merged entry
+        // Galaxy Buds home shows (SPP-detail twin preferred).
+        // The raw scan's first EQUALIZER entry can be the LE
+        // twin, whose address has no live SPP session, which
+        // left Equalizer greyed out and preset taps dead
+        // while home looked connected.
+        val device = budsHomeDevice() ?: return null
+        val model = device.budsModel ?: return null
+        if (!model.hasFeature(GalaxyBudsFeature.EQUALIZER)) {
+            return null
+        }
+        return Triple(device.address, model, device.name)
+    }
 
     private fun budsEqResult(
         res: MethodChannel.Result,

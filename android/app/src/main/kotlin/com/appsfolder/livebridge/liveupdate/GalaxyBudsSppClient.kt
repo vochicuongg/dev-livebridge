@@ -307,6 +307,8 @@ internal object GalaxyBudsSppClient {
         @Volatile var eqSavedPreset: Int? = null
         @Volatile var eqSavedEnabled: Boolean = true
         @Volatile var eqReapplied: Boolean = false
+        @Volatile var eqProfileLoaded: Boolean = false
+        @Volatile var eqLastWriteConfirmed: Boolean = false
     }
 
     private val sessions = ConcurrentHashMap<String, Session>()
@@ -520,8 +522,20 @@ internal object GalaxyBudsSppClient {
         )
     }
 
-    private fun resolveAddress(address: String, model: GalaxyBudsModel): String =
-        bestSnapshot(model, address)?.address ?: address
+    private fun resolveAddress(address: String, model: GalaxyBudsModel): String {
+        // Round 355: a live session for this exact model is
+        // the binding every surface must share. The LE/classic
+        // twins carry different addresses, and resolving to a
+        // snapshot twin with no session left EQ (and only EQ)
+        // looking disconnected while home/Now Bar were fine.
+        sessions[address]?.takeIf {
+            it.alive && it.model == model
+        }?.let { return it.address }
+        sessions.values.firstOrNull {
+            it.alive && it.model == model
+        }?.let { return it.address }
+        return bestSnapshot(model, address)?.address ?: address
+    }
 
     fun hasLiveSession(): Boolean = sessions.values.any { it.alive }
 
@@ -1227,6 +1241,9 @@ internal object GalaxyBudsSppClient {
         } else {
             sessions[resolveAddress(address, model)]
                 ?.takeIf { it.alive && it.model == model }
+                ?: sessions.values.firstOrNull {
+                    it.alive && it.model == model
+                }
         }
 
     /**
@@ -1238,16 +1255,24 @@ internal object GalaxyBudsSppClient {
         context: Context,
         address: String,
         model: GalaxyBudsModel,
-        onSnapshot: (GalaxyBudsSnapshot?) -> Unit = {}
+        onSnapshot: ((GalaxyBudsSnapshot?) -> Unit)? = null
     ): Boolean {
         if (model == GalaxyBudsModel.UNKNOWN) return false
         appContext = context.applicationContext
         val target = resolveAddress(address, model)
+        // Round 355: never start a second session for the
+        // same model on the twin address; reuse the wanted
+        // one so EQ/home/Now Bar share one SPP channel.
+        sessions.values.firstOrNull {
+            it.model == model && it.wanted
+        }?.let { existing ->
+            if (onSnapshot != null) existing.onSnapshot = onSnapshot
+            return true
+        }
         sessions[target]?.let { existing ->
-            if (existing.model != model) return false
-            if (existing.wanted) {
-                existing.onSnapshot = onSnapshot
-                return true
+            if (existing.model != model) {
+                if (existing.alive || existing.wanted) return false
+                sessions.remove(target, existing)
             }
         }
         val giveUpAt = sessionGiveUpAtElapsedMs[target]
@@ -1412,6 +1437,10 @@ internal object GalaxyBudsSppClient {
             try {
                 val socket = connectSocket(context, session.address, session.model)
                 session.socket = socket
+                // Profile first: an EQ read racing the socket
+                // must never see preset=null and erase the
+                // selection the screen already shows.
+                loadEqProfile(session)
                 session.alive = true
                 session.failures = 0
                 sessionGiveUpAtElapsedMs.remove(session.address)
@@ -1439,7 +1468,6 @@ internal object GalaxyBudsSppClient {
                         forcePublish = true
                     )
                 } ?: publishSnapshot(null, "spp-connected", session)
-                loadEqProfile(session)
                 session.eqReadDone = false
                 session.eqReapplied = false
                 synchronized(session.writeLock) {
@@ -1964,19 +1992,63 @@ internal object GalaxyBudsSppClient {
         "buds_eq", Context.MODE_PRIVATE
     )
 
-    private fun eqKey(session: Session) =
-        "${session.address}|${session.model.name}"
+    // Round 355: profile key is the model, not the twin
+    // address. LE/classic twins resolve to different
+    // addresses across restarts, and keying Custom EQ by
+    // address could "forget" the owner's profile. Legacy
+    // address keys are read as a migration fallback.
+    private fun eqKey(session: Session) = session.model.name
 
     private fun loadEqProfile(session: Session) {
+        if (session.eqProfileLoaded) return
         val prefs = eqPrefs() ?: return
         val key = eqKey(session)
-        session.eqOwnership = prefs.getBoolean("$key|ownership", true)
-        session.eqSavedBands = prefs.getString("$key|bands", null)
+        val legacyKeys = prefs.all.keys
+            .filter { it.endsWith("|${session.model.name}|bands") }
+            .map { it.removeSuffix("|bands") }
+        fun string(field: String): String? =
+            prefs.getString("$key|$field", null)
+                ?.takeIf { it.isNotEmpty() }
+                ?: legacyKeys.firstNotNullOfOrNull {
+                    prefs.getString("$it|$field", null)
+                        ?.takeIf { value -> value.isNotEmpty() }
+                }
+        fun int(field: String, fallback: Int): Int {
+            if (prefs.contains("$key|$field")) {
+                return prefs.getInt("$key|$field", fallback)
+            }
+            return legacyKeys.firstOrNull {
+                prefs.contains("$it|$field")
+            }?.let { prefs.getInt("$it|$field", fallback) }
+                ?: fallback
+        }
+        fun bool(field: String, fallback: Boolean): Boolean {
+            if (prefs.contains("$key|$field")) {
+                return prefs.getBoolean("$key|$field", fallback)
+            }
+            return legacyKeys.firstOrNull {
+                prefs.contains("$it|$field")
+            }?.let { prefs.getBoolean("$it|$field", fallback) }
+                ?: fallback
+        }
+        session.eqOwnership = bool("ownership", true)
+        session.eqSavedBands = string("bands")
             ?.split(",")?.mapNotNull { it.trim().toIntOrNull() }
             ?.takeIf { it.size == 9 }
-        session.eqSavedPreset = prefs.getInt("$key|preset", -1)
+        session.eqSavedPreset = int("preset", -1)
             .takeIf { it >= 0 }
-        session.eqSavedEnabled = prefs.getBoolean("$key|enabled", true)
+        session.eqSavedEnabled = bool("enabled", true)
+        if (session.eqPresetTable.isEmpty()) {
+            session.eqPresetTable = string("presetTable")
+                ?.split(";")
+                ?.mapNotNull { row ->
+                    row.split(",")
+                        .mapNotNull { it.trim().toIntOrNull() }
+                        .takeIf { it.size == 9 }
+                }
+                ?: emptyList()
+        }
+        session.eqProfileLoaded = true
     }
 
     private fun saveEqProfile(session: Session) {
@@ -1990,7 +2062,14 @@ internal object GalaxyBudsSppClient {
             )
             .putInt("$key|preset", session.eqSavedPreset ?: -1)
             .putBoolean("$key|enabled", session.eqSavedEnabled)
+            .putString(
+                "$key|presetTable",
+                session.eqPresetTable.joinToString(";") { row ->
+                    row.joinToString(",")
+                }
+            )
             .commit()
+        session.eqProfileLoaded = true
     }
 
     private fun parseCustomEqFrame(
@@ -2029,6 +2108,10 @@ internal object GalaxyBudsSppClient {
             payload[offset + index].toInt().coerceIn(-10, 10)
         }
         session.eqBands = bands
+        // Persist the preset table so sliders can move on
+        // tap even before this connection's RECV lands.
+        loadEqProfile(session)
+        saveEqProfile(session)
         session.eqReadDone = true
         session.eqReadAtElapsedMs = SystemClock.elapsedRealtime()
         Log.i(
@@ -2071,6 +2154,14 @@ internal object GalaxyBudsSppClient {
         return if (session.eqReadDone) session.eqBands else null
     }
 
+    /**
+     * Returns true when both frames reached the socket.
+     * Readback confirmation is recorded separately in
+     * [Session.eqLastWriteConfirmed]: Samsung's manager
+     * saves state/UI on send and never gates the selection
+     * on an ACK, and a socket exception must never leave
+     * the Dart future (and the screen) hanging.
+     */
     private fun writeCustomEqBlocking(
         session: Session,
         bands: List<Int>
@@ -2082,54 +2173,72 @@ internal object GalaxyBudsSppClient {
         gains.forEachIndexed { index, gain ->
             payload[index + 1] = gain.toByte()
         }
-        synchronized(session.writeLock) {
-            writeFrame(
-                socket, session.model,
-                MSG_CUSTOM_EQUALIZE_SEND, payload
-            )
-            writeFrame(
-                socket, session.model,
-                MSG_EQUALIZER, byteArrayOf(EQ_CUSTOM_WIRE.toByte())
-            )
+        val written = runCatching {
+            synchronized(session.writeLock) {
+                writeFrame(
+                    socket, session.model,
+                    MSG_CUSTOM_EQUALIZE_SEND, payload
+                )
+                writeFrame(
+                    socket, session.model,
+                    MSG_EQUALIZER,
+                    GalaxyBudsCommandPolicy.eqWirePayload(
+                        session.model, EQ_CUSTOM_INDEX, true
+                    ) ?: error("custom EQ unsupported")
+                )
+            }
+        }.onFailure {
+            Log.i(TAG, "Buds EQ custom write failed: ${it.message}")
+        }.isSuccess
+        if (!written) {
+            session.eqLastWriteConfirmed = false
+            return false
         }
         Log.i(TAG, "Buds EQ send bands=$gains + EQUALIZER custom")
-        // Confirm by reading the table back; ACK alone is not proof.
+        // Confirm by reading the table back; ACK alone is
+        // not proof, but a slow readback must not un-save
+        // the owner's Custom profile either.
         session.eqReadDone = false
         val readBack = readCustomEqBlocking(session)
-        val confirmed = readBack == gains
+        session.eqLastWriteConfirmed = readBack == gains
         Log.i(
             TAG,
-            "Buds EQ write confirmed=$confirmed readBack=$readBack"
+            "Buds EQ write confirmed=${session.eqLastWriteConfirmed} " +
+                "readBack=$readBack"
         )
-        return confirmed
+        return true
     }
 
+    /**
+     * Returns true when the EQUALIZER frame reached the
+     * socket. REA jellymgr EqualizerActivity.S -> c.d0:
+     * Samsung sets shared state + preference, sends msg 134
+     * with the one-byte preset, then repaints immediately;
+     * it does not wait for ACK/readback to move the button.
+     * ACK is logged/confirmed separately.
+     */
     private fun writeEqPresetBlocking(
         session: Session,
         presetIndex: Int?,
         enabled: Boolean
     ): Boolean {
         val socket = session.socket ?: return false
-        // Round 353: payload by generation. Custom index is
-        // only valid where CUSTOM_EQUALIZER is catalogued;
-        // preset-only models get their own 5-preset payload
-        // and an out-of-range index is refused, never clamped
-        // into a different preset.
-        val payload = if (enabled &&
-            presetIndex == EQ_CUSTOM_INDEX
-        ) {
-            if (!session.model.supportsCustomEq) return false
-            byteArrayOf(EQ_CUSTOM_WIRE.toByte())
-        } else {
-            GalaxyBudsCommandPolicy.eqPresetPayload(
-                session.model, presetIndex, enabled
-            ) ?: return false
-        }
+        val payload = GalaxyBudsCommandPolicy.eqWirePayload(
+            session.model, presetIndex, enabled
+        ) ?: return false
         session.eqAckAtElapsedMs = 0L
-        synchronized(session.writeLock) {
-            writeFrame(
-                socket, session.model, MSG_EQUALIZER, payload
-            )
+        val written = runCatching {
+            synchronized(session.writeLock) {
+                writeFrame(
+                    socket, session.model, MSG_EQUALIZER, payload
+                )
+            }
+        }.onFailure {
+            Log.i(TAG, "Buds EQ preset write failed: ${it.message}")
+        }.isSuccess
+        if (!written) {
+            session.eqLastWriteConfirmed = false
+            return false
         }
         Log.i(
             TAG,
@@ -2137,15 +2246,19 @@ internal object GalaxyBudsSppClient {
                 "enabled=$enabled preset=$presetIndex " +
                 "payload=${payload.joinToString()}"
         )
-        val deadline = SystemClock.elapsedRealtime() + 2_000L
+        val deadline = SystemClock.elapsedRealtime() + 300L
         while (SystemClock.elapsedRealtime() < deadline) {
             if (session.eqAckAtElapsedMs > 0L) break
             if (!session.alive) break
-            runCatching { Thread.sleep(50L) }
+            runCatching { Thread.sleep(25L) }
         }
-        val acked = session.eqAckAtElapsedMs > 0L
-        Log.i(TAG, "Buds EQ preset ack=$acked")
-        return acked
+        session.eqLastWriteConfirmed =
+            session.eqAckAtElapsedMs > 0L
+        Log.i(
+            TAG,
+            "Buds EQ preset ack=${session.eqLastWriteConfirmed}"
+        )
+        return true
     }
 
     /**
@@ -2200,7 +2313,59 @@ internal object GalaxyBudsSppClient {
     ): Session? = liveSession(address, model)
         ?.takeIf {
             model.hasFeature(GalaxyBudsFeature.EQUALIZER)
+        }?.also { loadEqProfile(it) }
+
+    /**
+     * Round 355: a preset tap must not die because the SPP
+     * session is mid-reconnect or bound to the twin address.
+     * Start/reuse the session and wait briefly for it; the
+     * Dart side coalesces rapid taps to the latest preset,
+     * so this wait cannot queue a stale sequence.
+     */
+    private fun awaitEqSession(
+        context: Context,
+        address: String,
+        model: GalaxyBudsModel,
+        timeoutMs: Long = 4_000L
+    ): Session? {
+        eqSession(address, model)?.let { return it }
+        ensureSession(context, address, model)
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        while (SystemClock.elapsedRealtime() < deadline) {
+            eqSession(address, model)?.let { return it }
+            runCatching { Thread.sleep(100L) }
         }
+        return eqSession(address, model)
+    }
+
+    /** Saved EQ profile without a live session, so a
+     * reconnecting read never reports preset=null and
+     * erases the selection already on screen. */
+    private fun prefsEqState(
+        model: GalaxyBudsModel,
+        error: String?
+    ): GalaxyBudsEqState {
+        val probe = Session("", model)
+        loadEqProfile(probe)
+        return GalaxyBudsEqState(
+            supported = model.hasFeature(
+                GalaxyBudsFeature.EQUALIZER
+            ),
+            connected = false,
+            bands = probe.eqSavedBands,
+            presetBands = if (probe.eqPresetTable.isEmpty()) {
+                emptyList()
+            } else {
+                listOf(List(9) { 0 }) + probe.eqPresetTable
+            },
+            savedBands = probe.eqSavedBands,
+            preset = probe.eqSavedPreset,
+            enabled = probe.eqSavedEnabled,
+            ownership = probe.eqOwnership,
+            confirmed = false,
+            error = error
+        )
+    }
 
     /** Current EQ state for the app UI; refresh re-reads RECV. */
     fun eqState(
@@ -2213,23 +2378,44 @@ internal object GalaxyBudsSppClient {
         ensureLoaded(context)
         val session = eqSession(address, model)
         if (session == null) {
-            onDone(
-                GalaxyBudsEqState(
-                    supported = model.hasFeature(GalaxyBudsFeature.EQUALIZER),
-                    connected = false,
-                    bands = null,
-                    savedBands = null,
-                    preset = null,
-                    enabled = true,
-                    ownership = false,
-                    confirmed = false,
-                    error = if (model.hasFeature(GalaxyBudsFeature.EQUALIZER)) {
-                        "no_session"
-                    } else {
-                        "unsupported_model"
-                    }
+            if (!model.hasFeature(GalaxyBudsFeature.EQUALIZER)) {
+                onDone(prefsEqState(model, "unsupported_model"))
+                return
+            }
+            ensureSession(context, address, model)
+            if (!refresh) {
+                onDone(prefsEqState(model, "no_session"))
+                return
+            }
+            executor.execute {
+                val awaited = awaitEqSession(
+                    context, address, model, timeoutMs = 2_500L
                 )
-            )
+                if (awaited == null) {
+                    onDone(prefsEqState(model, "no_session"))
+                } else if (!model.supportsCustomEq ||
+                    awaited.eqReadDone
+                ) {
+                    onDone(
+                        sessionEqState(
+                            awaited,
+                            confirmed = awaited.eqReadDone
+                        )
+                    )
+                } else {
+                    synchronized(awaited.eqLock) {
+                        if (!awaited.eqReadDone) {
+                            readCustomEqBlocking(awaited)
+                        }
+                        onDone(
+                            sessionEqState(
+                                awaited,
+                                confirmed = awaited.eqReadDone
+                            )
+                        )
+                    }
+                }
+            }
             return
         }
         // Round 287: entering Equalizer must not queue behind a
@@ -2266,29 +2452,22 @@ internal object GalaxyBudsSppClient {
         onDone: (GalaxyBudsEqState) -> Unit
     ) {
         ensureLoaded(context)
-        val session = eqSession(address, model)
-            ?.takeIf { model.supportsCustomEq }
-        if (session == null || bands.size != 9) {
+        if (!model.supportsCustomEq || bands.size != 9) {
             onDone(
-                GalaxyBudsEqState(
-                    supported = model.hasFeature(GalaxyBudsFeature.CUSTOM_EQUALIZER),
-                    connected = session != null,
-                    bands = session?.eqBands,
-                    savedBands = session?.eqSavedBands,
-                    preset = session?.eqSavedPreset,
-                    enabled = true,
-                    ownership = session?.eqOwnership ?: false,
-                    confirmed = false,
-                    error = if (session == null) {
-                        "no_session"
-                    } else {
-                        "bad_bands"
-                    }
+                prefsEqState(
+                    model,
+                    if (bands.size != 9) "bad_bands"
+                    else "unsupported_model"
                 )
             )
             return
         }
         executor.execute {
+            val session = awaitEqSession(context, address, model)
+            if (session == null) {
+                onDone(prefsEqState(model, "no_session"))
+                return@execute
+            }
             synchronized(session.eqLock) {
                 // Never overwrite blindly: read current first.
                 if (!session.eqReadDone &&
@@ -2300,8 +2479,10 @@ internal object GalaxyBudsSppClient {
                     )
                     return@synchronized
                 }
-                val confirmed = writeCustomEqBlocking(session, bands)
-                if (confirmed) {
+                val written = writeCustomEqBlocking(session, bands)
+                if (written) {
+                    // Save on send (Samsung order); readback
+                    // confirmation travels in `confirmed`.
                     session.eqSavedBands = bands.map {
                         it.coerceIn(-10, 10)
                     }
@@ -2310,7 +2491,16 @@ internal object GalaxyBudsSppClient {
                     session.eqOwnership = true
                     saveEqProfile(session)
                 }
-                onDone(sessionEqState(session, confirmed = confirmed))
+                onDone(
+                    sessionEqState(
+                        session,
+                        confirmed = written &&
+                            session.eqLastWriteConfirmed
+                    ).copy(
+                        error = if (written) null
+                        else "write_failed"
+                    )
+                )
             }
         }
     }
@@ -2324,48 +2514,49 @@ internal object GalaxyBudsSppClient {
         onDone: (GalaxyBudsEqState) -> Unit
     ) {
         ensureLoaded(context)
-        val session = eqSession(address, model)
-        if (session == null) {
-            onDone(
-                GalaxyBudsEqState(
-                    supported = model.hasFeature(GalaxyBudsFeature.EQUALIZER),
-                    connected = false,
-                    bands = null,
-                    savedBands = null,
-                    preset = null,
-                    enabled = enabled,
-                    ownership = false,
-                    confirmed = false,
-                    error = "no_session"
-                )
-            )
+        if (!model.hasFeature(GalaxyBudsFeature.EQUALIZER) ||
+            GalaxyBudsCommandPolicy.eqWirePayload(
+                model, presetIndex, enabled
+            ) == null
+        ) {
+            onDone(prefsEqState(model, "unsupported_preset"))
             return
         }
         executor.execute {
+            val session = awaitEqSession(context, address, model)
+            if (session == null) {
+                onDone(prefsEqState(model, "no_session"))
+                return@execute
+            }
             synchronized(session.eqLock) {
-                if (model.supportsCustomEq &&
-                    !session.eqReadDone &&
-                    readCustomEqBlocking(session) == null
-                ) {
-                    onDone(
-                        sessionEqState(session, confirmed = false)
-                            .copy(error = "read_failed")
-                    )
-                    return@synchronized
-                }
-                val acked = writeEqPresetBlocking(
+                // REA jellymgr: preset selection sends msg
+                // 134 directly. It must not queue behind a
+                // CUSTOM_EQUALIZE_RECV read (4s, and a failed
+                // read used to swallow the tap entirely).
+                val written = writeEqPresetBlocking(
                     session, presetIndex, enabled
                 )
-                if (acked) {
+                if (written) {
                     // Preset selection is current mode only. It
                     // must never overwrite the saved Custom
                     // profile; tapping Custom restores it.
+                    // Save on send like Samsung; ACK travels
+                    // in `confirmed`, not as a UI gate.
                     session.eqSavedPreset = presetIndex
                     session.eqSavedEnabled = enabled
                     session.eqOwnership = true
                     saveEqProfile(session)
                 }
-                onDone(sessionEqState(session, confirmed = acked))
+                onDone(
+                    sessionEqState(
+                        session,
+                        confirmed = written &&
+                            session.eqLastWriteConfirmed
+                    ).copy(
+                        error = if (written) null
+                        else "write_failed"
+                    )
+                )
             }
         }
     }
@@ -2413,24 +2604,28 @@ internal object GalaxyBudsSppClient {
     private fun sessionEqState(
         session: Session,
         confirmed: Boolean
-    ): GalaxyBudsEqState = GalaxyBudsEqState(
-        supported = true,
-        connected = session.alive,
-        bands = session.eqBands,
-        // RECV omits flat Balanced; prepend it so index matches
-        // Samsung preset order 0=Balanced..5=Treble boost.
-        presetBands = if (session.eqPresetTable.isEmpty()) {
-            emptyList()
-        } else {
-            listOf(List(9) { 0 }) + session.eqPresetTable
-        },
-        savedBands = session.eqSavedBands,
-        preset = session.eqSavedPreset,
-        enabled = session.eqSavedEnabled,
-        ownership = session.eqOwnership,
-        confirmed = confirmed,
-        error = null
-    )
+    ): GalaxyBudsEqState {
+        loadEqProfile(session)
+        return GalaxyBudsEqState(
+            supported = true,
+            connected = session.alive,
+            bands = session.eqBands,
+            // RECV omits flat Balanced; prepend it so index
+            // matches Samsung preset order
+            // 0=Balanced..5=Treble boost.
+            presetBands = if (session.eqPresetTable.isEmpty()) {
+                emptyList()
+            } else {
+                listOf(List(9) { 0 }) + session.eqPresetTable
+            },
+            savedBands = session.eqSavedBands,
+            preset = session.eqSavedPreset,
+            enabled = session.eqSavedEnabled,
+            ownership = session.eqOwnership,
+            confirmed = confirmed,
+            error = null
+        )
+    }
 
     @Volatile private var appContext: Context? = null
     private var loadedPersisted = false
