@@ -3133,11 +3133,10 @@ object LiveUpdateNotifier {
         val clamped = thumbPosition.coerceIn(0f, (modes.size - 1).toFloat())
         val trainDirection = (trainTargetIndex - trainFromIndex)
             .coerceIn(-1, 1)
-        // Round 374: while the train travels no button is
-        // blue. The source fades out as it departs; the
-        // destination turns blue only on the arrival frame
-        // (progress 1, set by native only on real Buds
-        // confirmation), exactly when the feature activates.
+        // Round 378: destination blue is gated by the
+        // bar head touching its circle, never by progress
+        // alone; it completes only when the tail enters
+        // the station at progress 1.
         fun selectionWeight(index: Int): Float {
             if (trainDirection == 0) {
                 return (1f - kotlin.math.abs(clamped - index))
@@ -3145,7 +3144,14 @@ object LiveUpdateNotifier {
             }
             return when (index) {
                 trainTargetIndex ->
-                    ((trainProgress - 0.9f) / 0.1f).coerceIn(0f, 1f)
+                    GalaxyBudsNoiseSliderGeometry
+                        .destinationBlueFraction(
+                            trainProgress,
+                            kotlin.math.abs(
+                                centers[trainTargetIndex] -
+                                    centers[trainFromIndex]
+                            ) / scale
+                        )
                 trainFromIndex ->
                     (1f - trainProgress / 0.15f).coerceIn(0f, 1f)
                 else -> 0f

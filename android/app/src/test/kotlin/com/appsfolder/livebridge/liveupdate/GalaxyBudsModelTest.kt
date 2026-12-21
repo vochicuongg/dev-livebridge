@@ -273,6 +273,18 @@ class GalaxyBudsModelTest {
         }
     }
 
+    // Round 378: destination button cannot turn blue
+    // before the bar head touches its circle.
+    @Test fun destinationBlueGatedByHeadContact() {
+        fun fraction(progress: Float) =
+            GalaxyBudsNoiseSliderGeometry
+                .destinationBlueFraction(progress, 254f)
+        assertEquals(0.0, fraction(0.87f).toDouble(), 0.001)
+        assertEquals(0.0, fraction(0.876f).toDouble(), 0.001)
+        assertTrue(fraction(0.89f) > 0f)
+        assertEquals(1.0, fraction(1f).toDouble(), 0.001)
+    }
+
     // Round 319 switch matrix, both surfaces share this policy:
     // Now Bar Tắt->ANC, home ANC->Tắt, Now Bar ANC->Tắt and
     // home Tắt->ANC all run the same pending/guard arbitration.

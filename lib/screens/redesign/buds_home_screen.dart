@@ -69,9 +69,7 @@ BudsNoiseTrainBar? budsNoiseTrainBar({
   required double trackRight,
 }) {
   if (direction == 0 || trackRight <= trackLeft) return null;
-  final double rawLeft = direction > 0
-      ? headX - budsNoiseTrainLength
-      : headX;
+  final double rawLeft = direction > 0 ? headX - budsNoiseTrainLength : headX;
   final double rawRight = rawLeft + budsNoiseTrainLength;
   final double left = rawLeft.clamp(trackLeft, trackRight).toDouble();
   final double right = rawRight.clamp(trackLeft, trackRight).toDouble();
@@ -79,11 +77,21 @@ BudsNoiseTrainBar? budsNoiseTrainBar({
   return BudsNoiseTrainBar(left: left, width: right - left);
 }
 
-/// Round 376: destination-button blue fraction during
-/// the confirmation arrival leg. It reaches 1 exactly
-/// when the bar tail enters the station.
-double budsNoiseArrivalFraction(double progress) =>
-    ((progress - 0.87) / 0.13).clamp(0, 1).toDouble();
+/// Round 378: destination-button blue fraction, gated
+/// by the bar head actually touching the destination
+/// circle (radius 24dp). Before contact it is exactly
+/// 0, so the button cannot turn blue early; it then
+/// fills as the solid bar enters and reaches 1 only
+/// when the tail has entered the station at progress 1.
+double budsNoiseArrivalFraction(double progress, {double span = 254}) {
+  final double p = progress.clamp(0, 1).toDouble();
+  final double arrival = p <= 0.87 ? 0 : (p - 0.87) / 0.13;
+  final double headDistance = span * p + budsNoiseTrainLength * arrival;
+  final double contactDistance = span - 24;
+  return ((headDistance - contactDistance) / (budsNoiseTrainLength + 24))
+      .clamp(0, 1)
+      .toDouble();
+}
 
 /// Round 342: compact battery ETA, mirroring native
 /// GalaxyBudsBatteryEta.formatCompact so home and Now Bar
@@ -298,17 +306,6 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
     } catch (_) {
       // Native state/events reconcile the slider.
     }
-  }
-
-  /// Round 374: mode whose button may be blue. While the
-  /// train is still travelling (pending, progress < 1) no
-  /// button is blue; the destination turns blue only on
-  /// arrival, which native reports as pendingProgress 1
-  /// on real Buds confirmation, then pending clears.
-  static String? _noiseStationMode(BudsHomeState state) {
-    final String? pending = state.noisePendingMode;
-    if (pending == null) return state.noiseMode;
-    return state.noisePendingProgress >= 1 ? pending : null;
   }
 
   static String _noiseLabel(String mode) => switch (mode) {
@@ -554,8 +551,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                 // manager), never redrawn; the text bolt
                 // stays only when no Samsung drawable
                 // answers. Same slot as the Now Bar bolt.
-                if (charging && level != null)
-                  const BudsChargingBoltIcon(),
+                if (charging && level != null) const BudsChargingBoltIcon(),
                 Text(
                   level == null ? '--' : '$level%',
                   style: const TextStyle(
@@ -652,6 +648,32 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                 return width < wanted ? width : wanted;
               }
 
+              final int confirmedIndex = modes
+                  .indexOf(state.noiseMode ?? modes.first)
+                  .clamp(0, modes.length - 1);
+              final int targetIndex = modes.indexOf(
+                state.noisePendingMode ?? state.noiseMode ?? modes.first,
+              );
+              final int fromIndex = modes.indexOf(
+                state.noisePendingFromMode ?? state.noiseMode ?? modes.first,
+              );
+              final double tweenEnd = state.noisePendingMode == null
+                  ? confirmedIndex.toDouble()
+                  : targetIndex < 0 || fromIndex < 0
+                  ? confirmedIndex.toDouble()
+                  : fromIndex +
+                        (targetIndex - fromIndex) *
+                            (state.noisePendingProgress < 0.87 ? 0.87 : 1);
+              final Duration tweenDuration = Duration(
+                milliseconds: state.noisePendingMode == null
+                    ? 200
+                    : state.noisePendingProgress > 0.87
+                    ? 200
+                    : 400,
+              );
+              final Curve tweenCurve = state.noisePendingProgress > 0.87
+                  ? const Cubic(0.42, 0, 0.58, 1)
+                  : const Cubic(0.33, 0, 0.67, 1);
               return SizedBox(
                 height: 48 + 8 + 30,
                 child: Stack(
@@ -678,260 +700,187 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                     // disappears, so no blue is left on
                     // the grey track.
                     Positioned.fill(
-                      child: AnimatedOpacity(
-                        duration: Duration(
-                          milliseconds: state.noisePendingMode == null
-                              ? 120
-                              : 400,
-                        ),
-                        curve: const Cubic(0.33, 0, 0.67, 1),
-                        opacity: state.noisePendingMode == null ? 0 : 1,
-                        child: TweenAnimationBuilder<double>(
-                          tween: Tween<double>(
-                            end: () {
-                              final int confirmedIndex = modes
-                                  .indexOf(state.noiseMode ?? modes.first)
-                                  .clamp(0, modes.length - 1);
-                              final String? pending =
-                                  state.noisePendingMode;
-                              if (pending == null) {
-                                return confirmedIndex.toDouble();
-                              }
-                              final int targetIndex = modes.indexOf(
-                                pending,
+                      // Round 378: no opacity fade. The solid
+                      // bar stays full blue until its tail
+                      // has entered the station and geometry
+                      // removes it; it never fades near the
+                      // end of the journey.
+                      child: TweenAnimationBuilder<double>(
+                        tween: Tween<double>(end: tweenEnd),
+                        duration: tweenDuration,
+                        curve: tweenCurve,
+                        builder:
+                            (
+                              BuildContext context,
+                              double position,
+                              Widget? child,
+                            ) {
+                              final int direction =
+                                  state.noisePendingMode != null
+                                  ? (targetIndex - fromIndex).sign
+                                  : position < targetIndex
+                                  ? 1
+                                  : position > targetIndex
+                                  ? -1
+                                  : (targetIndex > 0 ? 1 : -1);
+                              // Progress in index units from
+                              // the tween position; after
+                              // pending clears, the final
+                              // approach to the confirmed
+                              // stop is the arrival leg.
+                              final double progress = targetIndex != fromIndex
+                                  ? (position - fromIndex) /
+                                        (targetIndex - fromIndex)
+                                  : (1 - (targetIndex - position).abs())
+                                        .clamp(0.87, 1)
+                                        .toDouble();
+                              final double sourceX = targetIndex != fromIndex
+                                  ? centers[fromIndex]
+                                  : centers[targetIndex] -
+                                        direction *
+                                            (centers.last - centers.first) /
+                                            (modes.length - 1);
+                              final double headX = budsNoiseTrainHeadX(
+                                sourceX: sourceX,
+                                destinationX: centers[targetIndex],
+                                progress: progress,
                               );
-                              final int fromIndex = modes.indexOf(
-                                state.noisePendingFromMode ??
-                                    state.noiseMode ??
-                                    modes.first,
+                              final BudsNoiseTrainBar? bar = budsNoiseTrainBar(
+                                headX: headX,
+                                direction: direction,
+                                trackLeft: centers.first,
+                                trackRight: centers.last,
                               );
-                              if (targetIndex < 0 || fromIndex < 0) {
-                                return confirmedIndex.toDouble();
-                              }
-                              // Round 376: once native
-                              // confirms (progress past the
-                              // hold), tween once to the
-                              // destination over the same
-                              // 200ms arrival leg. Native
-                              // frame updates keep this end
-                              // unchanged, so the tween does
-                              // not restart and stutter near
-                              // activation.
-                              final double progress =
-                                  state.noisePendingProgress < 0.87
-                                  ? 0.87
-                                  : 1;
-                              return fromIndex +
-                                  (targetIndex - fromIndex) * progress;
-                            }(),
-                          ),
-                          duration: Duration(
-                            milliseconds: state.noisePendingMode == null
-                                ? 120
-                                : state.noisePendingProgress > 0.87
-                                ? 200
-                                : 400,
-                          ),
-                          curve: state.noisePendingProgress > 0.87
-                              ? const Cubic(0.42, 0, 0.58, 1)
-                              : const Cubic(0.33, 0, 0.67, 1),
-                          builder:
-                              (
-                                BuildContext context,
-                                double position,
-                                Widget? child,
-                              ) {
-                                final int targetIndex = modes.indexOf(
-                                  state.noisePendingMode ??
-                                      state.noiseMode ??
-                                      modes.first,
-                                );
-                                final int fromIndex = modes.indexOf(
-                                  state.noisePendingFromMode ??
-                                      state.noiseMode ??
-                                      modes.first,
-                                );
-                                final int direction =
-                                    state.noisePendingMode != null
-                                    ? (targetIndex - fromIndex).sign
-                                    : position < targetIndex
-                                    ? 1
-                                    : position > targetIndex
-                                    ? -1
-                                    : (targetIndex > 0 ? 1 : -1);
-                                // Progress in index units from
-                                // the tween position; after
-                                // pending clears, the final
-                                // approach to the confirmed
-                                // stop is the arrival leg.
-                                final double progress =
-                                    targetIndex != fromIndex
-                                    ? (position - fromIndex) /
-                                          (targetIndex - fromIndex)
-                                    : (1 - (targetIndex - position).abs())
-                                          .clamp(0.87, 1)
-                                          .toDouble();
-                                final double sourceX =
-                                    targetIndex != fromIndex
-                                    ? centers[fromIndex]
-                                    : centers[targetIndex] -
-                                          direction *
-                                              (centers.last -
-                                                  centers.first) /
-                                              (modes.length - 1);
-                                final double headX =
-                                    budsNoiseTrainHeadX(
-                                      sourceX: sourceX,
-                                      destinationX: centers[targetIndex],
-                                      progress: progress,
-                                    );
-                                final BudsNoiseTrainBar? bar =
-                                    budsNoiseTrainBar(
-                                      headX: headX,
-                                      direction: direction,
-                                      trackLeft: centers.first,
-                                      trackRight: centers.last,
-                                    );
-                                return Stack(
-                                  clipBehavior: Clip.none,
-                                  children: <Widget>[
-                                    if (bar != null)
-                                      Positioned(
-                                        top: 21,
-                                        left: bar.left,
-                                        child: Container(
-                                          key: const ValueKey<String>(
-                                            'buds-noise-train-bar',
-                                          ),
-                                          width: bar.width,
-                                          height: 6,
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFF387AFF),
-                                            borderRadius:
-                                                BorderRadius.circular(3),
+                              return Stack(
+                                clipBehavior: Clip.none,
+                                children: <Widget>[
+                                  if (bar != null)
+                                    Positioned(
+                                      top: 21,
+                                      left: bar.left,
+                                      child: Container(
+                                        key: const ValueKey<String>(
+                                          'buds-noise-train-bar',
+                                        ),
+                                        width: bar.width,
+                                        height: 6,
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF387AFF),
+                                          borderRadius: BorderRadius.circular(
+                                            3,
                                           ),
                                         ),
                                       ),
-                                  ],
-                                );
-                              },
-                        ),
+                                    ),
+                                ],
+                              );
+                            },
                       ),
                     ),
                     for (int i = 0; i < modes.length; i++) ...<Widget>[
                       Positioned(
                         left: centers[i] - labelWidthFor(i) / 2,
                         width: labelWidthFor(i),
-                        child: IgnorePointer(
-                          child: Column(
-                            children: <Widget>[
-                              SizedBox(
-                                width: labelWidthFor(i),
-                                height: 48,
-                                child: Stack(
-                                  children: <Widget>[
-                                    Positioned(
-                                      left: labelWidthFor(i) / 2 - 24,
-                                      child: AnimatedContainer(
-                                        // Departure fade 400ms;
-                                        // during arrival the
-                                        // destination cross-fades
-                                        // blue frame by frame and
-                                        // completes exactly as
-                                        // the bar enters.
-                                        duration: Duration(
-                                          milliseconds:
-                                              state.noisePendingMode ==
-                                                      modes[i] &&
-                                                  state.noisePendingProgress >
-                                                      0.87
-                                              ? 16
-                                              : _noiseStationMode(state) ==
-                                                    null
-                                              ? 400
-                                              : 60,
-                                        ),
-                                        curve: const Cubic(0.33, 0, 0.67, 1),
-                                        width: 48,
+                        // Round 378: buttons share the bar's
+                        // exact tween, so colour can never
+                        // run ahead of the visible head.
+                        child: TweenAnimationBuilder<double>(
+                          tween: Tween<double>(end: tweenEnd),
+                          duration: tweenDuration,
+                          curve: tweenCurve,
+                          builder:
+                              (
+                                BuildContext context,
+                                double position,
+                                Widget? child,
+                              ) {
+                                final double progress = targetIndex != fromIndex
+                                    ? ((position - fromIndex) /
+                                              (targetIndex - fromIndex))
+                                          .clamp(0, 1)
+                                          .toDouble()
+                                    : (1 - (targetIndex - position).abs())
+                                          .clamp(0.87, 1)
+                                          .toDouble();
+                                final double span = targetIndex != fromIndex
+                                    ? (centers[targetIndex] -
+                                              centers[fromIndex])
+                                          .abs()
+                                    : (centers.last - centers.first) /
+                                          (modes.length - 1);
+                                final double blueFraction = i == targetIndex
+                                    ? budsNoiseArrivalFraction(
+                                        progress,
+                                        span: span,
+                                      )
+                                    : i == fromIndex &&
+                                          state.noisePendingMode != null
+                                    ? (1 - progress / 0.15)
+                                          .clamp(0, 1)
+                                          .toDouble()
+                                    : 0;
+                                return IgnorePointer(
+                                  child: Column(
+                                    children: <Widget>[
+                                      SizedBox(
+                                        width: labelWidthFor(i),
                                         height: 48,
-                                        decoration: BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          color:
-                                              _noiseStationMode(state) ==
-                                                  modes[i]
-                                              ? const Color(0xFF387AFF)
-                                              : state.noisePendingMode ==
-                                                    modes[i]
-                                              ? Color.lerp(
-                                                  const Color(0xFF3E3E3E),
-                                                  const Color(0xFF387AFF),
-                                                  budsNoiseArrivalFraction(
-                                                    state
-                                                        .noisePendingProgress,
+                                        child: Stack(
+                                          children: <Widget>[
+                                            Positioned(
+                                              left: labelWidthFor(i) / 2 - 24,
+                                              child: Container(
+                                                width: 48,
+                                                height: 48,
+                                                decoration: BoxDecoration(
+                                                  shape: BoxShape.circle,
+                                                  color: Color.lerp(
+                                                    const Color(0xFF3E3E3E),
+                                                    const Color(0xFF387AFF),
+                                                    blueFraction,
                                                   ),
-                                                )
-                                              : const Color(0xFF3E3E3E),
+                                                ),
+                                                child: Center(
+                                                  child: BudsNoiseIcon(
+                                                    mode: modes[i],
+                                                    fallbackAlpha:
+                                                        modes[i] == 'OFF'
+                                                        ? 0.4 +
+                                                              0.6 * blueFraction
+                                                        : 1,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
                                         ),
-                                        // Round 336: exact
-                                        // Samsung noise-mode
-                                        // icon, same set as
-                                        // Now Bar; person
-                                        // glyph is fallback.
-                                        child: Center(
-                                          child: BudsNoiseIcon(
-                                            mode: modes[i],
-                                            fallbackAlpha:
-                                                modes[i] == 'OFF' &&
-                                                    _noiseStationMode(state) !=
-                                                        modes[i]
-                                                ? 0.4
-                                                : 1,
+                                      ),
+                                      const SizedBox(height: 8),
+                                      SizedBox(
+                                        width: labelWidthFor(i),
+                                        child: Text(
+                                          labelFor(modes[i]),
+                                          maxLines: 2,
+                                          softWrap: true,
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            color: Color.lerp(
+                                              const Color(0xFFFAFAFF),
+                                              const Color(0xFF387AFF),
+                                              blueFraction,
+                                            ),
+                                            fontSize: 12,
+                                            height: 1.2,
+                                            fontWeight: blueFraction > 0.5
+                                                ? FontWeight.w600
+                                                : FontWeight.w400,
                                           ),
                                         ),
                                       ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              SizedBox(
-                                width: labelWidthFor(i),
-                                child: Text(
-                                  labelFor(modes[i]),
-                                  maxLines: 2,
-                                  softWrap: true,
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    color:
-                                        _noiseStationMode(state) == modes[i]
-                                        ? const Color(0xFF387AFF)
-                                        : state.noisePendingMode == modes[i]
-                                        ? Color.lerp(
-                                            const Color(0xFFFAFAFF),
-                                            const Color(0xFF387AFF),
-                                            budsNoiseArrivalFraction(
-                                              state.noisePendingProgress,
-                                            ),
-                                          )
-                                        : const Color(0xFFFAFAFF),
-                                    fontSize: 12,
-                                    height: 1.2,
-                                    fontWeight:
-                                        _noiseStationMode(state) == modes[i] ||
-                                            (state.noisePendingMode ==
-                                                    modes[i] &&
-                                                budsNoiseArrivalFraction(
-                                                      state
-                                                          .noisePendingProgress,
-                                                    ) >
-                                                    0.5)
-                                        ? FontWeight.w600
-                                        : FontWeight.w400,
+                                    ],
                                   ),
-                                ),
-                              ),
-                            ],
-                          ),
+                                );
+                              },
                         ),
                       ),
                       // Tap zone: partition the card at the

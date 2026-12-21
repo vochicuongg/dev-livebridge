@@ -104,7 +104,7 @@ void main() {
   int blueButtonCount(WidgetTester tester) {
     return find
         .byWidgetPredicate((Widget widget) {
-          if (widget is! AnimatedContainer) return false;
+          if (widget is! Container) return false;
           final Decoration? decoration = widget.decoration;
           return decoration is BoxDecoration &&
               decoration.shape == BoxShape.circle &&
@@ -190,9 +190,13 @@ void main() {
     }
   });
 
-  test('arrival fraction completes exactly at activation', () {
+  test('button blue only after head touches destination', () {
+    // Two-mode span 254dp: at the 87% hold the head is
+    // still 9dp short of the destination circle edge.
     expect(budsNoiseArrivalFraction(0.87), 0);
-    expect(budsNoiseArrivalFraction(0.935), closeTo(0.5, 0.001));
+    expect(budsNoiseArrivalFraction(0.876), 0);
+    expect(budsNoiseArrivalFraction(0.89), greaterThan(0));
+    expect(budsNoiseArrivalFraction(0.935), closeTo(0.471, 0.001));
     expect(budsNoiseArrivalFraction(1), 1);
   });
 
@@ -261,6 +265,7 @@ void main() {
       replies[0].complete(state(noiseMode: 'OFF', accepted: true));
       replies[1].complete(state(noiseMode: 'OFF', accepted: true));
       await tester.pump();
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       // Arrived back at Tắt: train gone, only Tắt blue.
       expect(blueTrackWidth(tester), 0);
@@ -289,6 +294,7 @@ void main() {
     expect(blueButtonCount(tester), 0);
 
     replies.single.complete(state(noiseMode: 'ANC', accepted: true));
+    await tester.pump();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(blueTrackWidth(tester), 0);

@@ -102,6 +102,29 @@ internal object GalaxyBudsNoiseSliderGeometry {
     }
 
     /**
+     * Round 378: destination-button blue fraction gated
+     * by the bar head touching the destination circle
+     * (radius 24dp). Exactly 0 before contact, then it
+     * fills as the solid bar enters and reaches 1 only
+     * when the tail is in the station at progress 1.
+     */
+    fun destinationBlueFraction(
+        progress: Float,
+        spanDp: Float
+    ): Float {
+        val p = progress.coerceIn(0f, 1f)
+        val arrival = if (p <= TRAIN_HOLD_PROGRESS) {
+            0f
+        } else {
+            (p - TRAIN_HOLD_PROGRESS) / (1f - TRAIN_HOLD_PROGRESS)
+        }
+        val headDistance = spanDp * p + TRAIN_LENGTH_DP * arrival
+        val contactDistance = spanDp - 24f
+        return ((headDistance - contactDistance) /
+            (TRAIN_LENGTH_DP + 24f)).coerceIn(0f, 1f)
+    }
+
+    /**
      * Head-front x in dp. Travel reaches the 87%
      * confirmation hold as before; the arrival leg
      * (0.87..1) overshoots the destination centre by one
