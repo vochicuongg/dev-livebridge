@@ -15,11 +15,11 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
         builder: NotificationCompat.Builder,
         source: Notification,
         sourcePackageName: String,
-        primaryText: CharSequence,
+        primaryText: String,
         secondaryText: String,
-        nowBarPrimaryText: CharSequence,
+        nowBarPrimaryText: String,
         nowBarSecondaryText: String?,
-        chipText: CharSequence?,
+        chipText: String?,
         chipIcon: IconCompat?,
         nowBarIcon: IconCompat?,
         rightIcon: IconCompat?,
@@ -40,19 +40,16 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
         allowNowBarProgress: Boolean = true,
         lockscreenOnly: Boolean = false
     ) {
-        val normalizedPrimary = trimPreservingSpans(primaryText)
+        val normalizedPrimary = primaryText.trim()
         if (normalizedPrimary.isEmpty()) {
             return
         }
         val normalizedSecondary = secondaryText.trim()
-        val normalizedNowBarPrimary = trimPreservingSpans(nowBarPrimaryText)
-            .takeIf { it.isNotEmpty() } ?: normalizedPrimary
+        val normalizedNowBarPrimary = nowBarPrimaryText.trim().ifEmpty { normalizedPrimary }
         val normalizedNowBarSecondary = nowBarSecondaryText
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
-        val normalizedChipText = chipText
-            ?.let { trimPreservingSpans(it) }
-            ?.takeIf { it.isNotEmpty() } ?: normalizedPrimary
+        val normalizedChipText = chipText?.trim()?.takeIf { it.isNotEmpty() } ?: normalizedPrimary
 
         val nowBarRemoteView =
             if (suppressSourceNowBarRemoteView || disableMiniRemoteView || disableNowBarRemoteView) {
@@ -143,14 +140,6 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
         }
 
         builder.addExtras(extras)
-    }
-
-    private fun trimPreservingSpans(text: CharSequence): CharSequence {
-        var start = 0
-        var end = text.length
-        while (start < end && text[start].isWhitespace()) start++
-        while (end > start && text[end - 1].isWhitespace()) end--
-        return text.subSequence(start, end)
     }
 
     private fun applyRemoteViewsIfPresent(

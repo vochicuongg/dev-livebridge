@@ -13,11 +13,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.provider.Settings
 import android.text.SpannableString
-import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
-import android.text.style.ScaleXSpan
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -2035,7 +2033,7 @@ object LiveUpdateNotifier {
         // koppa bolt immediately before each charging part.
         // chipIcon stays the untouched Buds glyph.
         val standbyTitle = if (budsCapsule && budsBatteryTitle != null) {
-            budsStandbyChipText(budsBatteryTitleSegments(context, first))
+            budsStandbyChipPlainText(budsBatteryTitleSegments(context, first))
         } else {
             null
         }
@@ -2083,11 +2081,7 @@ object LiveUpdateNotifier {
             .setCategory(Notification.CATEGORY_STATUS)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setRequestPromotedOngoing(true)
-            // setShortCriticalText takes String only; the
-            // spanned ϟ text still reaches the pill through
-            // the bridge extras (primaryInfo/chipExpandedText),
-            // which accept CharSequence.
-            .setShortCriticalText(chipText?.toString())
+            .setShortCriticalText(chipText)
 
         samsungBitmap?.let(builder::setLargeIcon)
         // Round 289: Buds tap opens LiveBridge Galaxy Buds;
@@ -2318,9 +2312,10 @@ object LiveUpdateNotifier {
     // monochrome zigzag in Noto Sans (Android's Greek fallback),
     // unlike the outlined U+26A1 text glyph and without the
     // supplementary-plane / pictograph risk of U+1F5F2 or the
-    // thin arrow stroke of U+21AF. Parcelable size/scale spans
-    // narrow it toward Samsung's digit-height bolt while it
-    // stays attached to L/R/Hộp in standby text only,
+    // thin arrow stroke of U+21AF. Plain String only:
+    // Round 368 spanned text made Samsung drop the standby
+    // pill entirely. It stays attached to L/R/Hộp in
+    // standby text only,
     // with a thin space (U+2009) so it reads as a small
     // clear gap, neither stuck to the letter nor as wide
     // as the old glyph plus a regular space.
@@ -2329,30 +2324,6 @@ object LiveUpdateNotifier {
     ): String? = segments.joinToString(" · ") { segment ->
         "${if (segment.charging) "\u03DF\u2009" else ""}${segment.text}"
     }.takeIf { it.isNotBlank() }
-
-    internal fun budsStandbyChipText(
-        segments: List<BudsTitleSegment>
-    ): CharSequence? {
-        val plain = budsStandbyChipPlainText(segments) ?: return null
-        val text = SpannableStringBuilder(plain)
-        plain.forEachIndexed { index, char ->
-            if (char == '\u03DF') {
-                text.setSpan(
-                    RelativeSizeSpan(0.92f),
-                    index,
-                    index + 1,
-                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                )
-                text.setSpan(
-                    ScaleXSpan(0.78f),
-                    index,
-                    index + 1,
-                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                )
-            }
-        }
-        return text
-    }
 
     private fun budsBatteryTitleText(
         context: Context,
