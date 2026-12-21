@@ -224,7 +224,9 @@ class _BudsNoiseIconState extends State<BudsNoiseIcon> {
 /// Buds manager package (jellymgr / budsunitemgr drawable
 /// widget_ic_battery_charging_white, REA-proven). It is
 /// never redrawn here: when no Samsung package answers,
-/// the current text bolt stays in the same 16dp slot.
+/// the current text bolt stays in the same slot. Round
+/// 358: the bolt is digit-height beside the 18sp percent
+/// (13dp tall), not the old 16dp.
 class BudsChargingBoltIcon extends StatefulWidget {
   const BudsChargingBoltIcon({super.key});
 
@@ -254,13 +256,13 @@ class _BudsChargingBoltIconState extends State<BudsChargingBoltIcon> {
   Widget build(BuildContext context) {
     final Uint8List? bytes = _bytes;
     return SizedBox(
-      width: 16,
-      height: 16,
+      width: 12,
+      height: 13,
       child: bytes != null
           ? Image.memory(
               bytes,
-              width: 12,
-              height: 16,
+              width: 9,
+              height: 13,
               fit: BoxFit.contain,
             )
           : const Center(
@@ -268,7 +270,7 @@ class _BudsChargingBoltIconState extends State<BudsChargingBoltIcon> {
                 '⚡︎',
                 style: TextStyle(
                   color: Colors.white,
-                  fontSize: 16,
+                  fontSize: 13,
                   height: 1,
                 ),
               ),

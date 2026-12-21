@@ -86,7 +86,7 @@ void main() {
       (WidgetTester tester) async {
     // Round 357: the bolt is never redrawn. With no native
     // Samsung drawable answering (test channel), the same
-    // 16dp slot keeps the current white text bolt and no
+    // digit-height slot keeps the current white text bolt and no
     // Material bolt icon appears.
     await tester.pumpWidget(
       const MaterialApp(
@@ -97,6 +97,6 @@ void main() {
     expect(find.text('⚡︎'), findsOneWidget);
     expect(find.byIcon(Icons.bolt), findsNothing);
     expect(tester.getSize(find.byType(BudsChargingBoltIcon)),
-        const Size(16, 16));
+        const Size(12, 13));
   });
 }

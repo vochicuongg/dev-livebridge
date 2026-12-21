@@ -2122,15 +2122,9 @@ object LiveUpdateNotifier {
             builder.setContentText("")
             // Round 202: collapsed pill gets its own view:
             // title percent + mode, content device name.
-            val collapsedView = RemoteViews(
-                context.packageName,
-                R.layout.notification_buds_collapsed
-            ).apply {
-                setTextViewText(R.id.buds_collapsed_title, title)
-                setTextViewText(
-                    R.id.buds_collapsed_subtitle, collapsedText
-                )
-            }
+            val collapsedView = buildBudsCollapsedRemoteViews(
+                context, first, title, collapsedText
+            )
             builder
                 .setCustomContentView(collapsedView)
                 .setCustomBigContentView(expandedView)
@@ -2158,15 +2152,9 @@ object LiveUpdateNotifier {
             // Round 207: compact Now Bar view carries percent
             // title and device-name content; expanded card
             // keeps its own header in the shade.
-            contentView = RemoteViews(
-                context.packageName,
-                R.layout.notification_buds_collapsed
-            ).apply {
-                setTextViewText(R.id.buds_collapsed_title, title)
-                setTextViewText(
-                    R.id.buds_collapsed_subtitle, collapsedText
-                )
-            }
+            contentView = buildBudsCollapsedRemoteViews(
+                context, first, title, collapsedText
+            )
             if (budsActionCount > 0) {
                 actions = Array(budsActionCount) {
                     Notification.Action.Builder(
@@ -2266,20 +2254,171 @@ object LiveUpdateNotifier {
     // Round 154: battery-only title for the Buds pill, e.g.
     // "L 100% · R 100% · Hộp 64%". Null until an SPP snapshot
     // has produced at least one level.
+    // Round 358: one title segment per part, so a charging
+    // part can carry the real Samsung bolt bitmap inline in
+    // the RemoteViews title row instead of the slanted text
+    // glyph. The plain joined form (text bolt) stays for
+    // the bridge primary/chip strings, which are String
+    // extras and cannot carry an icon, and as the fallback
+    // when no Samsung drawable is found.
+    internal data class BudsTitleSegment(
+        val text: String,
+        val charging: Boolean
+    )
+
+    internal fun budsBatteryTitleSegments(
+        left: Int?,
+        right: Int?,
+        case: Int?,
+        chargingLeft: Boolean,
+        chargingRight: Boolean,
+        chargingCase: Boolean,
+        caseLabel: String
+    ): List<BudsTitleSegment> {
+        val segments = mutableListOf<BudsTitleSegment>()
+        left?.let { segments.add(BudsTitleSegment("L $it%", chargingLeft)) }
+        right?.let { segments.add(BudsTitleSegment("R $it%", chargingRight)) }
+        case?.let {
+            segments.add(BudsTitleSegment("$caseLabel $it%", chargingCase))
+        }
+        return segments
+    }
+
+    private fun budsBatteryTitleSegments(
+        context: Context,
+        device: ConnectedDeviceInfo
+    ): List<BudsTitleSegment> = budsBatteryTitleSegments(
+        device.budsBatteryLeft,
+        device.budsBatteryRight,
+        device.budsBatteryCase,
+        device.budsChargingLeft,
+        device.budsChargingRight,
+        device.budsChargingCase,
+        budsCaseLabel(context)
+    )
+
+    internal fun budsBatteryTitlePlainText(
+        segments: List<BudsTitleSegment>
+    ): String? = segments.joinToString(" · ") { segment ->
+        "${if (segment.charging) "⚡︎ " else ""}${segment.text}"
+    }.takeIf { it.isNotBlank() }
+
     private fun budsBatteryTitleText(
         context: Context,
         device: ConnectedDeviceInfo
     ): String? {
-        val parts = mutableListOf<String>()
-        device.budsBatteryLeft?.let { parts.add("${if (device.budsChargingLeft) "⚡︎ " else ""}L $it%") }
-        device.budsBatteryRight?.let { parts.add("${if (device.budsChargingRight) "⚡︎ " else ""}R $it%") }
-        device.budsBatteryCase?.let { parts.add("${if (device.budsChargingCase) "⚡︎ " else ""}${budsCaseLabel(context)} $it%") }
-        // Round 162 (owner question): the pill itself must say
-        // whether ANC is on, so the current noise mode rides at
-        // the end of the battery title — "L 98% · R 99% · Hộp
-        // 64% · ANC" or "... · ANC tắt".
         // Round 210: no mode suffix; it truncated the title.
-        return parts.joinToString(" · ").takeIf { it.isNotBlank() }
+        return budsBatteryTitlePlainText(
+            budsBatteryTitleSegments(context, device)
+        )
+    }
+
+    private data class BudsTitleViewIds(
+        val plain: Int,
+        val segmentsRow: Int,
+        val boltIds: List<Int>,
+        val textIds: List<Int>,
+        val separatorIds: List<Int>
+    )
+
+    // Round 358: swap the plain title TextView for the
+    // segment row only while a part charges and the real
+    // Samsung bolt bitmap exists. Segment text keeps the
+    // plain title's size/line height and the bolt slot is
+    // digit-height (8x11dp), so head depth, the pill crop
+    // and the row foot below it do not move. ImageSpan is
+    // not used: it is not a ParcelableSpan, so the bitmap
+    // would not survive the parcel to SystemUI.
+    private fun RemoteViews.setBudsTitle(
+        ids: BudsTitleViewIds,
+        plainTitle: String,
+        segments: List<BudsTitleSegment>,
+        boltIcon: Bitmap?,
+        textColor: Int
+    ) {
+        if (boltIcon == null ||
+            segments.none { it.charging } ||
+            budsBatteryTitlePlainText(segments) != plainTitle
+        ) {
+            setViewVisibility(ids.plain, View.VISIBLE)
+            setViewVisibility(ids.segmentsRow, View.GONE)
+            setTextViewText(ids.plain, plainTitle)
+            setTextColor(ids.plain, textColor)
+            return
+        }
+        setViewVisibility(ids.plain, View.GONE)
+        setViewVisibility(ids.segmentsRow, View.VISIBLE)
+        for (index in ids.textIds.indices) {
+            val segment = segments.getOrNull(index)
+            if (segment == null) {
+                setViewVisibility(ids.boltIds[index], View.GONE)
+                setViewVisibility(ids.textIds[index], View.GONE)
+            } else {
+                if (segment.charging) {
+                    setImageViewBitmap(ids.boltIds[index], boltIcon)
+                    setViewVisibility(ids.boltIds[index], View.VISIBLE)
+                } else {
+                    setViewVisibility(ids.boltIds[index], View.GONE)
+                }
+                setViewVisibility(ids.textIds[index], View.VISIBLE)
+                setTextViewText(ids.textIds[index], segment.text)
+                setTextColor(ids.textIds[index], textColor)
+            }
+            if (index < ids.separatorIds.size) {
+                val separatorId = ids.separatorIds[index]
+                if (index < segments.lastIndex) {
+                    setViewVisibility(separatorId, View.VISIBLE)
+                    setTextColor(separatorId, textColor)
+                } else {
+                    setViewVisibility(separatorId, View.GONE)
+                }
+            }
+        }
+    }
+
+    private fun buildBudsCollapsedRemoteViews(
+        context: Context,
+        device: ConnectedDeviceInfo,
+        title: String,
+        subtitle: String
+    ): RemoteViews {
+        val segments = budsBatteryTitleSegments(context, device)
+        val boltIcon = if (segments.any { it.charging }) {
+            SamsungDeviceIcons.chargingBoltBitmap(
+                context, 0xFFFFFFFF.toInt()
+            )
+        } else {
+            null
+        }
+        return RemoteViews(
+            context.packageName,
+            R.layout.notification_buds_collapsed
+        ).apply {
+            setBudsTitle(
+                BudsTitleViewIds(
+                    R.id.buds_collapsed_title,
+                    R.id.buds_collapsed_title_segments,
+                    listOf(
+                        R.id.buds_collapsed_title_bolt_1,
+                        R.id.buds_collapsed_title_bolt_2,
+                        R.id.buds_collapsed_title_bolt_3
+                    ),
+                    listOf(
+                        R.id.buds_collapsed_title_text_1,
+                        R.id.buds_collapsed_title_text_2,
+                        R.id.buds_collapsed_title_text_3
+                    ),
+                    listOf(
+                        R.id.buds_collapsed_title_sep_1,
+                        R.id.buds_collapsed_title_sep_2
+                    )
+                ),
+                title, segments, boltIcon, 0xFFFFFFFF.toInt()
+            )
+            setTextViewText(
+                R.id.buds_collapsed_subtitle, subtitle
+            )
+        }
     }
 
     private fun budsExpandedText(context: Context, device: ConnectedDeviceInfo): String {
@@ -2410,8 +2549,37 @@ object LiveUpdateNotifier {
             0xFF5A6472.toInt()
         }
         return RemoteViews(context.packageName, R.layout.notification_buds_expanded).apply {
-            setTextViewText(R.id.buds_title, title)
-            setTextColor(R.id.buds_title, primaryText)
+            val titleSegments =
+                budsBatteryTitleSegments(context, device)
+            val titleBoltIcon =
+                if (titleSegments.any { it.charging }) {
+                    SamsungDeviceIcons.chargingBoltBitmap(
+                        context, primaryText
+                    )
+                } else {
+                    null
+                }
+            setBudsTitle(
+                BudsTitleViewIds(
+                    R.id.buds_title,
+                    R.id.buds_title_segments,
+                    listOf(
+                        R.id.buds_title_bolt_1,
+                        R.id.buds_title_bolt_2,
+                        R.id.buds_title_bolt_3
+                    ),
+                    listOf(
+                        R.id.buds_title_text_1,
+                        R.id.buds_title_text_2,
+                        R.id.buds_title_text_3
+                    ),
+                    listOf(
+                        R.id.buds_title_sep_1,
+                        R.id.buds_title_sep_2
+                    )
+                ),
+                title, titleSegments, titleBoltIcon, primaryText
+            )
             setTextViewText(R.id.buds_subtitle, subtitle)
             setTextColor(R.id.buds_subtitle, secondaryText)
 
@@ -2485,7 +2653,8 @@ object LiveUpdateNotifier {
                 )
                 // Round 357: real Samsung charging bolt
                 // (SystemUI / jellymgr / budsunitemgr runtime
-                // drawable) in the 12dp slot before the
+                // drawable) in the digit-height 7x10dp
+                // slot before the
                 // percent, tinted to the card text colour —
                 // white on the dark card. No Samsung drawable
                 // found: slot stays gone and the current

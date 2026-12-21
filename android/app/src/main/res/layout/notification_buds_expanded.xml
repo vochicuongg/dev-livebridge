@@ -45,6 +45,98 @@
         android:textColor="#FFFFFF"
         android:textStyle="bold" />
 
+    <!-- Round 358: charging segments in the title use the
+         real Samsung bolt bitmap in digit-height slots.
+         This row replaces the plain title only while a
+         part charges and the Samsung drawable was found;
+         same text size/line height, so head depth and
+         the pill crop do not change. Plain title (text
+         bolt) remains the fallback. -->
+    <LinearLayout
+        android:id="@+id/buds_title_segments"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/buds_title_bolt_1"
+            android:layout_width="8dp"
+            android:layout_height="11dp"
+            android:layout_marginEnd="2dp"
+            android:scaleType="centerInside"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/buds_title_text_1"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:textSize="15sp"
+            android:textColor="#FFFFFF"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/buds_title_sep_1"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:text=" · "
+            android:textSize="15sp"
+            android:textColor="#FFFFFF"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <ImageView
+            android:id="@+id/buds_title_bolt_2"
+            android:layout_width="8dp"
+            android:layout_height="11dp"
+            android:layout_marginEnd="2dp"
+            android:scaleType="centerInside"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/buds_title_text_2"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:textSize="15sp"
+            android:textColor="#FFFFFF"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/buds_title_sep_2"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:text=" · "
+            android:textSize="15sp"
+            android:textColor="#FFFFFF"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <ImageView
+            android:id="@+id/buds_title_bolt_3"
+            android:layout_width="8dp"
+            android:layout_height="11dp"
+            android:layout_marginEnd="2dp"
+            android:scaleType="centerInside"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/buds_title_text_3"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:textSize="15sp"
+            android:textColor="#FFFFFF"
+            android:textStyle="bold"
+            android:visibility="gone" />
+    </LinearLayout>
+
     <TextView
         android:id="@+id/buds_subtitle"
         android:layout_width="match_parent"
@@ -101,7 +193,7 @@
             android:max="100" />
 
         <!-- Round 357: value column keeps its 80dp minimum;
-             the real Samsung charging bolt sits in a 12dp
+             the real Samsung charging bolt sits in a 7x10dp
              slot before the percent when found at runtime,
              otherwise the text bolt stays in the value. -->
         <LinearLayout
@@ -114,8 +206,8 @@
 
             <ImageView
                 android:id="@+id/buds_bolt_left"
-                android:layout_width="12dp"
-                android:layout_height="16dp"
+                android:layout_width="7dp"
+                android:layout_height="10dp"
                 android:layout_marginEnd="2dp"
                 android:scaleType="centerInside"
                 android:visibility="gone" />
@@ -173,7 +265,7 @@
             android:max="100" />
 
         <!-- Round 357: value column keeps its 80dp minimum;
-             the real Samsung charging bolt sits in a 12dp
+             the real Samsung charging bolt sits in a 7x10dp
              slot before the percent when found at runtime,
              otherwise the text bolt stays in the value. -->
         <LinearLayout
@@ -186,8 +278,8 @@
 
             <ImageView
                 android:id="@+id/buds_bolt_right"
-                android:layout_width="12dp"
-                android:layout_height="16dp"
+                android:layout_width="7dp"
+                android:layout_height="10dp"
                 android:layout_marginEnd="2dp"
                 android:scaleType="centerInside"
                 android:visibility="gone" />
@@ -244,7 +336,7 @@
             android:max="100" />
 
         <!-- Round 357: value column keeps its 80dp minimum;
-             the real Samsung charging bolt sits in a 12dp
+             the real Samsung charging bolt sits in a 7x10dp
              slot before the percent when found at runtime,
              otherwise the text bolt stays in the value. -->
         <LinearLayout
@@ -257,8 +349,8 @@
 
             <ImageView
                 android:id="@+id/buds_bolt_case"
-                android:layout_width="12dp"
-                android:layout_height="16dp"
+                android:layout_width="7dp"
+                android:layout_height="10dp"
                 android:layout_marginEnd="2dp"
                 android:scaleType="centerInside"
                 android:visibility="gone" />
