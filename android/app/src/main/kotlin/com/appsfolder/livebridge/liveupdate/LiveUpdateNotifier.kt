@@ -2383,10 +2383,11 @@ object LiveUpdateNotifier {
         } else if (budsDetail != null) {
             budsDetail
         } else if (single) {
-            "${connectedDevicesKindLabel(context, first.kind)} · ${connectedDevicesConnectedText(context)}" +
-                (first.batteryLevel?.let { level ->
-                    " · ${connectedDevicesBatteryText(context, level)}"
-                } ?: "")
+            // Round 393 (owner request): the default device
+            // subtitle is kind + Now Bar connection state only;
+            // no battery percent until the detailed Buds card.
+            "${connectedDevicesKindLabel(context, first.kind)} · " +
+                connectedDevicesNowBarText(context)
         } else {
             devices.joinToString(", ") { device ->
                 device.name ?: connectedDevicesKindLabel(context, device.kind)
@@ -2400,10 +2401,7 @@ object LiveUpdateNotifier {
             } else {
                 "${device.name ?: connectedDevicesKindLabel(context, device.kind)}" +
                     " · ${connectedDevicesKindLabel(context, device.kind)}" +
-                    " · ${connectedDevicesConnectedText(context)}" +
-                    (device.batteryLevel?.let { level ->
-                        " · ${connectedDevicesBatteryText(context, level)}"
-                    } ?: "")
+                    " · ${connectedDevicesNowBarText(context)}"
             }
         }
         // Round 379/388: chip/primary text carries the
@@ -3898,16 +3896,16 @@ object LiveUpdateNotifier {
         }
     }
 
-    private fun connectedDevicesConnectedText(context: Context): String {
+    private fun connectedDevicesNowBarText(context: Context): String {
         return when (appLocale(context)) {
-            AppLocale.RU -> "Подключено"
-            AppLocale.TR -> "Bağlı"
-            AppLocale.PT_BR -> "Conectado"
-            AppLocale.ZH_HANS -> "已连接"
-            AppLocale.ZH_HANT -> "已連接"
-            AppLocale.KO -> "연결됨"
-            AppLocale.VI -> "Đã kết nối"
-            AppLocale.EN -> "Connected"
+            AppLocale.RU -> "Подключение к Now Bar"
+            AppLocale.TR -> "Now Bar'a bağlanıyor"
+            AppLocale.PT_BR -> "Conectando à Now Bar"
+            AppLocale.ZH_HANS -> "正在连接 Now Bar"
+            AppLocale.ZH_HANT -> "正在連接 Now Bar"
+            AppLocale.KO -> "Now Bar에 연결 중"
+            AppLocale.VI -> "Đang kết nối Now Bar"
+            AppLocale.EN -> "Connecting to Now Bar"
         }
     }
 
