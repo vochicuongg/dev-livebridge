@@ -50,6 +50,32 @@ class BudsTitleSegmentsTest {
         )
     }
 
+    @Test fun standbyCompositeOmitsOnlyLeftGlyph() {
+        val segments = LiveUpdateNotifier.budsBatteryTitleSegments(
+            left = 98,
+            right = 97,
+            case = 100,
+            chargingLeft = true,
+            chargingRight = true,
+            chargingCase = true,
+            caseLabel = "Hộp"
+        )
+        assertEquals(
+            "L 98% · ⚡︎ R 97% · ⚡︎ Hộp 100%",
+            LiveUpdateNotifier.budsStandbyChipText(
+                segments,
+                compositeBoltBeforeLeft = true
+            )
+        )
+        assertEquals(
+            "⚡︎ L 98% · ⚡︎ R 97% · ⚡︎ Hộp 100%",
+            LiveUpdateNotifier.budsStandbyChipText(
+                segments,
+                compositeBoltBeforeLeft = false
+            )
+        )
+    }
+
     @Test fun missingPartsAreOmittedNotInvented() {
         val segments = LiveUpdateNotifier.budsBatteryTitleSegments(
             left = null,

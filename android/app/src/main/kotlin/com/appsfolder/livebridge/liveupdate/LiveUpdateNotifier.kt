@@ -2029,11 +2029,33 @@ object LiveUpdateNotifier {
                     } ?: "")
             }
         }
+        // Round 365 probe: only when L is first displayed
+        // and charging can chipIcon place the real Samsung
+        // bolt immediately before L. R/Hộp keep their text
+        // glyphs in place; order never changes.
+        val budsSegments = if (budsCapsule) {
+            budsBatteryTitleSegments(context, first)
+        } else {
+            emptyList()
+        }
+        val compositeBoltBitmap = if (
+            budsCapsule &&
+            first.budsBatteryLeft != null &&
+            first.budsChargingLeft &&
+            budsSegments.firstOrNull()?.text?.startsWith("L ") == true
+        ) {
+            SamsungDeviceIcons.budsWithChargingBoltBitmap(context)
+        } else {
+            null
+        }
+        val standbyTitle = budsBatteryTitle?.let {
+            budsStandbyChipText(
+                budsSegments,
+                compositeBoltBeforeLeft = compositeBoltBitmap != null
+            ) ?: it
+        }
         val chipText = if (budsBatteryTitle != null) {
-            // Unpressed pill: full title so a charging earbud
-            // or case shows the white bolt before its label
-            // (⚡︎ L 90% / ⚡︎ R 90% / ⚡︎ Hộp 90%).
-            budsBatteryTitle
+            standbyTitle ?: budsBatteryTitle
         } else if (single) {
             first.name ?: connectedDevicesKindLabel(context, first.kind)
         } else {
@@ -2057,6 +2079,9 @@ object LiveUpdateNotifier {
         }
         val icon = samsungBitmap?.let { bitmap -> IconCompat.createWithBitmap(bitmap) }
             ?: IconCompat.createWithResource(context, iconRes)
+        val chipIcon = compositeBoltBitmap?.let { bitmap ->
+            IconCompat.createWithBitmap(bitmap)
+        } ?: icon
         val builder = NotificationCompat.Builder(
             context,
             MirrorNotificationChannel.CONNECTED_DEVICES.id
@@ -2175,7 +2200,7 @@ object LiveUpdateNotifier {
         // Round 201: unopened pill title is percent + mode,
         // content is device name. Expanded card title stays
         // device name inside its RemoteViews.
-        val nowBarPrimary = title
+        val nowBarPrimary = standbyTitle ?: title
         // Round 171 (owner report): the duplicate name line
         // still rendered under the expanded card. Empty every
         // secondary text source when the RemoteViews card is
@@ -2185,12 +2210,12 @@ object LiveUpdateNotifier {
             builder = builder,
             source = bridgeSource,
             sourcePackageName = context.packageName,
-            primaryText = title,
+            primaryText = standbyTitle ?: title,
             secondaryText = collapsedText,
             nowBarPrimaryText = nowBarPrimary,
             nowBarSecondaryText = nowBarSecondary,
             chipText = chipText,
-            chipIcon = icon,
+            chipIcon = chipIcon,
             nowBarIcon = icon,
             rightIcon = null,
             suppressSourceRemoteViews = true,
@@ -2302,6 +2327,17 @@ object LiveUpdateNotifier {
     ): String? = segments.joinToString(" · ") { segment ->
         "${if (segment.charging) "⚡︎ " else ""}${segment.text}"
     }.takeIf { it.isNotBlank() }
+
+    internal fun budsStandbyChipText(
+        segments: List<BudsTitleSegment>,
+        compositeBoltBeforeLeft: Boolean
+    ): String? = segments.mapIndexed { index, segment ->
+        val omitGlyph = compositeBoltBeforeLeft &&
+            index == 0 &&
+            segment.charging &&
+            segment.text.startsWith("L ")
+        "${if (segment.charging && !omitGlyph) "⚡︎ " else ""}${segment.text}"
+    }.joinToString(" · ").takeIf { it.isNotBlank() }
 
     private fun budsBatteryTitleText(
         context: Context,
