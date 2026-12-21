@@ -94,11 +94,29 @@ internal object GalaxyBudsNoiseSliderGeometry {
      * the station; progress 1 still lands exactly on the
      * confirmed activation frame.
      */
-    fun arrivalProgress(startProgress: Float, t: Float): Float {
+    fun arrivalProgress(
+        startProgress: Float,
+        t: Float,
+        initialVelocityPerSec: Float = 0f
+    ): Float {
         val start = startProgress.coerceIn(0f, 1f)
         val x = t.coerceIn(0f, 1f)
-        val eased = x * x * x * (x * (x * 6f - 15f) + 10f)
-        return start + (1f - start) * eased
+        val delta = 1f - start
+        if (delta <= 0f) return 1f
+        // Round 380: cubic Hermite carrying the travel
+        // velocity into the station. Smootherstep starts at
+        // zero velocity, so an early confirmation while the
+        // bar was still moving fast visibly stuttered.
+        // Initial slope is clamped for monotonicity; final
+        // slope is zero, landing exactly at progress 1.
+        val durationSec = ARRIVAL_DURATION_MS / 1000f
+        val m0 = (initialVelocityPerSec * durationSec)
+            .coerceIn(0f, 2.5f * delta)
+        val x2 = x * x
+        val x3 = x2 * x
+        return (start + m0 * x +
+            (3f * delta - 2f * m0) * x2 +
+            (m0 - 2f * delta) * x3).coerceIn(start, 1f)
     }
 
     /**
@@ -177,27 +195,43 @@ internal object GalaxyBudsNoiseSliderGeometry {
 internal object GalaxyBudsCapsulePostPolicy {
     const val MIN_POST_INTERVAL_MS = 250L
 
+    // Round 380: the 250ms window swallowed the whole
+    // Tắt<->ANC blue-bar animation on Now Bar: the initial
+    // pending frame (progress 0, bar still clipped behind
+    // the source circle) posted, every travel/arrival frame
+    // inside the window deferred, and the trailing refresh
+    // then posted only the final settled state, so Cường
+    // never saw the bar. While a noise switch is pending,
+    // capsule frames post at 50ms (20fps: ~8 travel frames
+    // + ~4 arrival frames, far below the old 60-120Hz
+    // flipbook that lost frames); ordinary capsule updates
+    // keep the 250ms window, and the final settled state
+    // still gets a forced verification repost after 250ms.
+    const val NOISE_ANIMATION_POST_INTERVAL_MS = 50L
+
     enum class Decision { POST, DEFER, DEDUPE }
 
     fun decision(
         lastPostAtElapsedMs: Long?,
         nowElapsedMs: Long,
         signatureChanged: Boolean,
-        forceRepost: Boolean = false
+        forceRepost: Boolean = false,
+        minIntervalMs: Long = MIN_POST_INTERVAL_MS
     ): Decision = when {
         !signatureChanged && !forceRepost -> Decision.DEDUPE
         lastPostAtElapsedMs == null -> Decision.POST
-        nowElapsedMs - lastPostAtElapsedMs >= MIN_POST_INTERVAL_MS ->
+        nowElapsedMs - lastPostAtElapsedMs >= minIntervalMs ->
             Decision.POST
         else -> Decision.DEFER
     }
 
     fun delayRemainingMs(
         lastPostAtElapsedMs: Long?,
-        nowElapsedMs: Long
+        nowElapsedMs: Long,
+        minIntervalMs: Long = MIN_POST_INTERVAL_MS
     ): Long {
         val last = lastPostAtElapsedMs ?: return 0L
-        return (MIN_POST_INTERVAL_MS - (nowElapsedMs - last))
+        return (minIntervalMs - (nowElapsedMs - last))
             .coerceAtLeast(0L)
     }
 }

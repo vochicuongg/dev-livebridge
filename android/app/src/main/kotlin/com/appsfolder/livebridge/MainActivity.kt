@@ -360,6 +360,9 @@ class MainActivity : FlutterActivity() {
             "noisePendingProgress" to (device?.let {
                 GalaxyBudsSppClient.pendingProgress(it.address, model)
             } ?: 0f),
+            "noisePendingArriving" to (device?.let {
+                GalaxyBudsSppClient.pendingArriving(it.address, model)
+            } ?: false),
             "noisePendingGeneration" to (device?.let {
                 GalaxyBudsSppClient.pendingGeneration(it.address, model)
             } ?: 0L),

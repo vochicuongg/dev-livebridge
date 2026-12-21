@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.media.AudioManager
 import android.media.AudioPlaybackConfiguration
+import android.view.Choreographer
 import android.view.KeyEvent
 import android.os.Build
 import android.os.Handler
@@ -2785,7 +2786,11 @@ internal object GalaxyBudsSppClient {
         // Round 376: once Buds confirm, the arrival driver
         // owns progress; the travel driver must not write
         // it back toward the 87% hold and make the bar jump.
-        @Volatile var arriving: Boolean = false
+        @Volatile var arriving: Boolean = false,
+        // Round 380: travel velocity at confirmation, so
+        // the arrival leg continues at the same speed
+        // instead of dropping to zero and stuttering.
+        @Volatile var progressVelocityPerSec: Float = 0f
     )
 
     private val pendingNoiseOverlays =
@@ -2947,32 +2952,44 @@ internal object GalaxyBudsSppClient {
         }
     }
 
+    // Round 380: animation frames arrive on vsync (main
+    // thread); capsule bitmap/notify work runs on one
+    // background thread, coalesced so a slow frame can
+    // never queue stale frames behind it. The refresh
+    // re-reads live pending progress at execution time.
+    private val capsuleFrameExecutor =
+        Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "buds-capsule-frame").apply {
+                isDaemon = true
+            }
+        }
+    private val capsuleFrameQueued = AtomicBoolean(false)
+
     private fun refreshNoiseCapsuleFrame(context: Context) {
-        runCatching {
-            if (!LiveUpdateNotifier
-                    .refreshConnectedDevicesCapsuleCached(context)
-            ) {
-                refreshNoiseCapsule(context)
+        if (!capsuleFrameQueued.compareAndSet(false, true)) return
+        capsuleFrameExecutor.execute {
+            capsuleFrameQueued.set(false)
+            runCatching {
+                if (!LiveUpdateNotifier
+                        .refreshConnectedDevicesCapsuleCached(context)
+                ) {
+                    refreshNoiseCapsule(context)
+                }
             }
         }
     }
 
     /**
-     * Round 314: one animation driver for both surfaces. The
-     * thumb eases to the 87% confirmation hold with home's
-     * 400ms curve in either direction. A reverse tap accepted
-     * after the cooldown resumes from the thumb's actual
-     * position. 100% is set only by [finishPendingNoiseMode]
-     * on real confirmation.
-     *
-     * Round 322: progress still advances at the display
-     * refresh rate (60-120Hz), but Now Bar is a notification
-     * and Android silently drops excess notification updates.
-     * Posting every display frame (26-51 posts per switch)
-     * lost the final confirmed frame while home stayed
-     * correct. Capsule frames are therefore coalesced to the
-     * safe post cadence; LiveUpdateNotifier also trails the
-     * latest state after any burst from ACK/finish/events.
+     * Round 314/380: one vsync animation driver for both
+     * surfaces. Choreographer frame callbacks run on the
+     * display's real refresh cadence (60/90/120Hz) with
+     * frame timestamps, instead of Thread.sleep(frameMs)
+     * drifting off vsync. The bar eases to the 87%
+     * confirmation hold; 100% is set only by
+     * [finishPendingNoiseMode] on real confirmation.
+     * Now Bar capsule frames refresh at the 50ms animation
+     * post cadence (Round 380) so the blue bar is visible
+     * without flooding notify().
      */
     fun drivePendingNoiseAnimation(
         context: Context,
@@ -2981,40 +2998,44 @@ internal object GalaxyBudsSppClient {
         generation: Long
     ) {
         val appContext = context.applicationContext
-        Thread {
-            val overlay = pendingOverlay(address, model)
-            if (overlay?.generation != generation) return@Thread
-            val startProgress = overlay.startProgress
-                .coerceIn(0f, 0.87f)
-            val refreshRate = runCatching {
-                appContext.getSystemService(DisplayManager::class.java)
-                    ?.displays?.firstOrNull()?.refreshRate
-            }.getOrNull() ?: 60f
-            val fps = refreshRate.coerceIn(60f, 120f)
-            val frameMs = (1000f / fps).toLong().coerceAtLeast(1L)
-            val durationMs = (400f * (0.87f - startProgress) / 0.87f)
-                .toLong().coerceAtLeast(frameMs)
-            Log.i(
-                TAG,
-                "Buds noise slide fps=$fps frame=${frameMs}ms " +
-                    "postInterval=" +
-                    "${GalaxyBudsCapsulePostPolicy.MIN_POST_INTERVAL_MS}ms " +
-                    "start=$startProgress"
-            )
-            val startMs = SystemClock.elapsedRealtime()
-            var lastCapsuleFrameAtMs = 0L
-            while (true) {
-                Thread.sleep(frameMs)
+        val overlay = pendingOverlay(address, model)
+        if (overlay?.generation != generation) return
+        val startProgress = overlay.startProgress.coerceIn(0f, 0.87f)
+        val refreshRate = runCatching {
+            appContext.getSystemService(DisplayManager::class.java)
+                ?.displays?.firstOrNull()?.refreshRate
+        }.getOrNull() ?: 60f
+        val durationMs = (400f * (0.87f - startProgress) / 0.87f)
+            .toLong().coerceAtLeast(16L)
+        Log.i(
+            TAG,
+            "Buds noise slide fps=$refreshRate vsync " +
+                "postInterval=" +
+                "${GalaxyBudsCapsulePostPolicy.NOISE_ANIMATION_POST_INTERVAL_MS}ms " +
+                "start=$startProgress"
+        )
+        Handler(Looper.getMainLooper()).post {
+            var startFrameNs = 0L
+            var lastCapsuleFrameNs = 0L
+            var lastProgress = startProgress
+            var lastFrameNs = 0L
+            lateinit var callback: Choreographer.FrameCallback
+            callback = Choreographer.FrameCallback { frameTimeNs ->
                 if (!isPendingNoiseGeneration(
                         address, model, generation
                     ) || overlay.arriving
-                ) break
+                ) {
+                    return@FrameCallback
+                }
+                if (startFrameNs == 0L) {
+                    startFrameNs = frameTimeNs
+                    lastFrameNs = frameTimeNs
+                }
                 val elapsedMs =
-                    SystemClock.elapsedRealtime() - startMs
+                    (frameTimeNs - startFrameNs) / 1_000_000L
                 val t = (elapsedMs.toFloat() / durationMs)
                     .coerceIn(0f, 1f)
-                // Home AnimatedContainer curve:
-                // Cubic(0.33, 0, 0.67, 1), 400ms.
+                // Home curve Cubic(0.33, 0, 0.67, 1), 400ms.
                 val eased = run {
                     var lo = 0f
                     var hi = 1f
@@ -3028,29 +3049,41 @@ internal object GalaxyBudsSppClient {
                     }
                     3f * (1f - mid) * mid * mid + mid * mid * mid
                 }
-                setPendingProgress(
-                    address, model, generation,
+                val progress =
                     startProgress + (0.87f - startProgress) * eased
+                val dtSec =
+                    (frameTimeNs - lastFrameNs) / 1_000_000_000f
+                if (dtSec > 0f) {
+                    overlay.progressVelocityPerSec =
+                        (progress - lastProgress) / dtSec
+                }
+                lastProgress = progress
+                lastFrameNs = frameTimeNs
+                setPendingProgress(
+                    address, model, generation, progress
                 )
-                val nowMs = SystemClock.elapsedRealtime()
-                if (t >= 1f ||
-                    nowMs - lastCapsuleFrameAtMs >=
-                    GalaxyBudsCapsulePostPolicy.MIN_POST_INTERVAL_MS
-                ) {
-                    lastCapsuleFrameAtMs = nowMs
+                val capsuleDue = lastCapsuleFrameNs == 0L ||
+                    frameTimeNs - lastCapsuleFrameNs >=
+                    GalaxyBudsCapsulePostPolicy
+                        .NOISE_ANIMATION_POST_INTERVAL_MS * 1_000_000L
+                if (t >= 1f || capsuleDue) {
+                    lastCapsuleFrameNs = frameTimeNs
                     refreshNoiseCapsuleFrame(appContext)
                 }
-                if (t >= 1f) break
+                if (t < 1f) {
+                    Choreographer.getInstance()
+                        .postFrameCallback(callback)
+                }
             }
-        }.apply { isDaemon = true }.start()
+            Choreographer.getInstance().postFrameCallback(callback)
+        }
     }
 
     /**
-     * Round 314: one confirmation finish for both surfaces
-     * (Round 310 logic, previously Now-Bar only). If the
-     * command outcome did not confirm, keep the thumb at the
-     * 87% hold, ask for fresh status and watch the shared
-     * cache for up to 3s; the final 100% frame runs only
+     * Round 314: one confirmation finish for both surfaces.
+     * If the command outcome did not confirm, keep the bar
+     * at the 87% hold, ask for fresh status and watch the
+     * shared cache for up to 3s; the arrival leg runs only
      * once the confirmed mode equals the target, in both
      * directions. Only a genuine failure after that window
      * reverts to the confirmed mode. [onFinished] receives
@@ -3096,60 +3129,85 @@ internal object GalaxyBudsSppClient {
                         address, model, generation
                     )
                 ) {
-                    // Round 376: drive the arrival leg at
-                    // display frame rate from the bar's
-                    // actual current progress, not four
-                    // coarse steps. Confirmation can land
-                    // before the 87% hold; starting from
-                    // the current position avoids a jump.
-                    // Smootherstep easing over 200ms lands
-                    // progress 1 exactly as the destination
-                    // button completes blue.
                     val overlay = pendingOverlay(address, model)
                     if (overlay != null &&
                         overlay.generation == generation
                     ) {
+                        // Round 380: arrival leg on vsync from
+                        // the bar's actual position, carrying
+                        // its travel velocity into the station
+                        // (no velocity drop to zero at
+                        // confirmation). Home is woken once on
+                        // the arriving edge and interpolates
+                        // locally; Now Bar refreshes at the
+                        // 50ms animation cadence.
                         overlay.arriving = true
+                        notifyNoiseOverlayChanged(
+                            pendingKey(address, model), address
+                        )
                         val startProgress = overlay.progress
                             .coerceIn(0f, 1f)
-                        val refreshRate = runCatching {
-                            appContext.getSystemService(
-                                DisplayManager::class.java
-                            )?.displays?.firstOrNull()?.refreshRate
-                        }.getOrNull() ?: 60f
-                        val fps = refreshRate.coerceIn(60f, 120f)
-                        val frameMs = (1000f / fps).toLong()
-                            .coerceAtLeast(1L)
+                        val initialVelocity =
+                            overlay.progressVelocityPerSec
                         val durationMs =
                             GalaxyBudsNoiseSliderGeometry
                                 .ARRIVAL_DURATION_MS
-                        val startMs = SystemClock.elapsedRealtime()
-                        while (isPendingNoiseGeneration(
-                                address, model, generation
-                            )
-                        ) {
-                            val elapsedMs =
-                                SystemClock.elapsedRealtime() - startMs
-                            val t = (elapsedMs.toFloat() / durationMs)
-                                .coerceIn(0f, 1f)
-                            setPendingProgress(
-                                address, model, generation,
-                                GalaxyBudsNoiseSliderGeometry
-                                    .arrivalProgress(startProgress, t)
-                            )
-                            notifyNoiseOverlayChanged(
-                                pendingKey(address, model), address
-                            )
-                            refreshNoiseCapsuleFrame(appContext)
-                            if (t >= 1f) break
-                            Thread.sleep(
-                                minOf(
-                                    frameMs,
-                                    (durationMs - elapsedMs)
-                                        .coerceAtLeast(1L)
-                                )
-                            )
+                        val done = CountDownLatch(1)
+                        Handler(Looper.getMainLooper()).post {
+                            var startFrameNs = 0L
+                            var lastCapsuleFrameNs = 0L
+                            lateinit var callback:
+                                Choreographer.FrameCallback
+                            callback =
+                                Choreographer.FrameCallback { frameTimeNs ->
+                                    if (!isPendingNoiseGeneration(
+                                            address, model, generation
+                                        )
+                                    ) {
+                                        done.countDown()
+                                        return@FrameCallback
+                                    }
+                                    if (startFrameNs == 0L) {
+                                        startFrameNs = frameTimeNs
+                                    }
+                                    val elapsedMs =
+                                        (frameTimeNs - startFrameNs) /
+                                            1_000_000L
+                                    val t = (elapsedMs.toFloat() /
+                                        durationMs).coerceIn(0f, 1f)
+                                    setPendingProgress(
+                                        address, model, generation,
+                                        GalaxyBudsNoiseSliderGeometry
+                                            .arrivalProgress(
+                                                startProgress, t,
+                                                initialVelocity
+                                            )
+                                    )
+                                    val capsuleDue =
+                                        lastCapsuleFrameNs == 0L ||
+                                            frameTimeNs -
+                                            lastCapsuleFrameNs >=
+                                            GalaxyBudsCapsulePostPolicy
+                                                .NOISE_ANIMATION_POST_INTERVAL_MS *
+                                                1_000_000L
+                                    if (t >= 1f || capsuleDue) {
+                                        lastCapsuleFrameNs =
+                                            frameTimeNs
+                                        refreshNoiseCapsuleFrame(
+                                            appContext
+                                        )
+                                    }
+                                    if (t >= 1f) {
+                                        done.countDown()
+                                    } else {
+                                        Choreographer.getInstance()
+                                            .postFrameCallback(callback)
+                                    }
+                                }
+                            Choreographer.getInstance()
+                                .postFrameCallback(callback)
                         }
+                        done.await(2, TimeUnit.SECONDS)
                     }
                 }
                 clearPendingNoiseMode(address, model, generation)
@@ -3171,6 +3229,12 @@ internal object GalaxyBudsSppClient {
         model: GalaxyBudsModel? = null
     ): GalaxyBudsNoiseMode? =
         pendingOverlay(address, model)?.mode
+
+    /** Round 380: real confirmation landed, arrival leg running. */
+    fun pendingArriving(
+        address: String,
+        model: GalaxyBudsModel? = null
+    ): Boolean = pendingOverlay(address, model)?.arriving ?: false
 
     fun isPendingNoiseGeneration(
         address: String,

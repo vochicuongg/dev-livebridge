@@ -126,6 +126,7 @@ class BudsHomeState {
     this.noisePendingMode,
     this.noisePendingFromMode,
     this.noisePendingProgress = 0,
+    this.noisePendingArriving = false,
     this.noisePendingGeneration = 0,
     this.noiseCooldownMs = 0,
     this.noiseTapAccepted = false,
@@ -203,6 +204,10 @@ class BudsHomeState {
   final String? noisePendingMode;
   final String? noisePendingFromMode;
   final double noisePendingProgress;
+  // Round 380: true from real Buds confirmation until the
+  // arrival leg completes; home starts its arrival tween
+  // once on this edge instead of restarting per frame.
+  final bool noisePendingArriving;
   final int noisePendingGeneration;
   final int noiseCooldownMs;
   final bool noiseTapAccepted;
@@ -287,6 +292,7 @@ class BudsHomeState {
       noisePendingFromMode: m['noisePendingFromMode'] as String?,
       noisePendingProgress:
           (m['noisePendingProgress'] as num?)?.toDouble() ?? 0,
+      noisePendingArriving: m['noisePendingArriving'] as bool? ?? false,
       noisePendingGeneration:
           (m['noisePendingGeneration'] as num?)?.toInt() ?? 0,
       noiseCooldownMs: (m['noiseCooldownMs'] as num?)?.toInt() ?? 0,

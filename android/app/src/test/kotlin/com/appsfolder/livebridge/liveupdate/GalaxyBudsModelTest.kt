@@ -273,6 +273,26 @@ class GalaxyBudsModelTest {
         }
     }
 
+    // Round 380: early confirmation carries travel
+    // velocity into arrival (no zero-velocity stutter),
+    // still monotonic and landing exactly at 1.
+    @Test fun noiseArrivalCarriesTravelVelocity() {
+        var previous = 0.5f
+        for (step in 0..20) {
+            val progress = GalaxyBudsNoiseSliderGeometry
+                .arrivalProgress(0.5f, step / 20f, 3f)
+            assertTrue(progress >= previous)
+            previous = progress
+        }
+        assertEquals(1.0, previous.toDouble(), 0.001)
+        // First 10% of arrival moves materially, unlike a
+        // zero-velocity smootherstep restart.
+        assertTrue(
+            GalaxyBudsNoiseSliderGeometry
+                .arrivalProgress(0.5f, 0.1f, 3f) > 0.55f
+        )
+    }
+
     // Round 378: destination button cannot turn blue
     // before the bar head touches its circle.
     @Test fun destinationBlueGatedByHeadContact() {
@@ -395,6 +415,30 @@ class GalaxyBudsModelTest {
             decision(
                 1_000L, 1_100L,
                 changed = false, force = true
+            )
+        )
+        // Round 380: pending noise animation frames post at
+        // 50ms so the blue bar is visible on Now Bar; the
+        // old 250ms window swallowed the whole animation.
+        val animInterval =
+            GalaxyBudsCapsulePostPolicy.NOISE_ANIMATION_POST_INTERVAL_MS
+        assertEquals(50L, animInterval)
+        assertEquals(
+            defer,
+            GalaxyBudsCapsulePostPolicy.decision(
+                1_000L, 1_049L, true, false, animInterval
+            )
+        )
+        assertEquals(
+            post,
+            GalaxyBudsCapsulePostPolicy.decision(
+                1_000L, 1_050L, true, false, animInterval
+            )
+        )
+        assertEquals(
+            42L,
+            GalaxyBudsCapsulePostPolicy.delayRemainingMs(
+                1_000L, 1_008L, animInterval
             )
         )
     }

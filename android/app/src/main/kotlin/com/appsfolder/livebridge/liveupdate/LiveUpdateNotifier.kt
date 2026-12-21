@@ -1717,12 +1717,34 @@ object LiveUpdateNotifier {
             val force = budsCapsule &&
                 (forceBudsRepost || cleanRepost)
             val nowElapsedMs = SystemClock.elapsedRealtime()
+            // Round 380: pending noise animation frames post
+            // at 50ms so the blue bar is actually visible on
+            // Now Bar; everything else keeps 250ms.
+            val noisePending = budsCapsule && devices.any {
+                GalaxyBudsSppClient.pendingMode(
+                    it.address, it.budsModel
+                ) != null
+            }
+            // Settled frame right after a pending animation
+            // posts immediately, so the destination button
+            // turns blue exactly when the feature activates
+            // instead of waiting out the throttle window.
+            val noiseSettling = budsCapsule && !noisePending &&
+                lastPostedBudsPendingMode[id] != null
+            val postIntervalMs = when {
+                noiseSettling -> 0L
+                noisePending -> GalaxyBudsCapsulePostPolicy
+                    .NOISE_ANIMATION_POST_INTERVAL_MS
+                else -> GalaxyBudsCapsulePostPolicy
+                    .MIN_POST_INTERVAL_MS
+            }
             when (
                 GalaxyBudsCapsulePostPolicy.decision(
                     lastCapsuleNotifyAtElapsedMs,
                     nowElapsedMs,
                     signatureChanged,
-                    forceRepost = force
+                    forceRepost = force,
+                    minIntervalMs = postIntervalMs
                 )
             ) {
                 GalaxyBudsCapsulePostPolicy.Decision.DEDUPE ->
@@ -1738,7 +1760,8 @@ object LiveUpdateNotifier {
                         GalaxyBudsCapsulePostPolicy
                             .delayRemainingMs(
                                 lastCapsuleNotifyAtElapsedMs,
-                                nowElapsedMs
+                                nowElapsedMs,
+                                postIntervalMs
                             ),
                         forceBudsRepost = force
                     )
@@ -1808,13 +1831,17 @@ object LiveUpdateNotifier {
                         lastPostedBudsNoiseMode.containsKey(id)
                     lastPostedBudsNoiseMode[id] = confirmedMode
                     lastPostedBudsPendingMode[id] = pendingMode
-                    val noiseTransition = device != null && (
-                        pendingMode != null ||
-                            (hadPreviousMode && (
-                                previousMode != confirmedMode ||
-                                    previousPendingMode != pendingMode
-                                ))
-                        )
+                    // Round 380: verify only the settled
+                    // frame. Scheduling a forced repost on
+                    // every pending animation frame filled
+                    // the trailing slot mid-animation and
+                    // starved the visible bar frames.
+                    val noiseTransition = device != null &&
+                        pendingMode == null &&
+                        hadPreviousMode && (
+                            previousMode != confirmedMode ||
+                                previousPendingMode != pendingMode
+                            )
                     if (!isTrailingVerification &&
                         noiseTransition
                     ) {
