@@ -490,6 +490,42 @@ class GalaxyBudsModelTest {
             GalaxyBudsCapsulePostPolicy
                 .needsSettledVerification(4)
         )
+        // Round 386: arrival post lead + variant by
+        // predicted real head position; variant durations
+        // keep one constant 780ms total run.
+        assertEquals(
+            50L,
+            GalaxyBudsNoiseSliderGeometry.ARRIVAL_POST_LEAD_MS
+        )
+        assertEquals(
+            780L,
+            GalaxyBudsNoiseSliderGeometry.arrivalDurationMs(0f)
+        )
+        assertEquals(
+            260L,
+            GalaxyBudsNoiseSliderGeometry
+                .arrivalDurationMs(202f)
+        )
+        // Posted 470ms after travel: with the 50ms lead
+        // the head is predicted at the hold on apply.
+        assertEquals(
+            202f,
+            GalaxyBudsNoiseSliderGeometry
+                .predictedNowBarTranslateDp(1_000L, 1_470L),
+            0.01f
+        )
+        assertEquals(
+            202f,
+            GalaxyBudsNoiseSliderGeometry
+                .arrivalVariantStartDp(190f),
+            0.01f
+        )
+        assertEquals(
+            127.7f,
+            GalaxyBudsNoiseSliderGeometry
+                .arrivalVariantStartDp(130f),
+            0.01f
+        )
         // Round 381: slightly slower travel/arrival.
         assertEquals(
             520L,

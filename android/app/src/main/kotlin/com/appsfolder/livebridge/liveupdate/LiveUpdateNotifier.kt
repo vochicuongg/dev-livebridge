@@ -477,6 +477,21 @@ object LiveUpdateNotifier {
     // rate limit that dropped frames and stuck Round 380/381.
     private val lastPostedBudsTrainArriving =
         mutableMapOf<Int, Boolean?>()
+    // Round 386: when the travel drawable was actually
+    // notified, per capsule. The host bar runs from that
+    // moment, not from the tap, so arrival timing and
+    // variant choice anchor here; anchoring at the tap
+    // swapped to arrival while the real bar was still
+    // mid-tube whenever the travel post itself was late.
+    private val lastPostedBudsTrainTravelAtElapsedMs =
+        mutableMapOf<Int, Long>()
+
+    /** Latest travel-post time, for arrival scheduling. */
+    internal fun budsTrainTravelPostedAtElapsedMs(): Long? =
+        synchronized(capsulePostLock) {
+            lastPostedBudsTrainTravelAtElapsedMs.values
+                .maxOrNull()
+        }
     // Round 385 diagnostic: capsule notify timestamps in
     // the last ten seconds, guarded by capsulePostLock.
     // Logged only on noise travel/arrival/settled posts so
@@ -1990,8 +2005,14 @@ object LiveUpdateNotifier {
                         // ~5/sec update rate limit, so the
                         // settled frame can never be dropped
                         // behind animation posts.
+                        // Round 386: arrival gets the same
+                        // exemption; a rate-limit drop here
+                        // is exactly the parked-at-the-hold
+                        // delay, and the arrival frame is
+                        // already the final button colours.
                         completedProgress = budsCapsule &&
-                            (noiseSettling || isTrailingVerification)
+                            (noiseSettling || isTrailingVerification ||
+                                (hostTrain && trainArriving))
                     )
                 if (cleanRepost) {
                     Log.i(
@@ -2071,6 +2092,10 @@ object LiveUpdateNotifier {
                     lastPostedBudsTrainArriving[id] =
                         if (pendingMode == null) null
                         else trainArriving
+                    if (hostTrain && !trainArriving) {
+                        lastPostedBudsTrainTravelAtElapsedMs[id] =
+                            postedAtElapsedMs
+                    }
                     // Round 380: verify only the settled
                     // frame. Scheduling a forced repost on
                     // every pending animation frame filled
@@ -3306,7 +3331,16 @@ object LiveUpdateNotifier {
                         nightMode == Configuration.UI_MODE_NIGHT_YES,
                         trainFromIndex = if (sliding && !hostTrain) fromIndex else -1,
                         trainTargetIndex = if (sliding && !hostTrain) targetIndex else -1,
-                        trainProgress = if (sliding) travel else 0f
+                        // Round 386: host-train bitmap carries
+                        // no bar, so progress must not enter
+                        // its cache key; it churned the cache
+                        // clear threshold and forced an
+                        // arrival bitmap rebuild at the hold.
+                        trainProgress = if (sliding && !hostTrain) {
+                            travel
+                        } else {
+                            0f
+                        }
                     )
                 )
                 val trainOverlays = listOf(
@@ -3332,27 +3366,40 @@ object LiveUpdateNotifier {
                         R.id.buds_train_travel_rl
                     }
                 } else {
-                    // Arrival variant nearest the bar's real
-                    // position at confirmation, so an early
-                    // confirmation does not jump to the hold.
+                    // Round 386: arrival variant nearest
+                    // the host bar's predicted real head
+                    // position when this post is applied
+                    // (linear travel from the travel post
+                    // plus the post lead), not the eased
+                    // home progress, which disagreed with
+                    // the linear host bar and jumped it.
                     val lr = targetIndex > fromIndex
-                    when {
-                        travel < 0.15f -> if (lr) {
+                    val predicted = GalaxyBudsNoiseSliderGeometry
+                        .predictedNowBarTranslateDp(
+                            lastPostedBudsTrainTravelAtElapsedMs
+                                .values.maxOrNull(),
+                            SystemClock.elapsedRealtime()
+                        )
+                    when (
+                        GalaxyBudsNoiseSliderGeometry
+                            .arrivalVariantStartDp(predicted)
+                    ) {
+                        0f -> if (lr) {
                             R.id.buds_train_arrival_lr_a0
                         } else {
                             R.id.buds_train_arrival_rl_a0
                         }
-                        travel < 0.42f -> if (lr) {
+                        69.7f -> if (lr) {
                             R.id.buds_train_arrival_lr_a30
                         } else {
                             R.id.buds_train_arrival_rl_a30
                         }
-                        travel < 0.65f -> if (lr) {
+                        127.7f -> if (lr) {
                             R.id.buds_train_arrival_lr_a55
                         } else {
                             R.id.buds_train_arrival_rl_a55
                         }
-                        travel < 0.81f -> if (lr) {
+                        174.1f -> if (lr) {
                             R.id.buds_train_arrival_lr_a75
                         } else {
                             R.id.buds_train_arrival_rl_a75

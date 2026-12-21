@@ -3046,10 +3046,38 @@ internal object GalaxyBudsSppClient {
     private val capsuleFrameRunning = AtomicBoolean(false)
     private val capsuleFrameDirty = AtomicBoolean(false)
 
+    // Round 386: urgent travel/arrival posts get their
+    // own single thread so they never queue behind an
+    // ordinary coalesced refresh (scan fallback, battery
+    // update) that happens to be building when the bar
+    // reaches the station.
+    private val capsuleUrgentExecutor =
+        Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "buds-capsule-urgent").apply {
+                isDaemon = true
+            }
+        }
+
+    private fun refreshNoiseCapsuleFrameNow(context: Context) {
+        runCatching {
+            if (!LiveUpdateNotifier
+                    .refreshConnectedDevicesCapsuleCached(context)
+            ) {
+                refreshNoiseCapsule(context)
+            }
+        }
+    }
+
     private fun refreshNoiseCapsuleFrame(
         context: Context,
         urgent: Boolean = false
     ) {
+        if (urgent) {
+            capsuleUrgentExecutor.execute {
+                refreshNoiseCapsuleFrameNow(context)
+            }
+            return
+        }
         // Round 385: urgent travel/arrival/settled posts
         // use the same latest-wins coalescer as ordinary
         // frames. The old urgent path submitted to the
@@ -3267,22 +3295,46 @@ internal object GalaxyBudsSppClient {
                         // the arriving edge and interpolates
                         // locally; Now Bar refreshes at the
                         // 50ms animation cadence.
-                        // Round 383: if Buds confirm before
+                        // Round 386: if Buds confirm before
                         // the travel leg reaches the edge hold,
-                        // wait out the remaining travel time so
-                        // the arrival post/button-blue lands
-                        // when the head touches the destination
-                        // edge, not while it is mid-tube. Late
-                        // confirmation waits nothing.
+                        // start the arrival post one lead
+                        // before the hold, anchored at when
+                        // the travel drawable was actually
+                        // notified (the host bar runs from
+                        // then, not from the tap). Waiting
+                        // out the full travel and only then
+                        // building/posting parked the head at
+                        // the hold for the whole build +
+                        // notify + apply latency. Late
+                        // confirmation waits nothing and swaps
+                        // immediately from the hold.
                         val travelTotalMs =
                             (GalaxyBudsNoiseSliderGeometry
                                 .TRAVEL_DURATION_MS.toFloat() *
                                 (0.87f - overlay.startProgress
                                     .coerceIn(0f, 0.87f)) / 0.87f)
                                 .toLong()
-                        val travelWaitMs = travelTotalMs -
-                            (SystemClock.elapsedRealtime() -
-                                overlay.startedAtElapsedMs)
+                        val travelPostedAtMs = LiveUpdateNotifier
+                            .budsTrainTravelPostedAtElapsedMs()
+                            ?.takeIf {
+                                it >= overlay.startedAtElapsedMs
+                            }
+                        val travelStartMs = travelPostedAtMs
+                            ?: overlay.startedAtElapsedMs
+                        val arrivalPostAtMs = travelStartMs +
+                            travelTotalMs -
+                            GalaxyBudsNoiseSliderGeometry
+                                .ARRIVAL_POST_LEAD_MS
+                        val travelWaitMs = arrivalPostAtMs -
+                            SystemClock.elapsedRealtime()
+                        Log.i(
+                            TAG,
+                            "Buds noise arrival schedule " +
+                                "travelPostedAgeMs=" +
+                                "${travelPostedAtMs?.let { SystemClock.elapsedRealtime() - it }} " +
+                                "waitMs=$travelWaitMs " +
+                                "leadMs=${GalaxyBudsNoiseSliderGeometry.ARRIVAL_POST_LEAD_MS}"
+                        )
                         if (travelWaitMs > 0L) {
                             Thread.sleep(travelWaitMs)
                         }
@@ -3296,14 +3348,13 @@ internal object GalaxyBudsSppClient {
                         notifyNoiseOverlayChanged(
                             pendingKey(address, model), address
                         )
-                        // Round 383: swap travel->arrival AVD
-                        // and flip button colours immediately,
-                        // not on the arrival driver's first
-                        // vsync frame through the background
-                        // capsule executor.
-                        refreshNoiseCapsuleFrame(
-                            appContext, urgent = true
-                        )
+                        // Round 386: swap travel->arrival AVD
+                        // and flip button colours right here
+                        // on the finish thread, inside the
+                        // lead window. Queueing behind the
+                        // coalesced capsule executor was part
+                        // of the parked-at-the-hold delay.
+                        refreshNoiseCapsuleFrameNow(appContext)
                         val startProgress = overlay.progress
                             .coerceIn(0f, 1f)
                         val initialVelocity =

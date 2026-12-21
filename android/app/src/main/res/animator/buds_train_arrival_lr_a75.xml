@@ -3,6 +3,6 @@
     <objectAnimator android:propertyName="translateX"
         android:valueType="floatType"
         android:valueFrom="174.1" android:valueTo="335.0"
-        android:duration="296"
+        android:duration="332"
         android:interpolator="@android:anim/linear_interpolator" />
 </set>

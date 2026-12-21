@@ -105,6 +105,62 @@ internal object GalaxyBudsNoiseSliderGeometry {
     const val NOW_BAR_TRAIN_CONTACT_TRANSLATE_DP = 206f
     const val NOW_BAR_TRAIN_FINAL_TRANSLATE_DP = 335f
 
+    // Round 386: the arrival swap is posted this long
+    // before the travel drawable reaches its edge hold.
+    // Building/parcelling/notifying only after the hold
+    // (Round 383-385) turned that latency into a visible
+    // pause with the head parked 4dp from the button.
+    // The lead covers build + notify + SystemUI apply, so
+    // the arrival drawable lands as the head reaches the
+    // hold and keeps moving at the same total speed.
+    const val ARRIVAL_POST_LEAD_MS = 50L
+
+    // Arrival drawable start translates (dp), mirrored by
+    // the buds_train_arrival_* animator XML. Variant
+    // durations keep one constant total run
+    // (travel + arrival = 780ms from the travel post):
+    // an early swap therefore neither jumps in speed nor
+    // finishes before the tail should enter.
+    val NOW_BAR_ARRIVAL_STARTS_DP =
+        listOf(0f, 69.7f, 127.7f, 174.1f, 202f)
+
+    fun arrivalDurationMs(startTranslateDp: Float): Long {
+        val travelElapsedMs = startTranslateDp
+            .coerceIn(0f, NOW_BAR_TRAIN_HOLD_TRANSLATE_DP) *
+            TRAVEL_DURATION_MS / NOW_BAR_TRAIN_HOLD_TRANSLATE_DP
+        return (TRAVEL_DURATION_MS + ARRIVAL_DURATION_MS -
+            travelElapsedMs).toLong()
+            .coerceAtLeast(ARRIVAL_DURATION_MS)
+    }
+
+    /** Nearest arrival variant start to a predicted head. */
+    fun arrivalVariantStartDp(
+        predictedTranslateDp: Float
+    ): Float = NOW_BAR_ARRIVAL_STARTS_DP.minByOrNull {
+        kotlin.math.abs(it - predictedTranslateDp)
+    } ?: NOW_BAR_TRAIN_HOLD_TRANSLATE_DP
+
+    /**
+     * Predicted host-bar head translate at the moment an
+     * arrival post started now will be applied: linear
+     * travel from the travel post, plus the post lead,
+     * capped at the edge hold.
+     */
+    fun predictedNowBarTranslateDp(
+        travelPostedAtElapsedMs: Long?,
+        nowElapsedMs: Long
+    ): Float {
+        if (travelPostedAtElapsedMs == null) {
+            return NOW_BAR_TRAIN_HOLD_TRANSLATE_DP
+        }
+        val elapsedMs = (nowElapsedMs - travelPostedAtElapsedMs +
+            ARRIVAL_POST_LEAD_MS).coerceAtLeast(0L)
+        return (elapsedMs.toFloat() *
+            NOW_BAR_TRAIN_HOLD_TRANSLATE_DP /
+            TRAVEL_DURATION_MS)
+            .coerceIn(0f, NOW_BAR_TRAIN_HOLD_TRANSLATE_DP)
+    }
+
     /**
      * Round 376: confirmation arrival easing. Smootherstep
      * has zero velocity at both ends, so the bar neither
