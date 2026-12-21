@@ -1,8 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
-<set xmlns:android="http://schemas.android.com/apk/res/android">
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:ordering="sequentially">
     <objectAnimator android:propertyName="translateX"
         android:valueType="floatType"
         android:valueFrom="202.0" android:valueTo="335.0"
         android:duration="260"
+        android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />
+    <!-- Round 387: ProgressBar indeterminate restarts a
+         finished Animatable. Arrival ends with the tail
+         fully inside (invisible), but settled cleanup is
+         deliberately delayed 1s to protect the notify
+         budget, so without this final hold SystemUI
+         replayed the arrival about five times. Hold the
+         final translate until settled hides the overlay;
+         the visible run speed is unchanged. -->
+    <objectAnimator android:propertyName="translateX"
+        android:valueType="floatType"
+        android:valueFrom="335.0" android:valueTo="335.0"
+        android:duration="2500"
+        android:repeatCount="0" />
 </set>

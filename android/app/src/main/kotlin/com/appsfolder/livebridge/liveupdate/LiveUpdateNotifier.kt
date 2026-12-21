@@ -105,7 +105,9 @@ object LiveUpdateNotifier {
     // the custom nowbarRemoteView.
     // Round 383: edge-to-edge host train geometry; repost
     // once so Samsung rebuilds the card in the new shape.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 383
+    // Round 387: arrival animators gain a final hold so
+    // the host does not replay arrival; repost once.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 387
     private const val DEVICES_CAPSULE_COLOR = 0xFF2E7CF6.toInt()
 
     // Shade-side color for the devices capsule (round 79): One UI

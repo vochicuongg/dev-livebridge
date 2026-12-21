@@ -506,6 +506,16 @@ class GalaxyBudsModelTest {
             GalaxyBudsNoiseSliderGeometry
                 .arrivalDurationMs(202f)
         )
+        // Round 387: the arrival animator's final hold
+        // must outlast the delayed settled cleanup, or
+        // the host ProgressBar restarts the finished
+        // Animatable and arrival replays (~5x in 1s).
+        assertTrue(
+            GalaxyBudsNoiseSliderGeometry
+                .ARRIVAL_FINAL_HOLD_MS >
+                GalaxyBudsCapsulePostPolicy
+                    .settledVerificationDelayMs(2)
+        )
         // Posted 470ms after travel: with the 50ms lead
         // the head is predicted at the hold on apply.
         assertEquals(

@@ -115,6 +115,17 @@ internal object GalaxyBudsNoiseSliderGeometry {
     // hold and keeps moving at the same total speed.
     const val ARRIVAL_POST_LEAD_MS = 50L
 
+    // Round 387: after the visible arrival run, every
+    // arrival animator holds the final (invisible, tail
+    // fully inside) translate this long. A ProgressBar
+    // indeterminate drawable is restarted by the host
+    // when its Animatable finishes; settled cleanup is
+    // delayed 1s (Round 385), so a bare 260ms arrival
+    // replayed about five times before settled hid the
+    // overlay. The hold must outlast that settled delay;
+    // it does not change the visible run speed.
+    const val ARRIVAL_FINAL_HOLD_MS = 2_500L
+
     // Arrival drawable start translates (dp), mirrored by
     // the buds_train_arrival_* animator XML. Variant
     // durations keep one constant total run
