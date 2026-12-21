@@ -1,9 +1,7 @@
 package com.kakao.taxi.liveupdate
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BudsTitleSegmentsTest {
@@ -69,49 +67,5 @@ class BudsTitleSegmentsTest {
         assertNull(
             LiveUpdateNotifier.budsBatteryTitlePlainText(emptyList())
         )
-    }
-
-    @Test fun pillBoltProbeSplitsAtEachChargingPosition() {
-        fun probe(
-            chargingLeft: Boolean,
-            chargingRight: Boolean,
-            chargingCase: Boolean
-        ) = LiveUpdateNotifier.budsPillBoltProbe(
-            LiveUpdateNotifier.budsBatteryTitleSegments(
-                left = 99,
-                right = 98,
-                case = 97,
-                chargingLeft = chargingLeft,
-                chargingRight = chargingRight,
-                chargingCase = chargingCase,
-                caseLabel = "Hộp"
-            )
-        )!!
-
-        val left = probe(true, false, false)
-        assertEquals("⚡︎ L 99%", left.primaryText)
-        assertEquals("R 98% · Hộp 97%", left.secondaryText)
-        assertTrue(left.firstIcon)
-        assertFalse(left.secondaryIcon)
-
-        val right = probe(false, true, false)
-        assertEquals("L 99%", right.primaryText)
-        assertEquals("⚡︎ R 98% · Hộp 97%", right.secondaryText)
-        assertFalse(right.firstIcon)
-        assertTrue(right.secondaryIcon)
-
-        val case = probe(false, false, true)
-        assertEquals("L 99% · R 98%", case.primaryText)
-        assertEquals("⚡︎ Hộp 97%", case.secondaryText)
-        assertFalse(case.firstIcon)
-        assertTrue(case.secondaryIcon)
-
-        // Three charging parts, only two icon boundaries:
-        // L and R can carry a bolt, the case keeps its glyph.
-        val all = probe(true, true, true)
-        assertEquals("⚡︎ L 99%", all.primaryText)
-        assertEquals("⚡︎ R 98% · ⚡︎ Hộp 97%", all.secondaryText)
-        assertTrue(all.firstIcon)
-        assertTrue(all.secondaryIcon)
     }
 }

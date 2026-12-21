@@ -2211,67 +2211,6 @@ object LiveUpdateNotifier {
             reuseNotificationRemoteViews = false,
             lockscreenOnly = false
         )
-        // Round 363 probe: Samsung's standby pill is drawn
-        // from bridge text, not the collapsed RemoteViews.
-        // The only untested inline-icon boundaries in the
-        // bridge are firstIcon (before primaryInfo) and
-        // secondaryInfoIcon (before secondaryInfo), the pair
-        // FlashlightNotificationBuilder stamps with its main
-        // icon. Split the battery title at a charging
-        // boundary so each slot can be judged at the L, R
-        // and case positions; glyphs stay for comparison.
-        // chipExpandedText/shortCriticalText, chipIcon and
-        // segment order are untouched. If Samsung renders
-        // primary/secondary as two lines, or ignores these
-        // icons in the pill, the probe comes straight out.
-        if (budsCapsule && budsBatteryTitle != null) {
-            val segments = budsBatteryTitleSegments(context, first)
-            val probe = budsPillBoltProbe(segments)
-            val bolt = probe?.let {
-                SamsungDeviceIcons.chargingBoltBitmap(context, Color.WHITE)
-            }
-            if (probe != null && bolt != null) {
-                val boltIcon = Icon.createWithBitmap(bolt)
-                builder.addExtras(Bundle().apply {
-                    putCharSequence(
-                        "android.ongoingActivityNoti.primaryInfo",
-                        probe.primaryText
-                    )
-                    putCharSequence(
-                        "android.ongoingActivityNoti.secondaryInfo",
-                        probe.secondaryText
-                    )
-                    putCharSequence(
-                        "android.ongoingActivityNoti.nowbarPrimaryInfo",
-                        probe.primaryText
-                    )
-                    putCharSequence(
-                        "android.ongoingActivityNoti.nowbarSecondaryInfo",
-                        probe.secondaryText
-                    )
-                    if (probe.firstIcon) {
-                        putParcelable(
-                            "android.ongoingActivityNoti.firstIcon",
-                            boltIcon
-                        )
-                    }
-                    if (probe.secondaryIcon) {
-                        putParcelable(
-                            "android.ongoingActivityNoti.secondaryInfoIcon",
-                            boltIcon
-                        )
-                    }
-                })
-                Log.i(
-                    TAG,
-                    "Buds pill bolt probe split=${probe.splitIndex} " +
-                        "firstIcon=${probe.firstIcon} " +
-                        "secondaryInfoIcon=${probe.secondaryIcon} " +
-                        "primary=${probe.primaryText} " +
-                        "secondary=${probe.secondaryText}"
-                )
-            }
-        }
         val notification = SamsungOneUi7NowBarCompat.markEligible(builder.build())
         // Rounds 81–82: every One UI surface that draws this
         // capsule's card — the shade header badge, the Now Bar
@@ -2363,50 +2302,6 @@ object LiveUpdateNotifier {
     ): String? = segments.joinToString(" · ") { segment ->
         "${if (segment.charging) "⚡︎ " else ""}${segment.text}"
     }.takeIf { it.isNotBlank() }
-
-    internal data class BudsPillBoltProbe(
-        val primaryText: String,
-        val secondaryText: String,
-        val firstIcon: Boolean,
-        val secondaryIcon: Boolean,
-        val splitIndex: Int
-    )
-
-    // Round 363 probe split: primaryInfo starts at the
-    // first segment and secondaryInfo at splitIndex, so
-    // firstIcon can only mark segment 0 and
-    // secondaryInfoIcon only the segment at the split.
-    // Choose the split at the second charging segment
-    // when several charge (both boundaries then carry a
-    // bolt unless the first charging part is not first),
-    // at the sole charging segment when it is not first,
-    // and after a sole charging first segment. Three
-    // charging parts therefore expose the bridge limit:
-    // at most two boundaries can carry an icon.
-    internal fun budsPillBoltProbe(
-        segments: List<BudsTitleSegment>
-    ): BudsPillBoltProbe? {
-        if (segments.size < 2) return null
-        val chargingIndices = segments.indices.filter {
-            segments[it].charging
-        }
-        if (chargingIndices.isEmpty()) return null
-        val splitIndex = when {
-            chargingIndices.size >= 2 -> chargingIndices[1]
-            chargingIndices[0] > 0 -> chargingIndices[0]
-            else -> 1
-        }
-        val primary = segments.subList(0, splitIndex)
-        val secondary = segments.subList(splitIndex, segments.size)
-        return BudsPillBoltProbe(
-            primaryText = budsBatteryTitlePlainText(primary) ?: return null,
-            secondaryText = budsBatteryTitlePlainText(secondary)
-                ?: return null,
-            firstIcon = segments[0].charging,
-            secondaryIcon = segments[splitIndex].charging,
-            splitIndex = splitIndex
-        )
-    }
 
     private fun budsBatteryTitleText(
         context: Context,
