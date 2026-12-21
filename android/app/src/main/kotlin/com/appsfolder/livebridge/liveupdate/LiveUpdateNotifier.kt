@@ -2316,11 +2316,14 @@ object LiveUpdateNotifier {
     // supplementary-plane / pictograph risk of U+1F5F2 or the
     // thin arrow stroke of U+21AF. Parcelable size/scale spans
     // narrow it toward Samsung's digit-height bolt while it
-    // stays attached to L/R/Hộp in standby text only.
+    // stays attached to L/R/Hộp in standby text only,
+    // with a thin space (U+2009) so it reads as a small
+    // clear gap, neither stuck to the letter nor as wide
+    // as the old glyph plus a regular space.
     internal fun budsStandbyChipPlainText(
         segments: List<BudsTitleSegment>
     ): String? = segments.joinToString(" · ") { segment ->
-        "${if (segment.charging) "\u03DF\u200A" else ""}${segment.text}"
+        "${if (segment.charging) "\u03DF\u2009" else ""}${segment.text}"
     }.takeIf { it.isNotBlank() }
 
     internal fun budsStandbyChipText(

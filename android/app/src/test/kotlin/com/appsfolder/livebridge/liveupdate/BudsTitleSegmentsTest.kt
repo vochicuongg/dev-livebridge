@@ -61,7 +61,7 @@ class BudsTitleSegmentsTest {
             caseLabel = "Hộp"
         )
         assertEquals(
-            "\u03DF\u200AL 98% · \u03DF\u200AR 97% · \u03DF\u200AHộp 100%",
+            "\u03DF\u2009L 98% · \u03DF\u2009R 97% · \u03DF\u2009Hộp 100%",
             LiveUpdateNotifier.budsStandbyChipPlainText(segments)
         )
         // Expanded/plain title keeps the Round 358 fallback glyph;
