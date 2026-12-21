@@ -29,6 +29,12 @@ List<double> budsNoiseSliderCenters(double width, int modeCount) {
 /// "g". Round 348: discharge floors to 5 min (98/99% off
 /// read 5h50p/5h55p, not both the full-charge 6h);
 /// charging rounds to the nearest 5 min.
+/// Round 350: learning-window label for Galaxy Buds home,
+/// shown in the same fixed-height status block the numeric
+/// ETA will occupy after 7 days + enough clean evidence.
+String budsEtaLearningText(int day) =>
+    'Đang học thời gian pin · ngày ${day.clamp(0, 7)}/7';
+
 String budsEtaCompact(int minutes, {required bool charging}) {
   const int step = 5;
   int rounded = charging
@@ -124,6 +130,9 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           etaLeftMinutes: s.etaLeftMinutes,
           etaRightMinutes: s.etaRightMinutes,
           etaCaseMinutes: s.etaCaseMinutes,
+          etaLearningLeftDay: s.etaLearningLeftDay,
+          etaLearningRightDay: s.etaLearningRightDay,
+          etaLearningCaseDay: s.etaLearningCaseDay,
           connectedLeft: s.connectedLeft,
           connectedRight: s.connectedRight,
           connectedCase: s.connectedCase,
@@ -281,13 +290,16 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               _battery(state.model, BudsPart.left, 'Trái', state.batteryLeft, state.chargingLeft, state.etaLeftMinutes,
+                  state.etaLearningLeftDay,
                   _status(state.connectedLeft, state.wearingLeft,
                       state.inCaseLeft, state.chargingLeft)),
               _battery(state.model, BudsPart.right, 'Phải', state.batteryRight, state.chargingRight, state.etaRightMinutes,
+                  state.etaLearningRightDay,
                   _status(state.connectedRight, state.wearingRight,
                       state.inCaseRight, state.chargingRight)),
               if (state.reportsCaseBattery)
                 _battery(state.model, BudsPart.chargingCase, 'Hộp', state.batteryCase, state.chargingCase, state.etaCaseMinutes,
+                    state.etaLearningCaseDay,
                     _status(state.connectedCase, false, false,
                         state.chargingCase)),
             ],
@@ -310,13 +322,18 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                       : 'Đã ngắt kết nối';
 
   Widget _battery(String? model, BudsPart part, String label, int? level,
-      bool charging, int? etaMinutes, String status) {
+      bool charging, int? etaMinutes, int? etaLearningDay, String status) {
     // Round 342: ETA is the second line of the existing
     // fixed-height status block; column geometry unchanged.
-    final String statusText = etaMinutes == null
-        ? status
-        : '$status\n${charging ? 'Đầy sau' : part == BudsPart.chargingCase ? 'Nghe thêm' : 'Còn'} '
-            '${budsEtaCompact(etaMinutes, charging: charging)}';
+    // Round 350: during the 7-day learning window that line
+    // says so instead of a number; FittedBox below shrinks
+    // only this text to the existing column width.
+    final String statusText = etaMinutes != null
+        ? '$status\n${charging ? 'Đầy sau' : part == BudsPart.chargingCase ? 'Nghe thêm' : 'Còn'} '
+            '${budsEtaCompact(etaMinutes, charging: charging)}'
+        : etaLearningDay != null
+            ? '$status\n${budsEtaLearningText(etaLearningDay)}'
+            : status;
     // Fixed-height rows so Trái/Phải/Hộp labels, % values and
     // status lines sit on the same horizontal lines even when
     // one earbud is disconnected ('--') or a status wraps to
@@ -367,14 +384,20 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
             // Two status lines at 11pt: a one-line status keeps
             // the same block height as a wrapped one.
             height: 28,
-            child: Text(
-              statusText,
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              style: const TextStyle(
-                color: Color(0xFF9E9EA7),
-                fontSize: 11,
-                height: 1.25,
+            child: FittedBox(
+              // Round 350: keep the learning label inside the
+              // existing column; scale text only, never the
+              // column/bar/slider geometry.
+              fit: BoxFit.scaleDown,
+              child: Text(
+                statusText,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                style: const TextStyle(
+                  color: Color(0xFF9E9EA7),
+                  fontSize: 11,
+                  height: 1.25,
+                ),
               ),
             ),
           ),

@@ -38,6 +38,21 @@ import kotlin.math.roundToInt
  *    reading the same 5h55p as 99% (owner report, Round 348).
  *    Charging keeps the lighter 10-point prior: its taper
  *    curve and rate band already behaved on device.
+ * 3. Round 350 learning window (owner request): no numeric
+ *    ETA is shown until the pair has been learning for a
+ *    full 7 calendar days AND rests on at least 20 clean
+ *    observed percent-points. Until then both surfaces show
+ *    a learning state ("học 3/7") in the exact slot the
+ *    number will occupy. The window is per pair + model +
+ *    bucket: earbud discharge ANC-ish and off learn apart
+ *    (different drain), earbud charging learns apart, case
+ *    charging learns apart, and the non-charging case
+ *    (extra listening time) follows the current discharge
+ *    bucket because it has no direct drain evidence of its
+ *    own. The window starts at the first clean evidence
+ *    anchor (audio-active discharge / active charging),
+ *    persists across restarts, and resets with the pair,
+ *    the model, or a history-version bump.
  *
  * Semantics: earbud discharging = listening time left at the
  * current noise mode; earbud/case charging = time to full;
@@ -89,6 +104,91 @@ internal object GalaxyBudsBatteryEta {
     private const val DISCHARGE_PRIOR_WEIGHT = 30.0
     private const val DISCHARGE_MIN_LEARNED_WEIGHT = 20.0
     private const val MAX_LEARNED_WEIGHT = 60.0
+    // Round 350: numeric ETA gate. Seven calendar days of
+    // learning and 20 clean percent-points, both required;
+    // either one alone still shows the learning state.
+    const val LEARNING_DAYS = 7
+    const val LEARNING_DAY_MS = 24L * 60L * 60L * 1000L
+    const val LEARNING_MIN_EVIDENCE = 20.0
+
+    /** Round 350 learning-window state for one bucket. */
+    data class LearningState(
+        val day: Int,
+        val ready: Boolean,
+        val evidence: Double,
+        val startedAtMs: Long?
+    )
+
+    /**
+     * Pure learning-window arithmetic. [day] is 0 before the
+     * first clean anchor, then 1 on the first day through 7
+     * (capped: past a week with too little evidence it stays
+     * "học 7/7" until the evidence gate also passes).
+     * [ready] needs the full 7 days elapsed and at least
+     * [LEARNING_MIN_EVIDENCE] clean percent-points.
+     */
+    fun learningState(
+        startedAtMs: Long?,
+        evidence: Double,
+        nowMs: Long
+    ): LearningState {
+        if (startedAtMs == null || startedAtMs <= 0L) {
+            return LearningState(0, false, evidence, null)
+        }
+        val elapsed = nowMs - startedAtMs
+        val day = if (elapsed < 0L) {
+            1
+        } else {
+            (elapsed / LEARNING_DAY_MS).toInt() + 1
+        }.coerceIn(1, LEARNING_DAYS)
+        val ready = elapsed >= LEARNING_DAYS * LEARNING_DAY_MS &&
+            evidence >= LEARNING_MIN_EVIDENCE
+        return LearningState(day, ready, evidence, startedAtMs)
+    }
+
+    /**
+     * Which part's pooled evidence gates this ETA. The
+     * non-charging case estimate is extra listening time, so
+     * it follows the earbud discharge bucket; every other
+     * part gates on its own bucket.
+     */
+    fun learningPart(part: Part, charging: Boolean): Part =
+        if (part == Part.CASE && !charging) Part.LEFT else part
+
+    /**
+     * Whether the learned rate may move this estimate. The
+     * non-charging case is gated by the discharge window but
+     * estimated from its spec extra-listening figure alone:
+     * feeding it the earbud discharge rate would shrink
+     * 22h30p of case listening toward one earbud charge.
+     */
+    fun estimateUsesLearned(part: Part, charging: Boolean): Boolean =
+        !(part == Part.CASE && !charging)
+
+    /** Bucket whose learning window gates this ETA. */
+    fun learningBucket(
+        part: Part,
+        charging: Boolean,
+        mode: GalaxyBudsNoiseMode?
+    ): String = GalaxyBudsBatteryHistory.bucket(
+        learningPart(part, charging), charging, mode
+    )
+
+    /**
+     * Compact learning label for the Now Bar value column,
+     * in the slot after the percent where the numeric ETA
+     * will sit. Deliberately no longer than "≈ 5h 55p" so
+     * the value column, battery bar, slider and pill keep
+     * their exact geometry.
+     */
+    fun formatLearningCompact(day: Int, vietnamese: Boolean): String {
+        val clamped = day.coerceIn(0, LEARNING_DAYS)
+        return if (vietnamese) {
+            "học $clamped/$LEARNING_DAYS"
+        } else {
+            "learn $clamped/$LEARNING_DAYS"
+        }
+    }
 
     /**
      * Estimated minutes remaining (discharge) or to full
@@ -358,12 +458,16 @@ internal object GalaxyBudsBatteryEta {
  * idle drain taught a standby rate that inflated the
  * listening ETA — and the prefs name is versioned again so
  * rates learned from worn-idle segments are discarded, not
- * carried into the audio-gated estimate.
+ * carried into the audio-gated estimate. Round 350: the
+ * prefs name bumps again (v4) so the 7-day learning window
+ * starts fresh, entries key by model + address + part +
+ * bucket (a different pair or model never inherits another
+ * window), and each entry persists its learning start.
  */
 internal object GalaxyBudsBatteryHistory {
 
     private const val TAG = "LiveUpdateListener"
-    private const val PREFS = "buds_battery_history_v3"
+    private const val PREFS = "buds_battery_history_v4"
     private const val MAX_ANCHOR_AGE_MS = 3 * 60 * 60 * 1000L
     private const val MAX_RECORD_GAP_MS = 20 * 60 * 1000L
 
@@ -372,7 +476,8 @@ internal object GalaxyBudsBatteryHistory {
         var anchorLevel: Int,
         var rate: Double?,
         var weight: Double,
-        var lastSeenMs: Long = 0L
+        var lastSeenMs: Long = 0L,
+        var learningStartedAtMs: Long = 0L
     )
 
     private val entries = mutableMapOf<String, Entry>()
@@ -392,6 +497,7 @@ internal object GalaxyBudsBatteryHistory {
     @Synchronized
     fun learned(
         context: Context?,
+        model: GalaxyBudsModel,
         address: String,
         part: GalaxyBudsBatteryEta.Part,
         bucket: String
@@ -399,7 +505,7 @@ internal object GalaxyBudsBatteryHistory {
         if (context == null) return null
         ensureLoaded(context)
         if (part == GalaxyBudsBatteryEta.Part.CASE) {
-            val entry = entries[key(address, part, bucket)]
+            val entry = entries[key(model, address, part, bucket)]
                 ?: return null
             val rate = entry.rate ?: return null
             return rate to entry.weight
@@ -414,11 +520,52 @@ internal object GalaxyBudsBatteryHistory {
         val candidates = listOf(
             GalaxyBudsBatteryEta.Part.LEFT,
             GalaxyBudsBatteryEta.Part.RIGHT
-        ).mapNotNull { entries[key(address, it, bucket)] }
+        ).mapNotNull { entries[key(model, address, it, bucket)] }
             .filter { it.rate != null }
         val entry = candidates.maxByOrNull { it.weight }
             ?: return null
         return entry.rate!! to entry.weight
+    }
+
+    /**
+     * Round 350: learning-window state for one pair + model
+     * + bucket. Earbud buckets pool left/right (earliest
+     * start, heaviest evidence, matching the pooled rate);
+     * the case bucket reads its own entry. No entry or no
+     * clean anchor yet means day 0, not ready.
+     */
+    @Synchronized
+    fun learningState(
+        context: Context?,
+        model: GalaxyBudsModel,
+        address: String,
+        part: GalaxyBudsBatteryEta.Part,
+        bucket: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): GalaxyBudsBatteryEta.LearningState {
+        if (context == null) {
+            return GalaxyBudsBatteryEta.learningState(null, 0.0, nowMs)
+        }
+        ensureLoaded(context)
+        val pool = if (part == GalaxyBudsBatteryEta.Part.CASE) {
+            listOf(part)
+        } else {
+            listOf(
+                GalaxyBudsBatteryEta.Part.LEFT,
+                GalaxyBudsBatteryEta.Part.RIGHT
+            )
+        }
+        val found = pool.mapNotNull {
+            entries[key(model, address, it, bucket)]
+        }
+        val startedAt = found
+            .map { it.learningStartedAtMs }
+            .filter { it > 0L }
+            .minOrNull()
+        val evidence = found.maxOfOrNull { it.weight } ?: 0.0
+        return GalaxyBudsBatteryEta.learningState(
+            startedAt, evidence, nowMs
+        )
     }
 
     /**
@@ -500,7 +647,7 @@ internal object GalaxyBudsBatteryHistory {
         now: Long
     ) {
         val bucket = bucket(part, charging, mode)
-        val key = key(address, part, bucket)
+        val key = key(model, address, part, bucket)
         if (!active || level == null || level !in 1..100) {
             // Round 347: segment ends here. Keeping the anchor
             // across removal/idle/disconnect let wall-clock
@@ -517,9 +664,19 @@ internal object GalaxyBudsBatteryHistory {
         }
         val entry = entries[key]
         if (entry == null) {
-            entries[key] = Entry(now, level, null, 0.0, now)
+            // Round 350: first clean anchor (audio-active
+            // discharge / active charging) starts this
+            // bucket's 7-day learning window.
+            entries[key] = Entry(
+                now, level, null, 0.0, now,
+                learningStartedAtMs = now
+            )
             persist(context, key)
             return
+        }
+        if (entry.learningStartedAtMs <= 0L) {
+            entry.learningStartedAtMs = now
+            persist(context, key)
         }
         if (entry.anchorLevel == 0 ||
             (entry.lastSeenMs > 0 &&
@@ -576,7 +733,8 @@ internal object GalaxyBudsBatteryHistory {
                         } else {
                             GalaxyBudsBatteryEta.Part.LEFT
                         }
-                        val siblingKey = key(address, siblingPart, bucket)
+                        val siblingKey =
+                            key(model, address, siblingPart, bucket)
                         val sibling = entries[siblingKey]
                             ?: Entry(now, 0, null, 0.0, now).also {
                                 entries[siblingKey] = it
@@ -631,7 +789,7 @@ internal object GalaxyBudsBatteryHistory {
         ensureLoaded(context)
         entries.forEach { (key, entry) ->
             val bucket = key.substringAfterLast('|')
-            if (key.startsWith("$address|") &&
+            if (keyAddress(key) == address &&
                 bucket.startsWith("disch-") &&
                 bucket != keepBucket && entry.anchorLevel != 0
             ) {
@@ -654,7 +812,7 @@ internal object GalaxyBudsBatteryHistory {
         ensureLoaded(context)
         val now = System.currentTimeMillis()
         entries.forEach { (key, entry) ->
-            if (key.startsWith("$address|") && entry.anchorLevel != 0) {
+            if (keyAddress(key) == address && entry.anchorLevel != 0) {
                 entry.anchorLevel = 0
                 entry.anchorAtMs = now
                 entry.lastSeenMs = now
@@ -663,11 +821,18 @@ internal object GalaxyBudsBatteryHistory {
         }
     }
 
+    // Round 350: model is part of the identity, so the same
+    // address reporting a different model (or a different
+    // pair reusing an address) starts its own window.
     private fun key(
+        model: GalaxyBudsModel,
         address: String,
         part: GalaxyBudsBatteryEta.Part,
         bucket: String
-    ): String = "$address|${part.name}|$bucket"
+    ): String = "${model.name}|$address|${part.name}|$bucket"
+
+    private fun keyAddress(key: String): String? =
+        key.split("|").getOrNull(1)
 
     private fun ensureLoaded(context: Context) {
         if (loaded) return
@@ -684,6 +849,8 @@ internal object GalaxyBudsBatteryHistory {
                         rate = parts[2].toDoubleOrNull(),
                         weight = parts[3].toDoubleOrNull() ?: 0.0,
                         lastSeenMs = parts.getOrNull(4)
+                            ?.toLongOrNull() ?: 0L,
+                        learningStartedAtMs = parts.getOrNull(5)
                             ?.toLongOrNull() ?: 0L
                     )
                 }
@@ -702,7 +869,8 @@ internal object GalaxyBudsBatteryHistory {
                         entry.anchorLevel.toString(),
                         entry.rate?.toString() ?: "",
                         entry.weight.toString(),
-                        entry.lastSeenMs.toString()
+                        entry.lastSeenMs.toString(),
+                        entry.learningStartedAtMs.toString()
                     ).joinToString("|")
                 )
                 .apply()

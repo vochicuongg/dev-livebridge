@@ -106,6 +106,9 @@ class BudsHomeState {
     this.etaLeftMinutes,
     this.etaRightMinutes,
     this.etaCaseMinutes,
+    this.etaLearningLeftDay,
+    this.etaLearningRightDay,
+    this.etaLearningCaseDay,
     this.connectedLeft = false,
     this.connectedRight = false,
     this.connectedCase = false,
@@ -171,6 +174,11 @@ class BudsHomeState {
   final int? etaLeftMinutes;
   final int? etaRightMinutes;
   final int? etaCaseMinutes;
+  // Round 350: day of the 7-day ETA learning window while
+  // it runs (numeric ETA above stays null); null = ready.
+  final int? etaLearningLeftDay;
+  final int? etaLearningRightDay;
+  final int? etaLearningCaseDay;
   final bool connectedLeft;
   final bool connectedRight;
   final bool connectedCase;
@@ -253,6 +261,9 @@ class BudsHomeState {
       etaLeftMinutes: (m['etaLeftMinutes'] as num?)?.toInt(),
       etaRightMinutes: (m['etaRightMinutes'] as num?)?.toInt(),
       etaCaseMinutes: (m['etaCaseMinutes'] as num?)?.toInt(),
+      etaLearningLeftDay: (m['etaLearningLeftDay'] as num?)?.toInt(),
+      etaLearningRightDay: (m['etaLearningRightDay'] as num?)?.toInt(),
+      etaLearningCaseDay: (m['etaLearningCaseDay'] as num?)?.toInt(),
       connectedLeft: m['connectedLeft'] as bool? ?? false,
       connectedRight: m['connectedRight'] as bool? ?? false,
       connectedCase: m['connectedCase'] as bool? ?? false,

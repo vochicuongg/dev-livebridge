@@ -1,6 +1,7 @@
 package com.kakao.taxi.liveupdate
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -364,5 +365,140 @@ class GalaxyBudsBatteryEtaTest {
             learnedRate = 200.0, learnedWeight = 60.0
         )!!
         assertTrue(at90 in 5..14)
+    }
+
+    @Test fun learningWindowNeedsSevenDaysAndEvidence() {
+        val day = GalaxyBudsBatteryEta.LEARNING_DAY_MS
+        val start = 1_000_000L
+        // No clean anchor yet: day 0, never ready.
+        val none = GalaxyBudsBatteryEta.learningState(
+            null, 60.0, start
+        )
+        assertEquals(0, none.day)
+        assertFalse(none.ready)
+        // Day 0 of the window (first clean anchor): day 1.
+        val first = GalaxyBudsBatteryEta.learningState(
+            start, 0.0, start
+        )
+        assertEquals(1, first.day)
+        assertFalse(first.ready)
+        // Six days in, full evidence: still learning, day 7.
+        val six = GalaxyBudsBatteryEta.learningState(
+            start, 60.0, start + 6 * day
+        )
+        assertEquals(7, six.day)
+        assertFalse(six.ready)
+        // Seven full days but only 19 clean points: the day
+        // caps at 7 and the number stays hidden.
+        val thin = GalaxyBudsBatteryEta.learningState(
+            start, 19.0, start + 7 * day
+        )
+        assertEquals(7, thin.day)
+        assertFalse(thin.ready)
+        // Seven days and 20 points: numeric ETA may show.
+        val ready = GalaxyBudsBatteryEta.learningState(
+            start, 20.0, start + 7 * day
+        )
+        assertEquals(7, ready.day)
+        assertTrue(ready.ready)
+        // Long past the week with evidence stays ready.
+        assertTrue(
+            GalaxyBudsBatteryEta.learningState(
+                start, 25.0, start + 30 * day
+            ).ready
+        )
+    }
+
+    @Test fun learningBucketsSeparateModesAndCharging() {
+        // Discharge ANC and off learn apart.
+        assertEquals(
+            "disch-anc",
+            GalaxyBudsBatteryEta.learningBucket(
+                GalaxyBudsBatteryEta.Part.LEFT, false,
+                GalaxyBudsNoiseMode.ANC
+            )
+        )
+        assertEquals(
+            "disch-off",
+            GalaxyBudsBatteryEta.learningBucket(
+                GalaxyBudsBatteryEta.Part.RIGHT, false,
+                GalaxyBudsNoiseMode.OFF
+            )
+        )
+        // Earbud charging and case charging learn apart from
+        // discharge; the non-charging case follows the
+        // current discharge bucket instead of inventing its
+        // own drain evidence.
+        assertEquals(
+            "chg",
+            GalaxyBudsBatteryEta.learningBucket(
+                GalaxyBudsBatteryEta.Part.LEFT, true,
+                GalaxyBudsNoiseMode.OFF
+            )
+        )
+        assertEquals(
+            GalaxyBudsBatteryEta.Part.CASE,
+            GalaxyBudsBatteryEta.learningPart(
+                GalaxyBudsBatteryEta.Part.CASE, true
+            )
+        )
+        assertEquals(
+            "chg",
+            GalaxyBudsBatteryEta.learningBucket(
+                GalaxyBudsBatteryEta.Part.CASE, true,
+                GalaxyBudsNoiseMode.OFF
+            )
+        )
+        assertEquals(
+            GalaxyBudsBatteryEta.Part.LEFT,
+            GalaxyBudsBatteryEta.learningPart(
+                GalaxyBudsBatteryEta.Part.CASE, false
+            )
+        )
+        assertEquals(
+            "disch-off",
+            GalaxyBudsBatteryEta.learningBucket(
+                GalaxyBudsBatteryEta.Part.CASE, false,
+                GalaxyBudsNoiseMode.OFF
+            )
+        )
+        // Gated by discharge learning, estimated by spec:
+        // the earbud rate must not shrink case listening.
+        assertFalse(
+            GalaxyBudsBatteryEta.estimateUsesLearned(
+                GalaxyBudsBatteryEta.Part.CASE, false
+            )
+        )
+        assertTrue(
+            GalaxyBudsBatteryEta.estimateUsesLearned(
+                GalaxyBudsBatteryEta.Part.CASE, true
+            )
+        )
+        assertTrue(
+            GalaxyBudsBatteryEta.estimateUsesLearned(
+                GalaxyBudsBatteryEta.Part.LEFT, false
+            )
+        )
+    }
+
+    @Test fun learningLabelFitsEtaSlot() {
+        assertEquals(
+            "học 0/7",
+            GalaxyBudsBatteryEta.formatLearningCompact(0, true)
+        )
+        assertEquals(
+            "học 3/7",
+            GalaxyBudsBatteryEta.formatLearningCompact(3, true)
+        )
+        assertEquals(
+            "học 7/7",
+            GalaxyBudsBatteryEta.formatLearningCompact(9, true)
+        )
+        // No longer than the numeric ETA it replaces, so the
+        // Now Bar value column/bar/slider never move.
+        assertTrue(
+            GalaxyBudsBatteryEta.formatLearningCompact(7, true)
+                .length <= "≈ 5h 55p".length
+        )
     }
 }

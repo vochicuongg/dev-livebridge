@@ -65,6 +65,13 @@ internal data class ConnectedDeviceInfo(
     val budsEtaLeftMinutes: Int? = null,
     val budsEtaRightMinutes: Int? = null,
     val budsEtaCaseMinutes: Int? = null,
+    // Round 350: 7-day ETA learning window. Non-null day
+    // (0..7) means this part is still learning and the
+    // surfaces show "học N/7" instead of a numeric ETA;
+    // null means ready (numeric ETA above) or no ETA slot.
+    val budsEtaLearningLeftDay: Int? = null,
+    val budsEtaLearningRightDay: Int? = null,
+    val budsEtaLearningCaseDay: Int? = null,
     // Round 288: continuous per-component event state for Now Bar.
     val budsConnectedLeft: Boolean = false,
     val budsConnectedRight: Boolean = false,

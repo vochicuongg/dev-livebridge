@@ -2994,25 +2994,67 @@ internal object GalaxyBudsSppClient {
                 !(snapshot.lidClosed && !snapshot.wearingRight)
             val chargingCase = liveDetail && snapshot.chargingCase &&
                 !snapshot.lidClosed
+            // Round 350: numeric ETA only after the 7-day
+            // learning window for this pair + model + bucket
+            // and 20 clean percent-points; before that the
+            // part carries its learning day and both surfaces
+            // show "học N/7" in the ETA slot instead of a
+            // number nobody has earned yet. A full charging
+            // part has no ETA slot, so it shows neither.
             fun eta(
                 part: GalaxyBudsBatteryEta.Part,
                 level: Int?,
                 charging: Boolean,
                 active: Boolean
-            ): Int? {
-                if (!active || level == null) return null
-                val learned = GalaxyBudsBatteryHistory.learned(
-                    appContext, snapshot.address, part,
-                    GalaxyBudsBatteryHistory.bucket(
-                        part, charging, snapshot.noiseMode
-                    )
+            ): Pair<Int?, Int?> {
+                if (!active || level == null ||
+                    (charging && level >= 100)
+                ) {
+                    return null to null
+                }
+                val bucket = GalaxyBudsBatteryEta.learningBucket(
+                    part, charging, snapshot.noiseMode
                 )
-                return GalaxyBudsBatteryEta.estimateMinutes(
+                val learning = GalaxyBudsBatteryHistory.learningState(
+                    appContext, snapshot.model, snapshot.address,
+                    GalaxyBudsBatteryEta.learningPart(part, charging),
+                    bucket
+                )
+                if (!learning.ready) return null to learning.day
+                val learned = if (
+                    GalaxyBudsBatteryEta.estimateUsesLearned(
+                        part, charging
+                    )
+                ) {
+                    GalaxyBudsBatteryHistory.learned(
+                        appContext, snapshot.model, snapshot.address,
+                        GalaxyBudsBatteryEta.learningPart(
+                            part, charging
+                        ),
+                        bucket
+                    )
+                } else {
+                    null
+                }
+                val minutes = GalaxyBudsBatteryEta.estimateMinutes(
                     snapshot.model, part, level, charging,
                     snapshot.noiseMode, learned?.first,
                     learned?.second ?: 0.0
                 )
+                return minutes to null
             }
+            val etaLeft = eta(
+                GalaxyBudsBatteryEta.Part.LEFT, shownLeft,
+                chargingLeft, chargingLeft || !snapshot.inCaseLeft
+            )
+            val etaRight = eta(
+                GalaxyBudsBatteryEta.Part.RIGHT, shownRight,
+                chargingRight, chargingRight || !snapshot.inCaseRight
+            )
+            val etaCase = eta(
+                GalaxyBudsBatteryEta.Part.CASE, shownCase,
+                chargingCase, true
+            )
             // Round 167 (owner report): putting the R earbud
             // away still showed R 0% and case 0% instead of
             // hiding them. Round 164 filtered 0 at parse time,
@@ -3068,18 +3110,12 @@ internal object GalaxyBudsSppClient {
                 // (full/idle) gets none; the case estimate is
                 // time-to-full while plugged in, else extra
                 // listening time it still holds.
-                budsEtaLeftMinutes = eta(
-                    GalaxyBudsBatteryEta.Part.LEFT, shownLeft,
-                    chargingLeft, chargingLeft || !snapshot.inCaseLeft
-                ),
-                budsEtaRightMinutes = eta(
-                    GalaxyBudsBatteryEta.Part.RIGHT, shownRight,
-                    chargingRight, chargingRight || !snapshot.inCaseRight
-                ),
-                budsEtaCaseMinutes = eta(
-                    GalaxyBudsBatteryEta.Part.CASE, shownCase,
-                    chargingCase, true
-                ),
+                budsEtaLeftMinutes = etaLeft.first,
+                budsEtaRightMinutes = etaRight.first,
+                budsEtaCaseMinutes = etaCase.first,
+                budsEtaLearningLeftDay = etaLeft.second,
+                budsEtaLearningRightDay = etaRight.second,
+                budsEtaLearningCaseDay = etaCase.second,
                 budsConnectedLeft = liveDetail && snapshot.connectedLeft,
                 budsConnectedRight = liveDetail && snapshot.connectedRight,
                 budsConnectedCase = liveDetail && snapshot.connectedCase,

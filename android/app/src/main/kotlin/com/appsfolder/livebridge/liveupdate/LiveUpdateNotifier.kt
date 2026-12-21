@@ -1875,7 +1875,9 @@ object LiveUpdateNotifier {
             d.budsChargingLeft, d.budsChargingRight,
             d.budsChargingCase,
             d.budsEtaLeftMinutes, d.budsEtaRightMinutes,
-            d.budsEtaCaseMinutes, d.budsConnectedLeft,
+            d.budsEtaCaseMinutes,
+            d.budsEtaLearningLeftDay, d.budsEtaLearningRightDay,
+            d.budsEtaLearningCaseDay, d.budsConnectedLeft,
             d.budsConnectedRight, d.budsConnectedCase,
             d.budsWearingLeft, d.budsWearingRight,
             d.budsInCaseLeft, d.budsInCaseRight, d.budsLidClosed,
@@ -2288,29 +2290,49 @@ object LiveUpdateNotifier {
             connected -> if (vi) "Đã kết nối" else "Connected"
             else -> if (vi) "Đã ngắt kết nối" else "Disconnected"
         }
-        fun eta(etaMinutes: Int?, charging: Boolean): String =
-            etaMinutes?.let {
-                " · " + GalaxyBudsBatteryEta.formatCompact(it, charging, vi)
-            } ?: ""
+        fun eta(
+            etaMinutes: Int?,
+            charging: Boolean,
+            learningDay: Int?
+        ): String = when {
+            etaMinutes != null -> " · " +
+                GalaxyBudsBatteryEta.formatCompact(
+                    etaMinutes, charging, vi
+                )
+            learningDay != null -> " · " +
+                GalaxyBudsBatteryEta.formatLearningCompact(
+                    learningDay, vi
+                )
+            else -> ""
+        }
         val lines = mutableListOf<String>()
         lines.add(
             "${budsLeftLabel(context)} " +
                 (device.budsBatteryLeft?.let { "${if (device.budsChargingLeft) "⚡︎ " else ""}$it% · " } ?: "") +
                 status(device.budsConnectedLeft, device.budsWearingLeft, device.budsInCaseLeft, device.budsChargingLeft) +
-                eta(device.budsEtaLeftMinutes, device.budsChargingLeft)
+                eta(
+                    device.budsEtaLeftMinutes, device.budsChargingLeft,
+                    device.budsEtaLearningLeftDay
+                )
         )
         lines.add(
             "${budsRightLabel(context)} " +
                 (device.budsBatteryRight?.let { "${if (device.budsChargingRight) "⚡︎ " else ""}$it% · " } ?: "") +
                 status(device.budsConnectedRight, device.budsWearingRight, device.budsInCaseRight, device.budsChargingRight) +
-                eta(device.budsEtaRightMinutes, device.budsChargingRight)
+                eta(
+                    device.budsEtaRightMinutes, device.budsChargingRight,
+                    device.budsEtaLearningRightDay
+                )
         )
         if (device.budsModel?.reportsCaseBattery != false) {
             lines.add(
                 "${budsCaseLabel(context)} " +
                     (device.budsBatteryCase?.let { "${if (device.budsChargingCase) "⚡︎ " else ""}$it% · " } ?: "") +
                     status(device.budsConnectedCase, false, false, device.budsChargingCase) +
-                    eta(device.budsEtaCaseMinutes, device.budsChargingCase)
+                    eta(
+                        device.budsEtaCaseMinutes, device.budsChargingCase,
+                        device.budsEtaLearningCaseDay
+                    )
             )
         }
         device.budsNoiseMode?.let { lines.add(budsNoiseModePillLabel(context, device, it)) }
@@ -2403,7 +2425,8 @@ object LiveUpdateNotifier {
                 label: String,
                 level: Int?,
                 charging: Boolean = false,
-                etaMinutes: Int? = null
+                etaMinutes: Int? = null,
+                etaLearningDay: Int? = null
             ) {
                 if (level == null) {
                     setViewVisibility(rowId, View.GONE)
@@ -2439,11 +2462,27 @@ object LiveUpdateNotifier {
                 setTextColor(labelId, primaryText)
                 setProgressBar(barId, 100, level, false)
                 val valueText = "${if (charging) "⚡︎ " else ""}$level%"
-                if (etaMinutes != null) {
-                    val etaText = " " + GalaxyBudsBatteryEta.formatCompact(
-                        etaMinutes, charging,
-                        appLocale(context) == AppLocale.VI
-                    )
+                // Round 350: while the 7-day learning window
+                // runs, the ETA slot after the percent reads
+                // "học N/7" instead of a number. The label is
+                // no longer than "≈ 5h 55p" at the same 0.68
+                // relative size, so the value column, battery
+                // bar, slider and pill geometry are unchanged.
+                val etaSuffix = when {
+                    etaMinutes != null ->
+                        GalaxyBudsBatteryEta.formatCompact(
+                            etaMinutes, charging,
+                            appLocale(context) == AppLocale.VI
+                        )
+                    etaLearningDay != null ->
+                        GalaxyBudsBatteryEta.formatLearningCompact(
+                            etaLearningDay,
+                            appLocale(context) == AppLocale.VI
+                        )
+                    else -> null
+                }
+                if (etaSuffix != null) {
+                    val etaText = " " + etaSuffix
                     val spanned = SpannableString(valueText + etaText)
                     spanned.setSpan(
                         RelativeSizeSpan(0.68f), valueText.length,
@@ -2471,7 +2510,7 @@ object LiveUpdateNotifier {
                 R.id.buds_label_left,
                 R.id.buds_bar_left, R.id.buds_value_left,
                 budsLeftLabel(context), device.budsBatteryLeft, device.budsChargingLeft,
-                device.budsEtaLeftMinutes
+                device.budsEtaLeftMinutes, device.budsEtaLearningLeftDay
             )
             row(
                 R.id.buds_row_right, R.id.buds_icon_right,
@@ -2481,7 +2520,7 @@ object LiveUpdateNotifier {
                 R.id.buds_label_right,
                 R.id.buds_bar_right, R.id.buds_value_right,
                 budsRightLabel(context), device.budsBatteryRight, device.budsChargingRight,
-                device.budsEtaRightMinutes
+                device.budsEtaRightMinutes, device.budsEtaLearningRightDay
             )
             row(
                 R.id.buds_row_case, R.id.buds_icon_case,
@@ -2491,7 +2530,7 @@ object LiveUpdateNotifier {
                 R.id.buds_label_case,
                 R.id.buds_bar_case, R.id.buds_value_case,
                 budsCaseLabel(context), device.budsBatteryCase, device.budsChargingCase,
-                device.budsEtaCaseMinutes
+                device.budsEtaCaseMinutes, device.budsEtaLearningCaseDay
             )
 
             // Round 317: render the shared confirmed mode, not

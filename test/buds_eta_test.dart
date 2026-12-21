@@ -23,4 +23,10 @@ void main() {
     expect(budsEtaCompact(297, charging: false), '≈ 4h 55p');
     expect(budsEtaCompact(300, charging: false), '≈ 5h');
   });
+
+  test('learning label names the 7-day window', () {
+    expect(budsEtaLearningText(0), 'Đang học thời gian pin · ngày 0/7');
+    expect(budsEtaLearningText(3), 'Đang học thời gian pin · ngày 3/7');
+    expect(budsEtaLearningText(9), 'Đang học thời gian pin · ngày 7/7');
+  });
 }

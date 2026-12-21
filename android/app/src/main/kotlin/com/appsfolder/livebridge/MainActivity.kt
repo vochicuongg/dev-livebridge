@@ -308,6 +308,11 @@ class MainActivity : FlutterActivity() {
             "etaLeftMinutes" to device?.budsEtaLeftMinutes,
             "etaRightMinutes" to device?.budsEtaRightMinutes,
             "etaCaseMinutes" to device?.budsEtaCaseMinutes,
+            // Round 350: learning day while the 7-day ETA
+            // window runs; null once numeric ETA shows.
+            "etaLearningLeftDay" to device?.budsEtaLearningLeftDay,
+            "etaLearningRightDay" to device?.budsEtaLearningRightDay,
+            "etaLearningCaseDay" to device?.budsEtaLearningCaseDay,
             "connectedLeft" to (device?.budsConnectedLeft ?: false),
             "connectedRight" to (device?.budsConnectedRight ?: false),
             "connectedCase" to (device?.budsConnectedCase ?: false),
