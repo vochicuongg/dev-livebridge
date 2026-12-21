@@ -327,6 +327,8 @@ internal object GalaxyBudsSppClient {
     private val eventListeners =
         ConcurrentHashMap.newKeySet<(GalaxyBudsSnapshot?) -> Unit>()
     private val lastWearingAny = ConcurrentHashMap<String, Boolean>()
+    private val lastBleStatusRetryElapsedMs =
+        ConcurrentHashMap<String, Long>()
     private val pausedByInEar = ConcurrentHashMap.newKeySet<String>()
 
     // Round 349: ETA discharge learning is gated on audio
@@ -613,16 +615,31 @@ internal object GalaxyBudsSppClient {
             // Earbud dropped into open case: ask now, retry at
             // 150ms/600ms for placement settling. SPP remains
             // the only source of charging/% shown.
+            // Round 385: BLE payload triggers can repeat
+            // every 300ms. One retry chain per second is
+            // enough; spawning a sleeping executor task and
+            // three urgent status writes for every payload
+            // kept SPP replies/log/publish work queued
+            // beside later noise switches.
+            val nowMs = SystemClock.elapsedRealtime()
+            val lastRetry =
+                lastBleStatusRetryElapsedMs[session.address] ?: 0L
+            if (nowMs - lastRetry < 1_000L) continue
+            lastBleStatusRetryElapsedMs[session.address] = nowMs
             requestSessionStatus(session, force = true, urgent = true)
             executor.execute {
                 Thread.sleep(150L)
-                if (session.alive) {
+                if (session.alive &&
+                    pendingOverlay(session.address, session.model) == null
+                ) {
                     requestSessionStatus(
                         session, force = true, urgent = true
                     )
                 }
                 Thread.sleep(450L)
-                if (session.alive) {
+                if (session.alive &&
+                    pendingOverlay(session.address, session.model) == null
+                ) {
                     requestSessionStatus(
                         session, force = true, urgent = true
                     )
@@ -3033,32 +3050,16 @@ internal object GalaxyBudsSppClient {
         context: Context,
         urgent: Boolean = false
     ) {
-        if (urgent) {
-            // Round 384: travel/arrival/settled posts do
-            // not queue behind coalesced background refresh
-            // work. CapsulePostLock still serializes the
-            // actual notify, so ordering cannot invert.
-            executor.execute {
-                runCatching {
-                    if (!LiveUpdateNotifier
-                            .refreshConnectedDevicesCapsuleCached(
-                                context
-                            )
-                    ) {
-                        refreshNoiseCapsule(context)
-                    }
-                }
-            }
-            return
-        }
-        // Round 381: keep the running flag for the whole
-        // refresh. Clearing it before the work let vsync
-        // queue a backlog of stale animation frames on the
-        // single thread; those posts flooded notify() after
-        // confirmation and Android could drop the settled
-        // frame, leaving Now Bar stuck mid-animation. Now
-        // at most one extra coalesced pass runs, and it
-        // re-reads live state.
+        // Round 385: urgent travel/arrival/settled posts
+        // use the same latest-wins coalescer as ordinary
+        // frames. The old urgent path submitted to the
+        // cached SPP pool; when capsulePostLock was busy,
+        // repeated switches created/blocked more threads
+        // behind stale refreshes. One running refresh plus
+        // one dirty rerun is enough because every pass
+        // re-reads live pending/confirmed state, and the
+        // rerun therefore carries arrival/settled if it
+        // landed while travel was building.
         capsuleFrameDirty.set(true)
         if (!capsuleFrameRunning.compareAndSet(false, true)) return
         capsuleFrameExecutor.execute {
@@ -3077,7 +3078,7 @@ internal object GalaxyBudsSppClient {
             } finally {
                 capsuleFrameRunning.set(false)
                 if (capsuleFrameDirty.get()) {
-                    refreshNoiseCapsuleFrame(context)
+                    refreshNoiseCapsuleFrame(context, urgent)
                 }
             }
         }
@@ -3378,24 +3379,34 @@ internal object GalaxyBudsSppClient {
                         "result=${outcome.result} " +
                         "confirmed=$confirmed gen=$generation"
                 )
-                // Round 383: settled frame from the cached
-                // scan; a full Bluetooth re-scan here delayed
-                // the final button/tail state after arrival.
-                refreshNoiseCapsuleFrame(
-                    appContext, urgent = true
-                )
-                // Round 384: bitmap-frame sliders keep the
-                // settled verification; two-mode host train
-                // does not spend a fourth notify per switch.
-                if (GalaxyBudsCapsulePostPolicy
-                        .needsSettledVerification(
-                            model.noiseModes.size
-                        )
-                ) {
+                if (confirmed && model.noiseModes.size == 2) {
+                    // Round 385: arrival already posted the
+                    // final colours and the finite host bar
+                    // ends invisible. Do not spend a third
+                    // notify inside the switch burst; delayed
+                    // settled cleanup/verification is
+                    // cancelled by the next tap.
                     LiveUpdateNotifier
                         .scheduleBudsCapsuleSettledVerification(
-                            appContext
+                            appContext, model.noiseModes.size
                         )
+                } else {
+                    // Round 383: settled/revert frame from
+                    // the cached scan; a full Bluetooth
+                    // re-scan here delayed the final state.
+                    refreshNoiseCapsuleFrame(
+                        appContext, urgent = true
+                    )
+                    if (GalaxyBudsCapsulePostPolicy
+                            .needsSettledVerification(
+                                model.noiseModes.size
+                            )
+                    ) {
+                        LiveUpdateNotifier
+                            .scheduleBudsCapsuleSettledVerification(
+                                appContext, model.noiseModes.size
+                            )
+                    }
                 }
             } finally {
                 onFinished(confirmed)
@@ -4388,18 +4399,24 @@ internal object GalaxyBudsSppClient {
                 message.id == MSG_EXTENDED_STATUS_UPDATED
             ) byteAt(0) else previous?.extRevision
         )
-        Log.i(
-            TAG,
-            "Buds SPP snapshot ${address.takeLast(5)}: model=$model " +
-                "L=${snapshot.batteryLeft} R=${snapshot.batteryRight} " +
-                "case=${snapshot.batteryCase} mode=${snapshot.noiseMode} " +
-                "wearing=$wearing chargingByte=$chargingByte " +
-                "chgL=${snapshot.chargingLeft} chgR=${snapshot.chargingRight} " +
-                "chgCase=${snapshot.chargingCase} " +
-                "payloadSize=${message.payload.size} " +
-                "tail=" + message.payload.drop(34)
-                    .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
-        )
+        // Round 385: identical status replies are common
+        // after BLE/status triggers. Logging every parse
+        // (including payload tail formatting) added I/O on
+        // the SPP reader beside noise confirmation.
+        if (previous?.eventSignature() != enriched.eventSignature()) {
+            Log.i(
+                TAG,
+                "Buds SPP snapshot ${address.takeLast(5)}: model=$model " +
+                    "L=${snapshot.batteryLeft} R=${snapshot.batteryRight} " +
+                    "case=${snapshot.batteryCase} mode=${snapshot.noiseMode} " +
+                    "wearing=$wearing chargingByte=$chargingByte " +
+                    "chgL=${snapshot.chargingLeft} chgR=${snapshot.chargingRight} " +
+                    "chgCase=${snapshot.chargingCase} " +
+                    "payloadSize=${message.payload.size} " +
+                    "tail=" + message.payload.drop(34)
+                        .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+            )
+        }
         return enriched
     }
 

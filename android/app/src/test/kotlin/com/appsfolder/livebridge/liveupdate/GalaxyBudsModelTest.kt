@@ -452,12 +452,35 @@ class GalaxyBudsModelTest {
         val animInterval =
             GalaxyBudsCapsulePostPolicy.NOISE_ANIMATION_POST_INTERVAL_MS
         assertEquals(200L, animInterval)
-        // Round 384: two-mode host train posts travel,
-        // arrival and settled only; no fourth routine
-        // verification notify to delay later switches.
-        assertFalse(
+        // Round 385: two-mode host train posts travel +
+        // arrival during a rapid switch; settled cleanup
+        // is delayed one second and cancelled by next tap.
+        assertTrue(
             GalaxyBudsCapsulePostPolicy
                 .needsSettledVerification(2)
+        )
+        assertEquals(
+            1_000L,
+            GalaxyBudsCapsulePostPolicy
+                .settledVerificationDelayMs(2)
+        )
+        assertTrue(
+            GalaxyBudsCapsulePostPolicy
+                .shouldHoldHostTrainSettled(
+                    2, 1_000L, 1_780L, false
+                )
+        )
+        assertFalse(
+            GalaxyBudsCapsulePostPolicy
+                .shouldHoldHostTrainSettled(
+                    2, 1_000L, 2_000L, false
+                )
+        )
+        assertFalse(
+            GalaxyBudsCapsulePostPolicy
+                .shouldHoldHostTrainSettled(
+                    2, 1_000L, 1_780L, true
+                )
         )
         assertTrue(
             GalaxyBudsCapsulePostPolicy

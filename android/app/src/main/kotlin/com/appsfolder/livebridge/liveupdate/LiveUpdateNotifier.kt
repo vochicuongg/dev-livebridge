@@ -477,6 +477,19 @@ object LiveUpdateNotifier {
     // rate limit that dropped frames and stuck Round 380/381.
     private val lastPostedBudsTrainArriving =
         mutableMapOf<Int, Boolean?>()
+    // Round 385 diagnostic: capsule notify timestamps in
+    // the last ten seconds, guarded by capsulePostLock.
+    // Logged only on noise travel/arrival/settled posts so
+    // a later-switch delay can be distinguished from rate
+    // budget exhaustion without per-refresh log I/O.
+    private val capsuleNotifyTimesMs =
+        java.util.ArrayDeque<Long>()
+    // Round 385: the host-train slider bitmap has only a
+    // handful of visual states. Rebuilding its 330x84dp
+    // bitmap on every travel/arrival/settled post caused
+    // repeated allocation/GC beside the notify parcel.
+    private val budsNoiseSliderBitmapCache =
+        mutableMapOf<String, Bitmap>()
     private var lastBudsPair: ConnectedDeviceInfo? = null
     private var chargingInfoDelayScheduled = false
     private var chargingInfoDelayGeneration = 0L
@@ -1672,7 +1685,8 @@ object LiveUpdateNotifier {
      * its own verification when it settles.
      */
     internal fun scheduleBudsCapsuleSettledVerification(
-        context: Context
+        context: Context,
+        modeCount: Int = 2
     ) {
         val appContext = context.applicationContext
         synchronized(capsulePostLock) {
@@ -1714,7 +1728,8 @@ object LiveUpdateNotifier {
             capsuleVerificationRunnable = runnable
             mainHandler.postDelayed(
                 runnable,
-                GalaxyBudsCapsulePostPolicy.MIN_POST_INTERVAL_MS + 100L
+                GalaxyBudsCapsulePostPolicy
+                    .settledVerificationDelayMs(modeCount)
             )
         }
     }
@@ -1783,22 +1798,11 @@ object LiveUpdateNotifier {
         } else {
             lastBudsPair = null
         }
-        Log.i(
-            TAG,
-            "Buds pill check: visible=" + visibleDevices.joinToString {
-                "${it.name}/${it.budsModel}/detail=${it.hasBudsDetail}" +
-                    "/L=${it.budsBatteryLeft}/R=${it.budsBatteryRight}" +
-                    "/case=${it.budsBatteryCase}/mode=${it.budsNoiseMode}" +
-                    "/connL=${it.budsConnectedLeft}/connR=${it.budsConnectedRight}" +
-                    "/connCase=${it.budsConnectedCase}" +
-                    "/chgL=${it.budsChargingLeft}/chgR=${it.budsChargingRight}" +
-                    "/chgCase=${it.budsChargingCase}" +
-                    "/wornL=${it.budsWearingLeft}/wornR=${it.budsWearingRight}" +
-                    "/inCaseL=${it.budsInCaseLeft}/inCaseR=${it.budsInCaseRight}" +
-                    "/lid=${it.budsLidClosed}" +
-                    "/session=${it.budsSessionConnected}/known=${it.budsDetailKnown}"
-            } + " pairs=" + budsPairs.size
-        )
+        // Round 385: no per-refresh pill-check log. This
+        // refresh runs from BLE/SPP/sync triggers, and
+        // building/logging the full state string every time
+        // added log I/O under capsulePostLock. Noise-phase
+        // posts carry the minimal timing diagnostic below.
         val otherDevices = visibleDevices.filter { it.budsModel == null }
         val manager = NotificationManagerCompat.from(context)
         var posted = false
@@ -1882,6 +1886,29 @@ object LiveUpdateNotifier {
             // instead of waiting out the throttle window.
             val noiseSettling = budsCapsule && !noisePending &&
                 lastPostedBudsPendingMode[id] != null
+            val segmentModeCount = devices.firstOrNull()?.let {
+                budsSegmentModes(it).size
+            } ?: 0
+            // Round 385: arrival is already visually final
+            // for two modes. Hold only the settled cleanup
+            // post out of the rapid-switch burst; the delayed
+            // verification below lands it if switching stops,
+            // and cancelBudsCapsuleDeferredPosts removes it
+            // when the next tap starts.
+            if (noiseSettling &&
+                GalaxyBudsCapsulePostPolicy
+                    .shouldHoldHostTrainSettled(
+                        segmentModeCount,
+                        lastCapsuleNotifyAtElapsedMs,
+                        nowElapsedMs,
+                        force
+                    )
+            ) {
+                scheduleBudsCapsuleSettledVerification(
+                    context, segmentModeCount
+                )
+                return true
+            }
             val postIntervalMs = when {
                 noiseSettling -> 0L
                 // Arrival start posts immediately: it swaps
@@ -1919,7 +1946,7 @@ object LiveUpdateNotifier {
                                 )
                         ) {
                             scheduleBudsCapsuleSettledVerification(
-                                context
+                                context, segmentModeCount
                             )
                         }
                     }
@@ -1950,6 +1977,8 @@ object LiveUpdateNotifier {
                 }
                 GalaxyBudsCapsulePostPolicy.Decision.POST -> Unit
             }
+            val buildStartedAtElapsedMs =
+                SystemClock.elapsedRealtime()
             val ok = runCatching {
                 // Build first so a build failure never leaves
                 // the pair with no notification at all.
@@ -1978,8 +2007,33 @@ object LiveUpdateNotifier {
                 Log.e(TAG, "Failed to post devices capsule", error)
             }.getOrDefault(false)
             if (ok) {
-                lastCapsuleNotifyAtElapsedMs =
+                val postedAtElapsedMs =
                     SystemClock.elapsedRealtime()
+                lastCapsuleNotifyAtElapsedMs = postedAtElapsedMs
+                capsuleNotifyTimesMs.addLast(postedAtElapsedMs)
+                while (capsuleNotifyTimesMs.isNotEmpty() &&
+                    postedAtElapsedMs -
+                    capsuleNotifyTimesMs.first() > 10_000L
+                ) {
+                    capsuleNotifyTimesMs.removeFirst()
+                }
+                if (budsCapsule &&
+                    (noisePending || noiseSettling ||
+                        isTrailingVerification)
+                ) {
+                    val phase = when {
+                        isTrailingVerification -> "settled-verify"
+                        noiseSettling -> "settled"
+                        trainArriving -> "arrival"
+                        else -> "travel"
+                    }
+                    Log.i(
+                        TAG,
+                        "Buds noise post phase=$phase " +
+                            "buildMs=${postedAtElapsedMs - buildStartedAtElapsedMs} " +
+                            "capsulePosts10s=${capsuleNotifyTimesMs.size}"
+                    )
+                }
                 if (budsCapsule) {
                     cleanRepostedBudsCapsuleIds.add(id)
                     lastPostedBudsCapsuleStyleVersions[id] =
@@ -2037,7 +2091,7 @@ object LiveUpdateNotifier {
                             )
                     ) {
                         scheduleBudsCapsuleSettledVerification(
-                            context
+                            context, budsSegmentModes(device).size
                         )
                     }
                 }
@@ -3387,13 +3441,30 @@ object LiveUpdateNotifier {
         // 48dp circles, exact Samsung noise-mode icons, 6dp
         // track centred on the circles and 12sp labels.
         // Round 340 compacts only the Now Bar card: drawn
-        // at 4px per dp on a 330x84dp canvas, the long ANC
-        // label still wraps to two lines centred under its
-        // circle (Round 327), and the layout wraps the
-        // bitmap aspect ratio instead of forcing a taller
-        // frame, so fitCenter cannot letterbox spare space
-        // under the labels on narrower cards.
-        val scale = 4f
+        // on a 330x84dp canvas, the long ANC label still
+        // wraps to two lines centred under its circle
+        // (Round 327), and the layout wraps the bitmap
+        // aspect ratio instead of forcing a taller frame,
+        // so fitCenter cannot letterbox spare space under
+        // the labels on narrower cards.
+        // Round 385: render at display density capped at
+        // 3x instead of fixed 4x. The old 1320x336 bitmap
+        // was ~1.8MB to parcel on every travel/arrival/
+        // settled post; 3x still covers the Flip5 card
+        // pixel-for-pixel and cuts parcel/GC work by 44%.
+        val scale = context.resources.displayMetrics.density
+            .coerceIn(2f, 3f)
+        val cacheKey = listOf(
+            modes.joinToString("-") { it.name },
+            (thumbPosition * 1000f).toInt(),
+            night,
+            trainFromIndex,
+            trainTargetIndex,
+            (trainProgress * 1000f).toInt(),
+            scale,
+            appLocale(context)
+        ).joinToString("|")
+        budsNoiseSliderBitmapCache[cacheKey]?.let { return it }
         val width = (330 * scale).toInt()
         val height = (84 * scale).toInt()
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -3605,6 +3676,10 @@ object LiveUpdateNotifier {
             }
         }
         paint.isFakeBoldText = false
+        if (budsNoiseSliderBitmapCache.size >= 24) {
+            budsNoiseSliderBitmapCache.clear()
+        }
+        budsNoiseSliderBitmapCache[cacheKey] = bitmap
         return bitmap
     }
 

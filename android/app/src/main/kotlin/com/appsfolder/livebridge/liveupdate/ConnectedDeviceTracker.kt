@@ -167,6 +167,8 @@ internal object ConnectedDeviceScanner {
     @Volatile
     var onProfileProxyChanged: (() -> Unit)? = null
 
+    private var lastScanLogSignature: String? = null
+
     private val profileServiceListener = object : BluetoothProfile.ServiceListener {
         override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
             when (profile) {
@@ -320,14 +322,22 @@ internal object ConnectedDeviceScanner {
         // Diagnostics: a found set on change; when empty, the
         // per-source counts and proxy binding state, so a blind
         // source is visible at a glance.
+        val scanLogSignature = result.joinToString {
+            "${it.address}|${it.name}|${it.kind}|${it.batteryLevel}"
+        }
         if (result.isNotEmpty()) {
-            Log.i(
-                TAG,
-                "Device scan found: " + result.joinToString { info ->
-                    "${info.name ?: "?"}(${info.kind}" +
-                        (info.batteryLevel?.let { ", $it%" } ?: "") + ")"
-                }
-            )
+            // Round 385: sync can run every second/BLE
+            // trigger; identical scan logs are pure I/O.
+            if (scanLogSignature != lastScanLogSignature) {
+                lastScanLogSignature = scanLogSignature
+                Log.i(
+                    TAG,
+                    "Device scan found: " + result.joinToString { info ->
+                        "${info.name ?: "?"}(${info.kind}" +
+                            (info.batteryLevel?.let { ", $it%" } ?: "") + ")"
+                    }
+                )
+            }
         } else {
             Log.i(
                 TAG,

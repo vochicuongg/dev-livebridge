@@ -191,6 +191,13 @@ void main() {
     }
   });
 
+  test('home speed matches Now Bar linear bar velocity', () {
+    // Home span 256dp: travel head 222.72dp at
+    // 202dp/520ms; arrival head 162.28dp at 133dp/260ms.
+    expect(budsNoiseTravelDuration(256).inMilliseconds, 573);
+    expect(budsNoiseArrivalDuration(256).inMilliseconds, 317);
+  });
+
   test('button blue only after head touches destination', () {
     // Two-mode span 254dp: at the 87% hold the head is
     // still 9dp short of the destination circle edge.

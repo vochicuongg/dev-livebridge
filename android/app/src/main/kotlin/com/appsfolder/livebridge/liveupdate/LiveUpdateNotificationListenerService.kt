@@ -21,6 +21,8 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.NotificationListenerService.RankingMap
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlin.math.min
@@ -87,6 +89,20 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
     // immediate disconnect hide, and resyncs coalesce instead
     // of stacking a 500ms + 1500ms pair per broadcast.
     private val connectedDevicesSyncLock = ReentrantLock()
+    // Round 385: at most one queued device sync plus one
+    // dirty rerun. BLE payload triggers can arrive every
+    // 300ms; posting a full Bluetooth scan/merge/capsule
+    // refresh to the main queue for each one let stale
+    // sync work accumulate ahead of noise taps, so later
+    // switches delayed even though the first were fast.
+    private val connectedDevicesSyncQueued = AtomicBoolean(false)
+    private val connectedDevicesSyncDirty = AtomicBoolean(false)
+    private val connectedDevicesSyncExecutor =
+        Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "buds-device-sync").apply {
+                isDaemon = true
+            }
+        }
     @Volatile private var budsFastPathRegistered = false
     private val budsFastPathListener: (GalaxyBudsSnapshot?) -> Unit = {
         // Fast path: SPP frame -> merge into last scan ->
@@ -1367,11 +1383,34 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
     // the 4s snapshot sync calls this as a backstop for any
     // broadcast the receiver missed.
     private fun syncConnectedDevicesMonitoring() {
-        // Round 296: serialize every trigger (broadcast, BLE,
-        // proxy, poll, SPP callback) so connectedDevices and
-        // the capsule post never interleave.
-        connectedDevicesSyncLock.withLock {
-            syncConnectedDevicesMonitoringLocked()
+        if (destroyed) return
+        connectedDevicesSyncDirty.set(true)
+        if (!connectedDevicesSyncQueued.compareAndSet(false, true)) {
+            return
+        }
+        connectedDevicesSyncExecutor.execute {
+            try {
+                while (!destroyed &&
+                    connectedDevicesSyncDirty.getAndSet(false)
+                ) {
+                    // Round 296: serialize every trigger
+                    // (broadcast, BLE, proxy, poll, SPP
+                    // callback) so connectedDevices and the
+                    // capsule post never interleave. Round
+                    // 385 runs it off the main thread and
+                    // coalesces bursts to the latest state.
+                    connectedDevicesSyncLock.withLock {
+                        syncConnectedDevicesMonitoringLocked()
+                    }
+                }
+            } finally {
+                connectedDevicesSyncQueued.set(false)
+                if (!destroyed &&
+                    connectedDevicesSyncDirty.get()
+                ) {
+                    syncConnectedDevicesMonitoring()
+                }
+            }
         }
     }
 
@@ -1392,9 +1431,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             // binds/drops; it lags the ACL broadcast and gates
             // when the scan can see the pair at all.
             ConnectedDeviceScanner.onProfileProxyChanged = {
-                mainHandler.post {
-                    if (!destroyed) syncConnectedDevicesMonitoring()
-                }
+                syncConnectedDevicesMonitoring()
             }
             val scannedFromStack =
                 ConnectedDeviceScanner.scan(applicationContext)
@@ -1547,9 +1584,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                     chargingCase =
                         GalaxyBudsBleScanner.latestCaseCharging
                 )
-                mainHandler.post {
-                    if (!destroyed) syncConnectedDevicesMonitoring()
-                }
+                syncConnectedDevicesMonitoring()
             }
             GalaxyBudsBleScanner.ensureScanning(applicationContext)
             val budsScanned = scanned
@@ -1637,9 +1672,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                                 it.batteryRight == null
                         } == true
                 ) {
-                    mainHandler.post {
-                        if (!destroyed) syncConnectedDevicesMonitoring()
-                    }
+                    syncConnectedDevicesMonitoring()
                 }
             }
         } else {

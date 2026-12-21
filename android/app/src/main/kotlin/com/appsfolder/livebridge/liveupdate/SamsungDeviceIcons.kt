@@ -203,7 +203,7 @@ internal object SamsungDeviceIcons {
         for ((sourcePackage, resourceName) in partIconCandidates(part, model)) {
             val raw = loadBitmap(appContext, sourcePackage, resourceName)
                 ?: continue
-            val tinted = tintBitmap(raw, tintColor)
+            val tinted = scaledForRemoteViews(tintBitmap(raw, tintColor))
             Log.i(
                 TAG,
                 "SamsungIcons: Buds part icon $part from " +
@@ -286,7 +286,7 @@ internal object SamsungDeviceIcons {
         for ((sourcePackage, resourceName) in noiseIconCandidates(mode)) {
             val raw = loadBitmap(appContext, sourcePackage, resourceName)
                 ?: continue
-            val tinted = tintBitmap(raw, tintColor)
+            val tinted = scaledForRemoteViews(tintBitmap(raw, tintColor))
             Log.i(
                 TAG,
                 "SamsungIcons: Buds noise icon $mode from " +
@@ -401,7 +401,7 @@ internal object SamsungDeviceIcons {
             val raw = loadBitmapPreservingAspect(
                 appContext, sourcePackage, resourceName
             ) ?: continue
-            val tinted = tintBitmap(trimTransparent(raw), tintColor)
+            val tinted = scaledForRemoteViews(tintBitmap(trimTransparent(raw), tintColor))
             Log.i(
                 TAG,
                 "SamsungIcons: charging bolt icon from " +
@@ -493,6 +493,24 @@ internal object SamsungDeviceIcons {
         }
         return Bitmap.createBitmap(
             source, left, top, right - left + 1, bottom - top + 1
+        )
+    }
+
+    // Round 385: part/bolt icons display at most 36dp,
+    // but were parcelled into every Buds notification at
+    // 192px. Cap the cached RemoteViews bitmap at 96px;
+    // the exact Samsung drawable is unchanged, only its
+    // raster size matches the slot and cuts binder/GC work
+    // on repeated travel/arrival posts.
+    private fun scaledForRemoteViews(source: Bitmap): Bitmap {
+        val maxSide = maxOf(source.width, source.height)
+        if (maxSide <= 96) return source
+        val scale = 96f / maxSide
+        return Bitmap.createScaledBitmap(
+            source,
+            maxOf(1, (source.width * scale).toInt()),
+            maxOf(1, (source.height * scale).toInt()),
+            true
         )
     }
 

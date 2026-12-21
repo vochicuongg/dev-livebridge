@@ -83,6 +83,23 @@ BudsNoiseTrainBar? budsNoiseTrainBar({
 /// 0, so the button cannot turn blue early; it then
 /// fills as the solid bar enters and reaches 1 only
 /// when the tail has entered the station at progress 1.
+/// Round 385: Galaxy Buds home uses the Now Bar host
+/// bar's linear speed, not eased travel/arrival. Now Bar
+/// travel covers 202dp in 520ms and arrival covers
+/// 133dp in 260ms; home geometry is wider, so durations
+/// scale by head distance to keep the same dp/ms.
+Duration budsNoiseTravelDuration(double span) {
+  final double headDistance = span * 0.87;
+  final int ms = (headDistance * 520 / 202).round().clamp(110, 900);
+  return Duration(milliseconds: ms);
+}
+
+Duration budsNoiseArrivalDuration(double span) {
+  final double headDistance = span * 0.13 + budsNoiseTrainLength;
+  final int ms = (headDistance * 260 / 133).round().clamp(120, 700);
+  return Duration(milliseconds: ms);
+}
+
 double budsNoiseArrivalFraction(double progress, {double span = 254}) {
   final double p = progress.clamp(0, 1).toDouble();
   final double arrival = p <= 0.87 ? 0 : (p - 0.87) / 0.13;
@@ -256,27 +273,26 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
           'pending:$from>$target:${arriving ? 'arrive' : 'travel'}';
       if (key == _phaseKey) return;
       _phaseKey = key;
+      final double span = 256 / (widget.modes.length - 1);
       if (arriving) {
-        // Real confirmation has landed. Enter the station in
-        // the native 260ms arrival window; remaining distance
-        // scales the duration so an early confirmation does
-        // not crawl and a late one does not jump.
+        // Real confirmation has landed. Enter the station
+        // at the Now Bar arrival speed (linear); remaining
+        // distance scales duration so early confirmation
+        // does not crawl and late confirmation does not jump.
         final double remaining = (target - _controller.value).abs();
-        final int ms = (260 * (remaining / 0.13)).round().clamp(120, 260);
+        final int fullMs = budsNoiseArrivalDuration(span).inMilliseconds;
+        final int ms = (fullMs * (remaining / 0.13)).round().clamp(120, fullMs);
         _animateTo(
           target.toDouble(),
           Duration(milliseconds: ms),
-          Curves.easeInOutCubic,
+          Curves.linear,
         );
       } else {
         final double hold = from + (target - from) * 0.87;
         final double remaining = (hold - _controller.value).abs();
-        final int ms = (520 * (remaining / 0.87)).round().clamp(110, 520);
-        _animateTo(
-          hold,
-          Duration(milliseconds: ms),
-          const Cubic(0.33, 0, 0.67, 1),
-        );
+        final int fullMs = budsNoiseTravelDuration(span).inMilliseconds;
+        final int ms = (fullMs * (remaining / 0.87)).round().clamp(110, fullMs);
+        _animateTo(hold, Duration(milliseconds: ms), Curves.linear);
       }
       return;
     }
@@ -288,13 +304,15 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
       _controller.value = confirmed.toDouble();
       return;
     }
-    // Confirmation/revert settle: same 260ms arrival window,
-    // scaled by the distance still to travel.
-    final int ms = (260 * (remaining / 0.13)).round().clamp(120, 340);
+    // Confirmation/revert settle: same linear Now Bar
+    // arrival speed, scaled by distance still to travel.
+    final double span = 256 / (widget.modes.length - 1);
+    final int fullMs = budsNoiseArrivalDuration(span).inMilliseconds;
+    final int ms = (fullMs * (remaining / 0.13)).round().clamp(120, fullMs + 80);
     _animateTo(
       confirmed.toDouble(),
       Duration(milliseconds: ms),
-      Curves.easeInOutCubic,
+      Curves.linear,
     );
   }
 

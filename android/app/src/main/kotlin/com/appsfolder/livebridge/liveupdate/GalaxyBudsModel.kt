@@ -233,15 +233,48 @@ internal object GalaxyBudsCapsulePostPolicy {
     // Android silently dropped frames including settled.
     const val NOISE_ANIMATION_POST_INTERVAL_MS = 200L
 
-    // Round 384: a two-mode switch already posts travel,
-    // arrival and a completed-progress settled frame. A
-    // fourth routine verification notify/build per switch
-    // only consumed Android's update budget and could land
-    // beside the next tap after repeated switches, making
-    // later switches look delayed. Bitmap-frame sliders
-    // (three/four modes) keep the verification insurance.
-    fun needsSettledVerification(modeCount: Int): Boolean =
-        modeCount != 2
+    // Round 385: the two-mode arrival post already carries
+    // the final button colours and its finite host bar ends
+    // with the tail inside the station, so the settled
+    // cleanup post is not part of the visible animation.
+    // Posting it immediately made every rapid switch spend
+    // three notification updates inside ~780ms; after
+    // repeated switches that burst, plus ordinary package
+    // updates, ate the enqueue budget and later travel /
+    // arrival posts were delayed or dropped. Delay the
+    // cleanup/verification by one second and cancel it on
+    // the next tap: rapid switches spend only travel +
+    // arrival, while a stopped switch still gets its
+    // settled verification. Bitmap-frame sliders keep the
+    // shorter verification delay.
+    const val HOST_TRAIN_SETTLED_DELAY_MS = 1_000L
+
+    fun needsSettledVerification(modeCount: Int): Boolean = true
+
+    fun settledVerificationDelayMs(modeCount: Int): Long =
+        if (modeCount == 2) {
+            HOST_TRAIN_SETTLED_DELAY_MS
+        } else {
+            MIN_POST_INTERVAL_MS + 100L
+        }
+
+    /**
+     * True while a two-mode settled-only refresh should be
+     * held back after the arrival post. The arrival frame
+     * is visually final, so holding cleanup cannot strand
+     * the slider; it only spreads notification updates out
+     * of Android's rate-limit burst window.
+     */
+    fun shouldHoldHostTrainSettled(
+        modeCount: Int,
+        lastPostAtElapsedMs: Long?,
+        nowElapsedMs: Long,
+        forceRepost: Boolean
+    ): Boolean =
+        modeCount == 2 && !forceRepost &&
+            lastPostAtElapsedMs != null &&
+            nowElapsedMs - lastPostAtElapsedMs <
+            HOST_TRAIN_SETTLED_DELAY_MS
 
     enum class Decision { POST, DEFER, DEDUPE }
 
