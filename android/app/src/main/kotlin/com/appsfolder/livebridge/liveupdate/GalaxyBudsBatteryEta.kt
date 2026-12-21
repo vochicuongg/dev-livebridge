@@ -171,8 +171,13 @@ internal object GalaxyBudsBatteryEta {
         // the model's full-charge spec time (97% off on Buds3
         // showed 6h15p against a 6h spec). Spec is Samsung's
         // "up to" figure, so it is the honest ceiling.
+        // Round 348: below 100% the ceiling is one minute
+        // under that full-charge figure, so a slow learned
+        // rate cannot make 98/99% read as a full battery.
         val specCap = if (!charging) {
-            specTotalMinutes?.toDouble()
+            specTotalMinutes?.let { total ->
+                if (level < 100) total - 1.0 else total.toDouble()
+            }
         } else {
             null
         }
@@ -188,18 +193,23 @@ internal object GalaxyBudsBatteryEta {
      * Compact form synced with the charging Now Bar chip
      * (Round 343): "≈ 2h 30p" / "≈ 18h" / "≈ 35p" in
      * Vietnamese, "≈ 2h 30m" / "≈ 18h" / "≈ 35m" otherwise.
-     * Discharge rounds to 15 min (1% of a Buds3 earbud is
-     * ~3 min, so minute precision would be fake), charging
-     * to 5 min; under an hour both round to 5 min.
+     * Round 348: discharge floors to 5 min. The old nearest
+     * 15 min collapsed Buds3 off 98% (353 min) and 99%
+     * (356 min) into the full-charge "≈ 6h"; flooring reads
+     * 5h50p / 5h55p and keeps 100% alone at 6h. Charging
+     * still rounds to the nearest 5 min.
      */
     fun formatCompact(
         minutes: Int,
         charging: Boolean,
         vietnamese: Boolean
     ): String {
-        val step = if (charging || minutes < 60) 5 else 15
-        val rounded = ((minutes + step / 2) / step * step)
-            .coerceAtLeast(step)
+        val step = 5
+        val rounded = if (charging) {
+            ((minutes + step / 2) / step * step)
+        } else {
+            minutes / step * step
+        }.coerceAtLeast(step)
         val minuteUnit = if (vietnamese) "p" else "m"
         val hours = rounded / 60
         val rest = rounded % 60

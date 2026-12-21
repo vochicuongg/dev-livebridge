@@ -99,8 +99,9 @@ class GalaxyBudsBatteryEtaTest {
             "≈ 2h 30p",
             GalaxyBudsBatteryEta.formatCompact(150, false, true)
         )
+        // Round 348: discharge floors to 5 min.
         assertEquals(
-            "≈ 4h 30p",
+            "≈ 4h 35p",
             GalaxyBudsBatteryEta.formatCompact(276, false, true)
         )
         assertEquals(
@@ -182,7 +183,7 @@ class GalaxyBudsBatteryEtaTest {
             GalaxyBudsBatteryEta.formatCompact(left, false, true)
         )
         assertEquals(
-            "≈ 6h",
+            "≈ 5h 50p",
             GalaxyBudsBatteryEta.formatCompact(right, false, true)
         )
         // Even a dirty slow learned rate at full weight can
@@ -198,6 +199,60 @@ class GalaxyBudsBatteryEtaTest {
         )!!
         assertTrue(dirtyLeft <= 360)
         assertTrue(dirtyLeft <= dirtyRight)
+    }
+
+    @Test fun nearFullPercentStaysBelowFullSpec() {
+        // Round 348 owner report: L 98% and R 99% both read
+        // ≈6h. Spec-only off is 353 / 356 min; flooring to
+        // 5 min separates them and reserves 6h for 100%.
+        val off98 = eta(level = 98, mode = GalaxyBudsNoiseMode.OFF)!!
+        val off99 = eta(level = 99, mode = GalaxyBudsNoiseMode.OFF)!!
+        val off100 = eta(level = 100, mode = GalaxyBudsNoiseMode.OFF)!!
+        assertEquals(353, off98)
+        assertEquals(356, off99)
+        assertEquals(360, off100)
+        assertEquals(
+            "≈ 5h 50p",
+            GalaxyBudsBatteryEta.formatCompact(off98, false, true)
+        )
+        assertEquals(
+            "≈ 5h 55p",
+            GalaxyBudsBatteryEta.formatCompact(off99, false, true)
+        )
+        assertEquals(
+            "≈ 6h",
+            GalaxyBudsBatteryEta.formatCompact(off100, false, true)
+        )
+        // ANC: 294 / 297 / 300 min.
+        val anc98 = eta(level = 98)!!
+        val anc99 = eta(level = 99)!!
+        val anc100 = eta(level = 100)!!
+        assertEquals(
+            "≈ 4h 50p",
+            GalaxyBudsBatteryEta.formatCompact(anc98, false, true)
+        )
+        assertEquals(
+            "≈ 4h 55p",
+            GalaxyBudsBatteryEta.formatCompact(anc99, false, true)
+        )
+        assertEquals(
+            "≈ 5h",
+            GalaxyBudsBatteryEta.formatCompact(anc100, false, true)
+        )
+        // A dirty slow learned rate below 100% still cannot
+        // reach the full-charge figure on either mode.
+        for (mode in listOf(
+            GalaxyBudsNoiseMode.OFF, GalaxyBudsNoiseMode.ANC
+        )) {
+            val full = eta(level = 100, mode = mode)!!
+            for (level in listOf(98, 99)) {
+                val dirty = eta(
+                    level = level, mode = mode,
+                    learnedRate = 5.0, learnedWeight = 60.0
+                )!!
+                assertTrue(dirty < full)
+            }
+        }
     }
 
     @Test fun chargingLearnedRateKeepsTaper() {
