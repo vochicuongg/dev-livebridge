@@ -1449,12 +1449,13 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                     address in aclDisconnectedAtElapsedMs ||
                     nowElapsedMs - entry.second > 15_000L
             }
+            // Round 396: ACL disconnect is only a flap until
+            // the grace window expires. Keeping the mark for
+            // the full window lets expiry confirm a real
+            // disconnect; a reconnect broadcast clears it.
             aclDisconnectedAtElapsedMs.entries.removeAll {
-                (address, entry) ->
-                    (address in scannedAddresses &&
-                        nowElapsedMs - entry.first > 5_000L) ||
-                        (address !in scannedAddresses &&
-                            nowElapsedMs - entry.first > 15_000L)
+                (_, entry) ->
+                    nowElapsedMs - entry.first > 15_000L
             }
             val scanned = scannedFromStack +
                 provisionalDevices.values.map { it.first }
@@ -1481,11 +1482,15 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             val merged = GalaxyBudsSppClient.mergeInto(scanned)
                 .map { device ->
                     val aclDisconnected =
-                        device.address in aclDisconnectedAtElapsedMs ||
-                            (device.budsModel != null &&
-                                aclDisconnectedAtElapsedMs.values.any {
-                                    it.second == device.capsuleKey
-                                })
+                        aclDisconnectedAtElapsedMs.entries.any {
+                            (address, entry) ->
+                                nowElapsedMs - entry.first >=
+                                    GalaxyBudsDisconnectPolicy.GRACE_MS &&
+                                    (address == device.address ||
+                                        (device.budsModel != null &&
+                                            entry.second ==
+                                                device.capsuleKey))
+                        }
                     if (aclDisconnected) {
                         device.copy(
                             budsSessionConnected = false,
@@ -1595,14 +1600,18 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                     it.budsModel != null &&
                         it.budsModel != GalaxyBudsModel.UNKNOWN
                 }
-                // Round 296: an ACL-disconnected pair gets no
-                // session/refresh until the mark expires or a
-                // reconnect broadcast clears it.
+                // Round 396: during disconnect grace the pair
+                // still gets session/refresh attempts, so an
+                // open-lid flap reconnects instead of blanking.
+                // Only a confirmed disconnect stops refresh.
                 .filter { device ->
-                    device.address !in aclDisconnectedAtElapsedMs &&
-                        aclDisconnectedAtElapsedMs.values.none {
-                            it.second == device.capsuleKey
-                        }
+                    aclDisconnectedAtElapsedMs.entries.none {
+                        (address, entry) ->
+                            nowElapsedMs - entry.first >=
+                                GalaxyBudsDisconnectPolicy.GRACE_MS &&
+                                (address == device.address ||
+                                    entry.second == device.capsuleKey)
+                    }
                 }
             val budsToRead = if (
                 budsScanned.any {

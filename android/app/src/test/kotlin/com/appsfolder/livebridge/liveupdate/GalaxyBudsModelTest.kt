@@ -694,6 +694,54 @@ class GalaxyBudsModelTest {
         )
     }
 
+    // Round 396: open-lid ACL/scan flap holds the last
+    // snapshot; only grace expiry without SPP/BLE confirms.
+    @Test fun disconnectGraceHoldsOpenCaseSnapshot() {
+        assertTrue(
+            GalaxyBudsDisconnectPolicy.shouldHoldSnapshot(
+                detailKnown = true,
+                lidClosed = false,
+                explicitDisconnect = false,
+                hasLevel = true,
+                anyConnected = true,
+                anyInCase = true,
+                anyWearing = false
+            )
+        )
+        assertFalse(
+            GalaxyBudsDisconnectPolicy.shouldHoldSnapshot(
+                detailKnown = true,
+                lidClosed = true,
+                explicitDisconnect = false,
+                hasLevel = true,
+                anyConnected = false,
+                anyInCase = true,
+                anyWearing = false
+            )
+        )
+        assertFalse(
+            GalaxyBudsDisconnectPolicy.shouldConfirmDisconnect(
+                elapsedMs = 1_000L,
+                sessionAlive = false,
+                bleAdvertisementAgeMs = null
+            )
+        )
+        assertFalse(
+            GalaxyBudsDisconnectPolicy.shouldConfirmDisconnect(
+                elapsedMs = GalaxyBudsDisconnectPolicy.GRACE_MS,
+                sessionAlive = false,
+                bleAdvertisementAgeMs = 500L
+            )
+        )
+        assertTrue(
+            GalaxyBudsDisconnectPolicy.shouldConfirmDisconnect(
+                elapsedMs = GalaxyBudsDisconnectPolicy.GRACE_MS,
+                sessionAlive = false,
+                bleAdvertisementAgeMs = 3_000L
+            )
+        )
+    }
+
     @Test fun unknownGuessesNoCapability() {
         val unknown = GalaxyBudsModel.UNKNOWN
         assertTrue(unknown.noiseModes.isEmpty())

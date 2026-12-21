@@ -17,6 +17,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.SystemClock
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.Settings
@@ -71,6 +72,10 @@ class MainActivity : FlutterActivity() {
     private var pendingDestination: String? = null
     private var notificationPermissionResult: MethodChannel.Result? = null
     private var bluetoothConnectPermissionResult: MethodChannel.Result? = null
+    // Round 396: last Buds entry with SPP detail, held only
+    // while native disconnect grace holds its snapshot.
+    private var lastBudsHomeDevice: ConnectedDeviceInfo? = null
+    private var lastBudsHomeDeviceAtElapsedMs: Long = 0L
 
 
     // Round 278/353: LiveBridge EQ. Finds the connected Buds
@@ -130,7 +135,29 @@ class MainActivity : FlutterActivity() {
                 it.budsModel != GalaxyBudsModel.UNKNOWN
             }
             ?: devices.firstOrNull()
-            ?: return null
+        if (selected == null) {
+            // Round 396: scan can briefly lose both twins
+            // while opening the lid. Keep showing the last
+            // snapshot until native grace confirms disconnect;
+            // mergeInto still decides the levels shown.
+            val held = lastBudsHomeDevice ?: return null
+            if (SystemClock.elapsedRealtime() -
+                    lastBudsHomeDeviceAtElapsedMs > 15_000L ||
+                !GalaxyBudsSppClient.hasHeldSnapshot(
+                    held.address, held.budsModel
+                )
+            ) {
+                return null
+            }
+            return GalaxyBudsSppClient.mergeInto(
+                listOf(held)
+            ).firstOrNull()
+        }
+        if (selected.hasBudsDetail) {
+            lastBudsHomeDevice = selected
+            lastBudsHomeDeviceAtElapsedMs =
+                SystemClock.elapsedRealtime()
+        }
         if (selected.budsColorName != null) return selected
         // Round 302: a Buds pair scans as LE + classic twins and
         // only one twin may carry the device-ID UUID that proves
@@ -143,7 +170,13 @@ class MainActivity : FlutterActivity() {
                 (other.name == null || selected.name == null ||
                     other.name.equals(selected.name, ignoreCase = true))
         } ?: return selected
-        return selected.copy(budsColorName = twin.budsColorName)
+        val colored = selected.copy(budsColorName = twin.budsColorName)
+        if (colored.hasBudsDetail) {
+            lastBudsHomeDevice = colored
+            lastBudsHomeDeviceAtElapsedMs =
+                SystemClock.elapsedRealtime()
+        }
+        return colored
     }
 
 

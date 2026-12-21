@@ -503,6 +503,41 @@ internal object GalaxyBudsChargingPolicy {
 }
 
 /**
+ * Round 396 (owner video): opening the lid without taking
+ * the earbuds out made Galaxy Buds home alternate every
+ * second between 100/100/84 connected and --/--/--
+ * disconnected. The ACL/scan flap was treated as an explicit
+ * disconnect at once, which hid the last SPP snapshot even
+ * though the pair returned immediately. A known open-case
+ * snapshot is therefore held through a short grace window;
+ * only expiry with no live SPP session and no fresh BLE
+ * advertisement confirms a real disconnect / closed lid.
+ */
+internal object GalaxyBudsDisconnectPolicy {
+    const val GRACE_MS = 8_000L
+
+    fun shouldHoldSnapshot(
+        detailKnown: Boolean,
+        lidClosed: Boolean,
+        explicitDisconnect: Boolean,
+        hasLevel: Boolean,
+        anyConnected: Boolean,
+        anyInCase: Boolean,
+        anyWearing: Boolean
+    ): Boolean = detailKnown && !lidClosed &&
+        !explicitDisconnect && hasLevel &&
+        (anyConnected || anyInCase || anyWearing)
+
+    fun shouldConfirmDisconnect(
+        elapsedMs: Long,
+        sessionAlive: Boolean,
+        bleAdvertisementAgeMs: Long?
+    ): Boolean = elapsedMs >= GRACE_MS && !sessionAlive &&
+        (bleAdvertisementAgeMs == null ||
+            bleAdvertisementAgeMs >= 2_500L)
+}
+
+/**
  * User-facing Galaxy Buds features (Rounds 286, 353). The home
  * UI and native command guard are driven only by this catalog:
  * a feature a model does not list is hidden and its command is

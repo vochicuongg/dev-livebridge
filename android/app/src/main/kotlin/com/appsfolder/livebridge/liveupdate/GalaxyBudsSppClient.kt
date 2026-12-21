@@ -322,6 +322,11 @@ internal object GalaxyBudsSppClient {
 
     private val sessions = ConcurrentHashMap<String, Session>()
     private val sessionGiveUpAtElapsedMs = ConcurrentHashMap<String, Long>()
+    // Round 396: pending ACL/scan disconnect confirmations.
+    // A token is cancelled by a live SPP session/status frame
+    // or fresh BLE advertisement; expiry alone confirms it.
+    private val disconnectGraceTokens = ConcurrentHashMap<String, Long>()
+    private val disconnectGraceSequence = AtomicLong(0L)
     private val lastEventSignature = ConcurrentHashMap<String, String>()
     private val lastPublishAtElapsedMs = ConcurrentHashMap<String, Long>()
     private val eventListeners =
@@ -445,6 +450,11 @@ internal object GalaxyBudsSppClient {
             eventListeners.forEach { runCatching { it(null) } }
             return true
         }
+        if (snapshot.sessionConnected && snapshot.detailKnown &&
+            !snapshot.explicitDisconnect && !snapshot.lidClosed
+        ) {
+            cancelDisconnectGrace(snapshot.address)
+        }
         val signature = snapshot.eventSignature()
         val now = SystemClock.elapsedRealtime()
         val previousSignature =
@@ -549,6 +559,21 @@ internal object GalaxyBudsSppClient {
     }
 
     fun hasLiveSession(): Boolean = sessions.values.any { it.alive }
+
+    /** Round 396: last snapshot is being held through a flap. */
+    fun hasHeldSnapshot(
+        address: String,
+        model: GalaxyBudsModel?
+    ): Boolean {
+        val snapshot = bestSnapshot(model, address) ?: return false
+        return disconnectGraceTokens.containsKey(snapshot.address) ||
+            (snapshotCanHold(snapshot) &&
+                (snapshot.sessionConnected ||
+                    (snapshot.sessionLostAtElapsedMs > 0L &&
+                        SystemClock.elapsedRealtime() -
+                            snapshot.sessionLostAtElapsedMs <
+                            GalaxyBudsDisconnectPolicy.GRACE_MS)))
+    }
 
     /** Cache/session address for a scan entry (LE twin safe). */
     fun resolvedAddress(address: String, model: GalaxyBudsModel): String =
@@ -1279,6 +1304,134 @@ internal object GalaxyBudsSppClient {
                 }
         }
 
+    private fun snapshotCanHold(snapshot: GalaxyBudsSnapshot?): Boolean =
+        snapshot != null && GalaxyBudsDisconnectPolicy.shouldHoldSnapshot(
+            detailKnown = snapshot.detailKnown,
+            lidClosed = snapshot.lidClosed,
+            explicitDisconnect = snapshot.explicitDisconnect,
+            hasLevel = snapshot.batteryLeft != null ||
+                snapshot.batteryRight != null ||
+                snapshot.batteryCase != null,
+            anyConnected = snapshot.connectedLeft ||
+                snapshot.connectedRight || snapshot.connectedCase,
+            anyInCase = snapshot.inCaseLeft || snapshot.inCaseRight,
+            anyWearing = snapshot.wearingLeft || snapshot.wearingRight
+        )
+
+    private fun cancelDisconnectGrace(address: String) {
+        disconnectGraceTokens.remove(address)
+    }
+
+    /**
+     * Round 396: hold the last known snapshot through an
+     * ACL/scan/SPP flap instead of blanking Galaxy Buds home
+     * and Now Bar. The session stays wanted so its loop can
+     * reconnect; BLE advertisements extend the hold. Only a
+     * full grace window with neither SPP nor BLE confirms a
+     * real disconnect, and an in-case pair is then marked as
+     * a closed lid rather than a generic disappearance.
+     */
+    private fun holdSnapshotThroughDisconnectGrace(
+        address: String,
+        source: String
+    ): Boolean {
+        val current = cache[address] ?: return false
+        if (!snapshotCanHold(current)) return false
+        if (disconnectGraceTokens.containsKey(address)) return true
+        val nowMs = SystemClock.elapsedRealtime()
+        val held = current.copy(
+            sessionConnected = false,
+            explicitDisconnect = false,
+            // Grace and mergeInto detail retention both run
+            // from this flap, not an older session-loss stamp.
+            sessionLostAtElapsedMs = nowMs,
+            findRinging = false
+        )
+        cache[address] = held
+        val token = disconnectGraceSequence.incrementAndGet()
+        disconnectGraceTokens[address] = token
+        Log.i(
+            TAG,
+            "Buds disconnect grace hold source=$source " +
+                "addr=${address.takeLast(5)} " +
+                "L=${held.batteryLeft} R=${held.batteryRight} " +
+                "case=${held.batteryCase}"
+        )
+        publishSnapshot(
+            held, "disconnect-grace-$source",
+            sessions[address], forcePublish = true
+        )
+        executor.execute {
+            var startedAtMs = nowMs
+            while (disconnectGraceTokens[address] == token) {
+                val waitMs = GalaxyBudsDisconnectPolicy.GRACE_MS -
+                    (SystemClock.elapsedRealtime() - startedAtMs)
+                if (waitMs > 0L) {
+                    runCatching { Thread.sleep(waitMs) }
+                    continue
+                }
+                val snapshot = cache[address]
+                if (snapshot == null || snapshot.lidClosed ||
+                    snapshot.explicitDisconnect
+                ) {
+                    disconnectGraceTokens.remove(address, token)
+                    return@execute
+                }
+                val sessionAlive = sessions[address]?.alive == true
+                val lastAdvAtMs =
+                    GalaxyBudsBleScanner.lastAdvAtElapsedMs
+                val bleAgeMs = if (lastAdvAtMs > 0L) {
+                    SystemClock.elapsedRealtime() - lastAdvAtMs
+                } else {
+                    null
+                }
+                if (sessionAlive) {
+                    disconnectGraceTokens.remove(address, token)
+                    return@execute
+                }
+                if (!GalaxyBudsDisconnectPolicy
+                        .shouldConfirmDisconnect(
+                            elapsedMs = SystemClock
+                                .elapsedRealtime() - startedAtMs,
+                            sessionAlive = false,
+                            bleAdvertisementAgeMs = bleAgeMs
+                        )
+                ) {
+                    // Fresh BLE proves the open case is still
+                    // here even while SPP is reconnecting.
+                    // Restart the confirmation window and keep
+                    // mergeInto's 15s detail grace alive.
+                    startedAtMs = SystemClock.elapsedRealtime()
+                    val refreshed = snapshot.copy(
+                        sessionConnected = false,
+                        explicitDisconnect = false,
+                        sessionLostAtElapsedMs = startedAtMs
+                    )
+                    cache[address] = refreshed
+                    publishSnapshot(
+                        refreshed, "disconnect-grace-ble",
+                        sessions[address], forcePublish = true
+                    )
+                    continue
+                }
+                disconnectGraceTokens.remove(address, token)
+                Log.i(
+                    TAG,
+                    "Buds disconnect grace expired source=$source " +
+                        "addr=${address.takeLast(5)} bleAge=$bleAgeMs"
+                )
+                if ((snapshot.inCaseLeft || snapshot.inCaseRight) &&
+                    !snapshot.wearingLeft && !snapshot.wearingRight
+                ) {
+                    markCaseClosed(address, "disconnect-grace")
+                }
+                stopSessionNow(address)
+                return@execute
+            }
+        }
+        return true
+    }
+
     /**
      * Starts (or reuses) the persistent session for a pair.
      * Returns false when a recent session gave up after repeated
@@ -1353,51 +1506,59 @@ internal object GalaxyBudsSppClient {
         return true
     }
 
-    fun stopSession(address: String) {
+    private fun stopSessionNow(address: String) {
+        cancelDisconnectGrace(address)
         cancelFindTimer(address)
-        sessions.remove(address)?.let { session ->
+        val session = sessions.remove(address)
+        if (session != null) {
             session.wanted = false
             session.alive = false
             runCatching { session.socket?.close() }
             session.pendingLatch?.countDown()
-            cache[address]?.let { current ->
-                // Round 296: disconnect hides the pill at once
-                // (sessionConnected=false + detailKnown=true +
-                // explicitDisconnect), even though stale L/R
-                // levels stay cached for Buds home.
-                val disconnected = current.copy(
-                    sessionConnected = false,
-                    detailKnown = true,
-                    explicitDisconnect = true,
-                    sessionLostAtElapsedMs = 0L,
-                    connectedLeft = false,
-                    connectedRight = false,
-                    connectedCase = false,
-                    wearingLeft = false,
-                    wearingRight = false,
-                    inCaseLeft = false,
-                    inCaseRight = false,
-                    chargingLeft = false,
-                    chargingRight = false,
-                    chargingCase = false,
-                    findRinging = false,
-                    readAtElapsedMs = SystemClock.elapsedRealtime()
-                )
-                cache[address] = disconnected
-                publishSnapshot(
-                    disconnected, "session-stop", session,
-                    forcePublish = true
-                )
-            } ?: publishSnapshot(null, "session-stop", session)
         }
+        val current = cache[address]
+        if (current == null) {
+            if (session != null) {
+                publishSnapshot(null, "session-stop", session)
+            }
+            return
+        }
+        // Round 296/396: a confirmed disconnect hides the
+        // pill (sessionConnected=false + detailKnown=true +
+        // explicitDisconnect), even if the session object
+        // already vanished during the grace window. Stale
+        // levels stay cached but mergeInto no longer shows
+        // them as live detail.
+        val disconnected = current.copy(
+            sessionConnected = false,
+            detailKnown = true,
+            explicitDisconnect = true,
+            sessionLostAtElapsedMs = 0L,
+            connectedLeft = false,
+            connectedRight = false,
+            connectedCase = false,
+            wearingLeft = false,
+            wearingRight = false,
+            inCaseLeft = false,
+            inCaseRight = false,
+            chargingLeft = false,
+            chargingRight = false,
+            chargingCase = false,
+            findRinging = false,
+            readAtElapsedMs = SystemClock.elapsedRealtime()
+        )
+        cache[address] = disconnected
+        publishSnapshot(
+            disconnected, "session-stop", session,
+            forcePublish = true
+        )
     }
 
     /**
-     * Round 296: ACL disconnect for a pair, resolved to the
-     * cache/session address (LE twin safe). Stops the session
-     * immediately and marks the snapshot disconnected even when
-     * no session was alive (short-fallback detail), so the pill
-     * hides now instead of waiting for the scan to settle.
+     * Round 296/396: ACL disconnect for a pair, resolved to
+     * the cache/session address (LE twin safe). A known
+     * snapshot is held through disconnect grace first; only
+     * expiry or an unknown snapshot marks it disconnected.
      */
     fun markDisconnected(address: String, model: GalaxyBudsModel) {
         val target = resolveAddress(address, model)
@@ -1414,10 +1575,17 @@ internal object GalaxyBudsSppClient {
             }
             return
         }
+        // Round 396: an ACL flap while opening the lid is
+        // not proof of disconnect. Hold the last snapshot
+        // and let the wanted session reconnect; expiry with
+        // no SPP/BLE confirms the real disconnect.
+        if (holdSnapshotThroughDisconnectGrace(target, "acl")) {
+            return
+        }
         cancelFindTimer(target)
         cancelFindTimer(address)
         if (sessions.containsKey(target)) {
-            stopSession(target)
+            stopSessionNow(target)
             return
         }
         val base = cache[target] ?: GalaxyBudsSnapshot(
@@ -1458,11 +1626,25 @@ internal object GalaxyBudsSppClient {
         val keep = desired.mapTo(mutableSetOf()) { (address, model) ->
             resolveAddress(address, model)
         }
-        sessions.keys.filter { it !in keep }.forEach { stopSession(it) }
+        // Round 396: a scan/profile flap can briefly make a
+        // wanted pair vanish from desired. That must not stop
+        // the session and blank the snapshot at once; the
+        // disconnect grace confirms only a sustained absence.
+        sessions.keys.filter { it !in keep }.forEach { address ->
+            if (!holdSnapshotThroughDisconnectGrace(
+                    address, "scan-absent"
+                )
+            ) {
+                stopSessionNow(address)
+            }
+        }
     }
 
     fun stopAllSessions() {
-        sessions.keys.toList().forEach { stopSession(it) }
+        // Bluetooth off / feature toggle is an explicit stop,
+        // not a flap, so it does not wait out the grace.
+        disconnectGraceTokens.clear()
+        sessions.keys.toList().forEach { stopSessionNow(it) }
     }
 
     private fun sessionLoop(context: Context, session: Session) {
@@ -2828,6 +3010,19 @@ internal object GalaxyBudsSppClient {
     fun cached(address: String): GalaxyBudsSnapshot? = cache[address]
 
     fun invalidate(address: String) {
+        // Round 396: scan address churn during an open-lid
+        // flap must not erase the snapshot being held through
+        // disconnect grace.
+        val snapshot = cache[address]
+        if (disconnectGraceTokens.containsKey(address) ||
+            (snapshotCanHold(snapshot) &&
+                snapshot?.sessionLostAtElapsedMs?.let {
+                    it > 0L && SystemClock.elapsedRealtime() - it <
+                        GalaxyBudsDisconnectPolicy.GRACE_MS
+                } == true)
+        ) {
+            return
+        }
         cache.remove(address)
     }
 
