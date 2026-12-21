@@ -77,12 +77,13 @@ BudsNoiseTrainBar? budsNoiseTrainBar({
   return BudsNoiseTrainBar(left: left, width: right - left);
 }
 
-/// Round 378: destination-button blue fraction, gated
-/// by the bar head actually touching the destination
-/// circle (radius 24dp). Before contact it is exactly
-/// 0, so the button cannot turn blue early; it then
-/// fills as the solid bar enters and reaches 1 only
-/// when the tail has entered the station at progress 1.
+/// Round 389: Galaxy Buds home button blue is a liquid
+/// level, not a colour cross-fade. The source level
+/// drains downward and the destination level rises from
+/// the bottom in the same frame as the solid blue bar:
+/// progress 0 is source full / destination empty,
+/// progress 1 (tail fully in the station) is source
+/// empty / destination full. Now Bar is unchanged.
 /// Round 385: Galaxy Buds home uses the Now Bar host
 /// bar's linear speed, not eased travel/arrival. Now Bar
 /// travel covers 202dp in 520ms and arrival covers
@@ -100,14 +101,11 @@ Duration budsNoiseArrivalDuration(double span) {
   return Duration(milliseconds: ms);
 }
 
-double budsNoiseArrivalFraction(double progress, {double span = 254}) {
+({double source, double destination}) budsNoiseLiquidFractions(
+  double progress,
+) {
   final double p = progress.clamp(0, 1).toDouble();
-  final double arrival = p <= 0.87 ? 0 : (p - 0.87) / 0.13;
-  final double headDistance = span * p + budsNoiseTrainLength * arrival;
-  final double contactDistance = span - 24;
-  return ((headDistance - contactDistance) / (budsNoiseTrainLength + 24))
-      .clamp(0, 1)
-      .toDouble();
+  return (source: 1 - p, destination: p);
 }
 
 /// Round 342: compact battery ETA, mirroring native
@@ -222,6 +220,16 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
   String? _phaseKey;
   final Map<String, Widget> _stableIcons = <String, Widget>{};
 
+  // Round 389 liquid levels. Start fractions are captured
+  // when a transition begins, so reversing mid-journey
+  // drains/fills from the levels already on screen instead
+  // of snapping the new source back to full.
+  int _liquidFromIndex = 0;
+  int _liquidTargetIndex = 0;
+  double _liquidStartFrom = 1;
+  double _liquidStartTarget = 1;
+  bool _liquidActive = false;
+
   int _indexOf(String? mode, int fallback) {
     final int index = widget.modes.indexOf(mode ?? '');
     return index >= 0 ? index : fallback;
@@ -237,6 +245,8 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
       upperBound: 4,
       value: confirmed.toDouble(),
     );
+    _liquidFromIndex = confirmed;
+    _liquidTargetIndex = confirmed;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _syncAnimation();
     });
@@ -262,11 +272,48 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
     _controller.animateTo(target, duration: duration, curve: curve);
   }
 
+  double _liquidProgress() {
+    if (_liquidFromIndex == _liquidTargetIndex) return 1;
+    return ((_controller.value - _liquidFromIndex) /
+            (_liquidTargetIndex - _liquidFromIndex))
+        .clamp(0, 1)
+        .toDouble();
+  }
+
+  double _currentLiquidFraction(int index) {
+    final ({double source, double destination}) fractions =
+        budsNoiseLiquidFractions(_liquidProgress());
+    if (index == _liquidTargetIndex) {
+      return _liquidStartTarget +
+          (1 - _liquidStartTarget) * fractions.destination;
+    }
+    if (index == _liquidFromIndex) {
+      return _liquidStartFrom * fractions.source;
+    }
+    return 0;
+  }
+
+  void _captureLiquidTransition(int from, int target) {
+    if (_liquidActive &&
+        from == _liquidFromIndex &&
+        target == _liquidTargetIndex) {
+      return;
+    }
+    final double startFrom = _currentLiquidFraction(from);
+    final double startTarget = _currentLiquidFraction(target);
+    _liquidFromIndex = from;
+    _liquidTargetIndex = target;
+    _liquidStartFrom = startFrom;
+    _liquidStartTarget = startTarget;
+    _liquidActive = true;
+  }
+
   void _syncAnimation() {
     final int confirmed = _indexOf(widget.confirmedMode, 0);
     final int target = _indexOf(widget.pendingMode, confirmed);
     final int from = _indexOf(widget.pendingFromMode, confirmed);
     if (widget.pendingMode != null && target != from) {
+      _captureLiquidTransition(from, target);
       final bool arriving =
           widget.pendingArriving || widget.pendingProgress > 0.87;
       final String key =
@@ -299,6 +346,19 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
     final String key = 'settled:$confirmed';
     if (key == _phaseKey) return;
     _phaseKey = key;
+    if (_liquidTargetIndex != confirmed) {
+      // External confirmation/revert with no pending phase:
+      // drain/fill from the levels currently on screen.
+      final int from = _controller.value.round().clamp(
+        0,
+        widget.modes.length - 1,
+      );
+      _liquidActive = false;
+      _captureLiquidTransition(from, confirmed);
+    }
+    // Stored pair/starts keep driving the settle frames;
+    // the next tap recaptures from the visible levels.
+    _liquidActive = false;
     final double remaining = (confirmed - _controller.value).abs();
     if (remaining < 0.0001) {
       _controller.value = confirmed.toDouble();
@@ -407,10 +467,6 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
                             trackLeft: centers.first,
                             trackRight: centers.last,
                           );
-                          final double span = sliding
-                              ? (centers[targetIndex] - centers[fromIndex])
-                                    .abs()
-                              : spacing;
                           return Stack(
                             clipBehavior: Clip.none,
                             children: <Widget>[
@@ -452,17 +508,11 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
                                   child: IgnorePointer(
                                     child: Builder(
                                       builder: (BuildContext context) {
+                                        // Same controller frame as
+                                        // the blue bar: source level
+                                        // drains, destination rises.
                                         final double blueFraction =
-                                            i == targetIndex
-                                            ? budsNoiseArrivalFraction(
-                                                progress,
-                                                span: span,
-                                              )
-                                            : sliding && i == fromIndex
-                                            ? (1 - progress / 0.15)
-                                                  .clamp(0, 1)
-                                                  .toDouble()
-                                            : 0;
+                                            _currentLiquidFraction(i);
                                         return Column(
                                           children: <Widget>[
                                             SizedBox(
@@ -477,20 +527,43 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
                                                     child: Container(
                                                       width: 48,
                                                       height: 48,
-                                                      decoration: BoxDecoration(
-                                                        shape: BoxShape.circle,
-                                                        color: Color.lerp(
-                                                          const Color(
-                                                            0xFF3E3E3E,
+                                                      decoration:
+                                                          const BoxDecoration(
+                                                            shape:
+                                                                BoxShape.circle,
+                                                            color: Color(
+                                                              0xFF3E3E3E,
+                                                            ),
                                                           ),
-                                                          const Color(
-                                                            0xFF387AFF,
-                                                          ),
-                                                          blueFraction,
+                                                      child: ClipOval(
+                                                        child: Stack(
+                                                          children: <Widget>[
+                                                            Align(
+                                                              alignment:
+                                                                  Alignment
+                                                                      .bottomCenter,
+                                                              child: Container(
+                                                                key: ValueKey<
+                                                                  String
+                                                                >(
+                                                                  'buds-noise-liquid-${modes[i]}',
+                                                                ),
+                                                                width: 48,
+                                                                height:
+                                                                    48 *
+                                                                    blueFraction,
+                                                                color:
+                                                                    const Color(
+                                                                      0xFF387AFF,
+                                                                    ),
+                                                              ),
+                                                            ),
+                                                            Center(
+                                                              child:
+                                                                  stableIcons[i],
+                                                            ),
+                                                          ],
                                                         ),
-                                                      ),
-                                                      child: Center(
-                                                        child: stableIcons[i],
                                                       ),
                                                     ),
                                                   ),

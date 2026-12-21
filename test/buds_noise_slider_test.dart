@@ -100,19 +100,19 @@ void main() {
     return tester.getCenter(head.first).dx;
   }
 
-  // Blue endpoint buttons currently rendered (circle
-  // decoration in the selected blue).
+  double liquidHeight(WidgetTester tester, String mode) {
+    final Finder liquid = find.byKey(
+      ValueKey<String>('buds-noise-liquid-$mode'),
+    );
+    return tester.getSize(liquid).height;
+  }
+
+  // Buttons whose blue liquid level is completely full.
   int blueButtonCount(WidgetTester tester) {
-    return find
-        .byWidgetPredicate((Widget widget) {
-          if (widget is! Container) return false;
-          final Decoration? decoration = widget.decoration;
-          return decoration is BoxDecoration &&
-              decoration.shape == BoxShape.circle &&
-              decoration.color == const Color(0xFF387AFF);
-        })
-        .evaluate()
-        .length;
+    return <String>[
+      'OFF',
+      'ANC',
+    ].where((String mode) => liquidHeight(tester, mode) >= 47.9).length;
   }
 
   // Round 329: Round 327 fixed span for every mode count
@@ -198,14 +198,17 @@ void main() {
     expect(budsNoiseArrivalDuration(256).inMilliseconds, 317);
   });
 
-  test('button blue only after head touches destination', () {
-    // Two-mode span 254dp: at the 87% hold the head is
-    // still 9dp short of the destination circle edge.
-    expect(budsNoiseArrivalFraction(0.87), 0);
-    expect(budsNoiseArrivalFraction(0.876), 0);
-    expect(budsNoiseArrivalFraction(0.89), greaterThan(0));
-    expect(budsNoiseArrivalFraction(0.935), closeTo(0.471, 0.001));
-    expect(budsNoiseArrivalFraction(1), 1);
+  test('button liquid drains source and fills destination', () {
+    expect(budsNoiseLiquidFractions(0).source, 1);
+    expect(budsNoiseLiquidFractions(0).destination, 0);
+    expect(budsNoiseLiquidFractions(0.5).source, 0.5);
+    expect(budsNoiseLiquidFractions(0.5).destination, 0.5);
+    // At the 87% confirmation hold the levels freeze with
+    // the bar; arrival completes the transfer.
+    expect(budsNoiseLiquidFractions(0.87).source, closeTo(0.13, 0.001));
+    expect(budsNoiseLiquidFractions(0.87).destination, 0.87);
+    expect(budsNoiseLiquidFractions(1).source, 0);
+    expect(budsNoiseLiquidFractions(1).destination, 1);
   });
 
   testWidgets(
@@ -227,6 +230,8 @@ void main() {
       expect(find.text('Tắt'), findsOneWidget);
       expect(find.text('Loại bỏ tiếng\nồn chủ động'), findsOneWidget);
       expect(blueTrackWidth(tester), 0);
+      expect(liquidHeight(tester, 'OFF'), 48);
+      expect(liquidHeight(tester, 'ANC'), 0);
 
       await tester.tap(
         find.text('Loại bỏ tiếng\nồn chủ động'),
@@ -237,8 +242,15 @@ void main() {
       expect(writes, <String>['ANC']);
       expect(blueTrackWidth(tester), greaterThan(0));
       final double earlyBarX = trainBarCenterX(tester);
-      // Mid-journey no button is blue yet: the destination
-      // turns blue only when the train arrives.
+      // Liquid transfer is under way: Tắt has drained from
+      // the top, ANC has risen from the bottom, neither is
+      // full yet and the two levels sum to one button.
+      expect(liquidHeight(tester, 'OFF'), inInclusiveRange(1, 47));
+      expect(liquidHeight(tester, 'ANC'), inInclusiveRange(1, 47));
+      expect(
+        liquidHeight(tester, 'OFF') + liquidHeight(tester, 'ANC'),
+        closeTo(48, 0.1),
+      );
       expect(blueButtonCount(tester), 0);
       // Round 381: button icons are stable widgets, not
       // rebuilt/refetched per animation frame.
@@ -255,7 +267,12 @@ void main() {
         find.byKey(const ValueKey<String>('buds-noise-train-bar')),
         findsOneWidget,
       );
-      // Still unconfirmed at the 87% hold: not arrived.
+      // Still unconfirmed near the 87% hold: ANC level is
+      // high but not full, Tắt keeps the remaining level.
+      expect(
+        liquidHeight(tester, 'ANC'),
+        greaterThan(liquidHeight(tester, 'OFF')),
+      );
       expect(blueButtonCount(tester), 0);
 
       // Inside the shared 1s cooldown the reverse tap is
@@ -276,6 +293,14 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       expect(writes, <String>['ANC', 'OFF']);
+      // Reverse drains ANC from its visible 87% level, not
+      // from a snapped-full button; levels still sum to 48.
+      expect(liquidHeight(tester, 'ANC'), inInclusiveRange(1, 47));
+      expect(liquidHeight(tester, 'OFF'), inInclusiveRange(1, 47));
+      expect(
+        liquidHeight(tester, 'OFF') + liquidHeight(tester, 'ANC'),
+        closeTo(48, 0.1),
+      );
       final double reverseBarX = trainBarCenterX(tester);
       await tester.pump(const Duration(milliseconds: 300));
       expect(trainBarCenterX(tester), lessThan(reverseBarX));
@@ -286,8 +311,11 @@ void main() {
       await tester.pump();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
-      // Arrived back at Tắt: train gone, only Tắt blue.
+      // Arrived back at Tắt: train gone, Tắt liquid full,
+      // ANC liquid empty.
       expect(blueTrackWidth(tester), 0);
+      expect(liquidHeight(tester, 'OFF'), 48);
+      expect(liquidHeight(tester, 'ANC'), 0);
       expect(blueButtonCount(tester), 1);
     },
   );
@@ -322,6 +350,8 @@ void main() {
       find.byKey(const ValueKey<String>('buds-noise-train-bar')),
       findsNothing,
     );
+    expect(liquidHeight(tester, 'ANC'), 48);
+    expect(liquidHeight(tester, 'OFF'), 0);
     expect(blueButtonCount(tester), 1);
   });
 }
