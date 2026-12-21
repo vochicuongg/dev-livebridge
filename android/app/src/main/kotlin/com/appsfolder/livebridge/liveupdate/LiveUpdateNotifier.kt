@@ -2029,18 +2029,10 @@ object LiveUpdateNotifier {
                     } ?: "")
             }
         }
-        val budsTitleSegments = if (budsCapsule) {
-            budsBatteryTitleSegments(context, first)
-        } else {
-            emptyList()
-        }
-        // Round 359: the standby pill is drawn by Samsung
-        // from chipIcon + plain text, so while a part
-        // charges the chip icon carries the real Samsung
-        // bolt beside the Buds glyph (composite below) and
-        // the chip text is paired with it. Until the icon
-        // is resolved the plain title is the fallback.
-        var chipText = if (budsBatteryTitle != null) {
+        val chipText = if (budsBatteryTitle != null) {
+            // Unpressed pill: full title so a charging earbud
+            // or case shows the white bolt before its label
+            // (⚡︎ L 90% / ⚡︎ R 90% / ⚡︎ Hộp 90%).
             budsBatteryTitle
         } else if (single) {
             first.name ?: connectedDevicesKindLabel(context, first.kind)
@@ -2065,29 +2057,6 @@ object LiveUpdateNotifier {
         }
         val icon = samsungBitmap?.let { bitmap -> IconCompat.createWithBitmap(bitmap) }
             ?: IconCompat.createWithResource(context, iconRes)
-        // Round 359: standby chip icon only. The card badge
-        // (nowbarIcon, small/large icon) keeps the plain
-        // Buds glyph; the composite is what Samsung draws
-        // at the left of the standby pill, immediately
-        // before the chip text.
-        val chipIconBitmap = if (
-            budsCapsule && budsTitleSegments.any { it.charging }
-        ) {
-            SamsungDeviceIcons.budsChargingChipIconBitmap(
-                context, samsungBitmap, iconRes
-            )
-        } else {
-            null
-        }
-        val chipIcon = chipIconBitmap?.let { bitmap ->
-            IconCompat.createWithBitmap(bitmap)
-        } ?: icon
-        if (budsBatteryTitle != null) {
-            chipText = budsStandbyChipText(
-                budsTitleSegments,
-                compositeBoltAvailable = chipIconBitmap != null
-            ) ?: budsBatteryTitle
-        }
         val builder = NotificationCompat.Builder(
             context,
             MirrorNotificationChannel.CONNECTED_DEVICES.id
@@ -2206,17 +2175,7 @@ object LiveUpdateNotifier {
         // Round 201: unopened pill title is percent + mode,
         // content is device name. Expanded card title stays
         // device name inside its RemoteViews.
-        // Round 359: when the composite chip icon carries
-        // the real bolt, every Samsung-drawn text field
-        // that can surface as the standby pill uses the
-        // paired chip text (no slanted glyph); the
-        // RemoteViews title rows render their own inline
-        // bolt icons and ignore these strings.
-        val nowBarPrimary = if (chipIconBitmap != null) {
-            chipText
-        } else {
-            title
-        }
+        val nowBarPrimary = title
         // Round 171 (owner report): the duplicate name line
         // still rendered under the expanded card. Empty every
         // secondary text source when the RemoteViews card is
@@ -2226,12 +2185,12 @@ object LiveUpdateNotifier {
             builder = builder,
             source = bridgeSource,
             sourcePackageName = context.packageName,
-            primaryText = nowBarPrimary,
+            primaryText = title,
             secondaryText = collapsedText,
             nowBarPrimaryText = nowBarPrimary,
             nowBarSecondaryText = nowBarSecondary,
             chipText = chipText,
-            chipIcon = chipIcon,
+            chipIcon = icon,
             nowBarIcon = icon,
             rightIcon = null,
             suppressSourceRemoteViews = true,
@@ -2343,39 +2302,6 @@ object LiveUpdateNotifier {
     ): String? = segments.joinToString(" · ") { segment ->
         "${if (segment.charging) "⚡︎ " else ""}${segment.text}"
     }.takeIf { it.isNotBlank() }
-
-    // Round 359: standby pill text paired with the
-    // composite Buds + Samsung bolt chip icon. Samsung
-    // draws that pill from chipIcon + a plain String, so
-    // the real bolt can only sit in the icon slot, before
-    // the whole text. Charging segments therefore lead the
-    // standby text (stable order), the first one drops its
-    // text glyph because the composite bolt already stands
-    // immediately before it, and any further charging
-    // segment keeps its glyph so its state is not lost.
-    // Without the composite (no Samsung drawable found)
-    // the plain title with text bolts is unchanged. The
-    // expanded/collapsed RemoteViews title keeps the
-    // original L/R/case order with inline bolt icons.
-    internal fun budsStandbyChipText(
-        segments: List<BudsTitleSegment>,
-        compositeBoltAvailable: Boolean
-    ): String? {
-        if (!compositeBoltAvailable ||
-            segments.none { it.charging }
-        ) {
-            return budsBatteryTitlePlainText(segments)
-        }
-        val ordered = segments.filter { it.charging } +
-            segments.filter { !it.charging }
-        return ordered.mapIndexed { index, segment ->
-            if (segment.charging && index > 0) {
-                "⚡︎ ${segment.text}"
-            } else {
-                segment.text
-            }
-        }.joinToString(" · ").takeIf { it.isNotBlank() }
-    }
 
     private fun budsBatteryTitleText(
         context: Context,
