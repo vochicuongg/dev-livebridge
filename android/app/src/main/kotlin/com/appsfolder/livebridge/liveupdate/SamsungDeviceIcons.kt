@@ -6,7 +6,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
-import android.util.Log
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -36,7 +35,6 @@ import java.util.concurrent.ConcurrentHashMap
  */
 internal object SamsungDeviceIcons {
 
-    private const val TAG = "LiveUpdateListener"
     private const val SOURCE_PACKAGE = "com.samsung.android.app.watchmanager"
     private const val RENDER_SIZE_PX = 192
 
@@ -93,10 +91,6 @@ internal object SamsungDeviceIcons {
         for (resourceName in SYSTEMUI_BUDS_RESOURCE_NAMES) {
             val bitmap = loadBitmap(appContext, SYSTEMUI_PACKAGE, resourceName)
             if (bitmap != null) {
-                Log.i(
-                    TAG,
-                    "SamsungIcons: Buds pill icon from SystemUI $resourceName"
-                )
                 budsIconCache = bitmap
                 return bitmap
             }
@@ -104,7 +98,6 @@ internal object SamsungDeviceIcons {
         // No SystemUI glyph on this build: return null so the
         // caller uses the built-in two-earbud vector instead of
         // the Wearable ring glyph the owner rejected.
-        Log.i(TAG, "SamsungIcons: no SystemUI Buds glyph found, using built-in")
         return null
     }
 
@@ -204,15 +197,9 @@ internal object SamsungDeviceIcons {
             val raw = loadBitmap(appContext, sourcePackage, resourceName)
                 ?: continue
             val tinted = scaledForRemoteViews(tintBitmap(raw, tintColor))
-            Log.i(
-                TAG,
-                "SamsungIcons: Buds part icon $part from " +
-                    "$sourcePackage $resourceName"
-            )
             partIconCache[key] = tinted
             return tinted
         }
-        Log.i(TAG, "SamsungIcons: no Samsung Buds part icon for $part")
         partIconMissing.add(key)
         return null
     }
@@ -287,15 +274,9 @@ internal object SamsungDeviceIcons {
             val raw = loadBitmap(appContext, sourcePackage, resourceName)
                 ?: continue
             val tinted = scaledForRemoteViews(tintBitmap(raw, tintColor))
-            Log.i(
-                TAG,
-                "SamsungIcons: Buds noise icon $mode from " +
-                    "$sourcePackage $resourceName"
-            )
             noiseIconCache[key] = tinted
             return tinted
         }
-        Log.i(TAG, "SamsungIcons: no Samsung Buds noise icon for $mode")
         noiseIconMissing.add(key)
         return null
     }
@@ -402,19 +383,9 @@ internal object SamsungDeviceIcons {
                 appContext, sourcePackage, resourceName
             ) ?: continue
             val tinted = scaledForRemoteViews(tintBitmap(trimTransparent(raw), tintColor))
-            Log.i(
-                TAG,
-                "SamsungIcons: charging bolt icon from " +
-                    "$sourcePackage $resourceName"
-            )
             chargingBoltCache[tintColor] = tinted
             return tinted
         }
-        Log.i(
-            TAG,
-            "SamsungIcons: no Samsung charging bolt icon found, " +
-                "keeping text bolt"
-        )
         chargingBoltMissing.add(tintColor)
         return null
     }

@@ -1567,7 +1567,6 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             // addresses every 5s made the owner's Buds3 cycle
             // disconnect/connect. Read one entry per pair.
             GalaxyBudsBleScanner.onLevelsChanged = {
-                Log.i(TAG, "Buds event source=ble-advertisement")
                 // Round 290: apply the advertisement to the live
                 // snapshot and force an SPP status request right
                 // away, so an earbud dropped into the case shows

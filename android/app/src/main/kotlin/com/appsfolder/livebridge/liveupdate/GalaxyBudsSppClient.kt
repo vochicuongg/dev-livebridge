@@ -16,7 +16,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
-import android.util.Log
 import androidx.core.content.ContextCompat
 import java.io.IOException
 import java.util.UUID
@@ -161,7 +160,6 @@ internal data class GalaxyBudsNoiseOutcome(
 internal object GalaxyBudsSppClient {
 
     // Same tag as the listener so one logcat filter catches both.
-    private const val TAG = "LiveUpdateListener"
 
     private const val SOM = 0xFD
     private const val EOM = 0xDD
@@ -2194,10 +2192,7 @@ internal object GalaxyBudsSppClient {
                     saved != null && saved != session.eqBands -> {
                         writeCustomEqBlocking(session, saved)
                     }
-                    else -> Log.i(
-                        TAG,
-                        "Buds EQ reapply skipped, buds already match saved"
-                    )
+                    else -> Unit
                 }
             }
         }

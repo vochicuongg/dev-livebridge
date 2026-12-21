@@ -3822,7 +3822,6 @@ object LiveUpdateNotifier {
             putExtra(MainActivity.EXTRA_DESTINATION, MainActivity.DESTINATION_GALAXY_BUDS)
             putExtra("device_address", device.address)
         }
-        Log.i(TAG, "Buds pill tap target: LiveBridge Galaxy Buds")
         return PendingIntent.getActivity(
             context,
             budsCapsuleId(device),

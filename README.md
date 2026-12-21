@@ -18,7 +18,13 @@
 
 ## Galaxy Buds (fork addition)
 
-This branch (`galaxy-buds-clean`) is the cleaned-up Galaxy Buds work for upstream review. It is based on `merge-upstream-2.2.0` with diagnostic logging and unrelated local files removed; Buds behaviour is unchanged.
+This branch (`galaxy-buds-clean`) is the cleaned-up Galaxy Buds work for upstream review. Diagnostic logging, local tooling files, and dead resources are removed; Buds behaviour is unchanged from the tested fork branch.
+
+Branch map in this fork:
+
+- `pre-galaxy-buds-clean` — the fork state immediately before Galaxy Buds support was added, with local junk and secrets removed.
+- `galaxy-buds-clean` — this branch: the Galaxy Buds implementation on top of that base, cleaned for review.
+- `merge-upstream-2.2.0` — the owner's day-to-day test branch; not the review branch.
 
 What it adds:
 

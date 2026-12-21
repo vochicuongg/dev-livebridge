@@ -9,7 +9,6 @@ import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.ParcelUuid
-import android.util.Log
 import androidx.core.content.ContextCompat
 import java.util.UUID
 
@@ -25,7 +24,6 @@ import java.util.UUID
  * they drive the pill.
  */
 internal object GalaxyBudsBleScanner {
-    private const val TAG = "LiveUpdateListener"
     private val FAST_PAIR_UUID =
         ParcelUuid(UUID.fromString("0000fe2c-0000-1000-8000-00805f9b34fb"))
     private var scanning = false
@@ -183,7 +181,7 @@ internal object GalaxyBudsBleScanner {
             scanner.startScan(filters, settings, cb)
             callback = cb
             scanning = true
-        }.onFailure { Log.i(TAG, "Buds BLE scan start failed: ${it.message}") }
+        }
     }
 
     fun stop(context: Context) {
