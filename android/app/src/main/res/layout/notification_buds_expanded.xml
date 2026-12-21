@@ -381,6 +381,130 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp">
 
+        <!-- Round 391: liquid button levels run in the host
+             under the slider bitmap, so Samsung icons and
+             labels stay stable on top. Exactly one matches
+             the active train overlay; no extra notify. -->
+        <ProgressBar
+            android:id="@+id/buds_liquid_travel_lr"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_liquid_travel_lr"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_liquid_travel_rl"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_liquid_travel_rl"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_liquid_arrival_lr_a0"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_liquid_arrival_lr_a0"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_liquid_arrival_lr_a30"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_liquid_arrival_lr_a30"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_liquid_arrival_lr_a55"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_liquid_arrival_lr_a55"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_liquid_arrival_lr_a75"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_liquid_arrival_lr_a75"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_liquid_arrival_lr_a87"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_liquid_arrival_lr_a87"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_liquid_arrival_rl_a0"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_liquid_arrival_rl_a0"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_liquid_arrival_rl_a30"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_liquid_arrival_rl_a30"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_liquid_arrival_rl_a55"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_liquid_arrival_rl_a55"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_liquid_arrival_rl_a75"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_liquid_arrival_rl_a75"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_liquid_arrival_rl_a87"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_liquid_arrival_rl_a87"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
         <ImageView
             android:id="@+id/buds_mode_slider_image"
             android:layout_width="match_parent"

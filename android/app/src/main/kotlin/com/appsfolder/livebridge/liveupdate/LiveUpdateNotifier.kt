@@ -105,15 +105,15 @@ object LiveUpdateNotifier {
     // the custom nowbarRemoteView.
     // Round 383: edge-to-edge host train geometry; repost
     // once so Samsung rebuilds the card in the new shape.
-    // Round 387: arrival animators gain a final hold so
-    // the host does not replay arrival; repost once.
+    // Round 391: liquid button levels under the Now Bar
+    // slider bitmap; repost once for the new layout.
     // Round 388: remove the custom nowbarRemoteView. On
     // the lock screen after tap/dismiss, Samsung drew it
     // together with the default nowbar text, doubling the
     // pill. The owner accepted the fallback bolt glyph,
     // so Samsung's default pill is the only standby layer;
     // repost once to clear the surviving custom view.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 388
+    private const val BUDS_CAPSULE_STYLE_VERSION = 391
     private const val DEVICES_CAPSULE_COLOR = 0xFF2E7CF6.toInt()
 
     // Shade-side color for the devices capsule (round 79): One UI
@@ -3255,22 +3255,43 @@ object LiveUpdateNotifier {
                             travel
                         } else {
                             0f
-                        }
+                        },
+                        // Round 391: circles are transparent
+                        // in the bitmap; host liquid levels
+                        // underneath drain/fill them while
+                        // icons and labels stay stable above.
+                        hostLiquid = hostTrain
                     )
                 )
+                // Round 391: each train overlay has a liquid
+                // twin in the same travel/arrival post, so
+                // button levels animate in the host with no
+                // extra notify, replay or cumulative delay.
                 val trainOverlays = listOf(
-                    R.id.buds_train_travel_lr,
-                    R.id.buds_train_travel_rl,
-                    R.id.buds_train_arrival_lr_a0,
-                    R.id.buds_train_arrival_lr_a30,
-                    R.id.buds_train_arrival_lr_a55,
-                    R.id.buds_train_arrival_lr_a75,
-                    R.id.buds_train_arrival_lr_a87,
-                    R.id.buds_train_arrival_rl_a0,
-                    R.id.buds_train_arrival_rl_a30,
-                    R.id.buds_train_arrival_rl_a55,
-                    R.id.buds_train_arrival_rl_a75,
-                    R.id.buds_train_arrival_rl_a87
+                    R.id.buds_train_travel_lr to
+                        R.id.buds_liquid_travel_lr,
+                    R.id.buds_train_travel_rl to
+                        R.id.buds_liquid_travel_rl,
+                    R.id.buds_train_arrival_lr_a0 to
+                        R.id.buds_liquid_arrival_lr_a0,
+                    R.id.buds_train_arrival_lr_a30 to
+                        R.id.buds_liquid_arrival_lr_a30,
+                    R.id.buds_train_arrival_lr_a55 to
+                        R.id.buds_liquid_arrival_lr_a55,
+                    R.id.buds_train_arrival_lr_a75 to
+                        R.id.buds_liquid_arrival_lr_a75,
+                    R.id.buds_train_arrival_lr_a87 to
+                        R.id.buds_liquid_arrival_lr_a87,
+                    R.id.buds_train_arrival_rl_a0 to
+                        R.id.buds_liquid_arrival_rl_a0,
+                    R.id.buds_train_arrival_rl_a30 to
+                        R.id.buds_liquid_arrival_rl_a30,
+                    R.id.buds_train_arrival_rl_a55 to
+                        R.id.buds_liquid_arrival_rl_a55,
+                    R.id.buds_train_arrival_rl_a75 to
+                        R.id.buds_liquid_arrival_rl_a75,
+                    R.id.buds_train_arrival_rl_a87 to
+                        R.id.buds_liquid_arrival_rl_a87
                 )
                 val activeTrainOverlay = if (!hostTrain) {
                     null
@@ -3326,17 +3347,19 @@ object LiveUpdateNotifier {
                         }
                     }
                 }
-                trainOverlays.forEach { overlayId ->
+                trainOverlays.forEach { (overlayId, liquidId) ->
+                    val active = overlayId == activeTrainOverlay
                     setViewVisibility(
                         overlayId,
-                        if (overlayId == activeTrainOverlay) {
-                            View.VISIBLE
-                        } else {
-                            View.GONE
-                        }
+                        if (active) View.VISIBLE else View.GONE
                     )
-                    if (overlayId == activeTrainOverlay) {
+                    setViewVisibility(
+                        liquidId,
+                        if (active) View.VISIBLE else View.GONE
+                    )
+                    if (active) {
                         setProgressBar(overlayId, 100, 0, true)
+                        setProgressBar(liquidId, 100, 0, true)
                     }
                 }
                 segmentIds.forEachIndexed { index, segmentId ->
@@ -3397,7 +3420,8 @@ object LiveUpdateNotifier {
         night: Boolean,
         trainFromIndex: Int = -1,
         trainTargetIndex: Int = -1,
-        trainProgress: Float = 0f
+        trainProgress: Float = 0f,
+        hostLiquid: Boolean = false
     ): Bitmap {
         // Round 318/329/336: Galaxy Buds home slider with
         // 48dp circles, exact Samsung noise-mode icons, 6dp
@@ -3423,6 +3447,7 @@ object LiveUpdateNotifier {
             trainFromIndex,
             trainTargetIndex,
             (trainProgress * 1000f).toInt(),
+            hostLiquid,
             scale,
             appLocale(context)
         ).joinToString("|")
@@ -3523,7 +3548,20 @@ object LiveUpdateNotifier {
         paint.strokeCap = Paint.Cap.ROUND
         paint.color = trackColor
         if (centers.size > 1) {
-            canvas.drawLine(centers.first(), centerY, centers.last(), centerY, paint)
+            // Round 391: with host liquid under the bitmap,
+            // keep the grey track only between button edges
+            // so it cannot stripe across the liquid circles.
+            val trackLeft = if (hostLiquid) {
+                centers.first() + radius
+            } else {
+                centers.first()
+            }
+            val trackRight = if (hostLiquid) {
+                centers.last() - radius
+            } else {
+                centers.last()
+            }
+            canvas.drawLine(trackLeft, centerY, trackRight, centerY, paint)
         }
         // Round 376: same continuous blue bar as Galaxy
         // Buds home, no separate cars or gaps. The head
@@ -3568,9 +3606,13 @@ object LiveUpdateNotifier {
         // keeping its old unselected-Off dimming.
         modes.forEachIndexed { index, mode ->
             val weight = selectionWeight(index)
-            paint.style = Paint.Style.FILL
-            paint.color = lerpColor(circleColor, blue, weight)
-            canvas.drawCircle(centers[index], centerY, radius, paint)
+            if (!hostLiquid) {
+                paint.style = Paint.Style.FILL
+                paint.color = lerpColor(circleColor, blue, weight)
+                canvas.drawCircle(
+                    centers[index], centerY, radius, paint
+                )
+            }
             val icon = SamsungDeviceIcons.budsNoiseIconBitmap(
                 context, mode, 0xFFFFFFFF.toInt()
             )

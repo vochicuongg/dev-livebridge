@@ -536,6 +536,38 @@ class GalaxyBudsModelTest {
                 .arrivalVariantStartDp(130f),
             0.01f
         )
+        // Round 391: liquid source empties exactly at
+        // head contact; destination fill starts then and
+        // completes with the tail at the final translate.
+        assertEquals(
+            0f,
+            GalaxyBudsNoiseSliderGeometry
+                .liquidSourceTranslateYDp(0f),
+            0.01f
+        )
+        assertEquals(
+            48f,
+            GalaxyBudsNoiseSliderGeometry
+                .liquidSourceTranslateYDp(206f),
+            0.01f
+        )
+        assertEquals(
+            8L,
+            GalaxyBudsNoiseSliderGeometry
+                .liquidContactDurationMs(202f)
+        )
+        assertEquals(
+            252L,
+            GalaxyBudsNoiseSliderGeometry
+                .liquidFillDurationMs(202f)
+        )
+        assertEquals(
+            780L,
+            GalaxyBudsNoiseSliderGeometry
+                .liquidContactDurationMs(0f) +
+                GalaxyBudsNoiseSliderGeometry
+                    .liquidFillDurationMs(0f)
+        )
         // Round 381: slightly slower travel/arrival.
         assertEquals(
             520L,

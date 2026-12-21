@@ -144,6 +144,42 @@ internal object GalaxyBudsNoiseSliderGeometry {
             .coerceAtLeast(ARRIVAL_DURATION_MS)
     }
 
+    // Round 391: Now Bar liquid button levels mirror the
+    // Galaxy Buds physics in the host AVDs. Source blue
+    // drains top-down (translateY 0 -> 48dp) while the bar
+    // leaves, reaching empty exactly at head contact
+    // (translate 206); destination stays empty until that
+    // contact, then fills bottom-up (48 -> 0) while the
+    // 129dp tail enters, full at final translate 335.
+    // buds_liquid_* animator XML mirrors these numbers for
+    // every travel/arrival variant, in the same posts as
+    // the train, so notify count is unchanged.
+    const val NOW_BAR_LIQUID_DIAMETER_DP = 48f
+
+    fun liquidSourceTranslateYDp(
+        barTranslateDp: Float
+    ): Float = NOW_BAR_LIQUID_DIAMETER_DP *
+        barTranslateDp.coerceIn(
+            0f, NOW_BAR_TRAIN_CONTACT_TRANSLATE_DP
+        ) / NOW_BAR_TRAIN_CONTACT_TRANSLATE_DP
+
+    fun liquidContactDurationMs(
+        startTranslateDp: Float
+    ): Long {
+        val start = startTranslateDp.coerceIn(
+            0f, NOW_BAR_TRAIN_HOLD_TRANSLATE_DP
+        )
+        return (arrivalDurationMs(start) *
+            (NOW_BAR_TRAIN_CONTACT_TRANSLATE_DP - start) /
+            (NOW_BAR_TRAIN_FINAL_TRANSLATE_DP - start))
+            .toLong()
+    }
+
+    fun liquidFillDurationMs(
+        startTranslateDp: Float
+    ): Long = arrivalDurationMs(startTranslateDp) -
+        liquidContactDurationMs(startTranslateDp)
+
     /** Nearest arrival variant start to a predicted head. */
     fun arrivalVariantStartDp(
         predictedTranslateDp: Float
