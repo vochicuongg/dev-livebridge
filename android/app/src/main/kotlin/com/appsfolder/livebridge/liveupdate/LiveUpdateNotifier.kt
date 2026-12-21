@@ -2859,7 +2859,8 @@ object LiveUpdateNotifier {
                 // joined by a fixed grey track, person icons,
                 // labels below, and endpoint/label colours
                 // cross-fading between dark and blue. No sliding
-                // thumb and no blue track fill. The whole slider
+                // thumb; Round 373 adds the blue train
+                // tail while pending. The whole slider
                 // is one bitmap per frame, so a stuck effect is
                 // impossible in either direction. Timing is
                 // unchanged: travel eases to 87% at the display
@@ -2893,7 +2894,12 @@ object LiveUpdateNotifier {
                         context,
                         modes,
                         thumbPosition,
-                        nightMode == Configuration.UI_MODE_NIGHT_YES
+                        nightMode == Configuration.UI_MODE_NIGHT_YES,
+                        trainDirection = if (sliding) {
+                            (targetIndex - fromIndex).coerceIn(-1, 1)
+                        } else {
+                            0
+                        }
                     )
                 )
                 segmentIds.forEachIndexed { index, segmentId ->
@@ -2942,14 +2948,16 @@ object LiveUpdateNotifier {
      * and labels below. [thumbPosition] is selection
      * progress in mode-index units; endpoint and label colours
      * cross-fade dark<->blue with it, exactly like home's
-     * AnimatedContainer. No sliding thumb, no blue track fill,
+     * AnimatedContainer. No sliding thumb; blue train
+     * tail only while pending (Round 373),
      * so neither direction can look stuck.
      */
     private fun budsNoiseSliderBitmap(
         context: Context,
         modes: List<GalaxyBudsNoiseMode>,
         thumbPosition: Float,
-        night: Boolean
+        night: Boolean,
+        trainDirection: Int = 0
     ): Bitmap {
         // Round 318/329/336: Galaxy Buds home slider with
         // 48dp circles, exact Samsung noise-mode icons, 6dp
@@ -3035,6 +3043,41 @@ object LiveUpdateNotifier {
         paint.color = trackColor
         if (centers.size > 1) {
             canvas.drawLine(centers.first(), centerY, centers.last(), centerY, paint)
+        }
+        // Round 373: same blue train as Galaxy Buds home
+        // while a switch is pending — main blue segment to
+        // the travelling head plus three shorter, fainter
+        // cars trailing behind it. At rest trainDirection
+        // is 0, so the track stays grey and only the
+        // selected button is blue.
+        if (trainDirection != 0 && centers.size > 1) {
+            val span = centers.last() - centers.first()
+            val headX = centers.first() +
+                span * (clamped / (modes.size - 1)).coerceIn(0f, 1f)
+            paint.color = blue
+            if (headX > centers.first()) {
+                canvas.drawLine(centers.first(), centerY, headX, centerY, paint)
+            }
+            val lengths = listOf(30f, 20f, 12f)
+            val alphas = listOf(0.55f, 0.35f, 0.18f)
+            var cursor = headX
+            lengths.forEachIndexed { index, lengthDp ->
+                val length = lengthDp * scale
+                val rawLeft = if (trainDirection > 0) {
+                    cursor - 7f * scale - length
+                } else {
+                    cursor + 7f * scale
+                }
+                val rawRight = rawLeft + length
+                val left = rawLeft.coerceIn(centers.first(), centers.last())
+                val right = rawRight.coerceIn(centers.first(), centers.last())
+                if (right > left) {
+                    paint.color = (0x007FB0FF) or
+                        ((alphas[index] * 255f).toInt() shl 24)
+                    canvas.drawLine(left, centerY, right, centerY, paint)
+                }
+                cursor = if (trainDirection > 0) rawLeft else rawRight
+            }
         }
         // Endpoint circles cross-fading dark<->blue, each
         // carrying the exact Samsung noise-mode icon

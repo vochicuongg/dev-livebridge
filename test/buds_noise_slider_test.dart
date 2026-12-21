@@ -112,6 +112,41 @@ void main() {
     }
   });
 
+  // Round 373: train tail trails behind the head in both
+  // directions, clipped to the track.
+  test('noise train tail trails behind head both directions', () {
+    final List<BudsNoiseTrainSegment> right = budsNoiseTrainTailSegments(
+      headX: 200,
+      direction: 1,
+      trackLeft: 38,
+      trackRight: 294,
+    );
+    expect(right.length, 3);
+    expect(right.first.left + right.first.width, 193);
+    expect(right[1].left + right[1].width, lessThan(right.first.left));
+    expect(right.last.opacity, lessThan(right.first.opacity));
+
+    final List<BudsNoiseTrainSegment> left = budsNoiseTrainTailSegments(
+      headX: 100,
+      direction: -1,
+      trackLeft: 38,
+      trackRight: 294,
+    );
+    expect(left.length, 3);
+    expect(left.first.left, 107);
+    expect(left[1].left, greaterThan(left.first.left + left.first.width));
+
+    expect(
+      budsNoiseTrainTailSegments(
+        headX: 38,
+        direction: 1,
+        trackLeft: 38,
+        trackRight: 294,
+      ),
+      isEmpty,
+    );
+  });
+
   testWidgets(
     'home slider blue transports only while pending and rests 1s',
     (WidgetTester tester) async {
@@ -140,6 +175,10 @@ void main() {
 
       await tester.pump(const Duration(milliseconds: 300));
       expect(blueTrackWidth(tester), greaterThan(earlyFill));
+      expect(
+        find.byKey(const ValueKey<String>('buds-noise-train-tail-0')),
+        findsOneWidget,
+      );
 
       // Inside the shared 1s cooldown the reverse tap is
       // ignored, exactly like Now Bar.

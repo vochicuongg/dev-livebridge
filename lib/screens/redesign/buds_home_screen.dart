@@ -20,6 +20,58 @@ List<double> budsNoiseSliderCenters(double width, int modeCount) {
   return <double>[for (int i = 0; i < modeCount; i++) edgeInset + i * spacing];
 }
 
+/// Round 373: blue train tail behind the transporting
+/// noise-slider head. Three shorter, fainter cars trail
+/// opposite the travel direction, clipped to the track;
+/// they fade with the main blue fill when the switch
+/// lands, leaving the grey track and selected button.
+class BudsNoiseTrainSegment {
+  const BudsNoiseTrainSegment({
+    required this.left,
+    required this.width,
+    required this.opacity,
+  });
+
+  final double left;
+  final double width;
+  final double opacity;
+}
+
+List<BudsNoiseTrainSegment> budsNoiseTrainTailSegments({
+  required double headX,
+  required int direction,
+  required double trackLeft,
+  required double trackRight,
+}) {
+  if (direction == 0 || trackRight <= trackLeft) {
+    return const <BudsNoiseTrainSegment>[];
+  }
+  const List<double> lengths = <double>[30, 20, 12];
+  const List<double> opacities = <double>[0.55, 0.35, 0.18];
+  const double gap = 7;
+  final List<BudsNoiseTrainSegment> segments = <BudsNoiseTrainSegment>[];
+  double cursor = headX;
+  for (int i = 0; i < lengths.length; i++) {
+    final double rawLeft = direction > 0
+        ? cursor - gap - lengths[i]
+        : cursor + gap;
+    final double rawRight = rawLeft + lengths[i];
+    final double left = rawLeft.clamp(trackLeft, trackRight).toDouble();
+    final double right = rawRight.clamp(trackLeft, trackRight).toDouble();
+    if (right > left) {
+      segments.add(
+        BudsNoiseTrainSegment(
+          left: left,
+          width: right - left,
+          opacity: opacities[i],
+        ),
+      );
+    }
+    cursor = direction > 0 ? rawLeft : rawRight;
+  }
+  return segments;
+}
+
 /// Round 342: compact battery ETA, mirroring native
 /// GalaxyBudsBatteryEta.formatCompact so home and Now Bar
 /// agree. Round 343: same Vietnamese compact form as the
@@ -199,8 +251,12 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           inCaseRight: s.inCaseRight,
           sessionConnected: s.sessionConnected,
           reportsCaseBattery: s.reportsCaseBattery,
-          noiseMode: mode,
+          noiseMode: s.noiseMode,
           noiseModes: s.noiseModes,
+          noisePendingMode: mode,
+          noisePendingFromMode: s.noisePendingMode ?? s.noiseMode,
+          noisePendingProgress: 0,
+          noisePendingGeneration: s.noisePendingGeneration + 1,
           features: s.features,
           touchLocked: s.touchLocked,
           touchHoldLeft: s.touchHoldLeft,
@@ -590,34 +646,105 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                       ),
                     ),
                     // Blue fill only transports through the
-                    // track while a switch is pending. Once
-                    // ANC/Tắt is active it fades out, leaving
+                    // track while a switch is pending, with a
+                    // fading train tail behind its head. Once
+                    // ANC/Tắt is active both fade out, leaving
                     // the grey track and only the selected
                     // button blue.
-                    Positioned(
-                      top: 21,
-                      left: centers.first,
+                    Positioned.fill(
                       child: AnimatedOpacity(
                         duration: const Duration(milliseconds: 400),
                         curve: const Cubic(0.33, 0, 0.67, 1),
                         opacity: state.noisePendingMode == null ? 0 : 1,
-                        child: AnimatedContainer(
+                        child: TweenAnimationBuilder<double>(
+                          tween: Tween<double>(
+                            end:
+                                (modes.indexOf(
+                                          state.noisePendingMode ??
+                                              state.noiseMode ??
+                                              modes.first,
+                                        ) /
+                                        (modes.length - 1))
+                                    .clamp(0.0, 1.0),
+                          ),
                           duration: const Duration(milliseconds: 400),
                           curve: const Cubic(0.33, 0, 0.67, 1),
-                          width:
-                              (centers.last - centers.first) *
-                              (modes.indexOf(
-                                        state.noisePendingMode ??
-                                            state.noiseMode ??
-                                            modes.first,
-                                      ) /
-                                      (modes.length - 1))
-                                  .clamp(0.0, 1.0),
-                          height: 6,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF387AFF),
-                            borderRadius: BorderRadius.circular(3),
-                          ),
+                          builder:
+                              (
+                                BuildContext context,
+                                double fraction,
+                                Widget? child,
+                              ) {
+                                final double span =
+                                    centers.last - centers.first;
+                                final double headX =
+                                    centers.first + span * fraction;
+                                final int targetIndex = modes.indexOf(
+                                  state.noisePendingMode ??
+                                      state.noiseMode ??
+                                      modes.first,
+                                );
+                                final int fromIndex = modes.indexOf(
+                                  state.noisePendingFromMode ??
+                                      state.noiseMode ??
+                                      modes.first,
+                                );
+                                final int direction =
+                                    state.noisePendingMode == null
+                                    ? (targetIndex == 0 ? -1 : 1)
+                                    : (targetIndex - fromIndex).sign;
+                                final List<BudsNoiseTrainSegment> tail =
+                                    budsNoiseTrainTailSegments(
+                                      headX: headX,
+                                      direction: direction,
+                                      trackLeft: centers.first,
+                                      trackRight: centers.last,
+                                    );
+                                return Stack(
+                                  clipBehavior: Clip.none,
+                                  children: <Widget>[
+                                    Positioned(
+                                      top: 21,
+                                      left: centers.first,
+                                      child: Container(
+                                        width: span * fraction,
+                                        height: 6,
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF387AFF),
+                                          borderRadius: BorderRadius.circular(
+                                            3,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    for (
+                                      int i = 0;
+                                      i < tail.length;
+                                      i++
+                                    )
+                                      Positioned(
+                                        top: 21,
+                                        left: tail[i].left,
+                                        child: Container(
+                                          key: ValueKey<String>(
+                                            'buds-noise-train-tail-$i',
+                                          ),
+                                          width: tail[i].width,
+                                          height: 6,
+                                          decoration: BoxDecoration(
+                                            color: const Color(
+                                              0xFF7FB0FF,
+                                            ).withValues(
+                                              alpha: tail[i].opacity,
+                                            ),
+                                            borderRadius:
+                                                BorderRadius.circular(3),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                );
+                              },
                         ),
                       ),
                     ),
