@@ -2083,7 +2083,11 @@ object LiveUpdateNotifier {
             .setCategory(Notification.CATEGORY_STATUS)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setRequestPromotedOngoing(true)
-            .setShortCriticalText(chipText)
+            // setShortCriticalText takes String only; the
+            // spanned ϟ text still reaches the pill through
+            // the bridge extras (primaryInfo/chipExpandedText),
+            // which accept CharSequence.
+            .setShortCriticalText(chipText?.toString())
 
         samsungBitmap?.let(builder::setLargeIcon)
         // Round 289: Buds tap opens LiveBridge Galaxy Buds;
