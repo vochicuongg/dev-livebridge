@@ -20,6 +20,13 @@ List<double> budsNoiseSliderCenters(double width, int modeCount) {
   return <double>[for (int i = 0; i < modeCount; i++) edgeInset + i * spacing];
 }
 
+/// Round 392: grey track bounds are the outer button
+/// edges (radius 24dp), matching the Now Bar bitmap, so
+/// the track never lies over either button.
+({double left, double right}) budsNoiseTrackBounds(List<double> centers) {
+  return (left: centers.first + 24, right: centers.last - 24);
+}
+
 /// Round 376: one continuous blue bar runs like a train
 /// from the source stop to the destination stop. There
 /// are no separate cars or gaps: the solid bar's tail
@@ -502,14 +509,12 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
                             children: <Widget>[
                               Positioned(
                                 top: 21,
-                                left: centers.first,
-                                right: width - centers.last,
+                                left: budsNoiseTrackBounds(centers).left,
+                                right:
+                                    width - budsNoiseTrackBounds(centers).right,
                                 child: Container(
                                   height: 6,
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFF3E3E3E),
-                                    borderRadius: BorderRadius.circular(3),
-                                  ),
+                                  color: const Color(0xFF3E3E3E),
                                 ),
                               ),
                               // Round 378/380: solid blue, no fade,

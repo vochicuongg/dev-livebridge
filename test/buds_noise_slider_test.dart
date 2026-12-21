@@ -131,6 +131,12 @@ void main() {
       final List<double> centers = budsNoiseSliderCenters(330, count);
       expect((centers.first + centers.last) / 2, 165);
     }
+    // Round 392: grey track only between button edges.
+    final ({double left, double right}) bounds = budsNoiseTrackBounds(
+      budsNoiseSliderCenters(332, 2),
+    );
+    expect(bounds.left, 62);
+    expect(bounds.right, 270);
   });
 
   // Round 376: one continuous blue bar, no separate

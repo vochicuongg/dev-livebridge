@@ -278,6 +278,11 @@ class GalaxyBudsModelTest {
                 g.TRAIN_LENGTH_DP).toDouble(),
             0.001
         )
+        // Round 392: grey track ends exactly at both
+        // button edges, whichever direction was travelled.
+        val centers = g.centersDp(330f, 2)
+        assertEquals(62.0, g.trackLeftDp(centers).toDouble(), 0.001)
+        assertEquals(268.0, g.trackRightDp(centers).toDouble(), 0.001)
     }
 
     // Round 376: arrival easing is smooth and monotonic

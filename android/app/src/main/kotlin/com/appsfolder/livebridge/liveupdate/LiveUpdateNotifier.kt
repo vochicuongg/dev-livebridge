@@ -3541,28 +3541,24 @@ object LiveUpdateNotifier {
             }
         }
 
-        // Fixed 6dp grey track behind the circles, rounded
-        // ends, spanning centre to centre as on home.
+        // Round 392: fixed 6dp grey track only between the
+        // outer button edges, in every state. The old
+        // round cap extended 3dp past each edge and left a
+        // grey notch over the selected button after a
+        // switch; a butt cap ends exactly at the edge.
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 6f * scale
-        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeCap = Paint.Cap.BUTT
         paint.color = trackColor
         if (centers.size > 1) {
-            // Round 391: with host liquid under the bitmap,
-            // keep the grey track only between button edges
-            // so it cannot stripe across the liquid circles.
-            val trackLeft = if (hostLiquid) {
-                centers.first() + radius
-            } else {
-                centers.first()
-            }
-            val trackRight = if (hostLiquid) {
-                centers.last() - radius
-            } else {
-                centers.last()
-            }
+            val centersDp = centers.map { it / scale }
+            val trackLeft = GalaxyBudsNoiseSliderGeometry
+                .trackLeftDp(centersDp) * scale
+            val trackRight = GalaxyBudsNoiseSliderGeometry
+                .trackRightDp(centersDp) * scale
             canvas.drawLine(trackLeft, centerY, trackRight, centerY, paint)
         }
+        paint.strokeCap = Paint.Cap.ROUND
         // Round 376: same continuous blue bar as Galaxy
         // Buds home, no separate cars or gaps. The head
         // front travels centre to centre, holding at 87%

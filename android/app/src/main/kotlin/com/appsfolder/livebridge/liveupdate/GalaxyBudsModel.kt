@@ -291,6 +291,18 @@ internal object GalaxyBudsNoiseSliderGeometry {
             direction * TRAIN_LENGTH_DP * arrival
     }
 
+    // Round 392: grey track bounds are the outer button
+    // edges, never the centres. A round-capped line drawn
+    // to an edge still protrudes half its 6dp width onto
+    // the button, so the bitmap also uses a butt cap.
+    const val BUTTON_RADIUS_DP = 24f
+
+    fun trackLeftDp(centersDp: List<Float>): Float =
+        centersDp.first() + BUTTON_RADIUS_DP
+
+    fun trackRightDp(centersDp: List<Float>): Float =
+        centersDp.last() - BUTTON_RADIUS_DP
+
     fun centersDp(widthDp: Float, modeCount: Int): List<Float> {
         require(widthDp >= 0f) { "widthDp must not be negative" }
         require(modeCount in 1..4) { "modeCount must be in 1..4" }
