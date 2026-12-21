@@ -38,96 +38,8 @@ internal data class ConnectedDeviceInfo(
     // Part of the data class on purpose: the listener re-pushes
     // the capsule when the scanned list changes, so a battery
     // change alone refreshes the capsule.
-    val batteryLevel: Int? = null,
-    // Round 152: which Galaxy Buds model this is, read from the
-    // raw Bluetooth name / advertised service UUIDs at scan time.
-    // Null for non-Buds devices; UNKNOWN for a buds-shaped device
-    // whose exact model could not be read.
-    val budsModel: GalaxyBudsModel? = null,
-    // Round 300: proven colour from device-ID UUID, else null.
-    val budsColorName: String? = null,
-    // Round 151: Galaxy Buds detail from the SPP snapshot
-    // (per-earbud + case battery, noise-control mode). Null when
-    // no snapshot has been read yet or the value is unknown.
-    val budsBatteryLeft: Int? = null,
-    val budsBatteryRight: Int? = null,
-    val budsBatteryCase: Int? = null,
-    val budsNoiseMode: GalaxyBudsNoiseMode? = null,
-    val budsChargingLeft: Boolean = false,
-    val budsChargingRight: Boolean = false,
-    val budsChargingCase: Boolean = false,
-    // Round 342: estimated battery minutes per part (time
-    // left discharging, time to full charging; case not
-    // charging = extra listening time in the case). Null
-    // when no honest estimate exists. Computed once in
-    // GalaxyBudsSppClient.mergeInto so Now Bar and Galaxy
-    // Buds home always show the same number.
-    val budsEtaLeftMinutes: Int? = null,
-    val budsEtaRightMinutes: Int? = null,
-    val budsEtaCaseMinutes: Int? = null,
-    // Round 350/352: 7-day ETA learning window. Non-null
-    // day (0..7) means this part's bucket is still learning
-    // and the surfaces show "học N/7" instead of a numeric
-    // ETA; N is the pair's common displayed day, identical
-    // for left/right/case and never dropping on a state
-    // switch. Null means ready (numeric ETA above) or no
-    // ETA slot.
-    val budsEtaLearningLeftDay: Int? = null,
-    val budsEtaLearningRightDay: Int? = null,
-    val budsEtaLearningCaseDay: Int? = null,
-    // Round 288: continuous per-component event state for Now Bar.
-    val budsConnectedLeft: Boolean = false,
-    val budsConnectedRight: Boolean = false,
-    val budsConnectedCase: Boolean = false,
-    val budsWearingLeft: Boolean = false,
-    val budsWearingRight: Boolean = false,
-    val budsInCaseLeft: Boolean = false,
-    val budsInCaseRight: Boolean = false,
-    val budsSessionConnected: Boolean = false,
-    // Round 305: SPP session flapped/restarting but the last
-    // known detail is still inside its 15s grace window; the
-    // pill stays up instead of hide/show cycling at Connected.
-    val budsSessionGrace: Boolean = false,
-    val budsDetailKnown: Boolean = false,
-    // Round 296: explicit ACL/SPP disconnect hides the pill at
-    // once, even while the scan still lists the pair (proxy lag)
-    // and stale L/R levels are still cached.
-    val budsExplicitDisconnect: Boolean = false,
-    // Round 304: lid closed over an in-case earbud; case %
-    // hides at once, pill hides when both earbuds are inside.
-    val budsLidClosed: Boolean = false,
-    // Round 296 REA fit/find state, folded from the SPP snapshot
-    // so Buds home (MainActivity map) can expose it to Dart.
-    // Fit values are raw: 1 = good, 2 = too noisy, other = poor;
-    // -1 = no result yet.
-    val budsFitResultLeft: Int = -1,
-    val budsFitResultRight: Int = -1,
-    val budsFitResultAtMs: Long = 0L,
-    val budsFindRinging: Boolean = false,
-    val budsFindMuteLeft: Boolean = false,
-    val budsFindMuteRight: Boolean = false,
-    val budsEventAtElapsedMs: Long = 0L
-) {
-    val hasBudsDetail: Boolean
-        get() = budsBatteryLeft != null || budsBatteryRight != null ||
-            budsBatteryCase != null || budsNoiseMode != null
-
-    /**
-     * Stable identity for the per-device Now Bar toggle
-     * (round 157). A Galaxy Buds pair appears twice in the scan
-     * (LE + classic entries, different addresses), so its key is
-     * name + model; every other device keys by address.
-     */
-    val capsuleKey: String
-        get() {
-            val normalizedName = name?.trim()?.lowercase(Locale.ROOT)
-            return if (budsModel != null && !normalizedName.isNullOrEmpty()) {
-                "buds:$normalizedName:${budsModel.name}"
-            } else {
-                "addr:$address"
-            }
-        }
-}
+    val batteryLevel: Int? = null
+)
 
 /**
  * Tier 1 of the connected-devices capsule: the connection state
@@ -160,23 +72,12 @@ internal object ConnectedDeviceScanner {
     @Volatile
     private var profileProxiesRequested = false
 
-    // Round 296: the profile proxies bind asynchronously and lag
-    // the ACL broadcast; the listener re-syncs the moment a proxy
-    // lands (or drops) instead of waiting for the next poll, so
-    // the provisional pill appears as early as the stack allows.
-    @Volatile
-    var onProfileProxyChanged: (() -> Unit)? = null
-
-    private var lastScanLogSignature: String? = null
-
     private val profileServiceListener = object : BluetoothProfile.ServiceListener {
         override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
             when (profile) {
                 BluetoothProfile.HEADSET -> headsetProxy = proxy as? BluetoothHeadset
                 BluetoothProfile.A2DP -> a2dpProxy = proxy as? BluetoothA2dp
             }
-            Log.i(TAG, "Device profile proxy connected: $profile")
-            onProfileProxyChanged?.invoke()
         }
 
         override fun onServiceDisconnected(profile: Int) {
@@ -185,65 +86,7 @@ internal object ConnectedDeviceScanner {
                 BluetoothProfile.A2DP -> a2dpProxy = null
             }
             profileProxiesRequested = false
-            onProfileProxyChanged?.invoke()
         }
-    }
-
-    /**
-     * Round 296: build the scan entry for one device straight
-     * from a broadcast payload, so an ACL-connected pair can show
-     * its provisional pill (name + stack battery, no invented
-     * L/R) before the profile proxies settle. Same construction
-     * the scan uses, so both paths agree.
-     */
-    fun infoFor(device: BluetoothDevice): ConnectedDeviceInfo {
-        val rawName = runCatching { device.name }
-            .getOrNull()
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
-        // Display prefers the user-set alias ("Watch FE
-        // của Chí Cường") over the raw Bluetooth name
-        // ("Galaxy Watch FE (G0RV)"); classification keeps
-        // using the raw name, whose keywords are the
-        // reliable signal (round 74).
-        val alias = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            runCatching { device.alias }
-                .getOrNull()
-                ?.trim()
-                ?.takeIf { it.isNotEmpty() }
-        } else {
-            null
-        }
-        // Round 354: "buds" in a name is not Samsung
-        // identity. Only a known Galaxy Buds model, a
-        // Galaxy Buds name (future model = UNKNOWN), a
-        // Samsung device-ID UUID or a Samsung SPP UUID
-        // makes this a Buds entry; Pixel/Redmi Buds stay
-        // generic headphones and get no Samsung session.
-        val identity = GalaxyBudsModel.detectIdentity(
-            name = rawName,
-            serviceUuids = runCatching {
-                device.uuids?.map { it.uuid.toString() }
-            }.getOrNull().orEmpty()
-        )
-        val kind = if (identity != null) {
-            ConnectedDeviceKind.BUDS
-        } else {
-            classify(
-                name = rawName,
-                bluetoothClass = runCatching {
-                    device.bluetoothClass
-                }.getOrNull()
-            )
-        }
-        return ConnectedDeviceInfo(
-            address = device.address,
-            name = alias ?: rawName,
-            kind = kind,
-            batteryLevel = DeviceBatteryReader.read(device),
-            budsModel = identity?.model,
-            budsColorName = identity?.colorName
-        )
     }
 
     private fun ensureProfileProxies(context: Context, adapter: BluetoothAdapter) {
@@ -314,7 +157,34 @@ internal object ConnectedDeviceScanner {
             byAddress[device.address] = device
         }
         val result = byAddress.values
-            .map { device -> infoFor(device) }
+            .map { device ->
+                val rawName = runCatching { device.name }
+                    .getOrNull()
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                // Display prefers the user-set alias ("Watch FE
+                // của Chí Cường") over the raw Bluetooth name
+                // ("Galaxy Watch FE (G0RV)"); classification keeps
+                // using the raw name, whose keywords are the
+                // reliable signal (round 74).
+                val alias = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    runCatching { device.alias }
+                        .getOrNull()
+                        ?.trim()
+                        ?.takeIf { it.isNotEmpty() }
+                } else {
+                    null
+                }
+                ConnectedDeviceInfo(
+                    address = device.address,
+                    name = alias ?: rawName,
+                    kind = classify(
+                        name = rawName,
+                        bluetoothClass = runCatching { device.bluetoothClass }.getOrNull()
+                    ),
+                    batteryLevel = DeviceBatteryReader.read(device)
+                )
+            }
             .sortedWith(
                 compareBy<ConnectedDeviceInfo> { it.kind.ordinal }
                     .thenBy { it.name.orEmpty() }
@@ -322,22 +192,14 @@ internal object ConnectedDeviceScanner {
         // Diagnostics: a found set on change; when empty, the
         // per-source counts and proxy binding state, so a blind
         // source is visible at a glance.
-        val scanLogSignature = result.joinToString {
-            "${it.address}|${it.name}|${it.kind}|${it.batteryLevel}"
-        }
         if (result.isNotEmpty()) {
-            // Round 385: sync can run every second/BLE
-            // trigger; identical scan logs are pure I/O.
-            if (scanLogSignature != lastScanLogSignature) {
-                lastScanLogSignature = scanLogSignature
-                Log.i(
-                    TAG,
-                    "Device scan found: " + result.joinToString { info ->
-                        "${info.name ?: "?"}(${info.kind}" +
-                            (info.batteryLevel?.let { ", $it%" } ?: "") + ")"
-                    }
-                )
-            }
+            Log.i(
+                TAG,
+                "Device scan found: " + result.joinToString { info ->
+                    "${info.name ?: "?"}(${info.kind}" +
+                        (info.batteryLevel?.let { ", $it%" } ?: "") + ")"
+                }
+            )
         } else {
             Log.i(
                 TAG,
@@ -357,6 +219,7 @@ internal object ConnectedDeviceScanner {
     ): ConnectedDeviceKind {
         val normalized = name?.lowercase(Locale.ROOT).orEmpty()
         when {
+            normalized.contains("buds") -> return ConnectedDeviceKind.BUDS
             normalized.contains("ring") -> return ConnectedDeviceKind.RING
             normalized.contains("glass") -> return ConnectedDeviceKind.GLASSES
             normalized.contains("fit") -> return ConnectedDeviceKind.BAND
