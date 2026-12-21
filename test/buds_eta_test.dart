@@ -28,7 +28,9 @@ void main() {
   test('battery bar is blue charging and white otherwise', () {
     expect(budsBatteryBarColor(true).toARGB32(), 0xFF2E7CF6);
     expect(budsBatteryBarColor(false).toARGB32(), 0xFFFFFFFF);
-    expect(budsBatteryBarTrackColor.toARGB32(), isNot(0xFFFFFFFF));
+    // Round 356: brighter neutral-grey track on the black
+    // Galaxy Buds card, distinct from both fills.
+    expect(budsBatteryBarTrackColor.toARGB32(), 0xFF7A828F);
   });
 
   test('learning label is two short lines', () {

@@ -21,16 +21,22 @@ class GalaxyBudsBatteryBarColorsTest {
     }
 
     @Test fun trackContrastsWhiteFillInBothThemes() {
+        // Round 356: brighter neutral grey on dark cards,
+        // one step darker on light cards.
+        assertEquals(
+            0xFF7A828F.toInt(),
+            GalaxyBudsBatteryBarColors.trackColor(nightMode = true)
+        )
+        assertEquals(
+            0xFF6B7280.toInt(),
+            GalaxyBudsBatteryBarColors.trackColor(nightMode = false)
+        )
         assertNotEquals(
             GalaxyBudsBatteryBarColors.NOT_CHARGING_FILL,
             GalaxyBudsBatteryBarColors.trackColor(nightMode = true)
         )
         assertNotEquals(
             GalaxyBudsBatteryBarColors.NOT_CHARGING_FILL,
-            GalaxyBudsBatteryBarColors.trackColor(nightMode = false)
-        )
-        assertNotEquals(
-            GalaxyBudsBatteryBarColors.trackColor(nightMode = true),
             GalaxyBudsBatteryBarColors.trackColor(nightMode = false)
         )
     }

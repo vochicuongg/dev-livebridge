@@ -70,10 +70,11 @@ Widget budsBatteryStatusBlock(String statusText, {required bool learning}) {
 /// Round 351: battery-bar colours, mirroring native
 /// GalaxyBudsBatteryBarColors. Charging keeps the established
 /// blue; not charging is white. Home is always on a black
-/// card, so one muted track keeps both fills visible.
+/// card; Round 356 uses the brighter neutral-grey dark track
+/// so the bar frame no longer sinks into the card.
 const Color budsBatteryChargingBarColor = Color(0xFF2E7CF6);
 const Color budsBatteryNotChargingBarColor = Colors.white;
-const Color budsBatteryBarTrackColor = Color(0xFF343A44);
+const Color budsBatteryBarTrackColor = Color(0xFF7A828F);
 
 Color budsBatteryBarColor(bool charging) =>
     charging ? budsBatteryChargingBarColor : budsBatteryNotChargingBarColor;
