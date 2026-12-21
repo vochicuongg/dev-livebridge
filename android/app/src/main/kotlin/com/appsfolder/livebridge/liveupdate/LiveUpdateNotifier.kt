@@ -2383,8 +2383,8 @@ object LiveUpdateNotifier {
         } else if (budsDetail != null) {
             budsDetail
         } else if (single) {
-            // Round 393 (owner request): the default device
-            // subtitle is kind + Now Bar connection state only;
+            // Round 393/394 (owner request): the default device
+            // subtitle is kind + Now Bar setup state only;
             // no battery percent until the detailed Buds card.
             "${connectedDevicesKindLabel(context, first.kind)} · " +
                 connectedDevicesNowBarText(context)
@@ -3898,14 +3898,14 @@ object LiveUpdateNotifier {
 
     private fun connectedDevicesNowBarText(context: Context): String {
         return when (appLocale(context)) {
-            AppLocale.RU -> "Подключение к Now Bar"
-            AppLocale.TR -> "Now Bar'a bağlanıyor"
-            AppLocale.PT_BR -> "Conectando à Now Bar"
-            AppLocale.ZH_HANS -> "正在连接 Now Bar"
-            AppLocale.ZH_HANT -> "正在連接 Now Bar"
-            AppLocale.KO -> "Now Bar에 연결 중"
-            AppLocale.VI -> "Đang kết nối Now Bar"
-            AppLocale.EN -> "Connecting to Now Bar"
+            AppLocale.RU -> "Настройка Now Bar..."
+            AppLocale.TR -> "Now Bar ayarlanıyor..."
+            AppLocale.PT_BR -> "Configurando a Now Bar..."
+            AppLocale.ZH_HANS -> "正在设置 Now Bar..."
+            AppLocale.ZH_HANT -> "正在設定 Now Bar..."
+            AppLocale.KO -> "Now Bar 설정 중..."
+            AppLocale.VI -> "Đang thiết lập Now Bar..."
+            AppLocale.EN -> "Setting up Now Bar..."
         }
     }
 
