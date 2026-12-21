@@ -113,7 +113,40 @@ object LiveUpdateNotifier {
     // pill. The owner accepted the fallback bolt glyph,
     // so Samsung's default pill is the only standby layer;
     // repost once to clear the surviving custom view.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 391
+    // Round 395: ranking keys place Buds first and phone
+    // charging immediately after it; repost once so the
+    // surviving capsule carries the new sort key/priority.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 395
+    // Round 395 (owner request): shade order for LiveBridge's
+    // own Now Bar capsules. Android documents sortKey as
+    // ordering notifications from the same package; it does
+    // not let one app outrank another app. Buds therefore
+    // also carries PRIORITY_MAX while charging stays HIGH,
+    // and charging's ranking time is anchored 1ms below the
+    // latest Buds post (see chargingInfoRankingWhenMs), so
+    // a later charging tick cannot jump above Buds and an
+    // intervening post is not left between the pair after
+    // the next charging refresh. Samsung/Android still own
+    // the final cross-app rank: a call, system alert, or a
+    // higher-ranked ongoing activity can sit above both.
+    internal const val NOWBAR_SORT_KEY_BUDS = "000_livebridge_buds"
+    internal const val NOWBAR_SORT_KEY_CHARGING = "001_livebridge_charging"
+    internal const val NOWBAR_SORT_KEY_DEVICES = "002_livebridge_devices"
+    internal const val NOWBAR_SORT_KEY_NOTIFICATION =
+        "003_livebridge_notification"
+
+    @Volatile
+    private var lastBudsCapsuleRankingWhenMs: Long = 0L
+
+    internal fun chargingInfoRankingWhenMs(
+        nowMs: Long,
+        budsRankingWhenMs: Long,
+        budsCapsuleActive: Boolean
+    ): Long = if (budsCapsuleActive && budsRankingWhenMs > 1L) {
+        minOf(nowMs, budsRankingWhenMs - 1L)
+    } else {
+        nowMs
+    }
     private const val DEVICES_CAPSULE_COLOR = 0xFF2E7CF6.toInt()
 
     // Shade-side color for the devices capsule (round 79): One UI
@@ -2268,6 +2301,18 @@ object LiveUpdateNotifier {
             (budsGroupKey(device).hashCode() and 0x3FF)
     }
 
+    private fun activeBudsCapsuleRankingWhenMs(context: Context): Long {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE)
+            as? NotificationManager ?: return 0L
+        return runCatching {
+            manager.activeNotifications
+                .filter {
+                    it.id in BUDS_CAPSULE_ID_BASE..BUDS_CAPSULE_ID_BASE + 0x3FF
+                }
+                .maxOfOrNull { it.notification.`when` } ?: 0L
+        }.getOrDefault(0L)
+    }
+
     private fun activeBudsCapsuleIds(context: Context): Set<Int> {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE)
             as? NotificationManager ?: return emptySet()
@@ -2440,6 +2485,9 @@ object LiveUpdateNotifier {
         }
         val icon = samsungBitmap?.let { bitmap -> IconCompat.createWithBitmap(bitmap) }
             ?: IconCompat.createWithResource(context, iconRes)
+        val rankingWhenMs = System.currentTimeMillis().also { nowMs ->
+            if (budsCapsule) lastBudsCapsuleRankingWhenMs = nowMs
+        }
         val builder = NotificationCompat.Builder(
             context,
             MirrorNotificationChannel.CONNECTED_DEVICES.id
@@ -2453,11 +2501,24 @@ object LiveUpdateNotifier {
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setDefaults(0)
-            .setWhen(System.currentTimeMillis())
+            .setWhen(rankingWhenMs)
             .setShowWhen(false)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setCategory(Notification.CATEGORY_STATUS)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(
+                if (budsCapsule) {
+                    NotificationCompat.PRIORITY_MAX
+                } else {
+                    NotificationCompat.PRIORITY_HIGH
+                }
+            )
+            .setSortKey(
+                if (budsCapsule) {
+                    NOWBAR_SORT_KEY_BUDS
+                } else {
+                    NOWBAR_SORT_KEY_DEVICES
+                }
+            )
             .setRequestPromotedOngoing(true)
             .setShortCriticalText(chipText)
 
@@ -4185,11 +4246,22 @@ object LiveUpdateNotifier {
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setDefaults(0)
-            .setWhen(System.currentTimeMillis())
+            .setWhen(
+                chargingInfoRankingWhenMs(
+                    nowMs = System.currentTimeMillis(),
+                    budsRankingWhenMs = maxOf(
+                        lastBudsCapsuleRankingWhenMs,
+                        activeBudsCapsuleRankingWhenMs(context)
+                    ),
+                    budsCapsuleActive =
+                        activeBudsCapsuleIds(context).isNotEmpty()
+                )
+            )
             .setShowWhen(false)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setCategory(Notification.CATEGORY_STATUS)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setSortKey(NOWBAR_SORT_KEY_CHARGING)
             .setRequestPromotedOngoing(true)
             .setShortCriticalText(capsuleChipText)
 
@@ -7415,6 +7487,7 @@ object LiveUpdateNotifier {
             .setCategory(Notification.CATEGORY_STATUS)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setSortKey(NOWBAR_SORT_KEY_NOTIFICATION)
             .setRequestPromotedOngoing(true)
             .setSmallIcon(smallIcon)
 
