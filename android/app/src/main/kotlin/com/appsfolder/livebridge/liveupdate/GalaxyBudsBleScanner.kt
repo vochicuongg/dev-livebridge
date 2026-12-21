@@ -1,0 +1,226 @@
+package com.kakao.taxi.liveupdate
+
+import android.Manifest
+import android.bluetooth.BluetoothManager
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
+import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.ParcelUuid
+import android.util.Log
+import androidx.core.content.ContextCompat
+import java.util.UUID
+
+/**
+ * Round 179 (owner question): can the disconnect/connect churn
+ * stop entirely? Yes — by never seizing the SPP manager channel
+ * for reads. Galaxy Buds broadcast battery state in BLE
+ * advertisements (Fast Pair service data 0xFE2C and Samsung
+ * manufacturer data 0x0075), which can be listened to passively
+ * with no connection at all, exactly how the system widget
+ * stays current. This scanner logs those payloads first so the
+ * battery bytes can be verified on the owner's Buds3 before
+ * they drive the pill.
+ */
+internal object GalaxyBudsBleScanner {
+    private const val TAG = "LiveUpdateListener"
+    private val FAST_PAIR_UUID =
+        ParcelUuid(UUID.fromString("0000fe2c-0000-1000-8000-00805f9b34fb"))
+    private var scanning = false
+    private var callback: ScanCallback? = null
+    private val lastLoggedByAddress = mutableMapOf<String, String>()
+
+    // Round 189: decoded from the owner's Buds3 advertisement
+    // 42098102...8000315 while L=86 R=88 case=86: the three
+    // bytes before the trailing 00 03 15 are 56 56 58, i.e.
+    // case, left, right levels. Passive, no channel seizure.
+    @Volatile var latestCase: Int? = null
+    @Volatile var latestLeft: Int? = null
+    @Volatile var latestRight: Int? = null
+    @Volatile var latestLeftCharging: Boolean = false
+    @Volatile var latestRightCharging: Boolean = false
+    @Volatile var latestCaseCharging: Boolean = false
+    @Volatile var latestAtElapsedMs: Long = 0L
+    // Round 304: last Buds advertisement of any payload, valid
+    // levels or not. Closing the lid stops the advertisements
+    // (and may zero the level bytes first), so silence here is
+    // the close-case signal the SPP channel never confirms.
+    @Volatile var lastAdvAtElapsedMs: Long = 0L
+    @Volatile var onLevelsChanged: (() -> Unit)? = null
+    // Round 194: advertisement byte 14 tracked the noise mode
+    // in device logs (6 = OFF, 5 = ANC), so Customize changes
+    // sync to the Now Bar buttons passively.
+    @Volatile var latestNoiseModeCode: Int? = null
+    @Volatile var latestNoiseModeAtElapsedMs: Long = 0L
+    @Volatile private var lastPayloadTriggerAtElapsedMs: Long = 0L
+
+    fun ensureScanning(context: Context) {
+        if (scanning) return
+        if (ContextCompat.checkSelfPermission(
+                context, Manifest.permission.BLUETOOTH_SCAN
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            Log.i(TAG, "Buds BLE scan: BLUETOOTH_SCAN not granted")
+            return
+        }
+        val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE)
+            as? BluetoothManager)?.adapter ?: return
+        val scanner = adapter.bluetoothLeScanner ?: return
+        val cb = object : ScanCallback() {
+            override fun onScanResult(callbackType: Int, result: ScanResult) {
+                val record = result.scanRecord ?: return
+                val fastPair = record.getServiceData(FAST_PAIR_UUID)
+                val samsung = record.getManufacturerSpecificData(0x0075)
+                if (fastPair == null && samsung == null) return
+                val address = result.device.address ?: return
+                val payload = "fp=${fastPair?.toHex()} samsung=${samsung?.toHex()}"
+                if (samsung != null && record.deviceName
+                        ?.contains("Buds", ignoreCase = true) == true &&
+                    samsung.size >= 10
+                ) {
+                    val advNowMs =
+                        android.os.SystemClock.elapsedRealtime()
+                    val advGapMs = advNowMs - lastAdvAtElapsedMs
+                    if (lastAdvAtElapsedMs != 0L && advGapMs > 1_000L) {
+                        Log.i(
+                            TAG,
+                            "Buds BLE adv resumed gap=${advGapMs}ms"
+                        )
+                    }
+                    lastAdvAtElapsedMs = advNowMs
+                    // Round 191: a level byte above 100 carries
+                    // a charging flag (+16, seen as 0x65 for an
+                    // 85% charging case in device logs).
+                    fun advLevel(index: Int): Int {
+                        val raw = samsung[index].toInt() and 0xFF
+                        return if (raw > 100) raw - 16 else raw
+                    }
+                    val case = advLevel(samsung.size - 6)
+                    val left = advLevel(samsung.size - 5)
+                    val right = advLevel(samsung.size - 4)
+                    val leftCharging =
+                        (samsung[samsung.size - 5].toInt() and 0xFF) > 100
+                    val rightCharging =
+                        (samsung[samsung.size - 4].toInt() and 0xFF) > 100
+                    // Round 293: no inferred/sticky case charging;
+                    // that produced false bolt at stale 85%.
+                    val caseCharging =
+                        (samsung[samsung.size - 6].toInt() and 0xFF) > 100
+                    // Round 296: advertisements resuming after a
+                    // gap (case reopened / pair reconnecting) must
+                    // trigger a re-sync even when the levels are
+                    // identical to the last ones seen; otherwise a
+                    // hidden pill / dead session never wakes.
+                    val resumedAfterGap =
+                        android.os.SystemClock.elapsedRealtime() -
+                            latestAtElapsedMs > 10_000L
+                    if (case in 1..100 && left in 1..100 && right in 1..100 &&
+                        (resumedAfterGap ||
+                            case != latestCase || left != latestLeft ||
+                            right != latestRight ||
+                            leftCharging != latestLeftCharging ||
+                            rightCharging != latestRightCharging ||
+                            caseCharging != latestCaseCharging)
+                    ) {
+                        latestCase = case
+                        latestLeft = left
+                        latestRight = right
+                        latestLeftCharging = leftCharging
+                        latestRightCharging = rightCharging
+                        latestCaseCharging = caseCharging
+                        latestAtElapsedMs =
+                            android.os.SystemClock.elapsedRealtime()
+                        Log.i(
+                            TAG,
+                            "Buds event source=ble L=$left chg=$leftCharging " +
+                                "R=$right chg=$rightCharging " +
+                                "case=$case chg=$caseCharging"
+                        )
+                        onLevelsChanged?.invoke()
+                    }
+                    if (samsung.size > 14) {
+                        val modeByte = samsung[14].toInt() and 0xFF
+                        // Round 196: owner device test showed
+                        // the segment inverted, so the byte
+                        // mapping swaps.
+                        val modeCode = when (modeByte) {
+                            5 -> 0
+                            6 -> 1
+                            else -> null
+                        }
+                        if (modeCode != null &&
+                            modeCode != latestNoiseModeCode
+                        ) {
+                            latestNoiseModeCode = modeCode
+                            latestNoiseModeAtElapsedMs =
+                                android.os.SystemClock.elapsedRealtime()
+                            onLevelsChanged?.invoke()
+                        }
+                    }
+                }
+                if (lastLoggedByAddress[address] == payload) return
+                lastLoggedByAddress[address] = payload
+                // Any Buds advertisement payload change (placement
+                // bytes move before charging flag/level does when
+                // an earbud drops into the open case) triggers an
+                // urgent SPP status read, throttled to 300ms.
+                if (samsung != null && record.deviceName
+                        ?.contains("Buds", ignoreCase = true) == true
+                ) {
+                    val nowMs =
+                        android.os.SystemClock.elapsedRealtime()
+                    if (nowMs - lastPayloadTriggerAtElapsedMs >= 300L) {
+                        lastPayloadTriggerAtElapsedMs = nowMs
+                        onLevelsChanged?.invoke()
+                    }
+                }
+                Log.i(
+                    TAG,
+                    "Buds BLE adv ${address.takeLast(5)} " +
+                        "name=${record.deviceName} rssi=${result.rssi} $payload"
+                )
+            }
+
+            override fun onScanFailed(errorCode: Int) {
+                Log.i(TAG, "Buds BLE scan failed: $errorCode")
+                scanning = false
+            }
+        }
+        val filters = listOf(
+            ScanFilter.Builder().setServiceData(FAST_PAIR_UUID, byteArrayOf()).build(),
+            ScanFilter.Builder().setManufacturerData(0x0075, byteArrayOf()).build()
+        )
+        val settings = ScanSettings.Builder()
+            .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+            .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
+            .setMatchMode(ScanSettings.MATCH_MODE_AGGRESSIVE)
+            .setNumOfMatches(ScanSettings.MATCH_NUM_MAX_ADVERTISEMENT)
+            .setReportDelay(0L)
+            .build()
+        runCatching {
+            scanner.startScan(filters, settings, cb)
+            callback = cb
+            scanning = true
+            Log.i(TAG, "Buds BLE scan started")
+        }.onFailure { Log.i(TAG, "Buds BLE scan start failed: ${it.message}") }
+    }
+
+    fun stop(context: Context) {
+        // Round 296: forget the last advertisement time so the
+        // first advertisement after a restart counts as a
+        // resumption and triggers a sync.
+        latestAtElapsedMs = 0L
+        lastAdvAtElapsedMs = 0L
+        val cb = callback ?: return
+        val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE)
+            as? BluetoothManager)?.adapter
+        runCatching { adapter?.bluetoothLeScanner?.stopScan(cb) }
+        callback = null
+        scanning = false
+    }
+
+    private fun ByteArray.toHex(): String =
+        joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+}

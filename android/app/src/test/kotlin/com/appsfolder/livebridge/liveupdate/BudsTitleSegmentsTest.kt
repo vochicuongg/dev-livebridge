@@ -1,0 +1,91 @@
+package com.kakao.taxi.liveupdate
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class BudsTitleSegmentsTest {
+
+    @Test fun chargingPartCarriesBoltFlagInTitleOrder() {
+        // Round 358: the title segment row places the real
+        // Samsung bolt before whichever part is charging,
+        // not only at the front of the title.
+        val segments = LiveUpdateNotifier.budsBatteryTitleSegments(
+            left = 89,
+            right = 89,
+            case = 99,
+            chargingLeft = true,
+            chargingRight = false,
+            chargingCase = false,
+            caseLabel = "Hộp"
+        )
+        assertEquals(
+            listOf(
+                LiveUpdateNotifier.BudsTitleSegment("L 89%", true),
+                LiveUpdateNotifier.BudsTitleSegment("R 89%", false),
+                LiveUpdateNotifier.BudsTitleSegment("Hộp 99%", false)
+            ),
+            segments
+        )
+        assertEquals(
+            "⚡︎ L 89% · R 89% · Hộp 99%",
+            LiveUpdateNotifier.budsBatteryTitlePlainText(segments)
+        )
+    }
+
+    @Test fun middleAndCaseChargingKeepTheirPlaces() {
+        val segments = LiveUpdateNotifier.budsBatteryTitleSegments(
+            left = 90,
+            right = 88,
+            case = 64,
+            chargingLeft = false,
+            chargingRight = true,
+            chargingCase = true,
+            caseLabel = "Case"
+        )
+        assertEquals(listOf(false, true, true), segments.map { it.charging })
+        assertEquals(
+            "L 90% · ⚡︎ R 88% · ⚡︎ Case 64%",
+            LiveUpdateNotifier.budsBatteryTitlePlainText(segments)
+        )
+    }
+
+    @Test fun pillBoltProbeKeepsOrderAndGlyph() {
+        val segments = LiveUpdateNotifier.budsBatteryTitleSegments(
+            left = 95,
+            right = 91,
+            case = 99,
+            chargingLeft = false,
+            chargingRight = true,
+            chargingCase = false,
+            caseLabel = "Hộp"
+        )
+        assertEquals(
+            listOf("R"),
+            LiveUpdateNotifier.budsPillBoltProbeParts(segments)
+        )
+        assertEquals(
+            "L 95% · ⚡︎ R 91% · Hộp 99%",
+            LiveUpdateNotifier.budsBatteryTitlePlainText(segments)
+        )
+    }
+
+    @Test fun missingPartsAreOmittedNotInvented() {
+        val segments = LiveUpdateNotifier.budsBatteryTitleSegments(
+            left = null,
+            right = 77,
+            case = null,
+            chargingLeft = true,
+            chargingRight = false,
+            chargingCase = true,
+            caseLabel = "Hộp"
+        )
+        assertEquals(
+            listOf(LiveUpdateNotifier.BudsTitleSegment("R 77%", false)),
+            segments
+        )
+        assertNull(
+            LiveUpdateNotifier.budsBatteryTitlePlainText(emptyList())
+        )
+    }
+}

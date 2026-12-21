@@ -7,12 +7,16 @@ import android.app.PendingIntent
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.ContentValues
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.Settings
@@ -26,11 +30,19 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import com.kakao.taxi.liveupdate.AppPresentationOverridesCodec
 import com.kakao.taxi.liveupdate.AppPresentationOverridesLoader
+import com.kakao.taxi.liveupdate.ConnectedDeviceScanner
 import com.kakao.taxi.liveupdate.ConverterPrefs
 import com.kakao.taxi.liveupdate.ConversionLogStore
 import com.kakao.taxi.liveupdate.DeviceBlocker
 import com.kakao.taxi.liveupdate.DeviceProps
 import com.kakao.taxi.liveupdate.FlashlightController
+import com.kakao.taxi.liveupdate.GalaxyBudsEqState
+import com.kakao.taxi.liveupdate.GalaxyBudsCommandPolicy
+import com.kakao.taxi.liveupdate.GalaxyBudsFeature
+import com.kakao.taxi.liveupdate.GalaxyBudsModel
+import com.kakao.taxi.liveupdate.GalaxyBudsNoiseMode
+import com.kakao.taxi.liveupdate.ConnectedDeviceInfo
+import com.kakao.taxi.liveupdate.GalaxyBudsSppClient
 import com.kakao.taxi.liveupdate.FlashlightForegroundService
 import com.kakao.taxi.liveupdate.InstalledAppsRepository
 import com.kakao.taxi.liveupdate.KeepAliveForegroundService
@@ -43,21 +55,449 @@ import com.kakao.taxi.liveupdate.NetworkSpeedForegroundService
 import com.kakao.taxi.liveupdate.WearOsLiveUpdatesPolicy
 import com.kakao.taxi.liveupdate.PromotedAccessPolicy
 import com.kakao.taxi.liveupdate.NativeAppStrings
+import com.kakao.taxi.liveupdate.SamsungDeviceIcons
 import com.kakao.taxi.liveupdate.networkspeed.NetworkSpeedController
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import org.json.JSONObject
 import java.util.Locale
 import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
+    private var platformChannel: MethodChannel? = null
+    private var pendingDestination: String? = null
     private var notificationPermissionResult: MethodChannel.Result? = null
+    private var bluetoothConnectPermissionResult: MethodChannel.Result? = null
+
+
+    // Round 278/353: LiveBridge EQ. Finds the connected Buds
+    // pair with catalogued preset EQ (custom where supported)
+    // and runs the SPP operation on the persistent session;
+    // result posted back on the main thread.
+    private fun budsEqDevice(): Triple<String, GalaxyBudsModel, String?>? {
+        // Round 355: EQ must bind to the same merged entry
+        // Galaxy Buds home shows (SPP-detail twin preferred).
+        // The raw scan's first EQUALIZER entry can be the LE
+        // twin, whose address has no live SPP session, which
+        // left Equalizer greyed out and preset taps dead
+        // while home looked connected.
+        val device = budsHomeDevice() ?: return null
+        val model = device.budsModel ?: return null
+        if (!model.hasFeature(GalaxyBudsFeature.EQUALIZER)) {
+            return null
+        }
+        return Triple(device.address, model, device.name)
+    }
+
+    private fun budsEqResult(
+        res: MethodChannel.Result,
+        state: GalaxyBudsEqState,
+        deviceName: String?
+    ) {
+        runOnUiThread {
+            res.success(
+                mapOf<String, Any?>(
+                    "supported" to state.supported,
+                    "connected" to state.connected,
+                    "bands" to state.bands,
+                    "presetBands" to state.presetBands,
+                    "savedBands" to state.savedBands,
+                    "preset" to state.preset,
+                    "enabled" to state.enabled,
+                    "ownership" to state.ownership,
+                    "confirmed" to state.confirmed,
+                    "error" to state.error,
+                    "deviceName" to deviceName
+                )
+            )
+        }
+    }
+
+    // Round 286: Galaxy Buds home. Capability catalog on the
+    // model drives which entries the UI shows; battery/noise
+    // come from the same SPP snapshot Now Bar uses.
+    private fun budsHomeDevice(): ConnectedDeviceInfo? {
+        val devices = GalaxyBudsSppClient.mergeInto(
+            ConnectedDeviceScanner.scan(applicationContext)
+        ).filter { it.budsModel != null }
+        // Prefer the entry already carrying SPP detail (the
+        // classic twin), then a known model over UNKNOWN.
+        val selected = devices.firstOrNull { it.hasBudsDetail }
+            ?: devices.firstOrNull {
+                it.budsModel != GalaxyBudsModel.UNKNOWN
+            }
+            ?: devices.firstOrNull()
+            ?: return null
+        if (selected.budsColorName != null) return selected
+        // Round 302: a Buds pair scans as LE + classic twins and
+        // only one twin may carry the device-ID UUID that proves
+        // the colour. Borrow it from the same pair's twin so the
+        // home screen does not fall back to the Silver PNG for a
+        // White pair just because the detail twin lacked the UUID.
+        val twin = devices.firstOrNull { other ->
+            other.budsColorName != null &&
+                other.budsModel == selected.budsModel &&
+                (other.name == null || selected.name == null ||
+                    other.name.equals(selected.name, ignoreCase = true))
+        } ?: return selected
+        return selected.copy(budsColorName = twin.budsColorName)
+    }
+
+
+    private fun renameBuds(newName: String): Map<String, Any?> {
+        fun result(ok: Boolean, message: String) = mapOf<String, Any?>(
+            "ok" to ok, "message" to message,
+            "state" to budsHomeMap(budsHomeDevice())
+        )
+        if (newName.isEmpty() || newName.contains('\n')) {
+            return result(false, "Tên không hợp lệ")
+        }
+        val info = budsHomeDevice()
+            ?: return result(false, "Chưa kết nối tai nghe")
+        if (info.budsModel?.hasFeature(
+                GalaxyBudsFeature.RENAME
+            ) != true
+        ) {
+            return result(false, "Chưa nhận diện được model tai nghe")
+        }
+        if (ContextCompat.checkSelfPermission(
+                this, Manifest.permission.BLUETOOTH_CONNECT
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return result(false, "Chưa cấp quyền Bluetooth")
+        }
+        val adapter = (getSystemService(Context.BLUETOOTH_SERVICE)
+            as? BluetoothManager)?.adapter
+            ?: return result(false, "Bluetooth chưa bật")
+        val bonded = runCatching { adapter.bondedDevices }
+            .getOrNull().orEmpty()
+        val device: BluetoothDevice = bonded.firstOrNull {
+            it.address == info.address
+        } ?: bonded.firstOrNull {
+            runCatching { it.name }.getOrNull()
+                ?.equals(info.name, ignoreCase = true) == true
+        } ?: runCatching { adapter.getRemoteDevice(info.address) }
+            .getOrNull()
+            ?: return result(false, "Không tìm thấy tai nghe đã ghép nối")
+        fun callHidden(name: String, vararg args: Any): Any? {
+            val types = args.map {
+                when (it) {
+                    is ByteArray -> ByteArray::class.java
+                    is String -> String::class.java
+                    else -> it.javaClass
+                }
+            }.toTypedArray()
+            val method = device.javaClass.getMethod(name, *types)
+            return method.invoke(device, *args)
+        }
+        var lastError: String? = null
+        // Round 305: remember which source was written so the
+        // readback checks that same source. The metadata path
+        // writes the remote name; reading the alias afterwards
+        // always showed the old name and reported false failure.
+        var wroteMetadata = false
+        var expectedName = newName
+        // Metadata path first (Samsung order).
+        runCatching {
+            val probe = callHidden(
+                "semGetMetadata", byteArrayOf(0x05, 0xC1.toByte())
+            ) as? ByteArray
+            val maxByte = probe?.getOrNull(3)?.toInt()?.and(0xFF) ?: 0
+            val editableProbe = callHidden(
+                "semGetMetadata", byteArrayOf(0x06, 0xC1.toByte())
+            ) as? ByteArray
+            val editable =
+                editableProbe?.getOrNull(3)?.toInt()?.and(0xFF) == 1
+            if (maxByte > 0 && editable) {
+                var trimmed = newName
+                while (trimmed.toByteArray(Charsets.UTF_8).size >
+                    maxByte && trimmed.isNotEmpty()
+                ) {
+                    trimmed = trimmed.dropLast(1)
+                }
+                val utf8 = trimmed.toByteArray(Charsets.UTF_8)
+                val payload = byteArrayOf(
+                    0x08, 0x03, utf8.size.toByte()
+                ) + utf8
+                callHidden("semSetMetadata", payload)
+                wroteMetadata = true
+                expectedName = trimmed
+                Log.i("LiveUpdateListener",
+                    "Buds rename metadata maxByte=$maxByte")
+            } else {
+                throw IllegalStateException(
+                    "metadata unsupported maxByte=$maxByte"
+                )
+            }
+        }.onFailure { lastError = it.cause?.message ?: it.message }
+        if (lastError != null) {
+            // Alias fallback: semSetAlias Boolean, else
+            // setAlias Int (0 = success), 51-char Samsung limit.
+            val aliasName = newName.take(51)
+            val aliasOk = runCatching {
+                callHidden("semSetAlias", aliasName) as? Boolean
+            }.getOrNull() == true || runCatching {
+                (callHidden("setAlias", aliasName) as? Number)
+                    ?.toInt() == 0
+            }.getOrDefault(false)
+            if (!aliasOk) {
+                Log.i("LiveUpdateListener",
+                    "Buds rename failed: $lastError")
+                return result(
+                    false,
+                    "Không đổi được tên trên máy này. " +
+                        "Hãy mở ứng dụng Samsung để đổi tên."
+                )
+            }
+            lastError = null
+        }
+        // Readback verification from the source just written;
+        // never report fake success, never false-fail by
+        // reading a different source than the write.
+        val readback = if (wroteMetadata) {
+            runCatching {
+                val raw = callHidden(
+                    "semGetMetadata", byteArrayOf(0x08, 0x03)
+                ) as? ByteArray ?: return@runCatching null
+                // Reply mirrors the write payload:
+                // [0x08, 0x03, len, utf8...]. Parse that shape,
+                // else fall back to the whole buffer trimmed.
+                val body = if (raw.size >= 3 &&
+                    raw[0] == 0x08.toByte() &&
+                    raw[1] == 0x03.toByte()
+                ) {
+                    val len = raw[2].toInt() and 0xFF
+                    raw.copyOfRange(
+                        3, minOf(raw.size, 3 + len)
+                    )
+                } else {
+                    raw
+                }
+                String(body, Charsets.UTF_8)
+                    .trim('\u0000', ' ')
+                    .takeIf { it.isNotEmpty() }
+            }.getOrNull()
+        } else {
+            expectedName = newName.take(51)
+            runCatching {
+                callHidden("semGetAlias") as? String
+            }.getOrNull() ?: runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    device.alias
+                } else {
+                    null
+                }
+            }.getOrNull()
+        }
+        Log.i("LiveUpdateListener",
+            "Buds rename readback=$readback " +
+                "expected=$expectedName metadata=$wroteMetadata")
+        return if (readback?.trim() == expectedName) {
+            result(true, "Đã đổi tên tai nghe")
+        } else {
+            result(false, "Tên chưa thay đổi, thử lại sau.")
+        }
+    }
+
+    private fun budsHomeMap(device: ConnectedDeviceInfo?): Map<String, Any?> {
+        val model = device?.budsModel
+        return mapOf<String, Any?>(
+            "connected" to (device != null),
+            "deviceName" to device?.name,
+            "model" to model?.name,
+            "modelName" to model?.displayName,
+            "manualCode" to model?.manualCode,
+            "touchProfile" to model?.touchProfile?.name,
+            "eqPresetCount" to (model?.let {
+                GalaxyBudsCommandPolicy.eqPresetCount(it)
+            } ?: 0),
+            "colorName" to device?.budsColorName,
+            "batteryLeft" to device?.budsBatteryLeft,
+            "batteryRight" to device?.budsBatteryRight,
+            "batteryCase" to device?.budsBatteryCase,
+            "chargingLeft" to (device?.budsChargingLeft ?: false),
+            "chargingRight" to (device?.budsChargingRight ?: false),
+            "chargingCase" to (device?.budsChargingCase ?: false),
+            // Round 342: same ETA minutes Now Bar shows.
+            "etaLeftMinutes" to device?.budsEtaLeftMinutes,
+            "etaRightMinutes" to device?.budsEtaRightMinutes,
+            "etaCaseMinutes" to device?.budsEtaCaseMinutes,
+            // Round 350: learning day while the 7-day ETA
+            // window runs; null once numeric ETA shows.
+            "etaLearningLeftDay" to device?.budsEtaLearningLeftDay,
+            "etaLearningRightDay" to device?.budsEtaLearningRightDay,
+            "etaLearningCaseDay" to device?.budsEtaLearningCaseDay,
+            "connectedLeft" to (device?.budsConnectedLeft ?: false),
+            "connectedRight" to (device?.budsConnectedRight ?: false),
+            "connectedCase" to (device?.budsConnectedCase ?: false),
+            "wearingLeft" to (device?.budsWearingLeft ?: false),
+            "wearingRight" to (device?.budsWearingRight ?: false),
+            "inCaseLeft" to (device?.budsInCaseLeft ?: false),
+            "inCaseRight" to (device?.budsInCaseRight ?: false),
+            "sessionConnected" to (device?.budsSessionConnected ?: false),
+            "reportsCaseBattery" to (model?.reportsCaseBattery ?: true),
+            // Round 317: shared confirmed mode (see Now Bar).
+            "noiseMode" to (device?.let {
+                com.kakao.taxi.liveupdate.GalaxyBudsSppClient
+                    .confirmedNoiseMode(it.address, model)
+            } ?: device?.budsNoiseMode)?.name,
+            "noiseModes" to (model?.noiseModes?.map { it.name }
+                ?: emptyList<String>()),
+            // Round 314: pending switch + shared 1s cooldown,
+            // so Galaxy Buds home slides/rests exactly like
+            // Now Bar whichever surface started the switch.
+            "noisePendingMode" to device?.let {
+                GalaxyBudsSppClient.pendingMode(it.address, model)?.name
+            },
+            "noisePendingFromMode" to device?.let {
+                GalaxyBudsSppClient.pendingFromMode(
+                    it.address, model
+                )?.name
+            },
+            "noisePendingProgress" to (device?.let {
+                GalaxyBudsSppClient.pendingProgress(it.address, model)
+            } ?: 0f),
+            "noisePendingGeneration" to (device?.let {
+                GalaxyBudsSppClient.pendingGeneration(it.address, model)
+            } ?: 0L),
+            "noiseCooldownMs" to (device?.let {
+                GalaxyBudsSppClient.noiseCooldownRemainingMs(
+                    it.address, model
+                )
+            } ?: 0L),
+            "noiseTapAccepted" to false,
+            // Round 353: revision-gated features stay hidden
+            // until a status frame proves the firmware.
+            "features" to (model?.availableFeatures(
+                GalaxyBudsSppClient.extRevision(model)
+            )?.map { it.name } ?: emptyList<String>()),
+            // Round 290: per-model feature settings, persisted
+            // so Buds3 / Buds3 Pro / FE each keep their own.
+            "touchLocked" to budsSetting(model, "touchLocked", false),
+            "touchHoldLeft" to budsSetting(model, "touchHoldLeft", 2),
+            "touchHoldRight" to budsSetting(model, "touchHoldRight", 2),
+            "mediaControls" to budsSetting(model, "mediaControls", true),
+            "callPinch" to budsSetting(model, "callPinch", true),
+            "callPinchHold" to budsSetting(model, "callPinchHold", true),
+            // REA: Spotify/Mindfulness pinch-hold options only
+            // appear when the companion app is installed.
+            "spotifyAvailable" to packageInstalled("com.spotify.music"),
+            "mindfulnessAvailable" to
+                packageInstalled("com.sec.android.app.shealth"),
+            "interpreterAvailable" to
+                packageInstalled("com.samsung.android.app.interpreter"),
+            "inEarDetection" to budsSetting(model, "inEar", true),
+            "gamingMode" to budsSetting(model, "gaming", false),
+            // Round 295 REA-proven Buds3 audio/system settings,
+            // persisted per model like touch settings.
+            "voiceDetect" to budsSetting(model, "voiceDetect", false),
+            "voiceDetectDuration" to
+                budsSetting(model, "voiceDetectDuration", 1),
+            "adaptiveEq" to budsSetting(model, "adaptiveEq", false),
+            "soundBalance" to budsSetting(model, "soundBalance", 16),
+            "oneEarNoise" to budsSetting(model, "oneEarNoise", false),
+            "voiceBoost" to budsSetting(model, "voiceBoost", false),
+            "loudnessNormalization" to
+                budsSetting(model, "loudnessNormalization", false),
+            // REA: msg 106 pair only proven on Buds3 at ext
+            // revision >= 3 (catalog + revision gate).
+            "voiceBoostAvailable" to (model?.hasFeature(
+                GalaxyBudsFeature.VOICE_BOOST,
+                GalaxyBudsSppClient.extRevision(model)
+            ) ?: false),
+            "seamlessConnection" to
+                budsSetting(model, "seamless", false),
+            // Round 296 REA fit/find contract for Dart. Fit
+            // values are raw msg-158 bytes (1 = good, 2 = too
+            // noisy, other = poor; -1 = none) with the epoch-ms
+            // time the result landed; find state is the Kotlin
+            // state machine (180s auto-stop, inbound mute /
+            // auto-stop frames included).
+            "fitResultLeft" to (device?.budsFitResultLeft ?: -1),
+            "fitResultRight" to (device?.budsFitResultRight ?: -1),
+            "fitResultAtMs" to (device?.budsFitResultAtMs ?: 0L),
+            "findRinging" to (device?.budsFindRinging ?: false),
+            "findMuteLeft" to (device?.budsFindMuteLeft ?: false),
+            "findMuteRight" to (device?.budsFindMuteRight ?: false),
+            // Round 330 REA FitTestActivity.e0: Samsung blocks
+            // the fit test during a call/SCO session.
+            "callActive" to run {
+                val audio = getSystemService(Context.AUDIO_SERVICE)
+                    as? AudioManager
+                audio?.mode == AudioManager.MODE_IN_CALL ||
+                    audio?.mode == AudioManager.MODE_IN_COMMUNICATION
+            }
+        )
+    }
+
+    private fun packageInstalled(pkg: String): Boolean =
+        runCatching { packageManager.getPackageInfo(pkg, 0) }.isSuccess
+
+    private fun budsSettings() =
+        getSharedPreferences("buds_feature_settings", MODE_PRIVATE)
+
+    private fun budsSetting(
+        model: com.kakao.taxi.liveupdate.GalaxyBudsModel?,
+        key: String, fallback: Boolean
+    ): Boolean = budsSettings().getBoolean(
+        "${model?.name ?: "UNKNOWN"}_$key", fallback
+    )
+
+    private fun budsSetting(
+        model: com.kakao.taxi.liveupdate.GalaxyBudsModel?,
+        key: String, fallback: Int
+    ): Int = budsSettings().getInt(
+        "${model?.name ?: "UNKNOWN"}_$key", fallback
+    )
+
+    private fun budsEqNoDevice(res: MethodChannel.Result) {
+        res.success(
+            mapOf<String, Any?>(
+                "supported" to false,
+                "connected" to false,
+                "bands" to null,
+                "savedBands" to null,
+                "preset" to null,
+                "enabled" to true,
+                "ownership" to false,
+                "confirmed" to false,
+                "error" to "no_buds",
+                "deviceName" to null
+            )
+        )
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        captureDestination(intent)
         syncRecentsVisibility()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        captureDestination(intent)
+        // Warm start: Dart is already running, route immediately.
+        val channel = platformChannel
+        if (channel != null) {
+            pendingDestination?.let { destination ->
+                pendingDestination = null
+                channel.invokeMethod("openDestination", destination)
+            }
+        }
+    }
+
+    private fun captureDestination(intent: Intent?) {
+        val destination = intent?.getStringExtra(EXTRA_DESTINATION)
+            ?: if (intent?.action == ACTION_OPEN_GALAXY_BUDS) {
+                DESTINATION_GALAXY_BUDS
+            } else {
+                null
+            }
+        if (destination != null) pendingDestination = destination
     }
 
     override fun onResume() {
@@ -79,12 +519,31 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
-        MethodChannel(
+        platformChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             METHOD_CHANNEL
-        ).setMethodCallHandler { call, result ->
-            handleMethodCall(call, result)
+        ).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                handleMethodCall(call, result)
+            }
         }
+
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "livebridge/buds_events")
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                private var listener: ((com.kakao.taxi.liveupdate.GalaxyBudsSnapshot?) -> Unit)? = null
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    val cb: (com.kakao.taxi.liveupdate.GalaxyBudsSnapshot?) -> Unit = {
+                        runOnUiThread { events?.success(budsHomeMap(budsHomeDevice())) }
+                    }
+                    listener = cb
+                    GalaxyBudsSppClient.addEventListener(cb)
+                    events?.success(budsHomeMap(budsHomeDevice()))
+                }
+                override fun onCancel(arguments: Any?) {
+                    listener?.let { GalaxyBudsSppClient.removeEventListener(it) }
+                    listener = null
+                }
+            })
 
         val prefs = ConverterPrefs(applicationContext)
         initializeKeepAliveDefaultIfNeeded(prefs)
@@ -108,12 +567,24 @@ class MainActivity : FlutterActivity() {
             notificationPermissionResult?.success(granted)
             notificationPermissionResult = null
         }
+        if (requestCode == REQUEST_BLUETOOTH_CONNECT) {
+            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            bluetoothConnectPermissionResult?.success(granted)
+            bluetoothConnectPermissionResult = null
+        }
     }
 
     private fun handleMethodCall(call: MethodCall, res: MethodChannel.Result) {
         val prefs = ConverterPrefs(applicationContext)
 
         when (call.method) {
+            // Cold start from the Buds Now Bar card: Dart asks
+            // once after its navigator is ready.
+            "consumeInitialDestination" -> {
+                val destination = pendingDestination
+                pendingDestination = null
+                res.success(destination)
+            }
             "isDeviceBlocked" -> res.success(
                 DeviceBlocker.isBlockedDevice()
             )
@@ -123,10 +594,14 @@ class MainActivity : FlutterActivity() {
             "openNotificationListenerSettings" -> res.success(openNotificationListenerSettings())
             "isNotificationPermissionGranted" -> res.success(isNotificationPermissionGranted())
             "requestNotificationPermission" -> requestNotificationPermission(res)
+            "requestBluetoothConnectPermission" -> requestBluetoothConnectPermission(res)
             "canPostPromotedNotifications" -> res.success(canPostPromotedNotifications())
             "getPromotedNotificationAccess" -> res.success(getPromotedNotificationAccess())
             "openPromotedNotificationSettings" -> res.success(openPromotedNotificationSettings())
             "openAppNotificationSettings" -> res.success(openAppNotificationSettings())
+            "openBatterySettings" -> res.success(openBatterySettings())
+            "requestDozeExemption" -> res.success(requestDozeExemption())
+            "isDozeExempt" -> res.success(isDozeExempt())
             "getInstalledApps" -> loadInstalledAppsAsync(
                 forceRefresh = call.argument<Boolean>("forceRefresh") ?: false,
                 res = res
@@ -903,6 +1378,391 @@ class MainActivity : FlutterActivity() {
                 prefs.setSmartExternalDevicesEnabled(call.argument<Boolean>("value") ?: true)
                 res.success(true)
             }
+            // Round 157: per-device Now Bar toggles. The list is
+            // the currently connected devices (Buds duplicates
+            // merged by capsule key) with each device's toggle
+            // state, for the Network & Connections screen.
+            "getNowBarDevices" -> {
+                val devices = ConnectedDeviceScanner.scan(applicationContext)
+                    .distinctBy { it.capsuleKey }
+                    .map { device ->
+                        mapOf<String, Any?>(
+                            "key" to device.capsuleKey,
+                            "name" to device.name,
+                            "kind" to device.kind.name,
+                            "batteryLevel" to device.batteryLevel,
+                            "enabled" to prefs.isDeviceCapsuleEnabled(
+                                device.capsuleKey
+                            )
+                        )
+                    }
+                res.success(devices)
+            }
+            "setNowBarDeviceEnabled" -> {
+                val key = call.argument<String>("key")
+                val value = call.argument<Boolean>("value") ?: true
+                if (key != null) {
+                    prefs.setDeviceCapsuleEnabled(key, value)
+                    LiveUpdateNotificationListenerService.requestSnapshotSync()
+                }
+                res.success(true)
+            }
+
+            // Round 335: exact Samsung left/right/case battery
+            // icon (SystemUI / jellymgr / budsunitemgr runtime
+            // lookup) as PNG bytes for the Galaxy Buds home;
+            // null lets Dart keep its fallback painter.
+            "getBudsPartIcon" -> {
+                val part = SamsungDeviceIcons.BudsPart.entries.firstOrNull {
+                    it.name == call.argument<String>("part")
+                }
+                val model = GalaxyBudsModel.entries.firstOrNull {
+                    it.name == call.argument<String>("model")
+                }
+                val bitmap = part?.let {
+                    SamsungDeviceIcons.budsPartIconBitmap(
+                        applicationContext, it, model, 0xFFFFFFFF.toInt()
+                    )
+                }
+                res.success(bitmap?.let {
+                    val stream = java.io.ByteArrayOutputStream()
+                    it.compress(
+                        android.graphics.Bitmap.CompressFormat.PNG, 100, stream
+                    )
+                    stream.toByteArray()
+                })
+            }
+            // Round 336: exact Samsung noise-mode icon
+            // (SystemUI / jellymgr / budsunitemgr runtime
+            // lookup) as PNG bytes for the Galaxy Buds home
+            // slider circles; null keeps the person fallback.
+            "getBudsNoiseIcon" -> {
+                val mode = GalaxyBudsNoiseMode.entries.firstOrNull {
+                    it.name == call.argument<String>("mode")
+                }
+                val bitmap = mode?.let {
+                    SamsungDeviceIcons.budsNoiseIconBitmap(
+                        applicationContext, it, 0xFFFFFFFF.toInt()
+                    )
+                }
+                res.success(bitmap?.let {
+                    val stream = java.io.ByteArrayOutputStream()
+                    it.compress(
+                        android.graphics.Bitmap.CompressFormat.PNG, 100, stream
+                    )
+                    stream.toByteArray()
+                })
+            }
+            // Round 357: exact Samsung charging bolt
+            // (SystemUI / jellymgr / budsunitemgr runtime
+            // lookup) as PNG bytes for the Galaxy Buds home;
+            // null keeps the current text bolt. The bolt is
+            // never redrawn in this app.
+            "getBudsChargingBoltIcon" -> {
+                val bitmap = SamsungDeviceIcons.chargingBoltBitmap(
+                    applicationContext, 0xFFFFFFFF.toInt()
+                )
+                res.success(bitmap?.let {
+                    val stream = java.io.ByteArrayOutputStream()
+                    it.compress(
+                        android.graphics.Bitmap.CompressFormat.PNG, 100, stream
+                    )
+                    stream.toByteArray()
+                })
+            }
+            // Round 286: Galaxy Buds home screen.
+            "getBudsHomeState" -> {
+                val device = budsHomeDevice()
+                if (device != null &&
+                    call.argument<Boolean>("refresh") == true
+                ) {
+                    GalaxyBudsSppClient.requestStatus(
+                        device.address,
+                        device.budsModel ?: GalaxyBudsModel.UNKNOWN
+                    )
+                }
+                res.success(budsHomeMap(device))
+            }
+            "setBudsNoiseMode" -> {
+                val device = budsHomeDevice()
+                val mode = GalaxyBudsNoiseMode.entries.firstOrNull {
+                    it.name == call.argument<String>("mode")
+                }
+                val model = device?.budsModel
+                if (device == null || mode == null || model == null ||
+                    mode !in model.noiseModes
+                ) {
+                    res.success(budsHomeMap(device))
+                } else {
+                    // Round 314 (owner request): Galaxy Buds
+                    // home rests between switches exactly like
+                    // Now Bar. The shared 1s cooldown ignores
+                    // taps on either surface (never queued into
+                    // a rapid reverse switch); the reply says
+                    // the tap was not accepted so the home
+                    // slider does not animate a switch that
+                    // never started.
+                    val cooldownMs = GalaxyBudsSppClient
+                        .noiseTapCooldownRemainingMs(
+                            device.address, model, mode
+                        )
+                    if (cooldownMs > 0L) {
+                        android.util.Log.i(
+                            "LiveUpdateListener",
+                            "Buds home noise tap ignored " +
+                                "cooldown=${cooldownMs}ms mode=$mode"
+                        )
+                        res.success(
+                            budsHomeMap(device) +
+                                ("noiseTapAccepted" to false)
+                        )
+                    } else {
+                        // Round 296 confirmation-gated: pending
+                        // overlay only, generation-scoped
+                        // cleanup; the map below reports the
+                        // confirmed mode (reverting on
+                        // AckOnly/Timeout/Failed). Round 314
+                        // drives the same 60-120Hz slide +
+                        // blue track fill and the same late-
+                        // confirmation finish as Now Bar.
+                        val generation = GalaxyBudsSppClient
+                            .beginPendingNoiseMode(
+                                device.address, model, mode
+                            )
+                        GalaxyBudsSppClient
+                            .drivePendingNoiseAnimation(
+                                applicationContext, device.address,
+                                model, generation
+                            )
+                        GalaxyBudsSppClient.setNoiseModeAsync(
+                            applicationContext, device.address,
+                            model, mode, generation
+                        ) { outcome ->
+                            GalaxyBudsSppClient
+                                .finishPendingNoiseMode(
+                                    applicationContext,
+                                    device.address, model, mode,
+                                    generation, outcome
+                                ) { confirmed ->
+                                    android.util.Log.i(
+                                        "LiveUpdateListener",
+                                        "Buds home noise " +
+                                            "result=${outcome.result} " +
+                                            "mode=$mode " +
+                                            "confirmed=$confirmed " +
+                                            "gen=$generation"
+                                    )
+                                    val updated = budsHomeDevice()
+                                    runOnUiThread {
+                                        res.success(
+                                            budsHomeMap(updated) +
+                                                ("noiseTapAccepted" to true)
+                                        )
+                                    }
+                                }
+                        }
+                    }
+                }
+            }
+
+            // Round 290: unlocked Buds feature commands.
+            "budsFeatureCommand" -> {
+                val device = budsHomeDevice()
+                val model = device?.budsModel
+                val command = call.argument<String>("command") ?: ""
+                val value = call.argument<Number>("value")?.toInt() ?: 0
+                val left = call.argument<Number>("left")?.toInt() ?: 0
+                val right = call.argument<Number>("right")?.toInt() ?: 0
+                if (device == null || model == null) {
+                    res.success(budsHomeMap(device))
+                } else {
+                    // Reset gate: catalogued model, connected,
+                    // battery >= 15% (case, else L, else R).
+                    // In-ear detection is LiveBridge pause/resume
+                    // plus the SPP setting; it still needs the
+                    // catalog feature, and only an allowed
+                    // command may persist a setting.
+                    val resetBattery = device.budsBatteryCase
+                        ?: device.budsBatteryLeft
+                        ?: device.budsBatteryRight ?: 0
+                    val allowed = GalaxyBudsCommandPolicy.allows(
+                        model, command, value, left, right,
+                        GalaxyBudsSppClient.extRevision(model)
+                    )
+                    val sent = if (!allowed ||
+                        (command == "resetBuds" &&
+                            (!device.budsSessionConnected ||
+                                resetBattery < 15))
+                    ) {
+                        false
+                    } else {
+                        GalaxyBudsSppClient.sendFeatureCommand(
+                            device.address, model, command, value,
+                            left, right
+                        )
+                    }
+                    if (sent || (allowed && command == "inEar")) {
+                        val e = budsSettings().edit()
+                        val prefix = "${model.name}_"
+                        when (command) {
+                            "touchLock" -> e.putBoolean(
+                                prefix + "touchLocked", value != 0)
+                            "mediaControls" -> e.putBoolean(
+                                prefix + "mediaControls", value != 0)
+                            "callPinch" -> e.putBoolean(
+                                prefix + "callPinch", value != 0)
+                            "callPinchHold" -> e.putBoolean(
+                                prefix + "callPinchHold", value != 0)
+                            "touchHold" -> {
+                                e.putInt(prefix + "touchHoldLeft", left)
+                                e.putInt(prefix + "touchHoldRight", right)
+                            }
+                            "gaming" -> e.putBoolean(
+                                prefix + "gaming", value != 0)
+                            "inEar" -> e.putBoolean(
+                                prefix + "inEar", value != 0)
+                            "voiceDetect" -> e.putBoolean(
+                                prefix + "voiceDetect", value != 0)
+                            "voiceDetectDuration" -> e.putInt(
+                                prefix + "voiceDetectDuration", value)
+                            "adaptiveEq" -> e.putBoolean(
+                                prefix + "adaptiveEq", value != 0)
+                            "soundBalance" -> e.putInt(
+                                prefix + "soundBalance", value)
+                            "oneEarNoise" -> e.putBoolean(
+                                prefix + "oneEarNoise", value != 0)
+                            "voiceBoostPair" -> {
+                                e.putBoolean(
+                                    prefix + "voiceBoost", left != 0)
+                                e.putBoolean(
+                                    prefix + "loudnessNormalization",
+                                    right != 0)
+                            }
+                            "seamless" -> e.putBoolean(
+                                prefix + "seamless", value != 0)
+                        }
+                        e.apply()
+                    }
+                    // Round 331: Dart must know whether the
+                    // command really reached the buds. A fit
+                    // start with no live session used to run a
+                    // fake checking phase and time out silently;
+                    // restart the session so Dart's one retry
+                    // can land msg 157 for real.
+                    if (!sent && command == "fitTest" && value != 0) {
+                        GalaxyBudsSppClient.ensureSession(
+                            applicationContext, device.address, model
+                        )
+                    }
+                    res.success(
+                        budsHomeMap(budsHomeDevice()) +
+                            ("featureCommandSent" to sent)
+                    )
+                }
+            }
+
+            // REA: jellymgr has no LAUNCHER activity; its
+            // LaunchActivity is exported. Buds4 uses
+            // budsunitemgr, older pairs Galaxy Wearable.
+            // Try each known Samsung route, then Bluetooth
+            // settings; never claim success without a start.
+            "openSamsungBudsApp" -> {
+                val components = listOf(
+                    "com.samsung.accessory.jellymgr" to
+                        "com.samsung.accessory.hearablemgr.module.LaunchActivity",
+                    "com.samsung.accessory.budsunitemgr" to
+                        "com.samsung.accessory.hearablemgr.module.LaunchActivity"
+                )
+                var opened = components.any { (pkg, cls) ->
+                    runCatching {
+                        startActivity(
+                            Intent().setComponent(
+                                ComponentName(pkg, cls)
+                            )
+                        )
+                    }.isSuccess
+                }
+                if (!opened) {
+                    opened = listOf(
+                        "com.samsung.accessory.budsunitemgr",
+                        "com.samsung.accessory.jellymgr",
+                        "com.samsung.android.app.watchmanager"
+                    ).any { pkg ->
+                        val launch = packageManager
+                            .getLaunchIntentForPackage(pkg)
+                        launch != null && runCatching {
+                            startActivity(launch)
+                        }.isSuccess
+                    }
+                }
+                if (!opened) {
+                    opened = runCatching {
+                        startActivity(
+                            Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+                        )
+                    }.isSuccess
+                }
+                res.success(opened)
+            }
+            // REA rename: Samsung writes the remote name via
+            // Bluetooth-stack metadata (semSetMetadata key
+            // 0x0308), falling back to semSetAlias/setAlias.
+            // Reflection only; success is readback-verified.
+            "renameBuds" -> {
+                val newName = call.argument<String>("name")
+                    ?.trim().orEmpty()
+                res.success(renameBuds(newName))
+            }
+
+            // Round 278: LiveBridge EQ screen.
+            "getBudsEqState" -> {
+                val device = budsEqDevice()
+                if (device == null) {
+                    budsEqNoDevice(res)
+                } else {
+                    GalaxyBudsSppClient.eqState(
+                        applicationContext, device.first, device.second,
+                        refresh = call.argument<Boolean>("refresh") ?: false
+                    ) { state -> budsEqResult(res, state, device.third) }
+                }
+            }
+            "applyBudsEq" -> {
+                val device = budsEqDevice()
+                val bands = call.argument<List<Number>>("bands")
+                    ?.map { it.toInt() } ?: emptyList()
+                if (device == null) {
+                    budsEqNoDevice(res)
+                } else {
+                    GalaxyBudsSppClient.applyCustomEq(
+                        applicationContext, device.first, device.second,
+                        bands
+                    ) { state -> budsEqResult(res, state, null) }
+                }
+            }
+            "applyBudsEqPreset" -> {
+                val device = budsEqDevice()
+                if (device == null) {
+                    budsEqNoDevice(res)
+                } else {
+                    GalaxyBudsSppClient.applyEqPreset(
+                        applicationContext, device.first, device.second,
+                        presetIndex = call.argument<Number>("preset")
+                            ?.toInt(),
+                        enabled = call.argument<Boolean>("enabled") ?: true
+                    ) { state -> budsEqResult(res, state, null) }
+                }
+            }
+            "setBudsEqOwnership" -> {
+                val device = budsEqDevice()
+                if (device == null) {
+                    budsEqNoDevice(res)
+                } else {
+                    GalaxyBudsSppClient.setEqOwnership(
+                        applicationContext, device.first, device.second,
+                        ownership = call.argument<Boolean>("value") ?: false
+                    ) { state -> budsEqResult(res, state, null) }
+                }
+            }
             "getSmartExternalDevicesIgnoreDebugging" -> res.success(
                 prefs.getSmartExternalDevicesIgnoreDebugging()
             )
@@ -1328,6 +2188,49 @@ class MainActivity : FlutterActivity() {
         )
     }
 
+    private fun isBluetoothConnectPermissionGranted(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return true
+        }
+        // Round 184: BLUETOOTH_SCAN (passive Buds advertisement
+        // listening) must be granted too; checking CONNECT alone
+        // short-circuited the request and scan never started.
+        return ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.BLUETOOTH_CONNECT
+        ) == PackageManager.PERMISSION_GRANTED &&
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.BLUETOOTH_SCAN
+            ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    // The connected-devices capsule (tier 1) reads device names and
+    // connection state from the Bluetooth stack, which Android 12+
+    // gates behind this runtime permission. Requested from the
+    // Network & connections screen when the external-devices
+    // toggle is switched on.
+    private fun requestBluetoothConnectPermission(res: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || isBluetoothConnectPermissionGranted()) {
+            res.success(true)
+            return
+        }
+        if (bluetoothConnectPermissionResult != null) {
+            res.error(
+                "permission_in_progress",
+                "Bluetooth connect permission request is already in progress",
+                null
+            )
+            return
+        }
+        bluetoothConnectPermissionResult = res
+        ActivityCompat.requestPermissions(
+            this,
+            arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN),
+            REQUEST_BLUETOOTH_CONNECT
+        )
+    }
+
     private fun promotionSettingsIntent() =
         Intent("android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS").apply {
             putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
@@ -1376,6 +2279,62 @@ class MainActivity : FlutterActivity() {
         }
 
         return launchSettingsIntent(appDetailsIntent())
+    }
+
+    private fun openBatterySettings(): Boolean {
+        // Round 114: Samsung's per-app Battery setting
+        // (Unrestricted / Optimized / Restricted) — the
+        // "Quyền sử dụng Pin không hạn chế" step that keeps
+        // the system from closing LiveBridge. The entry opens
+        // the app-details page, where the user picks Battery >
+        // Unrestricted; Samsung does not expose this setting's
+        // state to apps, so the permissions screen shows no
+        // granted badge.
+        // Round 116 tried a direct deep link to the
+        // PowerBackgroundUsageDetail fragment inside
+        // com.android.settings/.SubSettings, but SubSettings
+        // is not exported to third-party apps, so the launch
+        // always fell back here (confirmed on the owner's J7).
+        // A third-party app cannot open the per-app Battery
+        // page directly; the app-details page (Battery one tap
+        // away) is the deepest reachable page. The direct code
+        // was removed in round 117 for that reason.
+        return launchSettingsIntent(appDetailsIntent())
+    }
+
+    private fun requestDozeExemption(): String {
+        // Round 120: supplementary to Samsung's Unrestricted
+        // setting — the AOSP Doze exemption dialog. Returns
+        // "granted" when already exempt (no dialog shown),
+        // "requested" when the system dialog was launched, and
+        // "failed" when it could not be launched. Note this
+        // does NOT replace Samsung's Unrestricted: Samsung can
+        // still sleep the app even when Doze is exempted.
+        val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+            ?: return "failed"
+        if (powerManager.isIgnoringBatteryOptimizations(packageName)) {
+            return "granted"
+        }
+        return try {
+            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                data = Uri.parse("package:$packageName")
+            }
+            startActivity(intent)
+            "requested"
+        } catch (e: ActivityNotFoundException) {
+            "failed"
+        } catch (e: SecurityException) {
+            "failed"
+        }
+    }
+
+    private fun isDozeExempt(): Boolean {
+        // Round 126: PowerManager check used by the permissions
+        // screen to confirm a Doze grant after the user returns
+        // from the system dialog.
+        val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+            ?: return false
+        return powerManager.isIgnoringBatteryOptimizations(packageName)
     }
 
     private fun openPromotedNotificationSettings(): Boolean {
@@ -1488,8 +2447,13 @@ class MainActivity : FlutterActivity() {
     }
 
     companion object {
+        const val ACTION_OPEN_GALAXY_BUDS =
+            "com.kakao.taxi.action.OPEN_GALAXY_BUDS"
+        const val EXTRA_DESTINATION = "livebridge_destination"
+        const val DESTINATION_GALAXY_BUDS = "galaxy_buds"
         private const val METHOD_CHANNEL = "livebridge/platform"
         private const val REQUEST_POST_NOTIFICATIONS = 2406
+        private const val REQUEST_BLUETOOTH_CONNECT = 2407
         private const val TAG = "MainActivity"
         private const val UPDATE_CHANNEL_ID = "livebridge_update_checks"
         private const val UPDATE_NOTIFICATION_ID = 32001

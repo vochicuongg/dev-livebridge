@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Round 311: left cap of the single sliding Buds thumb. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <corners
+        android:topLeftRadius="14dp"
+        android:bottomLeftRadius="14dp" />
+    <solid android:color="#FF2E7CF6" />
+</shape>

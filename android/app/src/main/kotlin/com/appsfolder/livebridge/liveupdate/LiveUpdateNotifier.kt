@@ -11,11 +11,16 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.PackageManager
+import android.provider.Settings
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.drawable.Icon
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
@@ -41,15 +46,19 @@ import android.net.TrafficStats
 import android.os.SystemClock
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.RemoteViews
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
 import androidx.core.app.RemoteInput as RemoteInputCompat
 import androidx.core.graphics.drawable.IconCompat
+import com.kakao.taxi.MainActivity
 import com.kakao.taxi.R
 import java.util.Locale
 import kotlin.math.abs
@@ -65,6 +74,7 @@ object LiveUpdateNotifier {
 
     private const val CHANNEL_NAME = "LiveBridge Updates"
     private const val TAG = "LiveUpdateNotifier"
+    private var lastBudsPillBoltProbeLog: String? = null
     private const val MEDIA_ONGOING_ACTIVITY_MARKER = "mediaongoingactivity"
     private const val MAX_MIRRORED_ACTIONS = 3
     private const val OTP_REPEAT_SUPPRESS_MS = 60_000L
@@ -74,6 +84,24 @@ object LiveUpdateNotifier {
     private const val CALL_DURATION_REFRESH_MS = 1_000L
     private const val NOTIFICATION_CAPSULE_ID = 41242
     private const val CHARGING_INFO_ID = 41243
+    private const val DEVICES_CAPSULE_ID = 41244
+    // Round 153: each Galaxy Buds pair gets its own Now Bar
+    // capsule, separate from the connected-devices capsule, so
+    // the L/R/case battery + noise-mode detail stays visible
+    // while a watch (or anything else) is also connected. The
+    // per-pair id is this base plus a hash of the Bluetooth
+    // address, so two pairs never share a notification.
+    private const val BUDS_CAPSULE_ID_BASE = 41245
+    private const val DEVICES_CAPSULE_COLOR = 0xFF2E7CF6.toInt()
+
+    // Shade-side color for the devices capsule (round 79): One UI
+    // frames the expanded card's large icon in a badge filled with
+    // the notification color, and the capsule blue read as a loud
+    // app badge behind Samsung's glyph. A dark slate keeps the
+    // badge in Samsung's own card family; the Now Bar promotion
+    // extras keep DEVICES_CAPSULE_COLOR, so the standby pill —
+    // which the owner approved — does not change.
+    private const val DEVICES_SHADE_BADGE_COLOR = 0xFF26282D.toInt()
     private const val NOTIFICATION_CAPSULE_KEY_PREFIX = "notification_capsule:"
     private const val NOTIFICATION_CAPSULE_CHIP_COLOR = 0xFF5E5867.toInt()
     private const val CHARGING_INFO_FAST_COLOR = 0xFF65DE6B.toInt()
@@ -84,10 +112,27 @@ object LiveUpdateNotifier {
     private const val BATTERY_EXTRA_MAX_CHARGING_VOLTAGE = "max_charging_voltage"
     private const val CHARGING_INFO_APPEAR_DELAY_MS = 3_000L
     private const val CHARGING_INFO_TICK_MS = 30_000L
+    private const val CHARGING_RATE_SAMPLE_WINDOW_MS = 300_000L
+    private const val CHARGING_RATE_MIN_SPAN_MS = 20_000L
+    private const val PERCENT_SAMPLE_WINDOW_MS = 600_000L
+    private const val PERCENT_RATE_MIN_SPAN_MS = 45_000L
+    private const val CHARGING_RATE_MEMORY_MS = 1_800_000L
+    // Round 98 (low-battery capsule rewrite): discharge-rate
+    // learning mirrors the charging percent-rate estimator, but
+    // discharge is slower (~1% per several minutes), so the window
+    // is longer (60 min) and the minimum span is 5 min before a
+    // learned rate is trusted.
+    private const val DISCHARGE_SAMPLE_WINDOW_MS = 3_600_000L
+    private const val DISCHARGE_RATE_MIN_SPAN_MS = 300_000L
+    private const val DISCHARGE_RATE_MEMORY_MS = 1_800_000L
     private const val LOW_BATTERY_THRESHOLD_PERCENT = 15
     private const val SYSTEMUI_PACKAGE = "com.android.systemui"
+    private const val GALAXY_WEARABLE_PACKAGE = "com.samsung.android.app.watchmanager"
     private const val LOW_BATTERY_TAG = "low_battery"
     private const val CHARGING_STATE_TAG = "charging_state"
+    private const val SAMSUNG_DEVICE_CARE_PACKAGE = "com.samsung.android.lool"
+    private const val SAMSUNG_BATTERY_SETTINGS_ACTIVITY =
+        "com.samsung.android.sm.battery.ui.BatteryActivity"
     private const val LOW_BATTERY_CHANNEL_ID = "LOWBAT"
     private const val NOTIFICATION_CAPSULE_MAX_APP_NAMES = 25
     private const val NOTIFICATION_CAPSULE_MAX_MESSAGE_LINES = 2
@@ -181,7 +226,6 @@ object LiveUpdateNotifier {
         setOf(RegexOption.IGNORE_CASE)
     )
     private val TEXT_PROGRESS_PERCENT_PATTERN = Regex("(?<!\\d)(\\d{1,3})\\s*%")
-    private val LOW_BATTERY_TITLE_PERCENT_PATTERN = Regex("(?<!\\d)\\d{1,3}\\s*%")
     private val TEXT_PROGRESS_DISCOUNT_CONTEXT_PATTERN = Regex(
         "(скид|акци|промокод|промо|купон|распрод|кэшб[еэ]к|кешб[еэ]к|discount|promo|coupon|sale|cashback|off\\b|выгод|bonus|бонус|save|deal|special\\s+offer|limited\\s+time|дарим|подар)",
         setOf(RegexOption.IGNORE_CASE)
@@ -356,12 +400,60 @@ object LiveUpdateNotifier {
         .build()
     
     private val notificationCapsuleIds = mutableSetOf<Int>()
+    // Round 153: notification ids of the per-Buds-pair capsules
+    // currently posted, so a pair that disconnects (or the whole
+    // feature being switched off) cancels exactly its own pill.
+    private val postedBudsCapsuleIds = mutableSetOf<Int>()
+    private val postedCapsuleSignatures = mutableMapOf<Int, String>()
+    // Round 319: capsule refreshes arrive on several threads
+    // (SPP fast path, 60-120Hz animation driver, confirmation
+    // finish, listener sync). Signature check, bitmap build
+    // and notify were not atomic, so an animation frame built
+    // before confirmation could notify after the final frame
+    // and leave the slider stuck mid-effect (ANC->Tắt) with
+    // nothing left to repaint it. Serializing the whole
+    // refresh makes every post re-read the live pending /
+    // confirmed mode inside the lock, so a late frame either
+    // renders the final state or dedupes against it.
+    private val capsulePostLock = Any()
+    // Round 322: notification enqueue rate-limit guard. All
+    // fields below are guarded by capsulePostLock. A deferred
+    // refresh is coalesced into one trailing refresh that
+    // re-reads the latest devices/pending/confirmed mode, so
+    // the final ANC/Tắt state can never be the frame Android
+    // silently dropped. Noise transitions also schedule one
+    // forced verification repost after the safe window.
+    private var lastCapsuleNotifyAtElapsedMs: Long? = null
+    private var capsuleTrailingScheduled = false
+    private var capsuleTrailingForceBudsRepost = false
+    private var capsuleTrailingGeneration = 0L
+    private val lastPostedBudsNoiseMode =
+        mutableMapOf<Int, GalaxyBudsNoiseMode?>()
+    private val lastPostedBudsPendingMode =
+        mutableMapOf<Int, GalaxyBudsNoiseMode?>()
+    private var lastBudsPair: ConnectedDeviceInfo? = null
     private var chargingInfoDelayScheduled = false
     private var chargingInfoDelayGeneration = 0L
     private var chargingInfoTickScheduled = false
     private var chargingInfoTickGeneration = 0L
     private var chargingInfoVisible = false
-    private var retainedLowBatterySnapshot: RetainedLowBatterySnapshot? = null
+    // Round 98: the low-battery capsule no longer mirrors the
+    // system notification's text (that text only moved when the
+    // system re-posted, so the capsule looked frozen between
+    // percents). What survives from the system record is only its
+    // power-saving action and its remaining-time estimate, both
+    // captured before the record is snoozed away.
+    private var retainedLowBatteryPowerSavingAction: LowBatteryPowerSavingAction? = null
+    private var lastSystemLowBatteryRemainingMinutes: Int? = null
+    private var lastSystemLowBatteryPercent: Int = -1
+    private var lastLowBatteryRemainingMinutes: Int? = null
+    private val dischargePercentSamples = java.util.ArrayDeque<Pair<Long, Int>>()
+    private var lastDischargeRatePercentPerMinute: Double? = null
+    private var lastDischargeRateAtMs: Long = 0L
+    private val chargingRateSamples = java.util.ArrayDeque<Pair<Long, Int>>()
+    private val chargingPercentSamples = java.util.ArrayDeque<Pair<Long, Int>>()
+    private var lastChargingRatePercentPerMinute: Double? = null
+    private var lastChargingRateAtMs: Long = 0L
     private var callMirrorGenerationCounter = 0L
     private var animationGenerationCounter = 0L
 
@@ -397,20 +489,6 @@ object LiveUpdateNotifier {
         // Raw estimate for the compact standby chip; null when there
         // is no estimate or the battery is already full (round 47).
         val remainingMinutes: Int? = null
-    )
-
-    private data class LowBatterySystemText(
-        val title: String?,
-        val collapsedText: String,
-        val expandedText: String,
-        val powerSavingAction: LowBatteryPowerSavingAction?
-    )
-
-    private data class RetainedLowBatterySnapshot(
-        val titleTemplate: String?,
-        val collapsedText: String,
-        val expandedText: String,
-        val powerSavingAction: LowBatteryPowerSavingAction?
     )
 
     private data class LowBatteryPowerSavingAction(
@@ -1051,7 +1129,13 @@ object LiveUpdateNotifier {
             chargingInfoDelayScheduled = false
             chargingInfoDelayGeneration += 1
             chargingInfoVisible = false
-            retainedLowBatterySnapshot = null
+            retainedLowBatteryPowerSavingAction = null
+            lastSystemLowBatteryRemainingMinutes = null
+            lastSystemLowBatteryPercent = -1
+            lastLowBatteryRemainingMinutes = null
+            dischargePercentSamples.clear()
+            chargingPercentSamples.clear()
+            chargingRateSamples.clear()
         }
         synchronized(appIconCacheLock) {
             appIconCache.clear()
@@ -1319,6 +1403,9 @@ object LiveUpdateNotifier {
         activeNotifications: Collection<StatusBarNotification> = emptyList(),
         delayAppearance: Boolean = true
     ): Boolean {
+        // Round 100 probe: list SystemUI's battery drawables so
+        // the capsule can use Samsung's own low/critical icons.
+        SystemUiIconProbe.runOnce(context)
         if (
             !prefs.getSmartChargingInfoEnabled() ||
             !prefs.getConverterEnabled() ||
@@ -1330,8 +1417,7 @@ object LiveUpdateNotifier {
 
         val snapshot = resolveChargingInfoSnapshot(
             context = context,
-            batteryIntent = batteryIntent ?: stickyBatteryIntent(context),
-            activeNotifications = activeNotifications
+            batteryIntent = batteryIntent ?: stickyBatteryIntent(context)
         )
         if (snapshot == null) {
             cancelChargingInfo(context)
@@ -1355,11 +1441,13 @@ object LiveUpdateNotifier {
         }.onFailure { error ->
             Log.e(TAG, "Failed to post charging info capsule", error)
         }.isSuccess
-        // While the device is charging, re-check every 30 seconds so
-        // the remaining-time estimate tracks the system's own number
-        // instead of only moving when a battery broadcast lands
-        // (owner request, round 44).
-        if (posted && !snapshot.lowBattery) {
+        // Re-check every 30 seconds so the remaining-time estimate
+        // tracks instead of only moving when a battery broadcast
+        // lands (owner request, round 44). Round 98 extends the tick
+        // to low battery too: the discharge estimate now comes from
+        // LiveBridge's own rate, which refines as samples age, so a
+        // periodic re-post keeps it fresh between percent changes.
+        if (posted) {
             scheduleChargingInfoTick(context)
         } else {
             stopChargingInfoTicker()
@@ -1374,12 +1462,1969 @@ object LiveUpdateNotifier {
             chargingInfoTickScheduled = false
             chargingInfoTickGeneration += 1
             chargingInfoVisible = false
-            retainedLowBatterySnapshot = null
+            retainedLowBatteryPowerSavingAction = null
+            lastSystemLowBatteryRemainingMinutes = null
+            lastSystemLowBatteryPercent = -1
+            lastLowBatteryRemainingMinutes = null
+            dischargePercentSamples.clear()
+            chargingPercentSamples.clear()
+            chargingRateSamples.clear()
         }
         runCatching {
             NotificationManagerCompat.from(context).cancel(CHARGING_INFO_ID)
         }.onFailure { error ->
             Log.e(TAG, "Failed to cancel charging info capsule", error)
+        }
+    }
+
+    // Connected-devices capsule (tier 1, round 71): driven by the
+    // Bluetooth stack via the listener's device monitoring, NOT by
+    // notifications, so accessories that never post one (a Galaxy
+    // Watch on One UI 9) still appear. Same self-operating shape
+    // as the charging capsule: fixed id, own channel, Samsung
+    // bridge with lockscreenOnly = false so it also lives on the
+    // standby/AOD Now Bar.
+    @Volatile
+    private var lastConnectedDevices: List<ConnectedDeviceInfo> = emptyList()
+
+    /**
+     * Round 312: animation-frame refresh reuses the last scan
+     * result instead of rescanning Bluetooth at display rate;
+     * only the pending thumb progress changes between frames.
+     */
+    internal fun refreshConnectedDevicesCapsuleCached(
+        context: Context
+    ): Boolean {
+        val devices = lastConnectedDevices
+        if (devices.isEmpty()) return false
+        return refreshConnectedDevicesCapsule(
+            context, ConverterPrefs(context), devices
+        )
+    }
+
+    internal fun refreshConnectedDevicesCapsule(
+        context: Context,
+        prefs: ConverterPrefs,
+        devices: List<ConnectedDeviceInfo>
+    ): Boolean = synchronized(capsulePostLock) {
+        refreshConnectedDevicesCapsuleLocked(context, prefs, devices)
+    }
+
+    /**
+     * Round 322: schedule one coalesced trailing capsule
+     * refresh. Caller must hold [capsulePostLock]. The runnable
+     * re-reads [lastConnectedDevices] plus live pending /
+     * confirmed noise state at execution time, never a stale
+     * captured frame. [forceBudsRepost] is the verification
+     * pass for a noise transition: even if the signature is
+     * unchanged, the final state is posted once more after
+     * the rate-limit window, in case Android dropped the
+     * first final frame.
+     */
+    private fun scheduleCapsuleTrailingRefreshLocked(
+        context: Context,
+        delayMs: Long,
+        forceBudsRepost: Boolean
+    ) {
+        if (forceBudsRepost) {
+            capsuleTrailingForceBudsRepost = true
+        }
+        if (capsuleTrailingScheduled) return
+        capsuleTrailingScheduled = true
+        val generation = ++capsuleTrailingGeneration
+        val appContext = context.applicationContext
+        mainHandler.postDelayed({
+            synchronized(capsulePostLock) {
+                if (generation != capsuleTrailingGeneration) {
+                    return@synchronized
+                }
+                capsuleTrailingScheduled = false
+                val force = capsuleTrailingForceBudsRepost
+                capsuleTrailingForceBudsRepost = false
+                Log.i(
+                    TAG,
+                    "Buds capsule trailing refresh force=$force"
+                )
+                refreshConnectedDevicesCapsuleLocked(
+                    appContext,
+                    ConverterPrefs(appContext),
+                    lastConnectedDevices,
+                    forceBudsRepost = force,
+                    isTrailingVerification = force
+                )
+            }
+        }, delayMs.coerceAtLeast(1L))
+    }
+
+    /** Caller must hold [capsulePostLock]. */
+    private fun cancelCapsuleTrailingRefreshLocked() {
+        capsuleTrailingGeneration += 1
+        capsuleTrailingScheduled = false
+        capsuleTrailingForceBudsRepost = false
+    }
+
+    private fun refreshConnectedDevicesCapsuleLocked(
+        context: Context,
+        prefs: ConverterPrefs,
+        devices: List<ConnectedDeviceInfo>,
+        forceBudsRepost: Boolean = false,
+        isTrailingVerification: Boolean = false
+    ): Boolean {
+        lastConnectedDevices = devices
+        if (
+            !prefs.getSmartExternalDevicesEnabled() ||
+            !prefs.getConverterEnabled() ||
+            DeviceBlocker.isBlockedDevice()
+        ) {
+            cancelConnectedDevicesCapsule(context)
+            return false
+        }
+        // Round 157: devices the owner switched off in the app
+        // (Network & Connections) never reach the Now Bar.
+        val visibleDevices = devices.filter {
+            prefs.isDeviceCapsuleEnabled(it.capsuleKey)
+        }
+        if (visibleDevices.isEmpty()) {
+            cancelConnectedDevicesCapsule(context)
+            return false
+        }
+        ensureChannel(context)
+        // Round 153: Galaxy Buds pairs leave the shared devices
+        // capsule and each get their own pill, so their battery
+        // detail and noise-mode segment survive a watch being
+        // connected at the same time (the owner's Watch FE +
+        // Buds3 case). Everything else keeps the shared capsule,
+        // which now counts only the non-Buds devices.
+        // Round 154: one physical pair can appear twice in the
+        // scan (LE + classic Bluetooth entries with different
+        // addresses, same name/model — the owner's Buds3 showed
+        // as two identical cards). Group those duplicates into
+        // one pill, preferring the entry that already carries
+        // the SPP detail, then one with a battery value.
+        // Round 296: a pair shows provisional (name + stack
+        // battery, no invented L/R) on scan/ACL before SPP
+        // detail, shows detail once live, and hides on
+        // disconnect (sessionConnected=false + detailKnown, or
+        // an explicit ACL/SPP disconnect) and when both
+        // earbuds are in the closed case (Round 191).
+        var budsPairs = budsPairRepresentatives(visibleDevices)
+            .filter { budsPillVisible(it) }
+        if (budsPairs.isNotEmpty()) {
+            lastBudsPair = budsPairs.first()
+        } else if (visibleDevices.any {
+                it.budsModel != null &&
+                    (it.budsDetailKnown || it.budsExplicitDisconnect)
+            }) {
+            // Round 288/296: SPP/ACL has spoken and the pair is
+            // disconnected or in the closed case. Hide the pill
+            // now; keeping the last pair here was the stale
+            // Connected/charging state the owner reported.
+            lastBudsPair = null
+        } else if (visibleDevices.any { it.budsModel != null }) {
+            // No event detail yet: keep the last pill only for
+            // the brief gap before the first SPP status frame.
+            lastBudsPair?.let { budsPairs = listOf(it) }
+        } else {
+            lastBudsPair = null
+        }
+        Log.i(
+            TAG,
+            "Buds pill check: visible=" + visibleDevices.joinToString {
+                "${it.name}/${it.budsModel}/detail=${it.hasBudsDetail}" +
+                    "/L=${it.budsBatteryLeft}/R=${it.budsBatteryRight}" +
+                    "/case=${it.budsBatteryCase}/mode=${it.budsNoiseMode}" +
+                    "/connL=${it.budsConnectedLeft}/connR=${it.budsConnectedRight}" +
+                    "/connCase=${it.budsConnectedCase}" +
+                    "/chgL=${it.budsChargingLeft}/chgR=${it.budsChargingRight}" +
+                    "/chgCase=${it.budsChargingCase}" +
+                    "/wornL=${it.budsWearingLeft}/wornR=${it.budsWearingRight}" +
+                    "/inCaseL=${it.budsInCaseLeft}/inCaseR=${it.budsInCaseRight}" +
+                    "/lid=${it.budsLidClosed}" +
+                    "/session=${it.budsSessionConnected}/known=${it.budsDetailKnown}"
+            } + " pairs=" + budsPairs.size
+        )
+        val otherDevices = visibleDevices.filter { it.budsModel == null }
+        val manager = NotificationManagerCompat.from(context)
+        var posted = false
+        // Rendered-content dedupe: Samsung re-animates the pill
+        // on every notify, so identical content must not repost.
+        // A swiped-away pill (id not active) still reposts.
+        val activeIds = runCatching {
+            (context.getSystemService(Context.NOTIFICATION_SERVICE)
+                as? NotificationManager)?.activeNotifications
+                ?.map { it.id }?.toSet()
+        }.getOrNull().orEmpty()
+        fun postIfChanged(
+            id: Int,
+            devices: List<ConnectedDeviceInfo>,
+            budsCapsule: Boolean
+        ): Boolean {
+            val signature = capsuleSignature(devices)
+            val signatureChanged = synchronized(stateLock) {
+                postedCapsuleSignatures[id] != signature ||
+                    id !in activeIds
+            }
+            val force = budsCapsule && forceBudsRepost
+            val nowElapsedMs = SystemClock.elapsedRealtime()
+            when (
+                GalaxyBudsCapsulePostPolicy.decision(
+                    lastCapsuleNotifyAtElapsedMs,
+                    nowElapsedMs,
+                    signatureChanged,
+                    forceRepost = force
+                )
+            ) {
+                GalaxyBudsCapsulePostPolicy.Decision.DEDUPE ->
+                    return true
+                GalaxyBudsCapsulePostPolicy.Decision.DEFER -> {
+                    // Round 322: do not store this signature.
+                    // The frame has not posted; one trailing
+                    // refresh will post the latest state after
+                    // the enqueue window instead of Android
+                    // silently dropping this update.
+                    scheduleCapsuleTrailingRefreshLocked(
+                        context,
+                        GalaxyBudsCapsulePostPolicy
+                            .delayRemainingMs(
+                                lastCapsuleNotifyAtElapsedMs,
+                                nowElapsedMs
+                            ),
+                        forceBudsRepost = force
+                    )
+                    Log.i(
+                        TAG,
+                        "Buds capsule post deferred id=$id " +
+                            "buds=$budsCapsule"
+                    )
+                    return true
+                }
+                GalaxyBudsCapsulePostPolicy.Decision.POST -> Unit
+            }
+            val ok = runCatching {
+                manager.notify(
+                    id,
+                    buildConnectedDevicesNotification(
+                        context, devices, budsCapsule = budsCapsule
+                    )
+                )
+                true
+            }.onFailure { error ->
+                Log.e(TAG, "Failed to post devices capsule", error)
+            }.getOrDefault(false)
+            if (ok) {
+                lastCapsuleNotifyAtElapsedMs =
+                    SystemClock.elapsedRealtime()
+                synchronized(stateLock) {
+                    postedCapsuleSignatures[id] = signature
+                }
+                // Round 322: a noise transition gets one
+                // forced verification repost after the safe
+                // window. If Android dropped this frame
+                // because other package notifications filled
+                // the enqueue budget, the verification frame
+                // still lands the real ANC/Tắt state; the
+                // verification itself does not chain another.
+                if (budsCapsule) {
+                    val device = devices.firstOrNull()
+                    val confirmedMode = device?.let {
+                        GalaxyBudsSppClient.confirmedNoiseMode(
+                            it.address, it.budsModel
+                        ) ?: it.budsNoiseMode
+                    }
+                    val pendingMode = device?.let {
+                        GalaxyBudsSppClient.pendingMode(
+                            it.address, it.budsModel
+                        )
+                    }
+                    val previousMode = lastPostedBudsNoiseMode[id]
+                    val previousPendingMode =
+                        lastPostedBudsPendingMode[id]
+                    val hadPreviousMode =
+                        lastPostedBudsNoiseMode.containsKey(id)
+                    lastPostedBudsNoiseMode[id] = confirmedMode
+                    lastPostedBudsPendingMode[id] = pendingMode
+                    val noiseTransition = device != null && (
+                        pendingMode != null ||
+                            (hadPreviousMode && (
+                                previousMode != confirmedMode ||
+                                    previousPendingMode != pendingMode
+                                ))
+                        )
+                    if (!isTrailingVerification &&
+                        noiseTransition
+                    ) {
+                        scheduleCapsuleTrailingRefreshLocked(
+                            context,
+                            GalaxyBudsCapsulePostPolicy
+                                .MIN_POST_INTERVAL_MS,
+                            forceBudsRepost = true
+                        )
+                    }
+                }
+            }
+            return ok
+        }
+        if (otherDevices.isEmpty()) {
+            runCatching { manager.cancel(DEVICES_CAPSULE_ID) }
+            synchronized(stateLock) {
+                postedCapsuleSignatures.remove(DEVICES_CAPSULE_ID)
+            }
+        } else {
+            posted = postIfChanged(
+                DEVICES_CAPSULE_ID, otherDevices, budsCapsule = false
+            )
+        }
+        val desiredBudsIds = mutableSetOf<Int>()
+        for (buds in budsPairs) {
+            val capsuleId = budsCapsuleId(buds)
+            desiredBudsIds.add(capsuleId)
+            posted = postIfChanged(
+                capsuleId, listOf(buds), budsCapsule = true
+            ) || posted
+        }
+        // Cancel pills of pairs that are no longer connected.
+        // Active notifications are included because the posted-id
+        // set is empty after a process restart, while the pill
+        // itself survives in the shade.
+        synchronized(stateLock) {
+            val staleIds =
+                (postedBudsCapsuleIds + activeBudsCapsuleIds(context)) -
+                    desiredBudsIds
+            for (staleId in staleIds) {
+                runCatching { manager.cancel(staleId) }
+                postedCapsuleSignatures.remove(staleId)
+                lastPostedBudsNoiseMode.remove(staleId)
+                lastPostedBudsPendingMode.remove(staleId)
+            }
+            postedBudsCapsuleIds.clear()
+            postedBudsCapsuleIds.addAll(desiredBudsIds)
+        }
+        return posted
+    }
+
+    /**
+     * Round 296: one representative per physical pair across
+     * its duplicate LE/classic scan entries, preferring the
+     * entry carrying live SPP detail, then known lifecycle
+     * state (detail/disconnect), then a stack battery value.
+     */
+    private fun budsPairRepresentatives(
+        devices: List<ConnectedDeviceInfo>
+    ): List<ConnectedDeviceInfo> = devices
+        .filter { it.budsModel != null }
+        .groupBy { budsGroupKey(it) }
+        .values
+        .map { group ->
+            group.maxWithOrNull(
+                compareBy<ConnectedDeviceInfo> { it.hasBudsDetail }
+                    .thenBy { it.budsDetailKnown }
+                    .thenBy { it.budsExplicitDisconnect }
+                    .thenBy { it.batteryLevel != null }
+                    .thenBy { it.budsModel != GalaxyBudsModel.UNKNOWN }
+            ) ?: group.first()
+        }
+
+    /**
+     * Round 296 pill visibility: provisional before SPP detail,
+     * detail while the session is live, hidden on disconnect
+     * and when both earbuds report no level (closed case).
+     */
+    private fun budsPillVisible(device: ConnectedDeviceInfo): Boolean {
+        if (device.budsExplicitDisconnect) return false
+        // Round 304: both earbuds in the closed case hides the
+        // pill now, even if a stale level is still folded in.
+        if (device.budsLidClosed &&
+            device.budsInCaseLeft && device.budsInCaseRight
+        ) {
+            return false
+        }
+        if (!device.budsDetailKnown) return true
+        // Round 305: a session flap/restart inside the grace
+        // window keeps the pill; only a real disconnect (or
+        // grace expiry) hides it. The grace flag was computed
+        // in mergeInto but never consulted here, so the pill
+        // hid on every flap despite the 15s window.
+        if (!device.budsSessionConnected &&
+            !device.budsSessionGrace
+        ) {
+            return false
+        }
+        return device.budsBatteryLeft != null ||
+            device.budsBatteryRight != null
+    }
+
+    // Identity of one physical Buds pair across its duplicate
+    // LE/classic scan entries (round 154): same display name and
+    // model means the same pair; unnamed pairs fall back to the
+    // Bluetooth address.
+    private fun budsGroupKey(device: ConnectedDeviceInfo): String {
+        // Name only: LE twin may report UNKNOWN model while the
+        // classic entry reports BUDS3; model in the key split
+        // one pair into two competing pills.
+        val name = device.name?.trim()?.lowercase(Locale.ROOT)
+        return if (!name.isNullOrEmpty()) "buds:$name"
+        else device.capsuleKey
+    }
+
+    private fun capsuleSignature(
+        devices: List<ConnectedDeviceInfo>
+    ): String = devices.joinToString("|") { d ->
+        listOf(
+            d.name, d.kind, d.batteryLevel, d.budsModel,
+            d.budsBatteryLeft, d.budsBatteryRight, d.budsBatteryCase,
+            d.budsNoiseMode,
+            GalaxyBudsSppClient.confirmedNoiseMode(d.address, d.budsModel),
+            d.budsChargingLeft, d.budsChargingRight,
+            d.budsChargingCase,
+            d.budsEtaLeftMinutes, d.budsEtaRightMinutes,
+            d.budsEtaCaseMinutes,
+            d.budsEtaLearningLeftDay, d.budsEtaLearningRightDay,
+            d.budsEtaLearningCaseDay, d.budsConnectedLeft,
+            d.budsConnectedRight, d.budsConnectedCase,
+            d.budsWearingLeft, d.budsWearingRight,
+            d.budsInCaseLeft, d.budsInCaseRight, d.budsLidClosed,
+            GalaxyBudsSppClient.pendingMode(d.address, d.budsModel),
+            GalaxyBudsSppClient.pendingFromMode(d.address, d.budsModel),
+            kotlin.math.round(GalaxyBudsSppClient.pendingProgress(d.address, d.budsModel) * 192f).toInt()
+        ).joinToString(",")
+    }
+
+    private fun budsCapsuleId(device: ConnectedDeviceInfo): Int {
+        return BUDS_CAPSULE_ID_BASE +
+            (budsGroupKey(device).hashCode() and 0x3FF)
+    }
+
+    private fun activeBudsCapsuleIds(context: Context): Set<Int> {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE)
+            as? NotificationManager ?: return emptySet()
+        return runCatching {
+            manager.activeNotifications
+                .map { it.id }
+                .filter { it in BUDS_CAPSULE_ID_BASE..BUDS_CAPSULE_ID_BASE + 0x3FF }
+                .toSet()
+        }.getOrDefault(emptySet())
+    }
+
+    fun cancelConnectedDevicesCapsule(context: Context) =
+        synchronized(capsulePostLock) {
+            cancelConnectedDevicesCapsuleLocked(context)
+        }
+
+    private fun cancelConnectedDevicesCapsuleLocked(context: Context) {
+        cancelCapsuleTrailingRefreshLocked()
+        lastPostedBudsNoiseMode.clear()
+        lastPostedBudsPendingMode.clear()
+        val manager = NotificationManagerCompat.from(context)
+        runCatching {
+            manager.cancel(DEVICES_CAPSULE_ID)
+        }.onFailure { error ->
+            Log.e(TAG, "Failed to cancel connected devices capsule", error)
+        }
+        synchronized(stateLock) {
+            val capsuleIds = postedBudsCapsuleIds + activeBudsCapsuleIds(context)
+            for (capsuleId in capsuleIds) {
+                runCatching { manager.cancel(capsuleId) }
+            }
+            postedBudsCapsuleIds.clear()
+            postedCapsuleSignatures.clear()
+        }
+    }
+
+    /**
+     * Round 157: true when a capsule that should be on the Now
+     * Bar is not among the active notifications — the owner
+     * swiped it away, or the process restarted. The listener's
+     * periodic sync uses this to restore the pill; it only
+     * disappears for good when the device disconnects or is
+     * switched off in the app.
+     */
+    internal fun connectedDevicesCapsulesMissing(
+        context: Context,
+        prefs: ConverterPrefs,
+        devices: List<ConnectedDeviceInfo>
+    ): Boolean {
+        if (
+            !prefs.getSmartExternalDevicesEnabled() ||
+            !prefs.getConverterEnabled() ||
+            DeviceBlocker.isBlockedDevice()
+        ) {
+            return false
+        }
+        val visibleDevices = devices.filter {
+            prefs.isDeviceCapsuleEnabled(it.capsuleKey)
+        }
+        if (visibleDevices.isEmpty()) return false
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE)
+            as? NotificationManager ?: return false
+        val activeIds = runCatching {
+            manager.activeNotifications.map { it.id }.toSet()
+        }.getOrDefault(emptySet())
+        val desiredIds = mutableSetOf<Int>()
+        if (visibleDevices.any { it.budsModel == null }) {
+            desiredIds.add(DEVICES_CAPSULE_ID)
+        }
+        // Round 296: only pills that would actually show are
+        // desired; a hidden (disconnected / closed-case) pair
+        // must not read as "missing" and force a re-post loop.
+        budsPairRepresentatives(visibleDevices)
+            .filter { budsPillVisible(it) }
+            .mapTo(desiredIds) { budsCapsuleId(it) }
+        return !activeIds.containsAll(desiredIds)
+    }
+
+    private fun buildConnectedDevicesNotification(
+        context: Context,
+        devices: List<ConnectedDeviceInfo>,
+        budsCapsule: Boolean = false
+    ): Notification {
+        val first = devices.first()
+        val single = devices.size == 1
+        // Round 154 (owner request): the Buds pill's title is the
+        // battery split itself — "L 100% · R 100% · Hộp 64%" —
+        // with the pair name and noise mode on the second line.
+        // Without an SPP snapshot yet the name stays the title;
+        // no battery number is ever invented.
+        val budsBatteryTitle = if (budsCapsule) {
+            budsBatteryTitleText(context, first)
+        } else {
+            null
+        }
+        val title = budsBatteryTitle ?: if (single) {
+            first.name ?: connectedDevicesKindLabel(context, first.kind)
+        } else {
+            connectedDevicesCountText(context, devices.size)
+        }
+        // Round 151: a Galaxy Buds pair with an SPP snapshot shows
+        // L/R/case battery and the noise mode right in the pill.
+        val budsDetail = if (single) budsDetailText(context, first) else null
+        val collapsedText = if (budsBatteryTitle != null) {
+            val pairName = first.name
+                ?: connectedDevicesKindLabel(context, first.kind)
+            // Round 200: pill content is the device name only;
+            // percent and mode live in the title.
+            pairName + " · " +
+                connectedDevicesKindLabel(context, first.kind)
+        } else if (budsDetail != null) {
+            budsDetail
+        } else if (single) {
+            "${connectedDevicesKindLabel(context, first.kind)} · ${connectedDevicesConnectedText(context)}" +
+                (first.batteryLevel?.let { level ->
+                    " · ${connectedDevicesBatteryText(context, level)}"
+                } ?: "")
+        } else {
+            devices.joinToString(", ") { device ->
+                device.name ?: connectedDevicesKindLabel(context, device.kind)
+            }
+        }
+        val expandedText = devices.joinToString("\n") { device ->
+            val detail = budsDetailText(context, device)
+            if (detail != null) {
+                "${device.name ?: connectedDevicesKindLabel(context, device.kind)}\n" +
+                    budsExpandedText(context, device)
+            } else {
+                "${device.name ?: connectedDevicesKindLabel(context, device.kind)}" +
+                    " · ${connectedDevicesKindLabel(context, device.kind)}" +
+                    " · ${connectedDevicesConnectedText(context)}" +
+                    (device.batteryLevel?.let { level ->
+                        " · ${connectedDevicesBatteryText(context, level)}"
+                    } ?: "")
+            }
+        }
+        val chipText = if (budsBatteryTitle != null) {
+            // Unpressed pill: full title so a charging earbud
+            // or case shows the white bolt before its label
+            // (⚡︎ L 90% / ⚡︎ R 90% / ⚡︎ Hộp 90%).
+            budsBatteryTitle
+        } else if (single) {
+            first.name ?: connectedDevicesKindLabel(context, first.kind)
+        } else {
+            connectedDevicesShortCountText(context, devices.size)
+        }
+        // Per-kind icon (round 74): the first device in the sorted
+        // list (watches sort first) lends the capsule its icon.
+        // Round 77: Samsung's own glyph for the kind, loaded at
+        // runtime from the Galaxy Wearable app, wins over the
+        // built-in vector whenever it can be produced. Round 154:
+        // the Buds pill is the exception — Samsung's Wearable
+        // glyph read as a plain ring. Round 157: the Buds pill
+        // probes SystemUI for One UI's own Galaxy Buds glyph,
+        // falling back to the built-in two-earbud vector
+        // (ic_device_buds) when no SystemUI glyph is found.
+        val iconRes = connectedDevicesIconRes(first.kind)
+        val samsungBitmap = if (budsCapsule) {
+            SamsungDeviceIcons.budsIconBitmap(context)
+        } else {
+            SamsungDeviceIcons.iconBitmap(context, first.kind)
+        }
+        val icon = samsungBitmap?.let { bitmap -> IconCompat.createWithBitmap(bitmap) }
+            ?: IconCompat.createWithResource(context, iconRes)
+        val builder = NotificationCompat.Builder(
+            context,
+            MirrorNotificationChannel.CONNECTED_DEVICES.id
+        )
+            .setSmallIcon(iconRes)
+            .setContentTitle(title)
+            .setContentText(collapsedText)
+            .setColor(DEVICES_SHADE_BADGE_COLOR)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setDefaults(0)
+            .setWhen(System.currentTimeMillis())
+            .setShowWhen(false)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setCategory(Notification.CATEGORY_STATUS)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setRequestPromotedOngoing(true)
+            .setShortCriticalText(chipText)
+
+        samsungBitmap?.let(builder::setLargeIcon)
+        // Round 289: Buds tap opens LiveBridge Galaxy Buds;
+        // Watch/other devices keep their existing destination.
+        val contentIntent = if (budsCapsule) {
+            budsSettingsContentIntent(context, first)
+        } else {
+            connectedDevicesContentIntent(context)
+        }
+        contentIntent?.let(builder::setContentIntent)
+        var budsActionCount = 0
+        var budsExpandedView: RemoteViews? = null
+
+        // Round 151/152: single Galaxy Buds pair with an SPP
+        // snapshot gets the expanded battery rows + noise-mode
+        // segmented control (2-4 segments by model) as the custom
+        // big content view, plus plain mode actions as a fallback
+        // for surfaces that render actions instead of the custom
+        // view. Android caps actions at three, so a four-mode
+        // model drops the already-active mode from the fallback.
+        // Everything else keeps the text expansion.
+        if (single && first.hasBudsDetail) {
+            // Round 157/161 (owner request): the pill title is
+            // the battery split, but the tapped-open card titles
+            // itself with the earphone name and puts L/R/case
+            // battery in the body rows below. The Now Bar card
+            // ignores the text title fields for this (round 158
+            // swapped them and the card still titled itself with
+            // the percent), so the expanded RemoteViews is also
+            // handed to the bridge as the card body below.
+            val expandedView = buildBudsExpandedRemoteViews(
+                context,
+                first,
+                title,
+                collapsedText
+            )
+            budsExpandedView = expandedView
+            // Round 174 (owner screenshot): the duplicate name
+            // line under the card survived emptying the bridge
+            // texts — it is the notification content text
+            // Samsung draws under the RemoteViews. Clear it;
+            // the pill title rides in primaryInfo/chip instead.
+            builder.setContentText("")
+            // Round 202: collapsed pill gets its own view:
+            // title percent + mode, content device name.
+            val collapsedView = buildBudsCollapsedRemoteViews(
+                context, first, title, collapsedText
+            )
+            builder
+                .setCustomContentView(collapsedView)
+                .setCustomBigContentView(expandedView)
+                .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            // Round 225: dummy bridge actions drew blue dot
+            // under pill; segment alone, no actions.
+            budsActionCount = 0
+        } else {
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(expandedText))
+        }
+
+        @Suppress("DEPRECATION")
+        val bridgeSource = Notification().apply {
+            color = DEVICES_CAPSULE_COLOR
+            extras = Bundle()
+            // Round 158: the bridge only stamps the Now Bar
+            // action extras when the source carries actions, and
+            // this synthetic source never did — so the ANC/Tắt
+            // actions existed on the notification but the Now
+            // Bar card never rendered them. Mirror the count.
+            // Round 161: the expanded Buds view becomes the Now
+            // Bar card body (name title, battery rows, mode
+            // segment) instead of the percent text title.
+            budsExpandedView?.let { bigContentView = it }
+            // Round 207: compact Now Bar view carries percent
+            // title and device-name content; expanded card
+            // keeps its own header in the shade.
+            contentView = buildBudsCollapsedRemoteViews(
+                context, first, title, collapsedText
+            )
+            if (budsActionCount > 0) {
+                actions = Array(budsActionCount) {
+                    Notification.Action.Builder(
+                        Icon.createWithResource(context, iconRes),
+                        "",
+                        null
+                    ).build()
+                }
+            }
+        }
+        // Round 158 (owner request): pill title stays the
+        // battery split (primaryInfo/chip), but the tapped-open
+        // Now Bar card titles itself with the earphone name and
+        // puts the battery detail under it. The card renders
+        // nowbarPrimaryInfo/nowbarSecondaryInfo, so those two
+        // swap for the Buds pill; other capsules keep title +
+        // collapsed line as before.
+        // Round 201: unopened pill title is percent + mode,
+        // content is device name. Expanded card title stays
+        // device name inside its RemoteViews.
+        val nowBarPrimary = title
+        // Round 171 (owner report): the duplicate name line
+        // still rendered under the expanded card. Empty every
+        // secondary text source when the RemoteViews card is
+        // present so Samsung has nothing left to draw there.
+        val nowBarSecondary = collapsedText
+        // Round 361 probe: Samsung draws the standby pill from
+        // chipIcon + plain bridge text, so Round 358's inline
+        // RemoteViews bolt cannot replace the glyph there.
+        // secondIcon is the only unused bridge icon slot that
+        // could plausibly sit beside the primary segment; its
+        // rendered position is unproven. Send the real Samsung
+        // bolt there only, keeping Buds icon, text order and
+        // glyph untouched, so one screenshot shows exactly
+        // where Samsung draws this slot before any glyph is
+        // removed.
+        val pillBoltProbeParts = if (budsCapsule && budsBatteryTitle != null) {
+            budsPillBoltProbeParts(
+                budsBatteryTitleSegments(context, first)
+            )
+        } else {
+            emptyList()
+        }
+        val pillBoltProbeIcon = if (pillBoltProbeParts.isNotEmpty()) {
+            SamsungDeviceIcons.chargingBoltBitmap(
+                context, 0xFFFFFFFF.toInt()
+            )?.let { bitmap ->
+                runCatching { IconCompat.createWithBitmap(bitmap) }
+                    .getOrNull()
+            }
+        } else {
+            null
+        }
+        if (pillBoltProbeParts.isNotEmpty()) {
+            val probeLog = "Buds pill bolt probe slot=secondIcon " +
+                "charging=${pillBoltProbeParts.joinToString(",")} " +
+                "icon=${pillBoltProbeIcon != null} text=$chipText"
+            if (probeLog != lastBudsPillBoltProbeLog) {
+                lastBudsPillBoltProbeLog = probeLog
+                Log.i(TAG, probeLog)
+            }
+        }
+        SamsungLiveUpdateReparser(context).applyNowBarBridge(
+            builder = builder,
+            source = bridgeSource,
+            sourcePackageName = context.packageName,
+            primaryText = title,
+            secondaryText = collapsedText,
+            nowBarPrimaryText = nowBarPrimary,
+            nowBarSecondaryText = nowBarSecondary,
+            chipText = chipText,
+            chipIcon = icon,
+            nowBarIcon = icon,
+            rightIcon = pillBoltProbeIcon,
+            suppressSourceRemoteViews = true,
+            suppressSourceNowBarRemoteView = budsExpandedView == null,
+            // Round 172 (owner screenshot): the standby chip
+            // arc showed 96 while the card showed L 97 / R 98.
+            // Feed the arc the same snapshot: the lower earbud
+            // level, so chip and card always agree.
+            hasProgress = budsCapsule,
+            progressValue = listOfNotNull(
+                first.budsBatteryLeft, first.budsBatteryRight
+            ).minOrNull() ?: first.batteryLevel ?: 0,
+            progressMax = 100,
+            // Round 168: no duplicate secondary line under the
+            // expanded Buds card either.
+            showSecondaryInNowBar = collapsedText.isNotBlank(),
+            disableNowBarRemoteView = budsExpandedView == null,
+            reuseNotificationRemoteViews = false,
+            lockscreenOnly = false
+        )
+        val notification = SamsungOneUi7NowBarCompat.markEligible(builder.build())
+        // Rounds 81–82: every One UI surface that draws this
+        // capsule's card — the shade header badge, the Now Bar
+        // expansion — renders the SMALL icon, never the large
+        // one, and NotificationCompat only accepts a packaged
+        // resource as the small icon. Swapping after the build
+        // is the only route, and it has to go through the
+        // platform's adopting builder: the field itself is
+        // private on current Android (round 81's reflective
+        // assignment failed with NoSuchFieldException, logged
+        // on the owner's device), while the static
+        // Notification.Builder.recoverBuilder(context,
+        // notification) adopts the built notification — bridge
+        // extras and all — and its setSmallIcon(Icon) is public
+        // API. The resulting icon type is logged so the swap is
+        // verifiable (1 = bitmap, 2 = resource).
+        if (samsungBitmap != null) {
+            val rebuilt = Notification.Builder.recoverBuilder(context, notification)
+                .setSmallIcon(Icon.createWithBitmap(samsungBitmap))
+                .build()
+            Log.i(TAG, "Devices capsule: small icon type after swap: ${rebuilt.smallIcon?.type}")
+            return rebuilt
+        }
+        return notification
+    }
+
+    // Round 151/152: pill text for a Galaxy Buds pair with an SPP
+    // snapshot, e.g. "L 82% · R 79% · Hộp 64% · Thích ứng".
+    // Unknown values are omitted, never shown as a stale or
+    // invented number. Null when the device has no Buds detail.
+    private fun budsDetailText(context: Context, device: ConnectedDeviceInfo): String? {
+        if (!device.hasBudsDetail) return null
+        val parts = mutableListOf<String>()
+        device.budsBatteryLeft?.let { parts.add("${if (device.budsChargingLeft) "⚡︎ " else ""}L $it%") }
+        device.budsBatteryRight?.let { parts.add("${if (device.budsChargingRight) "⚡︎ " else ""}R $it%") }
+        device.budsBatteryCase?.let { parts.add("${if (device.budsChargingCase) "⚡︎ " else ""}${budsCaseLabel(context)} $it%") }
+        device.budsNoiseMode?.let { parts.add(budsNoiseModePillLabel(context, device, it)) }
+        return parts.joinToString(" · ").takeIf { it.isNotBlank() }
+    }
+
+    // Round 154: battery-only title for the Buds pill, e.g.
+    // "L 100% · R 100% · Hộp 64%". Null until an SPP snapshot
+    // has produced at least one level.
+    // Round 358: one title segment per part, so a charging
+    // part can carry the real Samsung bolt bitmap inline in
+    // the RemoteViews title row instead of the slanted text
+    // glyph. The plain joined form (text bolt) stays for
+    // the bridge primary/chip strings, which are String
+    // extras and cannot carry an icon, and as the fallback
+    // when no Samsung drawable is found.
+    internal data class BudsTitleSegment(
+        val text: String,
+        val charging: Boolean
+    )
+
+    internal fun budsBatteryTitleSegments(
+        left: Int?,
+        right: Int?,
+        case: Int?,
+        chargingLeft: Boolean,
+        chargingRight: Boolean,
+        chargingCase: Boolean,
+        caseLabel: String
+    ): List<BudsTitleSegment> {
+        val segments = mutableListOf<BudsTitleSegment>()
+        left?.let { segments.add(BudsTitleSegment("L $it%", chargingLeft)) }
+        right?.let { segments.add(BudsTitleSegment("R $it%", chargingRight)) }
+        case?.let {
+            segments.add(BudsTitleSegment("$caseLabel $it%", chargingCase))
+        }
+        return segments
+    }
+
+    private fun budsBatteryTitleSegments(
+        context: Context,
+        device: ConnectedDeviceInfo
+    ): List<BudsTitleSegment> = budsBatteryTitleSegments(
+        device.budsBatteryLeft,
+        device.budsBatteryRight,
+        device.budsBatteryCase,
+        device.budsChargingLeft,
+        device.budsChargingRight,
+        device.budsChargingCase,
+        budsCaseLabel(context)
+    )
+
+    internal fun budsBatteryTitlePlainText(
+        segments: List<BudsTitleSegment>
+    ): String? = segments.joinToString(" · ") { segment ->
+        "${if (segment.charging) "⚡︎ " else ""}${segment.text}"
+    }.takeIf { it.isNotBlank() }
+
+    internal fun budsPillBoltProbeParts(
+        segments: List<BudsTitleSegment>
+    ): List<String> = segments
+        .filter { it.charging }
+        .map { it.text.substringBefore(' ') }
+
+    private fun budsBatteryTitleText(
+        context: Context,
+        device: ConnectedDeviceInfo
+    ): String? {
+        // Round 210: no mode suffix; it truncated the title.
+        return budsBatteryTitlePlainText(
+            budsBatteryTitleSegments(context, device)
+        )
+    }
+
+    private data class BudsTitleViewIds(
+        val plain: Int,
+        val segmentsRow: Int,
+        val boltIds: List<Int>,
+        val textIds: List<Int>,
+        val separatorIds: List<Int>
+    )
+
+    // Round 358: swap the plain title TextView for the
+    // segment row only while a part charges and the real
+    // Samsung bolt bitmap exists. Segment text keeps the
+    // plain title's size/line height and the bolt slot is
+    // digit-height (8x11dp), so head depth, the pill crop
+    // and the row foot below it do not move. ImageSpan is
+    // not used: it is not a ParcelableSpan, so the bitmap
+    // would not survive the parcel to SystemUI.
+    private fun RemoteViews.setBudsTitle(
+        ids: BudsTitleViewIds,
+        plainTitle: String,
+        segments: List<BudsTitleSegment>,
+        boltIcon: Bitmap?,
+        textColor: Int
+    ) {
+        if (boltIcon == null ||
+            segments.none { it.charging } ||
+            budsBatteryTitlePlainText(segments) != plainTitle
+        ) {
+            setViewVisibility(ids.plain, View.VISIBLE)
+            setViewVisibility(ids.segmentsRow, View.GONE)
+            setTextViewText(ids.plain, plainTitle)
+            setTextColor(ids.plain, textColor)
+            return
+        }
+        setViewVisibility(ids.plain, View.GONE)
+        setViewVisibility(ids.segmentsRow, View.VISIBLE)
+        for (index in ids.textIds.indices) {
+            val segment = segments.getOrNull(index)
+            if (segment == null) {
+                setViewVisibility(ids.boltIds[index], View.GONE)
+                setViewVisibility(ids.textIds[index], View.GONE)
+            } else {
+                if (segment.charging) {
+                    setImageViewBitmap(ids.boltIds[index], boltIcon)
+                    setViewVisibility(ids.boltIds[index], View.VISIBLE)
+                } else {
+                    setViewVisibility(ids.boltIds[index], View.GONE)
+                }
+                setViewVisibility(ids.textIds[index], View.VISIBLE)
+                setTextViewText(ids.textIds[index], segment.text)
+                setTextColor(ids.textIds[index], textColor)
+            }
+            if (index < ids.separatorIds.size) {
+                val separatorId = ids.separatorIds[index]
+                if (index < segments.lastIndex) {
+                    setViewVisibility(separatorId, View.VISIBLE)
+                    setTextColor(separatorId, textColor)
+                } else {
+                    setViewVisibility(separatorId, View.GONE)
+                }
+            }
+        }
+    }
+
+    private fun buildBudsCollapsedRemoteViews(
+        context: Context,
+        device: ConnectedDeviceInfo,
+        title: String,
+        subtitle: String
+    ): RemoteViews {
+        val segments = budsBatteryTitleSegments(context, device)
+        val boltIcon = if (segments.any { it.charging }) {
+            SamsungDeviceIcons.chargingBoltBitmap(
+                context, 0xFFFFFFFF.toInt()
+            )
+        } else {
+            null
+        }
+        return RemoteViews(
+            context.packageName,
+            R.layout.notification_buds_collapsed
+        ).apply {
+            setBudsTitle(
+                BudsTitleViewIds(
+                    R.id.buds_collapsed_title,
+                    R.id.buds_collapsed_title_segments,
+                    listOf(
+                        R.id.buds_collapsed_title_bolt_1,
+                        R.id.buds_collapsed_title_bolt_2,
+                        R.id.buds_collapsed_title_bolt_3
+                    ),
+                    listOf(
+                        R.id.buds_collapsed_title_text_1,
+                        R.id.buds_collapsed_title_text_2,
+                        R.id.buds_collapsed_title_text_3
+                    ),
+                    listOf(
+                        R.id.buds_collapsed_title_sep_1,
+                        R.id.buds_collapsed_title_sep_2
+                    )
+                ),
+                title, segments, boltIcon, 0xFFFFFFFF.toInt()
+            )
+            setTextViewText(
+                R.id.buds_collapsed_subtitle, subtitle
+            )
+        }
+    }
+
+    private fun budsExpandedText(context: Context, device: ConnectedDeviceInfo): String {
+        val vi = appLocale(context) == AppLocale.VI
+        fun status(connected: Boolean, wearing: Boolean, inCase: Boolean, charging: Boolean): String = when {
+            charging -> if (vi) "Đang sạc" else "Charging"
+            wearing -> if (vi) "Đã kết nối · Đang đeo" else "Connected · Wearing"
+            inCase -> if (vi) "Trong hộp" else "In case"
+            connected -> if (vi) "Đã kết nối" else "Connected"
+            else -> if (vi) "Đã ngắt kết nối" else "Disconnected"
+        }
+        fun eta(
+            etaMinutes: Int?,
+            charging: Boolean,
+            learningDay: Int?
+        ): String = when {
+            etaMinutes != null -> " · " +
+                GalaxyBudsBatteryEta.formatCompact(
+                    etaMinutes, charging, vi
+                )
+            learningDay != null -> " · " +
+                GalaxyBudsBatteryEta.formatLearningCompact(
+                    learningDay, vi
+                )
+            else -> ""
+        }
+        val lines = mutableListOf<String>()
+        lines.add(
+            "${budsLeftLabel(context)} " +
+                (device.budsBatteryLeft?.let { "${if (device.budsChargingLeft) "⚡︎ " else ""}$it% · " } ?: "") +
+                status(device.budsConnectedLeft, device.budsWearingLeft, device.budsInCaseLeft, device.budsChargingLeft) +
+                eta(
+                    device.budsEtaLeftMinutes, device.budsChargingLeft,
+                    device.budsEtaLearningLeftDay
+                )
+        )
+        lines.add(
+            "${budsRightLabel(context)} " +
+                (device.budsBatteryRight?.let { "${if (device.budsChargingRight) "⚡︎ " else ""}$it% · " } ?: "") +
+                status(device.budsConnectedRight, device.budsWearingRight, device.budsInCaseRight, device.budsChargingRight) +
+                eta(
+                    device.budsEtaRightMinutes, device.budsChargingRight,
+                    device.budsEtaLearningRightDay
+                )
+        )
+        if (device.budsModel?.reportsCaseBattery != false) {
+            lines.add(
+                "${budsCaseLabel(context)} " +
+                    (device.budsBatteryCase?.let { "${if (device.budsChargingCase) "⚡︎ " else ""}$it% · " } ?: "") +
+                    status(device.budsConnectedCase, false, false, device.budsChargingCase) +
+                    eta(
+                        device.budsEtaCaseMinutes, device.budsChargingCase,
+                        device.budsEtaLearningCaseDay
+                    )
+            )
+        }
+        device.budsNoiseMode?.let { lines.add(budsNoiseModePillLabel(context, device, it)) }
+        return lines.joinToString("\n")
+    }
+
+    /**
+     * Modes shown in the segment for this pair: the model's own
+     * set, plus the currently reported mode if the firmware is in
+     * a mode the model's settings page does not offer (never hide
+     * the state the buds are actually in).
+     */
+    private fun budsSegmentModes(device: ConnectedDeviceInfo): List<GalaxyBudsNoiseMode> {
+        val modes = (device.budsModel ?: GalaxyBudsModel.UNKNOWN).noiseModes
+        val current = device.budsNoiseMode
+        val all = if (current != null && current !in modes) {
+            modes + current
+        } else {
+            modes
+        }
+        // Round 168 (owner request): Samsung's default order —
+        // Tắt on the left, then ANC, ambient, adaptive.
+        return all.sortedBy {
+            when (it) {
+                GalaxyBudsNoiseMode.OFF -> 0
+                GalaxyBudsNoiseMode.ANC -> 1
+                GalaxyBudsNoiseMode.AMBIENT -> 2
+                GalaxyBudsNoiseMode.ADAPTIVE -> 3
+            }
+        }
+    }
+
+    private fun budsNoiseModePendingIntent(
+        context: Context,
+        device: ConnectedDeviceInfo,
+        mode: GalaxyBudsNoiseMode
+    ): PendingIntent {
+        val intent = Intent(context, GalaxyBudsAncReceiver::class.java).apply {
+            action = GalaxyBudsAncReceiver.ACTION_SET_ANC
+            putExtra(GalaxyBudsAncReceiver.EXTRA_ADDRESS, device.address)
+            putExtra(GalaxyBudsAncReceiver.EXTRA_NOISE_MODE, mode.code)
+            putExtra(
+                GalaxyBudsAncReceiver.EXTRA_MODEL,
+                (device.budsModel ?: GalaxyBudsModel.UNKNOWN).name
+            )
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            // Per-pair request code (round 153): PendingIntent
+            // identity ignores extras, so two Buds pairs sharing
+            // a code would overwrite each other's address.
+            budsCapsuleId(device) * 4 + mode.code,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun buildBudsExpandedRemoteViews(
+        context: Context,
+        device: ConnectedDeviceInfo,
+        title: String,
+        subtitle: String
+    ): RemoteViews {
+        val nightMode = context.resources.configuration.uiMode and
+            Configuration.UI_MODE_NIGHT_MASK
+        val primaryText = if (nightMode == Configuration.UI_MODE_NIGHT_YES) {
+            0xFFF5F7FA.toInt()
+        } else {
+            0xFF1A1C20.toInt()
+        }
+        val secondaryText = if (nightMode == Configuration.UI_MODE_NIGHT_YES) {
+            0xFFB8C0CC.toInt()
+        } else {
+            0xFF5A6472.toInt()
+        }
+        return RemoteViews(context.packageName, R.layout.notification_buds_expanded).apply {
+            val titleSegments =
+                budsBatteryTitleSegments(context, device)
+            val titleBoltIcon =
+                if (titleSegments.any { it.charging }) {
+                    SamsungDeviceIcons.chargingBoltBitmap(
+                        context, primaryText
+                    )
+                } else {
+                    null
+                }
+            setBudsTitle(
+                BudsTitleViewIds(
+                    R.id.buds_title,
+                    R.id.buds_title_segments,
+                    listOf(
+                        R.id.buds_title_bolt_1,
+                        R.id.buds_title_bolt_2,
+                        R.id.buds_title_bolt_3
+                    ),
+                    listOf(
+                        R.id.buds_title_text_1,
+                        R.id.buds_title_text_2,
+                        R.id.buds_title_text_3
+                    ),
+                    listOf(
+                        R.id.buds_title_sep_1,
+                        R.id.buds_title_sep_2
+                    )
+                ),
+                title, titleSegments, titleBoltIcon, primaryText
+            )
+            setTextViewText(R.id.buds_subtitle, subtitle)
+            setTextColor(R.id.buds_subtitle, secondaryText)
+
+            fun row(
+                rowId: Int,
+                iconId: Int,
+                part: SamsungDeviceIcons.BudsPart,
+                iconRes: Int,
+                labelId: Int,
+                barId: Int,
+                boltId: Int,
+                valueId: Int,
+                label: String,
+                level: Int?,
+                charging: Boolean = false,
+                etaMinutes: Int? = null,
+                etaLearningDay: Int? = null
+            ) {
+                if (level == null) {
+                    setViewVisibility(rowId, View.GONE)
+                    return
+                }
+                setViewVisibility(rowId, View.VISIBLE)
+                // Round 335: exact Samsung left/right/case
+                // battery icon loaded at runtime from SystemUI
+                // or the Samsung Buds manager package, tinted
+                // to the card text colour; the built-in vector
+                // (same Samsung path data for the earbuds) is
+                // only the fallback when no Samsung package
+                // answers.
+                val partIcon = SamsungDeviceIcons.budsPartIconBitmap(
+                    context, part, device.budsModel, primaryText
+                )
+                if (partIcon != null) {
+                    setImageViewBitmap(iconId, partIcon)
+                } else {
+                    setImageViewResource(iconId, iconRes)
+                }
+                // Round 344 (owner request): ETA moves out
+                // of the Trái/Phải/Hộp label to after the
+                // percent. The label column shrinks to the
+                // label alone and the value column starts
+                // 6dp after the bar, so the white bolt and
+                // percent sit close to the bar with the ETA
+                // behind them ("⚡︎ 92% ≈ 35p"). Row height,
+                // card geometry, slider and the pill
+                // title/content are unchanged; only the bar
+                // gives up the width the ETA text needs.
+                setTextViewText(labelId, label)
+                setTextColor(labelId, primaryText)
+                setProgressBar(barId, 100, level, false)
+                // Round 351 (owner request): each part's bar
+                // follows its own real charging state — blue
+                // while charging, white while not. The track
+                // is theme-aware so the white fill still reads
+                // on a light card. Geometry, learning label,
+                // bolt, slider and pill are unchanged.
+                setColorStateList(
+                    barId, "setProgressTintList",
+                    ColorStateList.valueOf(
+                        GalaxyBudsBatteryBarColors.fillColor(charging)
+                    )
+                )
+                setColorStateList(
+                    barId, "setProgressBackgroundTintList",
+                    ColorStateList.valueOf(
+                        GalaxyBudsBatteryBarColors.trackColor(
+                            nightMode == Configuration.UI_MODE_NIGHT_YES
+                        )
+                    )
+                )
+                // Round 357: real Samsung charging bolt
+                // (SystemUI / jellymgr / budsunitemgr runtime
+                // drawable) in the digit-height 7x10dp
+                // slot before the
+                // percent, tinted to the card text colour —
+                // white on the dark card. No Samsung drawable
+                // found: slot stays gone and the current
+                // text bolt remains. Nothing is redrawn.
+                val boltIcon = if (charging) {
+                    SamsungDeviceIcons.chargingBoltBitmap(
+                        context, primaryText
+                    )
+                } else {
+                    null
+                }
+                if (boltIcon != null) {
+                    setImageViewBitmap(boltId, boltIcon)
+                    setViewVisibility(boltId, View.VISIBLE)
+                } else {
+                    setViewVisibility(boltId, View.GONE)
+                }
+                val valueText =
+                    "${if (charging && boltIcon == null) "⚡︎ " else ""}$level%"
+                // Round 350: while the 7-day learning window
+                // runs, the ETA slot after the percent reads
+                // "học N/7" instead of a number. The label is
+                // no longer than "≈ 5h 55p" at the same 0.68
+                // relative size, so the value column, battery
+                // bar, slider and pill geometry are unchanged.
+                val etaSuffix = when {
+                    etaMinutes != null ->
+                        GalaxyBudsBatteryEta.formatCompact(
+                            etaMinutes, charging,
+                            appLocale(context) == AppLocale.VI
+                        )
+                    etaLearningDay != null ->
+                        GalaxyBudsBatteryEta.formatLearningCompact(
+                            etaLearningDay,
+                            appLocale(context) == AppLocale.VI
+                        )
+                    else -> null
+                }
+                if (etaSuffix != null) {
+                    val etaText = " " + etaSuffix
+                    val spanned = SpannableString(valueText + etaText)
+                    spanned.setSpan(
+                        RelativeSizeSpan(0.68f), valueText.length,
+                        spanned.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    )
+                    spanned.setSpan(
+                        ForegroundColorSpan(secondaryText), valueText.length,
+                        spanned.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    )
+                    setTextViewText(valueId, spanned)
+                } else {
+                    setTextViewText(valueId, valueText)
+                }
+                setTextColor(valueId, primaryText)
+            }
+            setViewVisibility(
+                R.id.buds_row_spacer,
+                if (device.budsBatteryLeft == null) View.VISIBLE else View.GONE
+            )
+            row(
+                R.id.buds_row_left, R.id.buds_icon_left,
+                SamsungDeviceIcons.BudsPart.LEFT,
+                if (nightMode == Configuration.UI_MODE_NIGHT_YES) R.drawable.ic_buds_left
+                else R.drawable.ic_buds_left_dark,
+                R.id.buds_label_left,
+                R.id.buds_bar_left, R.id.buds_bolt_left,
+                R.id.buds_value_left,
+                budsLeftLabel(context), device.budsBatteryLeft, device.budsChargingLeft,
+                device.budsEtaLeftMinutes, device.budsEtaLearningLeftDay
+            )
+            row(
+                R.id.buds_row_right, R.id.buds_icon_right,
+                SamsungDeviceIcons.BudsPart.RIGHT,
+                if (nightMode == Configuration.UI_MODE_NIGHT_YES) R.drawable.ic_buds_right
+                else R.drawable.ic_buds_right_dark,
+                R.id.buds_label_right,
+                R.id.buds_bar_right, R.id.buds_bolt_right,
+                R.id.buds_value_right,
+                budsRightLabel(context), device.budsBatteryRight, device.budsChargingRight,
+                device.budsEtaRightMinutes, device.budsEtaLearningRightDay
+            )
+            row(
+                R.id.buds_row_case, R.id.buds_icon_case,
+                SamsungDeviceIcons.BudsPart.CASE,
+                if (nightMode == Configuration.UI_MODE_NIGHT_YES) R.drawable.ic_buds_case
+                else R.drawable.ic_buds_case_dark,
+                R.id.buds_label_case,
+                R.id.buds_bar_case, R.id.buds_bolt_case,
+                R.id.buds_value_case,
+                budsCaseLabel(context), device.budsBatteryCase, device.budsChargingCase,
+                device.budsEtaCaseMinutes, device.budsEtaLearningCaseDay
+            )
+
+            // Round 317: render the shared confirmed mode, not
+            // a possibly stale scan-entry copy, so Now Bar and
+            // Galaxy Buds home can never disagree.
+            val currentMode = GalaxyBudsSppClient.confirmedNoiseMode(
+                device.address, device.budsModel
+            ) ?: device.budsNoiseMode
+            if (currentMode == null ||
+                budsSegmentModes(device).size < 2
+            ) {
+                // UNKNOWN / unidentified pair: no guessed slider.
+                setViewVisibility(R.id.buds_mode_segment, View.GONE)
+            } else {
+                setViewVisibility(R.id.buds_mode_segment, View.VISIBLE)
+                val segmentIds = listOf(
+                    R.id.buds_mode_1,
+                    R.id.buds_mode_2,
+                    R.id.buds_mode_3,
+                    R.id.buds_mode_4
+                )
+                val modes = budsSegmentModes(device)
+                // Round 316: same design/effect as the restored
+                // Galaxy Buds home slider — endpoint circles
+                // joined by a fixed grey track, person icons,
+                // labels below, and endpoint/label colours
+                // cross-fading between dark and blue. No sliding
+                // thumb and no blue track fill. The whole slider
+                // is one bitmap per frame, so a stuck effect is
+                // impossible in either direction. Timing is
+                // unchanged: travel eases to 87% at the display
+                // refresh rate (60-120Hz), holds there, and
+                // completes only on real Buds confirmation; the
+                // 1s cooldown is unchanged.
+                val pendingTarget = GalaxyBudsSppClient.pendingMode(
+                    device.address, device.budsModel
+                )
+                val pendingFrom = GalaxyBudsSppClient.pendingFromMode(
+                    device.address, device.budsModel
+                ) ?: currentMode
+                val travel = GalaxyBudsSppClient.pendingProgress(
+                    device.address, device.budsModel
+                ).coerceIn(0f, 1f)
+                val targetIndex = modes.indexOf(pendingTarget)
+                val fromIndex = modes.indexOf(pendingFrom)
+                val selectedIndex = modes.indexOf(currentMode)
+                    .coerceAtLeast(0)
+                val sliding = pendingTarget != null &&
+                    pendingTarget != pendingFrom &&
+                    targetIndex >= 0 && fromIndex >= 0
+                val thumbPosition = if (sliding) {
+                    fromIndex + (targetIndex - fromIndex) * travel
+                } else {
+                    selectedIndex.toFloat()
+                }
+                setImageViewBitmap(
+                    R.id.buds_mode_slider_image,
+                    budsNoiseSliderBitmap(
+                        context,
+                        modes,
+                        thumbPosition,
+                        nightMode == Configuration.UI_MODE_NIGHT_YES
+                    )
+                )
+                segmentIds.forEachIndexed { index, segmentId ->
+                    val mode = modes.getOrNull(index)
+                    if (mode == null) {
+                        setViewVisibility(segmentId, View.GONE)
+                    } else {
+                        setViewVisibility(segmentId, View.VISIBLE)
+                        setOnClickPendingIntent(
+                            segmentId,
+                            budsNoiseModePendingIntent(context, device, mode)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Slider label lines: the two-mode Buds3 pair uses
+     * Samsung's full wording from the owner's screenshot
+     * ("Tắt" / "Loại bỏ tiếng ồn chủ động"), the long ANC
+     * wording wrapped to two compact lines centred under
+     * its circle (Round 327, same as Galaxy Buds home);
+     * three- and four-mode models keep the short labels so
+     * they cannot overlap.
+     */
+    private fun budsNoiseSliderLabelLines(
+        context: Context,
+        mode: GalaxyBudsNoiseMode,
+        modeCount: Int
+    ): List<String> = if (mode == GalaxyBudsNoiseMode.ANC && modeCount == 2) {
+        when (appLocale(context)) {
+            AppLocale.VI -> listOf("Loại bỏ tiếng", "ồn chủ động")
+            AppLocale.EN -> listOf("Active noise", "cancelling")
+            else -> listOf("ANC")
+        }
+    } else {
+        listOf(budsNoiseModeLabel(context, mode))
+    }
+
+    /**
+     * Draws the restored Galaxy Buds home noise slider as one
+     * bitmap: fixed grey track, endpoint circles with exact
+     * Samsung noise-mode icons (Round 336, person fallback)
+     * and labels below. [thumbPosition] is selection
+     * progress in mode-index units; endpoint and label colours
+     * cross-fade dark<->blue with it, exactly like home's
+     * AnimatedContainer. No sliding thumb, no blue track fill,
+     * so neither direction can look stuck.
+     */
+    private fun budsNoiseSliderBitmap(
+        context: Context,
+        modes: List<GalaxyBudsNoiseMode>,
+        thumbPosition: Float,
+        night: Boolean
+    ): Bitmap {
+        // Round 318/329/336: Galaxy Buds home slider with
+        // 48dp circles, exact Samsung noise-mode icons, 6dp
+        // track centred on the circles and 12sp labels.
+        // Round 340 compacts only the Now Bar card: drawn
+        // at 4px per dp on a 330x84dp canvas, the long ANC
+        // label still wraps to two lines centred under its
+        // circle (Round 327), and the layout wraps the
+        // bitmap aspect ratio instead of forcing a taller
+        // frame, so fitCenter cannot letterbox spare space
+        // under the labels on narrower cards.
+        val scale = 4f
+        val width = (330 * scale).toInt()
+        val height = (84 * scale).toInt()
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val centerY = 27f * scale
+        val radius = 24f * scale
+        // Round 329: Round 327 fixed span restored for every
+        // mode count (no per-count auto spacing), same
+        // geometry as Galaxy Buds home; edge inset 38dp
+        // instead of 34dp makes the span just 8dp shorter.
+        // Labels stay centred under their circles
+        // (Round 327).
+        val centers = GalaxyBudsNoiseSliderGeometry
+            .centersDp(330f, modes.size)
+            .map { centerDp -> centerDp * scale }
+        // Home colours exactly, day and night: selected
+        // #387AFF, unselected circle/track #3E3E3E,
+        // unselected label #FAFAFF, white Samsung icon.
+        val blue = 0xFF387AFF.toInt()
+        val trackColor = 0xFF3E3E3E.toInt()
+        val circleColor = 0xFF3E3E3E.toInt()
+        val labelColor = 0xFFFAFAFF.toInt()
+
+        fun lerpColor(from: Int, to: Int, fraction: Float): Int {
+            val f = fraction.coerceIn(0f, 1f)
+            fun channel(shift: Int): Int {
+                val a = (from shr shift) and 0xFF
+                val b = (to shr shift) and 0xFF
+                return (a + (b - a) * f).toInt().coerceIn(0, 255)
+            }
+            return (channel(24) shl 24) or (channel(16) shl 16) or
+                (channel(8) shl 8) or channel(0)
+        }
+
+        // Material Icons.person at 28dp, same proportions as
+        // home: head circle r=4/24 of the icon box centred
+        // at (12,8)/24, shoulders spanning x=4..20/24 with a
+        // flat bottom at y=22/24.
+        fun person(cx: Float, color: Int) {
+            val unit = 28f * scale / 24f
+            paint.style = Paint.Style.FILL
+            paint.color = color
+            canvas.drawCircle(cx, centerY - 4f * unit, 4f * unit, paint)
+            val shoulders = Path().apply {
+                moveTo(cx - 8f * unit, centerY + 10f * unit)
+                cubicTo(
+                    cx - 8f * unit, centerY + 4.7f * unit,
+                    cx - 4.5f * unit, centerY + 2f * unit,
+                    cx, centerY + 2f * unit
+                )
+                cubicTo(
+                    cx + 4.5f * unit, centerY + 2f * unit,
+                    cx + 8f * unit, centerY + 4.7f * unit,
+                    cx + 8f * unit, centerY + 10f * unit
+                )
+                close()
+            }
+            canvas.drawPath(shoulders, paint)
+        }
+
+        val clamped = thumbPosition.coerceIn(0f, (modes.size - 1).toFloat())
+        fun selectionWeight(index: Int): Float =
+            (1f - kotlin.math.abs(clamped - index)).coerceIn(0f, 1f)
+
+        // Fixed 6dp grey track behind the circles, rounded
+        // ends, spanning centre to centre as on home.
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 6f * scale
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.color = trackColor
+        if (centers.size > 1) {
+            canvas.drawLine(centers.first(), centerY, centers.last(), centerY, paint)
+        }
+        // Endpoint circles cross-fading dark<->blue, each
+        // carrying the exact Samsung noise-mode icon
+        // (Round 336: Off = person + 40% arc, ANC = person
+        // + solid arc, Ambient/Adaptive siblings), drawn in
+        // a 36dp box so the glyph inside Samsung's
+        // 44-viewport vector lands near 28dp like home.
+        // The Material person glyph remains the fallback,
+        // keeping its old unselected-Off dimming.
+        modes.forEachIndexed { index, mode ->
+            val weight = selectionWeight(index)
+            paint.style = Paint.Style.FILL
+            paint.color = lerpColor(circleColor, blue, weight)
+            canvas.drawCircle(centers[index], centerY, radius, paint)
+            val icon = SamsungDeviceIcons.budsNoiseIconBitmap(
+                context, mode, 0xFFFFFFFF.toInt()
+            )
+            if (icon != null) {
+                val half = 18f * scale
+                paint.alpha = 255
+                canvas.drawBitmap(
+                    icon,
+                    null,
+                    RectF(
+                        centers[index] - half, centerY - half,
+                        centers[index] + half, centerY + half
+                    ),
+                    paint
+                )
+            } else {
+                val iconAlpha = if (mode == GalaxyBudsNoiseMode.OFF) {
+                    0.4f + 0.6f * weight
+                } else {
+                    1f
+                }
+                person(
+                    centers[index],
+                    (0x00FFFFFF) or ((iconAlpha * 255f).toInt() shl 24)
+                )
+            }
+        }
+
+        // Labels below: compact gap under the circle, 12sp,
+        // each line centred exactly under its circle (Tắt
+        // under the left circle, the wrapped ANC lines
+        // under the right one); colour cross-fades to blue
+        // and weight turns semibold as selection arrives,
+        // as home. Only a safety clamp keeps a line inside
+        // the bitmap on narrow renderings.
+        paint.style = Paint.Style.FILL
+        paint.textAlign = Paint.Align.LEFT
+        modes.forEachIndexed { index, mode ->
+            val weight = selectionWeight(index)
+            val lines = budsNoiseSliderLabelLines(context, mode, modes.size)
+            paint.isFakeBoldText = weight > 0.5f
+            paint.textSize = 12f * scale
+            val spacing = if (centers.size > 1) {
+                centers[1] - centers[0]
+            } else {
+                width.toFloat()
+            }
+            val available = spacing + 64f * scale
+            val measured = lines.maxOf { paint.measureText(it) }
+            if (measured > available) {
+                paint.textSize = (12f * scale * available / measured)
+                    .coerceAtLeast(7f * scale)
+            }
+            paint.color = lerpColor(labelColor, blue, weight)
+            lines.forEachIndexed { lineIndex, line ->
+                val textWidth = paint.measureText(line)
+                val x = (centers[index] - textWidth / 2f)
+                    .coerceIn(2f, width - textWidth - 2f)
+                // First baseline: circle bottom (51dp) +
+                // compact gap + 12sp ascent; second line one
+                // 14.4dp line below, ending just above the
+                // 84dp bitmap foot with no spare space.
+                val baseline = (64f + lineIndex * 14.4f) * scale
+                canvas.drawText(line, x, baseline, paint)
+            }
+        }
+        paint.isFakeBoldText = false
+        return bitmap
+    }
+
+    private fun budsLeftLabel(context: Context): String = when (appLocale(context)) {
+        AppLocale.VI -> "Trái"
+        AppLocale.RU -> "Левый"
+        AppLocale.TR -> "Sol"
+        AppLocale.PT_BR -> "Esquerdo"
+        AppLocale.ZH_HANS -> "左耳"
+        AppLocale.ZH_HANT -> "左耳"
+        AppLocale.KO -> "왼쪽"
+        AppLocale.EN -> "Left"
+    }
+
+    private fun budsRightLabel(context: Context): String = when (appLocale(context)) {
+        AppLocale.VI -> "Phải"
+        AppLocale.RU -> "Правый"
+        AppLocale.TR -> "Sağ"
+        AppLocale.PT_BR -> "Direito"
+        AppLocale.ZH_HANS -> "右耳"
+        AppLocale.ZH_HANT -> "右耳"
+        AppLocale.KO -> "오른쪽"
+        AppLocale.EN -> "Right"
+    }
+
+    private fun budsCaseLabel(context: Context): String = when (appLocale(context)) {
+        AppLocale.VI -> "Hộp"
+        AppLocale.RU -> "Кейс"
+        AppLocale.TR -> "Kutu"
+        AppLocale.PT_BR -> "Estojo"
+        AppLocale.ZH_HANS -> "充电盒"
+        AppLocale.ZH_HANT -> "充電盒"
+        AppLocale.KO -> "케이스"
+        AppLocale.EN -> "Case"
+    }
+
+    private fun budsAncOffText(context: Context): String = when (appLocale(context)) {
+        AppLocale.VI -> "Tắt"
+        AppLocale.RU -> "Выкл"
+        AppLocale.TR -> "Kapalı"
+        AppLocale.PT_BR -> "Desligado"
+        AppLocale.ZH_HANS -> "关闭"
+        AppLocale.ZH_HANT -> "關閉"
+        AppLocale.KO -> "끄기"
+        AppLocale.EN -> "Off"
+    }
+
+    private fun budsNoiseModeLabel(
+        context: Context,
+        mode: GalaxyBudsNoiseMode
+    ): String = when (mode) {
+        GalaxyBudsNoiseMode.ANC -> "ANC"
+        GalaxyBudsNoiseMode.OFF -> budsAncOffText(context)
+        GalaxyBudsNoiseMode.AMBIENT -> when (appLocale(context)) {
+            AppLocale.VI -> "Xuyên âm"
+            AppLocale.RU -> "Прозрачн."
+            AppLocale.TR -> "Ortam"
+            AppLocale.PT_BR -> "Ambiente"
+            AppLocale.ZH_HANS -> "环境音"
+            AppLocale.ZH_HANT -> "環境音"
+            AppLocale.KO -> "주변 소리"
+            AppLocale.EN -> "Ambient"
+        }
+        GalaxyBudsNoiseMode.ADAPTIVE -> when (appLocale(context)) {
+            AppLocale.VI -> "Thích ứng"
+            AppLocale.RU -> "Адаптив."
+            AppLocale.TR -> "Uyarlanabilir"
+            AppLocale.PT_BR -> "Adaptativo"
+            AppLocale.ZH_HANS -> "自适应"
+            AppLocale.ZH_HANT -> "自適應"
+            AppLocale.KO -> "적응형"
+            AppLocale.EN -> "Adaptive"
+        }
+    }
+
+    /**
+     * Pill wording for the current mode. A two-mode pair keeps the
+     * round-151 "ANC tắt" / "Xuyên âm tắt" form so the pill says
+     * what is off; with three or four modes the plain mode name
+     * (including "Tắt") is unambiguous on its own.
+     */
+    private fun budsNoiseModePillLabel(
+        context: Context,
+        device: ConnectedDeviceInfo,
+        mode: GalaxyBudsNoiseMode
+    ): String {
+        if (mode != GalaxyBudsNoiseMode.OFF) {
+            return budsNoiseModeLabel(context, mode)
+        }
+        val modes = budsSegmentModes(device)
+        val active = modes.firstOrNull { it != GalaxyBudsNoiseMode.OFF }
+        return if (modes.size == 2 && active != null) {
+            "${budsNoiseModeLabel(context, active)} " +
+                budsAncOffText(context).lowercase(Locale.ROOT)
+        } else {
+            budsAncOffText(context)
+        }
+    }
+
+    // Tap opens Galaxy Wearable when it is installed (the Galaxy
+    // accessories' home), else the system Bluetooth settings, so
+    // the tap never dead-ends on non-Samsung setups.
+    private fun connectedDevicesContentIntent(context: Context): PendingIntent? {
+        val wearableIntent = context.packageManager
+            .getLaunchIntentForPackage(GALAXY_WEARABLE_PACKAGE)
+            ?.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        val bluetoothIntent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val target = wearableIntent
+            ?: bluetoothIntent.takeIf { it.resolveActivity(context.packageManager) != null }
+            ?: return null
+        return PendingIntent.getActivity(
+            context,
+            DEVICES_CAPSULE_ID,
+            target,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    /**
+     * Round 289 (owner request): tapping the Buds pill/card
+     * opens LiveBridge's own Galaxy Buds home directly. LiveBridge
+     * now owns the SPP control channel, so Samsung Customize /
+     * jellymgr is no longer the destination. The Watch FE and
+     * other devices keep connectedDevicesContentIntent above,
+     * and the ANC/Tắt segment actions are untouched.
+     */
+    private fun budsSettingsContentIntent(
+        context: Context,
+        device: ConnectedDeviceInfo
+    ): PendingIntent {
+        val target = Intent(context, MainActivity::class.java).apply {
+            action = MainActivity.ACTION_OPEN_GALAXY_BUDS
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            )
+            putExtra(MainActivity.EXTRA_DESTINATION, MainActivity.DESTINATION_GALAXY_BUDS)
+            putExtra("device_address", device.address)
+        }
+        Log.i(TAG, "Buds pill tap target: LiveBridge Galaxy Buds")
+        return PendingIntent.getActivity(
+            context,
+            budsCapsuleId(device),
+            target,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun connectedDevicesIconRes(kind: ConnectedDeviceKind): Int {
+        return when (kind) {
+            ConnectedDeviceKind.WATCH -> R.drawable.ic_device_watch
+            ConnectedDeviceKind.BUDS -> R.drawable.ic_device_buds
+            ConnectedDeviceKind.BAND -> R.drawable.ic_device_band
+            ConnectedDeviceKind.RING -> R.drawable.ic_device_ring
+            ConnectedDeviceKind.GLASSES -> R.drawable.ic_device_glasses
+            ConnectedDeviceKind.HEADPHONES -> R.drawable.ic_device_headphones
+            ConnectedDeviceKind.SPEAKER -> R.drawable.ic_device_speaker
+            ConnectedDeviceKind.PHONE -> R.drawable.ic_device_phone
+            ConnectedDeviceKind.GENERIC -> R.drawable.ic_device_generic
+        }
+    }
+
+    private fun connectedDevicesChannelText(context: Context): MirrorChannelText {
+        return when (appLocale(context)) {
+            AppLocale.RU -> MirrorChannelText(
+                name = "Подключённые устройства",
+                description = "Подключённые по Bluetooth часы, наушники и другие аксессуары на панели Now Bar"
+            )
+            AppLocale.TR -> MirrorChannelText(
+                name = "Bağlı cihazlar",
+                description = "Now Bar'da bağlı Bluetooth saatler, kulaklıklar ve diğer aksesuarlar"
+            )
+            AppLocale.PT_BR -> MirrorChannelText(
+                name = "Dispositivos conectados",
+                description = "Relógios, fones e outros acessórios Bluetooth conectados na Now Bar"
+            )
+            AppLocale.ZH_HANS -> MirrorChannelText(
+                name = "已连接设备",
+                description = "Now Bar 上已连接的蓝牙手表、耳机和其他配件"
+            )
+            AppLocale.ZH_HANT -> MirrorChannelText(
+                name = "已連接裝置",
+                description = "Now Bar 上已連接的藍牙手錶、耳機和其他配件"
+            )
+            AppLocale.KO -> MirrorChannelText(
+                name = "연결된 기기",
+                description = "Now Bar에 표시되는 연결된 블루투스 워치, 버즈 및 기타 액세서리"
+            )
+            AppLocale.VI -> MirrorChannelText(
+                name = "Thiết bị đã kết nối",
+                description = "Đồng hồ, tai nghe và phụ kiện Bluetooth đang kết nối, hiển thị trên Now Bar"
+            )
+            AppLocale.EN -> MirrorChannelText(
+                name = "Connected devices",
+                description = "Connected Bluetooth watches, earbuds and other accessories on the Now Bar"
+            )
+        }
+    }
+
+    // Tier 2 (round 85): battery segment for devices whose level
+    // the Bluetooth stack knows; devices without one (the Watch
+    // FE) simply omit it.
+    private fun connectedDevicesBatteryText(context: Context, level: Int): String {
+        return when (appLocale(context)) {
+            AppLocale.RU -> "Батарея $level%"
+            AppLocale.TR -> "Pil %$level"
+            AppLocale.PT_BR -> "Bateria $level%"
+            AppLocale.ZH_HANS -> "电量 $level%"
+            AppLocale.ZH_HANT -> "電量 $level%"
+            AppLocale.KO -> "배터리 $level%"
+            AppLocale.VI -> "Pin $level%"
+            AppLocale.EN -> "Battery $level%"
+        }
+    }
+
+    private fun connectedDevicesConnectedText(context: Context): String {
+        return when (appLocale(context)) {
+            AppLocale.RU -> "Подключено"
+            AppLocale.TR -> "Bağlı"
+            AppLocale.PT_BR -> "Conectado"
+            AppLocale.ZH_HANS -> "已连接"
+            AppLocale.ZH_HANT -> "已連接"
+            AppLocale.KO -> "연결됨"
+            AppLocale.VI -> "Đã kết nối"
+            AppLocale.EN -> "Connected"
+        }
+    }
+
+    private fun connectedDevicesCountText(context: Context, count: Int): String {
+        return when (appLocale(context)) {
+            AppLocale.RU -> "Подключено устройств: $count"
+            AppLocale.TR -> "$count cihaz bağlı"
+            AppLocale.PT_BR -> if (count == 1) "1 dispositivo conectado" else "$count dispositivos conectados"
+            AppLocale.ZH_HANS -> "$count 台设备已连接"
+            AppLocale.ZH_HANT -> "$count 台裝置已連接"
+            AppLocale.KO -> "기기 ${count}대 연결됨"
+            AppLocale.VI -> "$count thiết bị đã kết nối"
+            AppLocale.EN -> if (count == 1) "1 device connected" else "$count devices connected"
+        }
+    }
+
+    private fun connectedDevicesShortCountText(context: Context, count: Int): String {
+        return when (appLocale(context)) {
+            AppLocale.RU -> "$count устр."
+            AppLocale.TR -> "$count cihaz"
+            AppLocale.PT_BR -> "$count dispositivos"
+            AppLocale.ZH_HANS -> "$count 台设备"
+            AppLocale.ZH_HANT -> "$count 台裝置"
+            AppLocale.KO -> "${count}대"
+            AppLocale.VI -> "$count thiết bị"
+            AppLocale.EN -> "$count devices"
+        }
+    }
+
+    private fun connectedDevicesKindLabel(
+        context: Context,
+        kind: ConnectedDeviceKind
+    ): String {
+        return when (kind) {
+            ConnectedDeviceKind.WATCH -> when (appLocale(context)) {
+                AppLocale.RU -> "Часы"
+                AppLocale.TR -> "Saat"
+                AppLocale.PT_BR -> "Relógio"
+                AppLocale.ZH_HANS -> "手表"
+                AppLocale.ZH_HANT -> "手錶"
+                AppLocale.KO -> "워치"
+                AppLocale.VI -> "Đồng hồ"
+                AppLocale.EN -> "Watch"
+            }
+            ConnectedDeviceKind.BUDS -> when (appLocale(context)) {
+                AppLocale.RU -> "Наушники"
+                AppLocale.TR -> "Kulaklık"
+                AppLocale.PT_BR -> "Fones"
+                AppLocale.ZH_HANS -> "耳机"
+                AppLocale.ZH_HANT -> "耳機"
+                AppLocale.KO -> "버즈"
+                AppLocale.VI -> "Tai nghe"
+                AppLocale.EN -> "Earbuds"
+            }
+            ConnectedDeviceKind.BAND -> when (appLocale(context)) {
+                AppLocale.RU -> "Браслет"
+                AppLocale.TR -> "Bileklik"
+                AppLocale.PT_BR -> "Pulseira"
+                AppLocale.ZH_HANS -> "手环"
+                AppLocale.ZH_HANT -> "手環"
+                AppLocale.KO -> "밴드"
+                AppLocale.VI -> "Vòng đeo tay"
+                AppLocale.EN -> "Band"
+            }
+            ConnectedDeviceKind.RING -> when (appLocale(context)) {
+                AppLocale.RU -> "Кольцо"
+                AppLocale.TR -> "Yüzük"
+                AppLocale.PT_BR -> "Anel"
+                AppLocale.ZH_HANS -> "戒指"
+                AppLocale.ZH_HANT -> "戒指"
+                AppLocale.KO -> "링"
+                AppLocale.VI -> "Nhẫn"
+                AppLocale.EN -> "Ring"
+            }
+            ConnectedDeviceKind.GLASSES -> when (appLocale(context)) {
+                AppLocale.RU -> "Очки"
+                AppLocale.TR -> "Gözlük"
+                AppLocale.PT_BR -> "Óculos"
+                AppLocale.ZH_HANS -> "眼镜"
+                AppLocale.ZH_HANT -> "眼鏡"
+                AppLocale.KO -> "안경"
+                AppLocale.VI -> "Kính"
+                AppLocale.EN -> "Glasses"
+            }
+            ConnectedDeviceKind.HEADPHONES -> when (appLocale(context)) {
+                AppLocale.RU -> "Наушники"
+                AppLocale.TR -> "Kulaklık"
+                AppLocale.PT_BR -> "Fones de ouvido"
+                AppLocale.ZH_HANS -> "耳机"
+                AppLocale.ZH_HANT -> "耳機"
+                AppLocale.KO -> "헤드폰"
+                AppLocale.VI -> "Tai nghe"
+                AppLocale.EN -> "Headphones"
+            }
+            ConnectedDeviceKind.SPEAKER -> when (appLocale(context)) {
+                AppLocale.RU -> "Колонка"
+                AppLocale.TR -> "Hoparlör"
+                AppLocale.PT_BR -> "Caixa de som"
+                AppLocale.ZH_HANS -> "音箱"
+                AppLocale.ZH_HANT -> "音箱"
+                AppLocale.KO -> "스피커"
+                AppLocale.VI -> "Loa"
+                AppLocale.EN -> "Speaker"
+            }
+            ConnectedDeviceKind.PHONE -> when (appLocale(context)) {
+                AppLocale.RU -> "Телефон"
+                AppLocale.TR -> "Telefon"
+                AppLocale.PT_BR -> "Telefone"
+                AppLocale.ZH_HANS -> "手机"
+                AppLocale.ZH_HANT -> "手機"
+                AppLocale.KO -> "휴대전화"
+                AppLocale.VI -> "Điện thoại"
+                AppLocale.EN -> "Phone"
+            }
+            ConnectedDeviceKind.GENERIC -> when (appLocale(context)) {
+                AppLocale.RU -> "Устройство"
+                AppLocale.TR -> "Cihaz"
+                AppLocale.PT_BR -> "Dispositivo"
+                AppLocale.ZH_HANS -> "设备"
+                AppLocale.ZH_HANT -> "設備"
+                AppLocale.KO -> "기기"
+                AppLocale.VI -> "Thiết bị"
+                AppLocale.EN -> "Device"
+            }
         }
     }
 
@@ -1480,6 +3525,30 @@ object LiveUpdateNotifier {
         val title = snapshot.title
         val collapsedText = snapshot.collapsedText
         val expandedText = snapshot.expandedText
+        // Round 105: the low-battery capsule uses Samsung
+        // SystemUI's own caution glyph (stat_notify_battery_caution,
+        // loaded at runtime) for its chip/Now Bar icon whenever it
+        // can be produced, falling back to the redrawn vector.
+        // Mirrors the devices capsule's Samsung-bitmap pattern
+        // (round 77).
+        // Round 112 (owner decision, 31/10): the low-battery
+        // icon is a vector resource (snapshot.iconRes), exactly
+        // like the charging icon — NOT the runtime-loaded
+        // SystemUI bitmap. A bitmap's baked white pixels cannot
+        // be re-tinted per surface, so on devices whose expanded
+        // view draws a light badge (J7 port ROM) the white glyph
+        // vanishes; a resource icon is auto-tinted and
+        // auto-scaled by each device UI, which is why the
+        // charging icon never broke on J7.
+        // Round 113 (owner file, 31/10): snapshot.iconRes is now
+        // Samsung's own hearing-aid low-battery vector
+        // (ic_accessibility_hearing_aid_low_battery), decoded
+        // from the owner's binary XML and group-scaled 1.232x
+        // about the viewport centre, replacing the redrawn
+        // ic_battery_alert the owner found not beautiful.
+        // The SystemUiBatteryIcons loader stays in the tree
+        // unused for now, in case the authentic webp glyph is
+        // wanted back for stock devices later.
         val icon = IconCompat.createWithResource(context, snapshot.iconRes)
         // Condensed surfaces (standby/AOD chip, status-bar chip) lead
         // with the time until full instead of the percentage — that is
@@ -1488,9 +3557,11 @@ object LiveUpdateNotifier {
         // long and gets cut off on the chip (round 47). The
         // lock-screen pill and the shade keep the percentage as the
         // title with the full time sentence underneath. Low battery
-        // keeps its existing expanded-text chip.
+        // (round 98) uses its short collapsed text on the chip too:
+        // the old expanded-text chip showed the system's long body
+        // and got cut off mid-sentence on the Now Bar pill.
         val capsuleChipText = when {
-            snapshot.lowBattery -> expandedText
+            snapshot.lowBattery -> collapsedText.ifBlank { title }
             else -> snapshot.remainingMinutes?.let { minutes ->
                 chargingInfoChipRemainingText(context, minutes)
             } ?: collapsedText.ifBlank { title }
@@ -1524,7 +3595,7 @@ object LiveUpdateNotifier {
             }
         }
 
-        notificationCapsuleContentIntent(context, CHARGING_INFO_ID)?.let(builder::setContentIntent)
+        chargingInfoContentIntent(context)?.let(builder::setContentIntent)
 
         @Suppress("DEPRECATION")
         val bridgeSource = Notification().apply {
@@ -1557,6 +3628,9 @@ object LiveUpdateNotifier {
             // (owner request, round 45).
             lockscreenOnly = false
         )
+        // Round 112: no post-build small-icon swap — the small
+        // icon stays the vector resource (snapshot.iconRes),
+        // same as the charging capsule.
         return SamsungOneUi7NowBarCompat.markEligible(builder.build())
     }
 
@@ -1711,10 +3785,13 @@ object LiveUpdateNotifier {
                 hours > 0 -> "완충까지 ${hours}시간"
                 else -> "완충까지 ${minutes}분"
             }
+            // Round 98: owner request — drop the leading "Còn"
+            // from the Vietnamese until-full sentence (the other
+            // locales never had a leading word here).
             AppLocale.VI -> when {
-                hours > 0 && minutes > 0 -> "Còn $hours tiếng $minutes phút nữa sẽ đầy"
-                hours > 0 -> "Còn $hours tiếng nữa sẽ đầy"
-                else -> "Còn $minutes phút nữa sẽ đầy"
+                hours > 0 && minutes > 0 -> "$hours tiếng $minutes phút nữa sẽ đầy"
+                hours > 0 -> "$hours tiếng nữa sẽ đầy"
+                else -> "$minutes phút nữa sẽ đầy"
             }
             AppLocale.EN -> when {
                 hours > 0 && minutes > 0 -> "$hours h $minutes min until full"
@@ -1724,10 +3801,14 @@ object LiveUpdateNotifier {
         }
     }
 
-    // Compact chip form of the remaining time (round 47): the full
-    // sentence is too long for the standby chip and gets cut off, so
-    // the chip shows "≈ HH:mm". A zero estimate reads as a status
-    // ("almost full", localized below) instead of "≈ 00:00".
+    // Compact chip form of the remaining time (rounds 47/51): the
+    // full sentence is too long for the standby chip and gets cut
+    // off. Round 47's "≈ HH:mm" was dropped because it is visually
+    // identical to a clock time — sitting next to the standby clock,
+    // "≈ 03:37" reads as "full at 3:37" instead of a 3h37 duration.
+    // The chip now uses each locale's compact unit form ("≈ 3h 37p",
+    // "≈ 45m"), which cannot be mistaken for a time of day. A zero
+    // estimate reads as a status ("almost full", localized below).
     private fun chargingInfoChipRemainingText(
         context: Context,
         remainingMinutes: Int
@@ -1737,10 +3818,48 @@ object LiveUpdateNotifier {
         }
         val hours = remainingMinutes / 60
         val minutes = remainingMinutes % 60
-        return "≈ " +
-            hours.toString().padStart(2, '0') +
-            ":" +
-            minutes.toString().padStart(2, '0')
+        return when (appLocale(context)) {
+            AppLocale.RU -> when {
+                hours > 0 && minutes > 0 -> "≈ ${hours}ч ${minutes}мин"
+                hours > 0 -> "≈ ${hours}ч"
+                else -> "≈ ${minutes}мин"
+            }
+            AppLocale.TR -> when {
+                hours > 0 && minutes > 0 -> "≈ $hours sa $minutes dk"
+                hours > 0 -> "≈ $hours sa"
+                else -> "≈ $minutes dk"
+            }
+            AppLocale.PT_BR -> when {
+                hours > 0 && minutes > 0 -> "≈ ${hours}h ${minutes}min"
+                hours > 0 -> "≈ ${hours}h"
+                else -> "≈ ${minutes}min"
+            }
+            AppLocale.ZH_HANS -> when {
+                hours > 0 && minutes > 0 -> "≈ $hours 小时 $minutes 分钟"
+                hours > 0 -> "≈ $hours 小时"
+                else -> "≈ $minutes 分钟"
+            }
+            AppLocale.ZH_HANT -> when {
+                hours > 0 && minutes > 0 -> "≈ $hours 小時 $minutes 分鐘"
+                hours > 0 -> "≈ $hours 小時"
+                else -> "≈ $minutes 分鐘"
+            }
+            AppLocale.KO -> when {
+                hours > 0 && minutes > 0 -> "≈ ${hours}시간 ${minutes}분"
+                hours > 0 -> "≈ ${hours}시간"
+                else -> "≈ ${minutes}분"
+            }
+            AppLocale.VI -> when {
+                hours > 0 && minutes > 0 -> "≈ ${hours}h ${minutes}p"
+                hours > 0 -> "≈ ${hours}h"
+                else -> "≈ ${minutes}p"
+            }
+            AppLocale.EN -> when {
+                hours > 0 && minutes > 0 -> "≈ ${hours}h ${minutes}m"
+                hours > 0 -> "≈ ${hours}h"
+                else -> "≈ ${minutes}m"
+            }
+        }
     }
 
     private fun chargingInfoAlmostFullText(context: Context): String {
@@ -1758,8 +3877,7 @@ object LiveUpdateNotifier {
 
     private fun resolveChargingInfoSnapshot(
         context: Context,
-        batteryIntent: Intent?,
-        activeNotifications: Collection<StatusBarNotification>
+        batteryIntent: Intent?
     ): ChargingInfoSnapshot? {
         batteryIntent ?: return null
         val level = batteryIntent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
@@ -1777,7 +3895,10 @@ object LiveUpdateNotifier {
                 status == BatteryManager.BATTERY_STATUS_FULL ||
                 plugged != 0
         if (isCharging) {
-            clearRetainedLowBatterySnapshot()
+            clearLowBatteryRetainedState()
+            synchronized(stateLock) {
+                dischargePercentSamples.clear()
+            }
             return chargingInfoSnapshot(
                 context = context,
                 batteryIntent = batteryIntent,
@@ -1785,17 +3906,18 @@ object LiveUpdateNotifier {
             )
         }
 
+        // Discharging: record the sample before the threshold
+        // check, so by the time the battery falls to the threshold
+        // there is already a drain history to estimate from. The
+        // receiver fires on every battery broadcast, i.e. on every
+        // percent change, so each refresh recomputes the remaining
+        // time from the current percent (round 98).
+        recordDischargePercentSample(percent)
         if (percent > LOW_BATTERY_THRESHOLD_PERCENT) {
-            clearRetainedLowBatterySnapshot()
+            clearLowBatteryRetainedState()
             return null
         }
-        lowBatterySystemText(activeNotifications, percent)?.let { lowBatteryText ->
-            rememberRetainedLowBatterySnapshot(lowBatteryText)
-            return lowBatterySnapshot(context, percent, lowBatteryText)
-        }
-        return retainedLowBatterySnapshot()?.let { retained ->
-            lowBatterySnapshot(context, percent, retained)
-        }
+        return lowBatterySnapshot(context, percent)
     }
 
     private fun chargingInfoSnapshot(
@@ -1822,87 +3944,205 @@ object LiveUpdateNotifier {
         )
     }
 
+    // Round 98: the low-battery capsule is LiveBridge's own now.
+    // Collapsed content is exactly the remaining time ("Còn x giờ
+    // y phút") — never the system notification's long body — and
+    // the estimate is recomputed from the current percent on every
+    // refresh, so it moves on every percent drop instead of sitting
+    // frozen on the system notification's last text.
     private fun lowBatterySnapshot(
         context: Context,
-        percent: Int,
-        lowBatteryText: LowBatterySystemText
+        percent: Int
     ): ChargingInfoSnapshot {
+        val remainingMinutes = remainingDischargeMinutes(percent)
+        val remainingText = remainingMinutes?.let { lowBatteryRemainingText(context, it) }
         return ChargingInfoSnapshot(
             percent = percent,
-            title = lowBatteryTitleForPercent(context, lowBatteryText.title, percent),
-            collapsedText = lowBatteryText.collapsedText,
-            expandedText = lowBatteryText.expandedText,
-            iconRes = R.drawable.ic_charging_bolt,
+            title = lowBatteryFallbackTitle(context, percent),
+            collapsedText = remainingText.orEmpty(),
+            expandedText = remainingText.orEmpty(),
+            // Round 99: its own low-battery icon instead of the
+            // charging bolt, so the two capsules no longer share
+            // an icon on the shade and the Now Bar pill.
+            // Round 101: battery-with-exclamation glyph.
+            iconRes = R.drawable.ic_accessibility_hearing_aid_low_battery,
             color = CHARGING_INFO_LOW_BATTERY_COLOR,
             lowBattery = true,
-            lowBatteryPowerSavingAction = lowBatteryText.powerSavingAction
+            lowBatteryPowerSavingAction = synchronized(stateLock) {
+                retainedLowBatteryPowerSavingAction
+            },
+            remainingMinutes = remainingMinutes
         )
     }
 
-    private fun lowBatterySnapshot(
-        context: Context,
-        percent: Int,
-        retained: RetainedLowBatterySnapshot
-    ): ChargingInfoSnapshot {
-        return ChargingInfoSnapshot(
-            percent = percent,
-            title = lowBatteryTitleForPercent(context, retained.titleTemplate, percent),
-            collapsedText = retained.collapsedText,
-            expandedText = retained.expandedText,
-            iconRes = R.drawable.ic_charging_bolt,
-            color = CHARGING_INFO_LOW_BATTERY_COLOR,
-            lowBattery = true,
-            lowBatteryPowerSavingAction = retained.powerSavingAction
-        )
-    }
-
-    private fun rememberRetainedLowBatterySnapshot(lowBatteryText: LowBatterySystemText) {
+    private fun clearLowBatteryRetainedState() {
         synchronized(stateLock) {
-            retainedLowBatterySnapshot = RetainedLowBatterySnapshot(
-                titleTemplate = lowBatteryText.title,
-                collapsedText = lowBatteryText.collapsedText,
-                expandedText = lowBatteryText.expandedText,
-                powerSavingAction = lowBatteryText.powerSavingAction
-            )
+            retainedLowBatteryPowerSavingAction = null
+            lastSystemLowBatteryRemainingMinutes = null
+            lastSystemLowBatteryPercent = -1
+            lastLowBatteryRemainingMinutes = null
         }
     }
 
-    private fun retainedLowBatterySnapshot(): RetainedLowBatterySnapshot? {
-        return synchronized(stateLock) {
-            retainedLowBatterySnapshot
-        }
-    }
-
-    private fun clearRetainedLowBatterySnapshot() {
+    // Called by the listener BEFORE the system low-battery record
+    // is snoozed away: harvest the two things worth keeping — its
+    // power-saving action (the capsule's button) and its own
+    // remaining-time estimate (the fallback until LiveBridge's
+    // discharge rate is learned). After the snooze the record is
+    // gone from the active list, so this is the only chance.
+    fun rememberLowBatterySystemNotification(sbn: StatusBarNotification) {
+        val notification = sbn.notification
+        val action = lowBatteryPowerSavingAction(notification)
+        val body = lowBatteryBodyText(notification)
+        val systemMinutes = body?.let(::parseSystemRemainingMinutes)
+        val systemPercent = notification.extras
+            .getCharSequence(Notification.EXTRA_TITLE)
+            ?.let { SYSTEM_TITLE_PERCENT_PATTERN.find(it)?.groupValues?.getOrNull(1)?.toIntOrNull() }
         synchronized(stateLock) {
-            retainedLowBatterySnapshot = null
+            if (action != null) {
+                retainedLowBatteryPowerSavingAction = action
+            }
+            if (systemMinutes != null) {
+                lastSystemLowBatteryRemainingMinutes = systemMinutes
+                if (systemPercent != null) {
+                    lastSystemLowBatteryPercent = systemPercent
+                }
+            }
         }
     }
 
-    private fun lowBatteryTitleForPercent(
-        context: Context,
-        titleTemplate: String?,
-        percent: Int
-    ): String {
-        val fallback = lowBatteryFallbackTitle(context, percent)
-        val title = titleTemplate?.trim()?.takeIf { it.isNotEmpty() } ?: return fallback
-        val percentText = "$percent%"
-        if (LOW_BATTERY_TITLE_PERCENT_PATTERN.containsMatchIn(title)) {
-            return LOW_BATTERY_TITLE_PERCENT_PATTERN.replace(title, percentText)
+    private val SYSTEM_TITLE_PERCENT_PATTERN = Regex("(\\d{1,3})\\s*%")
+
+    // Discharge remaining-time chain (round 98): LiveBridge's own
+    // learned drain rate first (it moves on every percent), the
+    // system estimate scaled to the current percent second, and
+    // the last computed value as the final fallback so the capsule
+    // never goes blank mid-session.
+    private fun remainingDischargeMinutes(percent: Int): Int? {
+        val estimate = dischargeRateEstimateMinutes(percent)
+            ?: scaledSystemRemainingMinutes(percent)
+            ?: synchronized(stateLock) { lastLowBatteryRemainingMinutes }
+        if (estimate != null) {
+            synchronized(stateLock) {
+                lastLowBatteryRemainingMinutes = estimate
+            }
         }
-        return "$title $percentText"
+        return estimate
     }
 
-    private fun lowBatterySystemText(
-        activeNotifications: Collection<StatusBarNotification>,
-        percent: Int
-    ): LowBatterySystemText? {
-        return activeNotifications
-            .asSequence()
-            .filter(::isLowBatterySystemNotification)
-            .sortedByDescending { sbn -> sbn.postTime }
-            .firstNotNullOfOrNull { sbn -> parseLowBatterySystemText(sbn, percent) }
+    private fun scaledSystemRemainingMinutes(percent: Int): Int? {
+        val systemMinutes: Int?
+        val systemPercent: Int
+        synchronized(stateLock) {
+            systemMinutes = lastSystemLowBatteryRemainingMinutes
+            systemPercent = lastSystemLowBatteryPercent
+        }
+        if (systemMinutes == null) {
+            return null
+        }
+        if (systemPercent <= 0 || systemPercent == percent) {
+            return systemMinutes
+        }
+        return ((systemMinutes * percent) / systemPercent).coerceAtLeast(0)
     }
+
+    private fun recordDischargePercentSample(percent: Int) {
+        val nowMs = SystemClock.elapsedRealtime()
+        synchronized(stateLock) {
+            if (
+                dischargePercentSamples.isNotEmpty() &&
+                percent > dischargePercentSamples.last().second
+            ) {
+                // Percent went up: plugged in or a new session.
+                dischargePercentSamples.clear()
+            }
+            if (dischargePercentSamples.lastOrNull()?.second != percent) {
+                dischargePercentSamples.addLast(nowMs to percent)
+            }
+            while (dischargePercentSamples.size > 40) {
+                dischargePercentSamples.removeFirst()
+            }
+        }
+    }
+
+    private fun dischargeRateEstimateMinutes(percent: Int): Int? {
+        if (percent < 1) {
+            return null
+        }
+        val nowMs = SystemClock.elapsedRealtime()
+        val ratePerMinute = synchronized(stateLock) {
+            while (
+                dischargePercentSamples.isNotEmpty() &&
+                nowMs - dischargePercentSamples.first().first > DISCHARGE_SAMPLE_WINDOW_MS
+            ) {
+                dischargePercentSamples.removeFirst()
+            }
+            val first = dischargePercentSamples.firstOrNull()
+            val last = dischargePercentSamples.lastOrNull()
+            var rate: Double? = null
+            if (first != null && last != null) {
+                val droppedPercent = first.second - last.second
+                val spanMs = last.first - first.first
+                if (droppedPercent >= 1 && spanMs >= DISCHARGE_RATE_MIN_SPAN_MS) {
+                    rate = droppedPercent.toDouble() * 60_000.0 / spanMs
+                    lastDischargeRatePercentPerMinute = rate
+                    lastDischargeRateAtMs = nowMs
+                }
+            }
+            rate ?: lastDischargeRatePercentPerMinute?.takeIf {
+                nowMs - lastDischargeRateAtMs <= DISCHARGE_RATE_MEMORY_MS
+            }
+        } ?: return null
+        val minutes = (percent / ratePerMinute).roundToInt()
+        return minutes.takeIf { it in 0..(24 * 60) }
+    }
+
+    private fun lowBatteryRemainingText(context: Context, minutes: Int): String {
+        return when (appLocale(context)) {
+            AppLocale.VI -> if (minutes >= 60) {
+                "Còn ${minutes / 60} giờ ${minutes % 60} phút"
+            } else {
+                "Còn $minutes phút"
+            }
+            else -> if (minutes >= 60) {
+                "${minutes / 60} hr ${minutes % 60} min left"
+            } else {
+                "$minutes min left"
+            }
+        }
+    }
+
+    // The system's own estimate lives in its body text ("Còn 1 giờ
+    // 22 phút..." / "1 hr 22 min remaining..."). Only the FIRST
+    // estimate is taken: the body also carries the larger
+    // power-saving figure ("tăng thành 1 giờ 40 phút"), which must
+    // not be mistaken for the current remaining time.
+    private fun parseSystemRemainingMinutes(body: String): Int? {
+        SYSTEM_REMAINING_HOURS_MINUTES_PATTERNS.firstNotNullOfOrNull { pattern ->
+            pattern.find(body)?.let { match ->
+                val hours = match.groupValues.getOrNull(1)?.toIntOrNull()
+                val mins = match.groupValues.getOrNull(2)?.toIntOrNull()
+                if (hours != null && mins != null) {
+                    hours * 60 + mins
+                } else {
+                    null
+                }
+            }
+        }?.let { return it }
+        return SYSTEM_REMAINING_MINUTES_ONLY_PATTERNS.firstNotNullOfOrNull { pattern ->
+            pattern.find(body)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        }
+    }
+
+    private val SYSTEM_REMAINING_HOURS_MINUTES_PATTERNS = listOf(
+        Regex("""Còn\s+(\d+)\s*giờ\s+(\d+)\s*phút"""),
+        Regex("""(\d+)\s*h(?:r|our)?s?\s+(\d+)\s*min""", RegexOption.IGNORE_CASE)
+    )
+
+    private val SYSTEM_REMAINING_MINUTES_ONLY_PATTERNS = listOf(
+        Regex("""Còn\s+(\d+)\s*phút"""),
+        Regex("""(\d+)\s*min\b""", RegexOption.IGNORE_CASE)
+    )
 
     // Identity of the system's own charging notification (One UI:
     // SystemUI, tag "charging_state", channel CHR) — verified against
@@ -1912,7 +4152,14 @@ object LiveUpdateNotifier {
         return sbn.packageName == SYSTEMUI_PACKAGE && sbn.tag == CHARGING_STATE_TAG
     }
 
-    private fun isLowBatterySystemNotification(sbn: StatusBarNotification): Boolean {
+    // Identity of the system's own low-battery notification
+    // (round 98): same tag/channel identification the capsule
+    // previously used to find the record to mirror — now used to
+    // find the record to snooze, so only the capsule remains. The
+    // tag/channel match is what fires on the owner's Flip5; the
+    // title fallback covers builds where they differ, including
+    // the Vietnamese titles ("Nguồn pin", "Pin yếu").
+    fun isSystemLowBatteryNotification(sbn: StatusBarNotification): Boolean {
         if (sbn.packageName != SYSTEMUI_PACKAGE) {
             return false
         }
@@ -1927,32 +4174,9 @@ object LiveUpdateNotifier {
                 ?: sbn.notification.extras.getCharSequence(Notification.EXTRA_TITLE_BIG)
         ) ?: return false
         return title.contains("battery power", ignoreCase = true) ||
-            title.contains("low battery", ignoreCase = true)
-    }
-
-    private fun parseLowBatterySystemText(
-        sbn: StatusBarNotification,
-        percent: Int
-    ): LowBatterySystemText? {
-        val notification = sbn.notification
-        val extras = notification.extras
-        val title = NotificationTextNormalizer.normalize(
-            extras.getCharSequence(Notification.EXTRA_TITLE)
-                ?: extras.getCharSequence(Notification.EXTRA_TITLE_BIG)
-        )?.takeIf { text -> text.contains("$percent%") || text.isNotBlank() }
-        val body = lowBatteryBodyText(notification) ?: return null
-        val actionText = notification.actions
-            ?.firstNotNullOfOrNull { action ->
-                NotificationTextNormalizer.normalize(action.title)
-            }
-        val (collapsedText, expandedText) = splitLowBatteryBodyText(body, actionText)
-            ?: return null
-        return LowBatterySystemText(
-            title = title,
-            collapsedText = collapsedText,
-            expandedText = expandedText,
-            powerSavingAction = lowBatteryPowerSavingAction(notification)
-        )
+            title.contains("low battery", ignoreCase = true) ||
+            title.contains("nguồn pin", ignoreCase = true) ||
+            title.contains("pin yếu", ignoreCase = true)
     }
 
     private fun lowBatteryPowerSavingAction(
@@ -2002,25 +4226,6 @@ object LiveUpdateNotifier {
             ?.takeIf { it.isNotBlank() }
     }
 
-    private fun splitLowBatteryBodyText(
-        body: String,
-        actionText: String?
-    ): Pair<String, String>? {
-        val normalizedBody = NotificationTextNormalizer.normalize(body) ?: return null
-        val normalizedAction = actionText?.trim()?.takeIf { it.isNotEmpty() }
-        val actionIndex = normalizedAction
-            ?.let { normalizedBody.indexOf(it, ignoreCase = true) }
-            ?.takeIf { it > 0 }
-        if (actionIndex != null) {
-            val collapsedText = normalizedBody.substring(0, actionIndex).trim()
-            val actionLine = normalizedBody.substring(actionIndex).trim()
-            if (collapsedText.isNotEmpty() && actionLine.isNotEmpty()) {
-                return collapsedText to "$collapsedText\n$actionLine"
-            }
-        }
-        return normalizedBody to normalizedBody
-    }
-
     private fun lowBatteryFallbackTitle(context: Context, percent: Int): String {
         // Only Vietnamese is localized here for now (the fork's added
         // locale); every other locale keeps the previous text.
@@ -2045,6 +4250,7 @@ object LiveUpdateNotifier {
         if (percent >= 100) {
             return 0
         }
+        recordChargingPercentSample(percent)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val batteryManager = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
             val millis = runCatching {
@@ -2077,7 +4283,142 @@ object LiveUpdateNotifier {
                 return ((millis + 30_000L) / 60_000L).toInt().coerceAtLeast(1)
             }
         }
+        batteryPropertyEstimateMinutes(context, percent)?.let { estimate ->
+            return estimate
+        }
+        percentRateEstimateMinutes(percent)?.let { estimate ->
+            return estimate
+        }
         return null
+    }
+
+    private fun recordChargingPercentSample(percent: Int) {
+        val nowMs = SystemClock.elapsedRealtime()
+        synchronized(stateLock) {
+            if (chargingPercentSamples.lastOrNull()?.second != percent) {
+                chargingPercentSamples.addLast(nowMs to percent)
+            }
+            while (chargingPercentSamples.size > 40) {
+                chargingPercentSamples.removeFirst()
+            }
+        }
+    }
+
+    // Final fallback (round 60): devices whose battery stack
+    // exposes no charge counter at all (the owner's J7 Prime has
+    // no /sys/class/power_supply/battery/charge_counter, so the
+    // round 59 property estimate can never fire there) still
+    // always report their percentage. Estimate from the observed
+    // percent-per-minute rate; the learned rate is remembered for
+    // 30 minutes so a quick unplug/replug — the owner's exact
+    // complaint — gets an instant estimate from the rate observed
+    // before unplugging instead of waiting out the system's
+    // calibration again.
+    private fun percentRateEstimateMinutes(percent: Int): Int? {
+        if (percent !in 1..99) {
+            return null
+        }
+        val nowMs = SystemClock.elapsedRealtime()
+        val ratePerMinute = synchronized(stateLock) {
+            while (
+                chargingPercentSamples.isNotEmpty() &&
+                nowMs - chargingPercentSamples.first().first > PERCENT_SAMPLE_WINDOW_MS
+            ) {
+                chargingPercentSamples.removeFirst()
+            }
+            val first = chargingPercentSamples.firstOrNull()
+            val last = chargingPercentSamples.lastOrNull()
+            var rate: Double? = null
+            if (first != null && last != null) {
+                val gainedPercent = last.second - first.second
+                val spanMs = last.first - first.first
+                if (gainedPercent >= 1 && spanMs >= PERCENT_RATE_MIN_SPAN_MS) {
+                    rate = gainedPercent.toDouble() * 60_000.0 / spanMs
+                    lastChargingRatePercentPerMinute = rate
+                    lastChargingRateAtMs = nowMs
+                }
+            }
+            rate ?: lastChargingRatePercentPerMinute?.takeIf {
+                nowMs - lastChargingRateAtMs <= CHARGING_RATE_MEMORY_MS
+            }
+        } ?: return null
+        val minutes = ((100 - percent) / ratePerMinute).roundToInt()
+        return minutes.takeIf { it in 1..(24 * 60) }
+    }
+
+    // Last-resort estimate (round 59): some devices — the owner's
+    // J7 Prime port ROM among them — take minutes after a replug
+    // before computeChargeTimeRemaining() and the Samsung extras
+    // produce a value again, leaving the capsule on the bare
+    // "charging" text. The battery's charge counter and current
+    // flow are available immediately, so estimate from them while
+    // the system has no number; the system's own estimate keeps
+    // priority because it is tried first in the chain above. The
+    // counter-delta rate (needs ~20s of samples) is preferred for
+    // stability; the instantaneous current is the instant fallback.
+    private fun batteryPropertyEstimateMinutes(
+        context: Context,
+        percent: Int
+    ): Int? {
+        if (percent !in 1..99) {
+            return null
+        }
+        val batteryManager =
+            context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+                ?: return null
+        val chargeCounterMicroAh = runCatching {
+            batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
+        }.getOrDefault(Int.MIN_VALUE)
+        if (chargeCounterMicroAh <= 0) {
+            return null
+        }
+        val nowMs = SystemClock.elapsedRealtime()
+        val counterRatePerMinute = synchronized(stateLock) {
+            while (
+                chargingRateSamples.isNotEmpty() &&
+                nowMs - chargingRateSamples.first().first > CHARGING_RATE_SAMPLE_WINDOW_MS
+            ) {
+                chargingRateSamples.removeFirst()
+            }
+            if (
+                chargingRateSamples.isNotEmpty() &&
+                chargeCounterMicroAh < chargingRateSamples.last().second
+            ) {
+                // Counter went backwards: unplugged or a new session.
+                chargingRateSamples.clear()
+            }
+            if (chargingRateSamples.lastOrNull()?.second != chargeCounterMicroAh) {
+                chargingRateSamples.addLast(nowMs to chargeCounterMicroAh)
+            }
+            val first = chargingRateSamples.firstOrNull()
+            val last = chargingRateSamples.lastOrNull()
+            if (first != null && last != null) {
+                val spanMs = last.first - first.first
+                val gainedMicroAh = last.second - first.second
+                if (spanMs >= CHARGING_RATE_MIN_SPAN_MS && gainedMicroAh > 0) {
+                    gainedMicroAh.toDouble() * 60_000.0 / spanMs
+                } else {
+                    null
+                }
+            } else {
+                null
+            }
+        }
+        val microAhPerMinute = counterRatePerMinute ?: run {
+            val currentMicroAmps = runCatching {
+                batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+            }.getOrDefault(0)
+            val magnitude = kotlin.math.abs(currentMicroAmps)
+            if (magnitude in 50_000..12_000_000) {
+                magnitude.toDouble() / 60.0
+            } else {
+                return null
+            }
+        }
+        val remainingMicroAh =
+            chargeCounterMicroAh.toDouble() * (100 - percent) / percent
+        val minutes = (remainingMicroAh / microAhPerMinute).roundToInt()
+        return minutes.takeIf { it in 1..(24 * 60) }
     }
 
     private fun resolveChargingInfoSpeed(batteryIntent: Intent): ChargingInfoSpeed {
@@ -2940,7 +5281,8 @@ object LiveUpdateNotifier {
                     )
                     mirroredResult(
                         notificationId = mirrorIdForKey(sbn.key),
-                        mirrorKey = sbn.key
+                        mirrorKey = sbn.key,
+                        removeSource = true
                     )
                 }
 
@@ -3522,6 +5864,25 @@ object LiveUpdateNotifier {
         }
     }
 
+    // Progress-mirror action taps (round 66): the Play Store keeps
+    // its snoozed record after a download is cancelled, so no
+    // removal event ever retires the mirror. The mirror's actions
+    // are therefore proxied (ProgressActionReceiver) and every tap
+    // is time-stamped here; the listener retires the mirror when a
+    // tap is not followed by any change to the source record.
+    private val progressActionTaps =
+        java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    fun noteProgressActionTap(sourceKey: String) {
+        progressActionTaps[sourceKey] = SystemClock.elapsedRealtime()
+    }
+
+    fun progressActionTapAt(sourceKey: String): Long? = progressActionTaps[sourceKey]
+
+    fun clearProgressActionTap(sourceKey: String) {
+        progressActionTaps.remove(sourceKey)
+    }
+
     private fun notMirroredResult(retryNeeded: Boolean = false): MirrorResult {
         return MirrorResult(mirrored = false, retryNeeded = retryNeeded)
     }
@@ -3679,6 +6040,9 @@ object LiveUpdateNotifier {
             MirrorNotificationChannel.CHARGING_INFO ->
                 chargingInfoChannelText(context)
 
+            MirrorNotificationChannel.CONNECTED_DEVICES ->
+                connectedDevicesChannelText(context)
+
             MirrorNotificationChannel.BYPASS -> {
                 if (isRussian) {
                     MirrorChannelText(
@@ -3719,6 +6083,7 @@ object LiveUpdateNotifier {
             MirrorNotificationChannel.BYPASS -> MirrorChannelText(NativeAppStrings.text(context, base.name, base.name, "Aplicaciones que siempre se convierten", "Apps mit erzwungener Umwandlung"), NativeAppStrings.text(context, base.description, base.description, "Notificaciones de aplicaciones que omiten los filtros", "Benachrichtigungen von Apps ohne Regelfilter"))
             MirrorNotificationChannel.NOTIFICATION_CAPSULE -> notificationCapsuleChannelText(context)
             MirrorNotificationChannel.CHARGING_INFO -> chargingInfoChannelText(context)
+            MirrorNotificationChannel.CONNECTED_DEVICES -> connectedDevicesChannelText(context)
             MirrorNotificationChannel.ALERTS -> MirrorChannelText(NativeAppStrings.text(context, base.name, base.name, "Alertas", "Warnungen"), NativeAppStrings.text(context, base.description, base.description, "Notificaciones de chat que siempre alertan", "Chat-Benachrichtigungen, die immer alarmieren"))
         }
         val effects = buildList {
@@ -3802,6 +6167,16 @@ object LiveUpdateNotifier {
         return false
     }
 
+    private fun isOngoingProgressCandidate(sbn: StatusBarNotification): Boolean {
+        if (!sbn.isOngoing) {
+            return false
+        }
+        if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) {
+            return false
+        }
+        return hasProgress(sbn.notification)
+    }
+
     private fun passesCoreFilters(
         appPackageName: String,
         sbn: StatusBarNotification,
@@ -3843,12 +6218,21 @@ object LiveUpdateNotifier {
             return false
         }
         
+        // Download-style progress notifications (Play Store and
+        // friends) are ongoing and non-clearable for their whole
+        // lifetime, so the two checks below would reject every one
+        // of them and the dedicated progress mirror branch could
+        // never fire (round 62). A notification carrying real
+        // progress extras earns the ongoing exemption too; it still
+        // has to pass the package allowlist further down.
+        val allowOngoingProgress = isOngoingProgressCandidate(sbn)
+
         // Zalo VIP Bypass: Bypass Ongoing Event flag check
         // Chat bubbles mark notifications as ongoing foreground services.
         // Allow Zalo notifications even if they have the ongoing event flag.
         val hasOngoingEventFlag = source.flags and Notification.FLAG_ONGOING_EVENT != 0
         if (!isZaloPackage && hasOngoingEventFlag && sbn.isOngoing &&
-            !allowOngoingSmartCandidate
+            !allowOngoingSmartCandidate && !allowOngoingProgress
         ) {
             return false
         }
@@ -3857,7 +6241,7 @@ object LiveUpdateNotifier {
         // Chat bubbles prevent notifications from being swiped away.
         // Allow Zalo notifications even if they cannot be cleared by the user.
         if (!isZaloPackage && !sbn.isClearable && sbn.isOngoing &&
-            !allowOngoingSmartCandidate
+            !allowOngoingSmartCandidate && !allowOngoingProgress
         ) {
             return false
         }
@@ -4491,6 +6875,48 @@ object LiveUpdateNotifier {
         return SamsungOneUi7NowBarCompat.markEligible(builder.build())
     }
 
+    // Tapping the charging capsule opens the system's main Battery
+    // settings page (Settings > Battery), not the app (owner
+    // requests, rounds 52-53). On One UI that page is Device Care's
+    // BatteryActivity — identified from a device activity dump; it
+    // is used only when it resolves AND is exported, since a
+    // non-exported system page would silently refuse the tap.
+    // Otherwise fall back to POWER_USAGE_SUMMARY (which lands on
+    // the battery *activity* sub-page), then the battery-saver page,
+    // then the app itself, so the tap never dead-ends.
+    private fun chargingInfoContentIntent(context: Context): PendingIntent? {
+        val samsungBatteryIntent = Intent().apply {
+            component = ComponentName(
+                SAMSUNG_DEVICE_CARE_PACKAGE,
+                SAMSUNG_BATTERY_SETTINGS_ACTIVITY
+            )
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val samsungBatteryUsable = runCatching {
+            context.packageManager.resolveActivity(samsungBatteryIntent, 0)
+                ?.activityInfo?.exported == true
+        }.getOrDefault(false)
+        val batteryPageIntent = Intent(Intent.ACTION_POWER_USAGE_SUMMARY).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val saverIntent = Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val targetIntent = when {
+            samsungBatteryUsable -> samsungBatteryIntent
+            batteryPageIntent.resolveActivity(context.packageManager) != null ->
+                batteryPageIntent
+            saverIntent.resolveActivity(context.packageManager) != null -> saverIntent
+            else -> null
+        } ?: return notificationCapsuleContentIntent(context, CHARGING_INFO_ID)
+        return PendingIntent.getActivity(
+            context,
+            CHARGING_INFO_ID,
+            targetIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
     private fun notificationCapsuleContentIntent(
         context: Context,
         notificationId: Int
@@ -5067,12 +7493,13 @@ object LiveUpdateNotifier {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
         var deterministicMessagingThreadKey: String? = null
 
-        // Chat apps alert through the dedicated ALERTS channel (whose own
-        // system settings govern sound/vibration); the converted-notification
-        // sound/vibration preferences must not silence them.
-        if (effectiveChannel != MirrorNotificationChannel.ALERTS &&
-            !convertedNotificationSound && !convertedNotificationVibration
-        ) {
+        // When the user turns BOTH sound and vibration off in the app,
+        // every mirror stays silent — chat apps included (round 61:
+        // the old ALERTS-channel exemption meant the in-app toggles
+        // did nothing for chat mirrors, which kept ringing anyway).
+        // While either preference is on, the ALERTS channel's own
+        // system settings govern chat alerting as before.
+        if (!convertedNotificationSound && !convertedNotificationVibration) {
             builder.setSilent(true).setDefaults(0)
         } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             builder.setDefaults(
@@ -5162,7 +7589,8 @@ object LiveUpdateNotifier {
             },
             preferMediaControls = preferMediaControls,
             mediaPlaybackIsPlaying = mediaPlaybackIsPlaying,
-            useMediaActionSymbols = useMediaActionSymbols
+            useMediaActionSymbols = useMediaActionSymbols,
+            progressSourceKey = if (hasProgress) sbn.key else null
         )
 
         if (hasProgress) {
@@ -5290,6 +7718,12 @@ object LiveUpdateNotifier {
                     mirrorKey = sbn.key,
                     context = context
                 )
+                addPlainActionsIfNotAlreadyCopied(
+                    source = source,
+                    builder = builder,
+                    mirrorKey = sbn.key,
+                    context = context
+                )
             } else {
                 // ── FALLBACK PATH: Source has no raw MessagingStyle messages ──
                 // This happens when Messenger/Zalo update their notification after
@@ -5411,6 +7845,12 @@ object LiveUpdateNotifier {
                         mirrorKey = sbn.key,
                         context = context
                     )
+                    addPlainActionsIfNotAlreadyCopied(
+                        source = source,
+                        builder = builder,
+                        mirrorKey = sbn.key,
+                        context = context
+                    )
                 } else {
                     // ── TRUE FALLBACK: No cache, no MessagingStyle ──
                     // No chat history exists → this is genuinely a non-chat notification
@@ -5489,6 +7929,12 @@ object LiveUpdateNotifier {
 
                     // Add reply action even in true fallback path for inline reply support
                     addReplyActionIfNotAlreadyCopied(
+                        source = source,
+                        builder = builder,
+                        mirrorKey = sbn.key,
+                        context = context
+                    )
+                    addPlainActionsIfNotAlreadyCopied(
                         source = source,
                         builder = builder,
                         mirrorKey = sbn.key,
@@ -5695,14 +8141,20 @@ object LiveUpdateNotifier {
                 // syncs), while allowing actual new messages to pop up.
                 val sourceAlertOnce = source.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0
                 builder.setOnlyAlertOnce(sourceAlertOnce)
-                builder.setSilent(false)
+                // The in-app sound/vibration preferences win over this
+                // path's forced alerting (round 61): with both off, the
+                // mirror stays silent like every other mirror.
+                if (convertedNotificationSound || convertedNotificationVibration) {
+                    builder.setSilent(false)
+                    // Force explicit sound and vibration to override silent defaults
+                    val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                    builder.setSound(soundUri)
+                    builder.setVibrate(longArrayOf(0, 200, 100, 200))
+                } else {
+                    builder.setSilent(true)
+                }
                 builder.setCategory(NotificationCompat.CATEGORY_MESSAGE)
                 builder.setPriority(NotificationCompat.PRIORITY_MAX)
-                
-                // Force explicit sound and vibration to override silent defaults
-                val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                builder.setSound(soundUri)
-                builder.setVibrate(longArrayOf(0, 200, 100, 200))
                 
                 // Timestamp Refresh: use current time so the OS does not
                 // bury the notification at the bottom of the queue.
@@ -5750,14 +8202,19 @@ object LiveUpdateNotifier {
                 if (isChatApp) {
                     // Messaging apps: every new message should alert (vibrate)
                     builder.setOnlyAlertOnce(false)
-                    builder.setSilent(false)
+                    // Same round 61 rule as the Zalo path above: the
+                    // in-app preferences override the forced alerting.
+                    if (convertedNotificationSound || convertedNotificationVibration) {
+                        builder.setSilent(false)
+                        // Force explicit sound and vibration to override silent defaults
+                        val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                        builder.setSound(soundUri)
+                        builder.setVibrate(longArrayOf(0, 200, 100, 200))
+                    } else {
+                        builder.setSilent(true)
+                    }
                     builder.setCategory(NotificationCompat.CATEGORY_MESSAGE)
                     builder.setPriority(NotificationCompat.PRIORITY_MAX)
-                    
-                    // Force explicit sound and vibration to override silent defaults
-                    val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                    builder.setSound(soundUri)
-                    builder.setVibrate(longArrayOf(0, 200, 100, 200))
                 } else {
                     // Tracking / ride-hailing apps: alert once on first appearance,
                     // then stay silent for subsequent updates
@@ -6661,12 +9118,31 @@ object LiveUpdateNotifier {
             stageValue = stageValue,
             locale = currentLocale(context)
         )
+        // Tier 3 (round 88): a battery level written in the
+        // notification text itself ("Pin 80%", "배터리 80%")
+        // rides along as a third segment.
+        val batteryText = extractExternalDeviceBatteryLevel(
+            text = combinedText,
+            parserDictionary = parserDictionary
+        )?.let { level -> connectedDevicesBatteryText(context, level) }
 
-        return when {
-            !deviceName.isNullOrBlank() && !statusText.isNullOrBlank() -> "$deviceName · $statusText"
-            !deviceName.isNullOrBlank() -> deviceName
-            else -> statusText
-        }
+        val parts = listOfNotNull(
+            deviceName?.takeIf { it.isNotBlank() },
+            statusText?.takeIf { it.isNotBlank() },
+            batteryText
+        )
+        return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+    }
+
+    private fun extractExternalDeviceBatteryLevel(
+        text: String,
+        parserDictionary: LiveParserDictionary
+    ): Int? {
+        val match = parserDictionary.externalDeviceBatteryPattern.find(text)
+            ?: return null
+        val raw = match.groupValues.getOrNull(1)?.takeIf { it.isNotEmpty() }
+            ?: match.groupValues.getOrNull(2)
+        return raw?.toIntOrNull()?.takeIf { it in 0..100 }
     }
 
     private fun extractConnectedDeviceName(
@@ -6772,6 +9248,16 @@ object LiveUpdateNotifier {
     ): Boolean {
         val parserDictionary = LiveParserDictionaryLoader.get(context, prefs)
         return isOngoingSmartStatusCandidate(prefs, sbn, parserDictionary)
+    }
+
+    /**
+     * Whether a (possibly snoozed) notification is a download-style
+     * progress source whose mirror must keep tracking it — the
+     * listener folds such records into its snapshot sync (round 63),
+     * the same treatment smart status sources get.
+     */
+    fun isProgressSourceNotification(sbn: StatusBarNotification): Boolean {
+        return isOngoingProgressCandidate(sbn)
     }
 
     /**
@@ -8958,7 +11444,8 @@ object LiveUpdateNotifier {
         maxActions: Int,
         preferMediaControls: Boolean = false,
         mediaPlaybackIsPlaying: Boolean? = null,
-        useMediaActionSymbols: Boolean = false
+        useMediaActionSymbols: Boolean = false,
+        progressSourceKey: String? = null
     ) {
         val actions = source.actions
             ?.filter { action -> action.remoteInputs.isNullOrEmpty() }
@@ -9003,7 +11490,7 @@ object LiveUpdateNotifier {
             )
             .take(safeMaxActions)
             .forEach { (_, frameworkAction) ->
-            val compatAction = toCompatAction(frameworkAction = frameworkAction, context = context) ?: return@forEach
+            val compatAction = toCompatAction(frameworkAction = frameworkAction, context = context, progressSourceKey = progressSourceKey) ?: return@forEach
             builder.addAction(compatAction)
         }
     }
@@ -9022,6 +11509,67 @@ object LiveUpdateNotifier {
             ?: return
         val compatAction = toCompatAction(replyAction, mirrorKey = mirrorKey, context = context) ?: return
         builder.addAction(compatAction)
+    }
+
+    /**
+     * Round 118: copies the source's plain actions onto a chat
+     * mirror, so they work from the shade / Now Bar expansion too.
+     * Chat mirrors only — a mirror is replyable exactly when its
+     * source carries a RemoteInput action. Gating here keeps
+     * media/download mirrors untouched: their actions are already
+     * handled by their own paths, and duplicating them as plain
+     * buttons would double the controls. Plain actions keep
+     * their original intent verbatim (toCompatAction only proxies
+     * RemoteInput actions), which is exactly what tapping the
+     * action on the original notification does.
+     *
+     * Round 133: the round-118 name promised "IfNotAlreadyCopied"
+     * but the body never checked. buildMirroredNotification
+     * already copies every plain action earlier via
+     * copySourceActions (capped at MAX_MIRRORED_ACTIONS), so
+     * this append duplicated them — Messenger showed
+     * [Like, Mute, Reply, Like, Mute]. Now the builder's
+     * current actions are snapshotted (a throwaway build; the
+     * builder itself is untouched) and any plain action whose
+     * normalized title and intent already match is skipped.
+     * Plains beyond copySourceActions' cap are still added, so
+     * a late plain action (e.g. a 4th "mark as read") is not
+     * lost. If the snapshot build ever throws, the fallback is
+     * the old behavior (add everything) rather than dropping
+     * buttons. The chat-rebuild path (forceUpdateChatUi) passes
+     * requireReplyAction = false: it never runs
+     * copySourceActions, and a chat thread's plain actions must
+     * show even when the source currently carries no reply
+     * action.
+     */
+    private fun addPlainActionsIfNotAlreadyCopied(
+        source: Notification,
+        builder: NotificationCompat.Builder,
+        mirrorKey: String? = null,
+        context: Context? = null,
+        requireReplyAction: Boolean = true
+    ) {
+        val actions = source.actions ?: return
+        if (requireReplyAction &&
+            actions.none { hasRemoteInput(it) && it.actionIntent != null }
+        ) return
+        val existing = runCatching { builder.build().actions }.getOrNull().orEmpty()
+        actions.filter { action ->
+            action.actionIntent != null &&
+                !hasRemoteInput(action) &&
+                !NotificationTextNormalizer.normalize(action.title).isNullOrBlank()
+        }.forEach { action ->
+            val title = NotificationTextNormalizer.normalize(action.title)
+            val alreadyPresent = existing.any { existingAction ->
+                NotificationTextNormalizer.normalize(existingAction.title) == title &&
+                    (existingAction.actionIntent == null ||
+                        existingAction.actionIntent == action.actionIntent)
+            }
+            if (alreadyPresent) return@forEach
+            val compatAction = toCompatAction(action, mirrorKey = mirrorKey, context = context)
+                ?: return@forEach
+            builder.addAction(compatAction)
+        }
     }
 
     private fun hasRemoteInput(action: Notification.Action): Boolean {
@@ -9117,7 +11665,8 @@ object LiveUpdateNotifier {
         mirrorKey: String? = null,
         context: Context? = null,
         showsUserInterface: Boolean = true,
-        useWearProxy: Boolean = false
+        useWearProxy: Boolean = false,
+        progressSourceKey: String? = null
     ): NotificationCompat.Action? {
         if (frameworkAction.actionIntent == null) {
             return null
@@ -9144,6 +11693,17 @@ object LiveUpdateNotifier {
                     actionTitle,
                     frameworkAction.remoteInputs!!.first().label?.toString(),
                     useWearProxy
+                ) ?: actionIntent
+            } else if (!hasRemoteInputs && progressSourceKey != null && context != null) {
+                // Progress mirrors proxy their plain actions too
+                // (round 66): the tap must be observable, because a
+                // cancelled download leaves its snoozed source record
+                // behind and nothing else reports that it ended.
+                createProgressActionPendingIntent(
+                    context,
+                    actionIntent,
+                    progressSourceKey,
+                    actionTitle
                 ) ?: actionIntent
             } else {
                 actionIntent
@@ -9821,6 +12381,31 @@ object LiveUpdateNotifier {
         }
     }
 
+    private fun createProgressActionPendingIntent(
+        context: Context,
+        originalIntent: PendingIntent,
+        sourceKey: String,
+        actionTitle: String
+    ): PendingIntent? {
+        return try {
+            val intent = Intent(context, ProgressActionReceiver::class.java).apply {
+                action = ProgressActionReceiver.ACTION_PROGRESS_ACTION
+                putExtra(ProgressActionReceiver.EXTRA_ORIGINAL_PENDING_INTENT, originalIntent)
+                putExtra(ProgressActionReceiver.EXTRA_SOURCE_KEY, sourceKey)
+                putExtra(ProgressActionReceiver.EXTRA_ACTION_TITLE, actionTitle)
+            }
+            PendingIntent.getBroadcast(
+                context,
+                (sourceKey + "|progress|" + actionTitle).hashCode(),
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to create progress action proxy for $sourceKey", e)
+            null
+        }
+    }
+
     /**
      * Builds a fresh editor intent for [mirrorKey]'s current reply
      * session, or null when the mirror no longer has a replyable source.
@@ -9857,7 +12442,7 @@ object LiveUpdateNotifier {
                 .effectiveNotificationColorArgb()
             customColor ?: SamsungLiveUpdateReparser.resolveChipBackgroundColor(source)
         }
-        return Intent(context, ReplyInputActivity::class.java).apply {
+        val editorIntent = Intent(context, ReplyInputActivity::class.java).apply {
             action = ReplyProxyService.ACTION_PROXY_REPLY
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(ReplyProxyService.EXTRA_ORIGINAL_PENDING_INTENT, originalIntent)
@@ -9873,6 +12458,7 @@ object LiveUpdateNotifier {
             putExtra(ReplyProxyService.EXTRA_REPLY_SOURCE_PACKAGE, snapshot.packageName)
             putExtra(ReplyProxyService.EXTRA_REPLY_ACCENT_COLOR, replyAccentColor)
         }
+        return editorIntent
     }
 
     /**
@@ -10034,6 +12620,13 @@ object LiveUpdateNotifier {
             builder = builder,
             mirrorKey = mirrorKey,
             context = context
+        )
+        addPlainActionsIfNotAlreadyCopied(
+            source = source,
+            builder = builder,
+            mirrorKey = mirrorKey,
+            context = context,
+            requireReplyAction = false
         )
 
         val notification = builder.build().also {
@@ -10476,6 +13069,7 @@ object LiveUpdateNotifier {
         MISCELLANEOUS("livebridge_miscellaneous_conversions"),
         NOTIFICATION_CAPSULE("livebridge_notification_capsule"),
         CHARGING_INFO("livebridge_charging_info"),
+        CONNECTED_DEVICES("livebridge_connected_devices"),
         ALERTS("livebridge_alerts_v3"),
         BYPASS("livebridge_bypass_applications");
 

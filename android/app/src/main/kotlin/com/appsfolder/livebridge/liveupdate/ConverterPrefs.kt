@@ -727,6 +727,29 @@ class ConverterPrefs(context: Context) {
         prefs.edit().putBoolean(KEY_SMART_EXTERNAL_DEVICES_ENABLED, value).apply()
     }
 
+    // Round 157: per-device Now Bar toggles. Stored as the set
+    // of disabled capsule keys (see ConnectedDeviceInfo.capsuleKey)
+    // so a device the owner switched off stays off across
+    // reconnects, while new devices default to shown.
+    fun getDisabledDeviceCapsuleKeys(): Set<String> {
+        return prefs.getStringSet(KEY_DISABLED_DEVICE_CAPSULE_KEYS, emptySet())
+            ?: emptySet()
+    }
+
+    fun isDeviceCapsuleEnabled(capsuleKey: String): Boolean {
+        return capsuleKey !in getDisabledDeviceCapsuleKeys()
+    }
+
+    fun setDeviceCapsuleEnabled(capsuleKey: String, enabled: Boolean) {
+        val disabled = getDisabledDeviceCapsuleKeys().toMutableSet()
+        if (enabled) {
+            disabled.remove(capsuleKey)
+        } else {
+            disabled.add(capsuleKey)
+        }
+        prefs.edit().putStringSet(KEY_DISABLED_DEVICE_CAPSULE_KEYS, disabled).apply()
+    }
+
     fun getSmartExternalDevicesIgnoreDebugging(): Boolean {
         return prefs.getBoolean(KEY_SMART_EXTERNAL_DEVICES_IGNORE_DEBUGGING, true)
     }
@@ -1606,6 +1629,8 @@ class ConverterPrefs(context: Context) {
         private const val KEY_SMART_EXTERNAL_DEVICES_ENABLED = "smart_external_devices_enabled"
         private const val KEY_SMART_EXTERNAL_DEVICES_IGNORE_DEBUGGING =
             "smart_external_devices_ignore_debugging"
+        private const val KEY_DISABLED_DEVICE_CAPSULE_KEYS =
+            "disabled_device_capsule_keys"
         private const val KEY_SMART_VPN_ENABLED = "smart_vpn_enabled"
         private const val KEY_SMART_VPN_LOCKSCREEN_ONLY = "smart_vpn_lockscreen_only"
         private const val KEY_SMART_FLASHLIGHT_ENABLED = "smart_flashlight_enabled"
