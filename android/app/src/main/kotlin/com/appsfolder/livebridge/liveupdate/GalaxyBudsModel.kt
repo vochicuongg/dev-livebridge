@@ -90,6 +90,21 @@ internal object GalaxyBudsNoiseSliderGeometry {
     const val TRAVEL_DURATION_MS = 520L
     const val ARRIVAL_DURATION_MS = 260L
 
+    // Round 383: Now Bar host bar runs only in the tube
+    // between the two 48dp button edges on the 330dp
+    // canvas (centres 38/292, radius 24): clip 62..268.
+    // Head starts exactly at the source edge, holds 4dp
+    // before the destination edge, touches it at
+    // translate 206, and the tail reaches that same edge
+    // at translate 335 (206 tube + 129 bar), so no blue
+    // ever lies on either button/icon. The animator XML
+    // mirrors these numbers.
+    const val NOW_BAR_TRAIN_CLIP_LEFT_DP = 62f
+    const val NOW_BAR_TRAIN_CLIP_WIDTH_DP = 206f
+    const val NOW_BAR_TRAIN_HOLD_TRANSLATE_DP = 202f
+    const val NOW_BAR_TRAIN_CONTACT_TRANSLATE_DP = 206f
+    const val NOW_BAR_TRAIN_FINAL_TRANSLATE_DP = 335f
+
     /**
      * Round 376: confirmation arrival easing. Smootherstep
      * has zero velocity at both ends, so the bar neither

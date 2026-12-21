@@ -103,7 +103,9 @@ object LiveUpdateNotifier {
     // Samsung-font-safe ⚡︎ glyph; U+1F5F2 rendered as tofu on
     // the owner's Flip5 status-bar chip, which does not use
     // the custom nowbarRemoteView.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 379
+    // Round 383: edge-to-edge host train geometry; repost
+    // once so Samsung rebuilds the card in the new shape.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 383
     private const val DEVICES_CAPSULE_COLOR = 0xFF2E7CF6.toInt()
 
     // Shade-side color for the devices capsule (round 79): One UI
@@ -3153,12 +3155,25 @@ object LiveUpdateNotifier {
                     GalaxyBudsSppClient.pendingArriving(
                         device.address, device.budsModel
                     )
+                // Round 383: host-train bitmap colours are
+                // binary, never progress-lerped. Source stays
+                // blue and destination grey for the whole
+                // travel leg; the arrival post (head 4dp from
+                // the destination edge, touching ~8ms later
+                // at linear arrival speed) flips both, so the
+                // destination cannot look blue before contact
+                // and does not wait for the tail/settled post.
+                val hostThumbPosition = when {
+                    !hostTrain -> thumbPosition
+                    arriving -> targetIndex.toFloat()
+                    else -> fromIndex.toFloat()
+                }
                 setImageViewBitmap(
                     R.id.buds_mode_slider_image,
                     budsNoiseSliderBitmap(
                         context,
                         modes,
-                        thumbPosition,
+                        hostThumbPosition,
                         nightMode == Configuration.UI_MODE_NIGHT_YES,
                         trainFromIndex = if (sliding && !hostTrain) fromIndex else -1,
                         trainTargetIndex = if (sliding && !hostTrain) targetIndex else -1,

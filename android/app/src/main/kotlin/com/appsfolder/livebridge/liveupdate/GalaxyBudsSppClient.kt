@@ -1920,8 +1920,12 @@ internal object GalaxyBudsSppClient {
         // pending guard and nothing asked again, so ANC applied
         // audibly but the segment reverted to Off. Keep asking
         // while pending until a frame confirms or we time out.
+        // Round 383: first retry at 150ms, then every
+        // 200ms. The old 350+400ms cadence could leave the
+        // bar waiting at the hold for ~750ms after the mode
+        // had already applied (stale first status reply).
         var nextStatusRetryAtMs =
-            SystemClock.elapsedRealtime() + 350L
+            SystemClock.elapsedRealtime() + 150L
         try {
             while (SystemClock.elapsedRealtime() < deadline) {
                 if (latch.await(100L, TimeUnit.MILLISECONDS)) break
@@ -1934,7 +1938,7 @@ internal object GalaxyBudsSppClient {
                 if (!session.pendingConfirmed &&
                     nowMs >= nextStatusRetryAtMs
                 ) {
-                    nextStatusRetryAtMs = nowMs + 400L
+                    nextStatusRetryAtMs = nowMs + 200L
                     requestSessionStatus(
                         session, force = true, urgent = true
                     )
@@ -2790,7 +2794,12 @@ internal object GalaxyBudsSppClient {
         // Round 380: travel velocity at confirmation, so
         // the arrival leg continues at the same speed
         // instead of dropping to zero and stuttering.
-        @Volatile var progressVelocityPerSec: Float = 0f
+        @Volatile var progressVelocityPerSec: Float = 0f,
+        // Round 383: tap time, so an early confirmation
+        // waits for the bar to reach the destination edge
+        // hold before the arrival/button-blue post.
+        val startedAtElapsedMs: Long =
+            SystemClock.elapsedRealtime()
     )
 
     private val pendingNoiseOverlays =
@@ -3036,6 +3045,11 @@ internal object GalaxyBudsSppClient {
                 "${GalaxyBudsCapsulePostPolicy.NOISE_ANIMATION_POST_INTERVAL_MS}ms " +
                 "start=$startProgress"
         )
+        // Round 383: post the travel drawable now, not on
+        // the first vsync/background frame. If the begin
+        // listener already posted it, host-train suppression
+        // dedupes this refresh without restarting the AVD.
+        refreshNoiseCapsuleFrame(appContext)
         Handler(Looper.getMainLooper()).post {
             var startFrameNs = 0L
             var lastCapsuleFrameNs = 0L
@@ -3141,8 +3155,11 @@ internal object GalaxyBudsSppClient {
                             address, model, generation
                         )
                     ) {
-                        Thread.sleep(200)
-                        waitedMs += 200
+                        // Round 383: 50ms poll so a late
+                        // confirmation starts arrival promptly
+                        // instead of up to 200ms after it lands.
+                        Thread.sleep(50)
+                        waitedMs += 50
                         confirmed =
                             confirmedNoiseMode(address, model) == mode
                     }
@@ -3168,10 +3185,41 @@ internal object GalaxyBudsSppClient {
                         // the arriving edge and interpolates
                         // locally; Now Bar refreshes at the
                         // 50ms animation cadence.
+                        // Round 383: if Buds confirm before
+                        // the travel leg reaches the edge hold,
+                        // wait out the remaining travel time so
+                        // the arrival post/button-blue lands
+                        // when the head touches the destination
+                        // edge, not while it is mid-tube. Late
+                        // confirmation waits nothing.
+                        val travelTotalMs =
+                            (GalaxyBudsNoiseSliderGeometry
+                                .TRAVEL_DURATION_MS.toFloat() *
+                                (0.87f - overlay.startProgress
+                                    .coerceIn(0f, 0.87f)) / 0.87f)
+                                .toLong()
+                        val travelWaitMs = travelTotalMs -
+                            (SystemClock.elapsedRealtime() -
+                                overlay.startedAtElapsedMs)
+                        if (travelWaitMs > 0L) {
+                            Thread.sleep(travelWaitMs)
+                        }
+                        if (!isPendingNoiseGeneration(
+                                address, model, generation
+                            )
+                        ) {
+                            return@runCatching
+                        }
                         overlay.arriving = true
                         notifyNoiseOverlayChanged(
                             pendingKey(address, model), address
                         )
+                        // Round 383: swap travel->arrival AVD
+                        // and flip button colours immediately,
+                        // not on the arrival driver's first
+                        // vsync frame through the background
+                        // capsule executor.
+                        refreshNoiseCapsuleFrame(appContext)
                         val startProgress = overlay.progress
                             .coerceIn(0f, 1f)
                         val initialVelocity =
@@ -3245,7 +3293,10 @@ internal object GalaxyBudsSppClient {
                         "result=${outcome.result} " +
                         "confirmed=$confirmed gen=$generation"
                 )
-                refreshNoiseCapsule(appContext)
+                // Round 383: settled frame from the cached
+                // scan; a full Bluetooth re-scan here delayed
+                // the final button/tail state after arrival.
+                refreshNoiseCapsuleFrame(appContext)
                 // Guaranteed settled verification on its own
                 // slot, not coalesced with a deferred
                 // animation trailing refresh.

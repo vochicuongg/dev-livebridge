@@ -2,7 +2,7 @@
 <set xmlns:android="http://schemas.android.com/apk/res/android">
     <objectAnimator android:propertyName="translateX"
         android:valueType="floatType"
-        android:valueFrom="-76.2" android:valueTo="-383.0"
+        android:valueFrom="-69.7" android:valueTo="-335.0"
         android:duration="431"
-        android:interpolator="@android:anim/accelerate_decelerate_interpolator" />
+        android:interpolator="@android:anim/linear_interpolator" />
 </set>

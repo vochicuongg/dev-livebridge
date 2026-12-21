@@ -251,6 +251,35 @@ class GalaxyBudsModelTest {
         assertEquals(-91.0, head(292f, 38f, 1f).toDouble(), 0.01)
     }
 
+    // Round 383: Now Bar host bar is clipped to the tube
+    // between button edges (62..268 on the 330dp canvas),
+    // head starts at the source edge, holds 4dp before the
+    // destination edge, touches it at translate 206, and
+    // the 129dp tail ends at that edge at translate 335.
+    // Animator XML mirrors these constants.
+    @Test fun nowBarTrainRunsEdgeToEdgeOnly() {
+        val g = GalaxyBudsNoiseSliderGeometry
+        assertEquals(62.0, g.NOW_BAR_TRAIN_CLIP_LEFT_DP.toDouble(), 0.001)
+        assertEquals(
+            268.0,
+            (g.NOW_BAR_TRAIN_CLIP_LEFT_DP +
+                g.NOW_BAR_TRAIN_CLIP_WIDTH_DP).toDouble(),
+            0.001
+        )
+        assertEquals(
+            4.0,
+            (g.NOW_BAR_TRAIN_CONTACT_TRANSLATE_DP -
+                g.NOW_BAR_TRAIN_HOLD_TRANSLATE_DP).toDouble(),
+            0.001
+        )
+        assertEquals(
+            g.NOW_BAR_TRAIN_CLIP_WIDTH_DP.toDouble(),
+            (g.NOW_BAR_TRAIN_FINAL_TRANSLATE_DP -
+                g.TRAIN_LENGTH_DP).toDouble(),
+            0.001
+        )
+    }
+
     // Round 376: arrival easing is smooth and monotonic
     // from the actual current progress, landing exactly
     // at 1 on activation in both switch directions.
