@@ -2859,8 +2859,9 @@ object LiveUpdateNotifier {
                 // joined by a fixed grey track, person icons,
                 // labels below, and endpoint/label colours
                 // cross-fading between dark and blue. No sliding
-                // thumb; Round 374 runs the blue train
-                // into the destination stop while pending.
+                // thumb; Round 376 runs one continuous
+                // blue bar into the destination stop
+                // while pending.
                 // The whole slider is one bitmap per frame,
                 // so a stuck effect is
                 // impossible in either direction. Timing is
@@ -2947,9 +2948,9 @@ object LiveUpdateNotifier {
      * and labels below. [thumbPosition] is selection
      * progress in mode-index units; endpoint and label colours
      * cross-fade dark<->blue with it, exactly like home's
-     * AnimatedContainer. No sliding thumb; blue train
-     * only while pending, destination blue on arrival
-     * (Round 374),
+     * AnimatedContainer. No sliding thumb; one
+     * continuous blue bar only while pending,
+     * destination blue on arrival (Round 376),
      * so neither direction can look stuck.
      */
     private fun budsNoiseSliderBitmap(
@@ -3064,14 +3065,15 @@ object LiveUpdateNotifier {
         if (centers.size > 1) {
             canvas.drawLine(centers.first(), centerY, centers.last(), centerY, paint)
         }
-        // Round 374/375: same blue train as Galaxy Buds
-        // home. The head car's front travels centre to
-        // centre, holding at 87% until Buds confirm; the
-        // arrival leg overshoots the destination centre
-        // by one full train length so every tail car
-        // follows into the station and disappears. At
-        // progress 1 and at rest there is no blue segment
-        // on the grey track, only the selected button.
+        // Round 376: same continuous blue bar as Galaxy
+        // Buds home, no separate cars or gaps. The head
+        // front travels centre to centre, holding at 87%
+        // until Buds confirm; the arrival leg overshoots
+        // the destination centre by one full bar length
+        // so the tail follows into the station and
+        // disappears. At progress 1 and at rest there is
+        // no blue on the grey track, only the selected
+        // button.
         if (trainDirection != 0 && centers.size > 1 &&
             trainFromIndex in centers.indices &&
             trainTargetIndex in centers.indices
@@ -3081,30 +3083,19 @@ object LiveUpdateNotifier {
                 centers[trainTargetIndex] / scale,
                 trainProgress
             ) * scale
-            val lengths = listOf(46f, 30f, 20f, 12f)
-            val alphas = listOf(1f, 0.55f, 0.35f, 0.18f)
-            var cursor = headX
-            lengths.forEachIndexed { index, lengthDp ->
-                val length = lengthDp * scale
-                val carGap = if (index == 0) 0f else 7f * scale
-                val rawLeft = if (trainDirection > 0) {
-                    cursor - carGap - length
-                } else {
-                    cursor + carGap
-                }
-                val rawRight = rawLeft + length
-                val left = rawLeft.coerceIn(centers.first(), centers.last())
-                val right = rawRight.coerceIn(centers.first(), centers.last())
-                if (right > left) {
-                    paint.color = if (index == 0) {
-                        blue
-                    } else {
-                        (0x007FB0FF) or
-                            ((alphas[index] * 255f).toInt() shl 24)
-                    }
-                    canvas.drawLine(left, centerY, right, centerY, paint)
-                }
-                cursor = if (trainDirection > 0) rawLeft else rawRight
+            val length = GalaxyBudsNoiseSliderGeometry
+                .TRAIN_LENGTH_DP * scale
+            val rawLeft = if (trainDirection > 0) {
+                headX - length
+            } else {
+                headX
+            }
+            val rawRight = rawLeft + length
+            val left = rawLeft.coerceIn(centers.first(), centers.last())
+            val right = rawRight.coerceIn(centers.first(), centers.last())
+            if (right > left) {
+                paint.color = blue
+                canvas.drawLine(left, centerY, right, centerY, paint)
             }
         }
         // Endpoint circles cross-fading dark<->blue, each

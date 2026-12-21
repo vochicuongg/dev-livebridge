@@ -233,10 +233,11 @@ class GalaxyBudsModelTest {
         }
     }
 
-    // Round 375: arrival overshoots the destination by
-    // one full train length, so the tail follows into
-    // the station and nothing blue is left on the track.
-    @Test fun noiseTrainTailFullyEntersStationBothDirections() {
+    // Round 376: arrival overshoots the destination by
+    // one full continuous-bar length, so the tail
+    // follows into the station and nothing blue is left
+    // on the track.
+    @Test fun noiseBlueBarTailFullyEntersStationBothDirections() {
         fun head(source: Float, destination: Float, progress: Float) =
             GalaxyBudsNoiseSliderGeometry.trainHeadDp(
                 source, destination, progress
@@ -244,10 +245,32 @@ class GalaxyBudsModelTest {
         // Hold unchanged from Round 374.
         assertEquals(260.72, head(38f, 292f, 0.87f).toDouble(), 0.01)
         assertEquals(71.28, head(292f, 38f, 0.87f).toDouble(), 0.01)
-        // Arrival: head front one train length past the
+        // Arrival: head front one bar length past the
         // destination centre, both directions.
         assertEquals(421.0, head(38f, 292f, 1f).toDouble(), 0.01)
         assertEquals(-91.0, head(292f, 38f, 1f).toDouble(), 0.01)
+    }
+
+    // Round 376: arrival easing is smooth and monotonic
+    // from the actual current progress, landing exactly
+    // at 1 on activation in both switch directions.
+    @Test fun noiseArrivalEasingSmoothMonotonic() {
+        for (start in listOf(0.5f, 0.87f)) {
+            var previous = start
+            for (step in 0..20) {
+                val progress = GalaxyBudsNoiseSliderGeometry
+                    .arrivalProgress(start, step / 20f)
+                assertTrue(progress >= previous)
+                previous = progress
+            }
+            assertEquals(1.0, previous.toDouble(), 0.001)
+            assertEquals(
+                (start + 1f) / 2.0,
+                GalaxyBudsNoiseSliderGeometry
+                    .arrivalProgress(start, 0.5f).toDouble(),
+                0.001
+            )
+        }
     }
 
     // Round 319 switch matrix, both surfaces share this policy:

@@ -75,11 +75,11 @@ void main() {
     binding.defaultBinaryMessenger.setMockStreamHandler(events, null);
   });
 
-  // Visible blue train head width (0 once it has faded
-  // into the station), via the head car's key.
+  // Visible continuous blue-bar width (0 once its tail
+  // has entered the station), via the bar's key.
   double blueTrackWidth(WidgetTester tester) {
     final Finder head = find.byKey(
-      const ValueKey<String>('buds-noise-train-head'),
+      const ValueKey<String>('buds-noise-train-bar'),
     );
     if (head.evaluate().isEmpty) return 0;
     final Finder opacity = find.ancestor(
@@ -92,9 +92,9 @@ void main() {
     return tester.getSize(head.first).width * alpha;
   }
 
-  double trainHeadCenterX(WidgetTester tester) {
+  double trainBarCenterX(WidgetTester tester) {
     final Finder head = find.byKey(
-      const ValueKey<String>('buds-noise-train-head'),
+      const ValueKey<String>('buds-noise-train-bar'),
     );
     return tester.getCenter(head.first).dx;
   }
@@ -132,69 +132,68 @@ void main() {
     }
   });
 
-  // Round 374: train head front at headX, tail cars
-  // behind it in both directions, clipped to the track.
-  test('noise train head and tail both directions', () {
-    final List<BudsNoiseTrainSegment> right = budsNoiseTrainSegments(
+  // Round 376: one continuous blue bar, no separate
+  // cars or gaps, in both directions, clipped to track.
+  test('noise blue bar is one continuous segment both directions', () {
+    final BudsNoiseTrainBar? right = budsNoiseTrainBar(
       headX: 200,
       direction: 1,
       trackLeft: 38,
       trackRight: 294,
     );
-    expect(right.length, 4);
-    expect(right.first.left + right.first.width, 200);
-    expect(right.first.opacity, 1);
-    expect(right[1].left + right[1].width, lessThan(right.first.left));
-    expect(right.last.opacity, lessThan(right[1].opacity));
+    expect(right, isNotNull);
+    expect(right!.left, 200 - budsNoiseTrainLength);
+    expect(right.left + right.width, 200);
+    expect(right.width, budsNoiseTrainLength);
 
-    final List<BudsNoiseTrainSegment> left = budsNoiseTrainSegments(
+    final BudsNoiseTrainBar? left = budsNoiseTrainBar(
       headX: 100,
       direction: -1,
       trackLeft: 38,
       trackRight: 294,
     );
-    expect(left.length, 4);
-    expect(left.first.left, 100);
-    expect(left[1].left, greaterThan(left.first.left + left.first.width));
+    expect(left, isNotNull);
+    expect(left!.left, 100);
+    expect(left.width, budsNoiseTrainLength);
 
-    // Departing the left stop, tail cars clip away.
+    // Departing the left stop, the tail is still clipped
+    // behind the source centre.
     expect(
-      budsNoiseTrainSegments(
+      budsNoiseTrainBar(
         headX: 38,
         direction: 1,
         trackLeft: 38,
         trackRight: 294,
       ),
-      isEmpty,
+      isNull,
     );
 
-    // Round 375: at the 87% hold the tail is still on
-    // the track; on arrival the whole train follows into
-    // the station, so at progress 1 no blue segment is
-    // left in either direction.
+    // At the 87% hold the full continuous bar is on the
+    // track; on arrival its tail follows into the
+    // station, so at progress 1 no blue is left in
+    // either direction.
     for (final (double source, double destination, int direction)
         in <(double, double, int)>[(38, 294, 1), (294, 38, -1)]) {
-      List<BudsNoiseTrainSegment> at(double progress) =>
-          budsNoiseTrainSegments(
-            headX: budsNoiseTrainHeadX(
-              sourceX: source,
-              destinationX: destination,
-              progress: progress,
-            ),
-            direction: direction,
-            trackLeft: 38,
-            trackRight: 294,
-          );
-      expect(at(0.87), isNotEmpty);
-      final double holdWidth = at(
-        0.87,
-      ).fold(0, (double sum, BudsNoiseTrainSegment s) => sum + s.width);
-      final double enteringWidth = at(
-        0.97,
-      ).fold(0, (double sum, BudsNoiseTrainSegment s) => sum + s.width);
-      expect(enteringWidth, lessThan(holdWidth));
-      expect(at(1), isEmpty);
+      BudsNoiseTrainBar? at(double progress) => budsNoiseTrainBar(
+        headX: budsNoiseTrainHeadX(
+          sourceX: source,
+          destinationX: destination,
+          progress: progress,
+        ),
+        direction: direction,
+        trackLeft: 38,
+        trackRight: 294,
+      );
+      expect(at(0.87)?.width, budsNoiseTrainLength);
+      expect(at(0.97)?.width, lessThan(budsNoiseTrainLength));
+      expect(at(1), isNull);
     }
+  });
+
+  test('arrival fraction completes exactly at activation', () {
+    expect(budsNoiseArrivalFraction(0.87), 0);
+    expect(budsNoiseArrivalFraction(0.935), closeTo(0.5, 0.001));
+    expect(budsNoiseArrivalFraction(1), 1);
   });
 
   testWidgets(
@@ -221,15 +220,16 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       expect(writes, <String>['ANC']);
       expect(blueTrackWidth(tester), greaterThan(0));
-      final double earlyHeadX = trainHeadCenterX(tester);
+      final double earlyBarX = trainBarCenterX(tester);
       // Mid-journey no button is blue yet: the destination
       // turns blue only when the train arrives.
       expect(blueButtonCount(tester), 0);
 
       await tester.pump(const Duration(milliseconds: 300));
-      expect(trainHeadCenterX(tester), greaterThan(earlyHeadX));
+      expect(trainBarCenterX(tester), greaterThan(earlyBarX));
+      // Exactly one continuous bar widget, no tail cars.
       expect(
-        find.byKey(const ValueKey<String>('buds-noise-train-tail-0')),
+        find.byKey(const ValueKey<String>('buds-noise-train-bar')),
         findsOneWidget,
       );
       // Still unconfirmed at the 87% hold: not arrived.
@@ -253,9 +253,9 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       expect(writes, <String>['ANC', 'OFF']);
-      final double reverseHeadX = trainHeadCenterX(tester);
+      final double reverseBarX = trainBarCenterX(tester);
       await tester.pump(const Duration(milliseconds: 300));
-      expect(trainHeadCenterX(tester), lessThan(reverseHeadX));
+      expect(trainBarCenterX(tester), lessThan(reverseBarX));
       expect(blueButtonCount(tester), 0);
 
       replies[0].complete(state(noiseMode: 'OFF', accepted: true));
@@ -292,13 +292,9 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(blueTrackWidth(tester), 0);
-    // Round 375: no leftover tail cars on the track.
+    // Round 376: no leftover blue bar on the track.
     expect(
-      find.byKey(const ValueKey<String>('buds-noise-train-tail-0')),
-      findsNothing,
-    );
-    expect(
-      find.byKey(const ValueKey<String>('buds-noise-train-tail-2')),
+      find.byKey(const ValueKey<String>('buds-noise-train-bar')),
       findsNothing,
     );
     expect(blueButtonCount(tester), 1);

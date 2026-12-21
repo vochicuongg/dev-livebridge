@@ -20,38 +20,32 @@ List<double> budsNoiseSliderCenters(double width, int modeCount) {
   return <double>[for (int i = 0; i < modeCount; i++) edgeInset + i * spacing];
 }
 
-/// Round 374/375: the blue segment is a train, not a
-/// track fill. Its head car runs from the source stop to
-/// the destination stop with three shorter, fainter tail
-/// cars behind it, clipped to the track. On confirmation
-/// the whole train keeps travelling into the station:
-/// the head front overshoots the destination centre by
-/// the full train length, so every tail car follows in
-/// and disappears instead of being left on the track.
-/// Only then is the destination button blue, with the
-/// grey track behind it.
-class BudsNoiseTrainSegment {
-  const BudsNoiseTrainSegment({
-    required this.left,
-    required this.width,
-    required this.opacity,
-  });
+/// Round 376: one continuous blue bar runs like a train
+/// from the source stop to the destination stop. There
+/// are no separate cars or gaps: the solid bar's tail
+/// follows its head, and on confirmation the whole bar
+/// keeps travelling into the station. The head front
+/// overshoots the destination centre by the full bar
+/// length, so the tail follows in and disappears instead
+/// of being left on the track. Only then is the
+/// destination button blue, with the grey track behind it.
+class BudsNoiseTrainBar {
+  const BudsNoiseTrainBar({required this.left, required this.width});
 
   final double left;
   final double width;
-  final double opacity;
 }
 
-/// Full train length: head 46 + gaps 7x3 + tails
-/// 30/20/12. Mirrored by GalaxyBudsNoiseSliderGeometry.
-const double budsNoiseTrainLength = 46 + 7 + 30 + 7 + 20 + 7 + 12;
+/// Continuous blue-bar length, mirrored by
+/// GalaxyBudsNoiseSliderGeometry.TRAIN_LENGTH_DP.
+const double budsNoiseTrainLength = 129;
 
 /// Head-front x for [progress] 0..1. Travel eases to the
 /// 87% confirmation hold exactly as before; the arrival
-/// leg (0.87..1) carries the head front one full train
+/// leg (0.87..1) carries the head front one full bar
 /// length past the destination centre, so at progress 1
-/// the last tail car has entered the station and no blue
-/// segment remains on the track in either direction.
+/// the tail has entered the station and no blue remains
+/// on the track in either direction.
 double budsNoiseTrainHeadX({
   required double sourceX,
   required double destinationX,
@@ -65,43 +59,31 @@ double budsNoiseTrainHeadX({
       direction * budsNoiseTrainLength * arrival;
 }
 
-List<BudsNoiseTrainSegment> budsNoiseTrainSegments({
+/// The single solid bar behind [headX], clipped to the
+/// track. Null once the tail has fully entered the
+/// station (or before the head has left the source).
+BudsNoiseTrainBar? budsNoiseTrainBar({
   required double headX,
   required int direction,
   required double trackLeft,
   required double trackRight,
 }) {
-  if (direction == 0 || trackRight <= trackLeft) {
-    return const <BudsNoiseTrainSegment>[];
-  }
-  // Head car first: its front edge is headX. Tail cars
-  // follow behind with a small gap, shorter and fainter.
-  const List<double> lengths = <double>[46, 30, 20, 12];
-  const List<double> opacities = <double>[1, 0.55, 0.35, 0.18];
-  const double gap = 7;
-  final List<BudsNoiseTrainSegment> segments = <BudsNoiseTrainSegment>[];
-  double cursor = headX;
-  for (int i = 0; i < lengths.length; i++) {
-    final double carGap = i == 0 ? 0 : gap;
-    final double rawLeft = direction > 0
-        ? cursor - carGap - lengths[i]
-        : cursor + carGap;
-    final double rawRight = rawLeft + lengths[i];
-    final double left = rawLeft.clamp(trackLeft, trackRight).toDouble();
-    final double right = rawRight.clamp(trackLeft, trackRight).toDouble();
-    if (right > left) {
-      segments.add(
-        BudsNoiseTrainSegment(
-          left: left,
-          width: right - left,
-          opacity: opacities[i],
-        ),
-      );
-    }
-    cursor = direction > 0 ? rawLeft : rawRight;
-  }
-  return segments;
+  if (direction == 0 || trackRight <= trackLeft) return null;
+  final double rawLeft = direction > 0
+      ? headX - budsNoiseTrainLength
+      : headX;
+  final double rawRight = rawLeft + budsNoiseTrainLength;
+  final double left = rawLeft.clamp(trackLeft, trackRight).toDouble();
+  final double right = rawRight.clamp(trackLeft, trackRight).toDouble();
+  if (right <= left) return null;
+  return BudsNoiseTrainBar(left: left, width: right - left);
 }
+
+/// Round 376: destination-button blue fraction during
+/// the confirmation arrival leg. It reaches 1 exactly
+/// when the bar tail enters the station.
+double budsNoiseArrivalFraction(double progress) =>
+    ((progress - 0.87) / 0.13).clamp(0, 1).toDouble();
 
 /// Round 342: compact battery ETA, mirroring native
 /// GalaxyBudsBatteryEta.formatCompact so home and Now Bar
@@ -687,13 +669,14 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                         ),
                       ),
                     ),
-                    // Round 374/375: blue train into the
-                    // station. It eases to the 87%
-                    // confirmation hold while pending; on
-                    // confirmation the whole train, tail
-                    // included, travels into the destination
-                    // button and disappears, so no blue
-                    // segment is left on the grey track.
+                    // Round 376: one continuous blue bar
+                    // runs into the station. It eases to
+                    // the 87% confirmation hold while
+                    // pending; on confirmation the whole
+                    // bar, tail included, travels into
+                    // the destination button and
+                    // disappears, so no blue is left on
+                    // the grey track.
                     Positioned.fill(
                       child: AnimatedOpacity(
                         duration: Duration(
@@ -725,27 +708,33 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                               if (targetIndex < 0 || fromIndex < 0) {
                                 return confirmedIndex.toDouble();
                               }
-                              // Arrival leg follows native
-                              // progress past the hold so the
-                              // tail visibly enters the
-                              // station instead of fading out
-                              // on the track.
+                              // Round 376: once native
+                              // confirms (progress past the
+                              // hold), tween once to the
+                              // destination over the same
+                              // 200ms arrival leg. Native
+                              // frame updates keep this end
+                              // unchanged, so the tween does
+                              // not restart and stutter near
+                              // activation.
                               final double progress =
                                   state.noisePendingProgress < 0.87
                                   ? 0.87
-                                  : state.noisePendingProgress;
+                                  : 1;
                               return fromIndex +
                                   (targetIndex - fromIndex) * progress;
                             }(),
                           ),
                           duration: Duration(
-                            milliseconds:
-                                state.noisePendingMode == null ||
-                                    state.noisePendingProgress > 0.87
+                            milliseconds: state.noisePendingMode == null
                                 ? 120
+                                : state.noisePendingProgress > 0.87
+                                ? 200
                                 : 400,
                           ),
-                          curve: const Cubic(0.33, 0, 0.67, 1),
+                          curve: state.noisePendingProgress > 0.87
+                              ? const Cubic(0.42, 0, 0.58, 1)
+                              : const Cubic(0.33, 0, 0.67, 1),
                           builder:
                               (
                                 BuildContext context,
@@ -796,8 +785,8 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                                       destinationX: centers[targetIndex],
                                       progress: progress,
                                     );
-                                final List<BudsNoiseTrainSegment> train =
-                                    budsNoiseTrainSegments(
+                                final BudsNoiseTrainBar? bar =
+                                    budsNoiseTrainBar(
                                       headX: headX,
                                       direction: direction,
                                       trackLeft: centers.first,
@@ -806,30 +795,18 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                                 return Stack(
                                   clipBehavior: Clip.none,
                                   children: <Widget>[
-                                    for (
-                                      int i = 0;
-                                      i < train.length;
-                                      i++
-                                    )
+                                    if (bar != null)
                                       Positioned(
                                         top: 21,
-                                        left: train[i].left,
+                                        left: bar.left,
                                         child: Container(
-                                          key: ValueKey<String>(
-                                            i == 0
-                                                ? 'buds-noise-train-head'
-                                                : 'buds-noise-train-tail-${i - 1}',
+                                          key: const ValueKey<String>(
+                                            'buds-noise-train-bar',
                                           ),
-                                          width: train[i].width,
+                                          width: bar.width,
                                           height: 6,
                                           decoration: BoxDecoration(
-                                            color: i == 0
-                                                ? const Color(0xFF387AFF)
-                                                : const Color(
-                                                    0xFF7FB0FF,
-                                                  ).withValues(
-                                                    alpha: train[i].opacity,
-                                                  ),
+                                            color: const Color(0xFF387AFF),
                                             borderRadius:
                                                 BorderRadius.circular(3),
                                           ),
@@ -857,14 +834,22 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                                       left: labelWidthFor(i) / 2 - 24,
                                       child: AnimatedContainer(
                                         // Departure fade 400ms;
-                                        // arrival blue lands with
-                                        // the train's final leg.
+                                        // during arrival the
+                                        // destination cross-fades
+                                        // blue frame by frame and
+                                        // completes exactly as
+                                        // the bar enters.
                                         duration: Duration(
                                           milliseconds:
-                                              _noiseStationMode(state) ==
-                                                  null
+                                              state.noisePendingMode ==
+                                                      modes[i] &&
+                                                  state.noisePendingProgress >
+                                                      0.87
+                                              ? 16
+                                              : _noiseStationMode(state) ==
+                                                    null
                                               ? 400
-                                              : 120,
+                                              : 60,
                                         ),
                                         curve: const Cubic(0.33, 0, 0.67, 1),
                                         width: 48,
@@ -875,6 +860,16 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                                               _noiseStationMode(state) ==
                                                   modes[i]
                                               ? const Color(0xFF387AFF)
+                                              : state.noisePendingMode ==
+                                                    modes[i]
+                                              ? Color.lerp(
+                                                  const Color(0xFF3E3E3E),
+                                                  const Color(0xFF387AFF),
+                                                  budsNoiseArrivalFraction(
+                                                    state
+                                                        .noisePendingProgress,
+                                                  ),
+                                                )
                                               : const Color(0xFF3E3E3E),
                                         ),
                                         // Round 336: exact
@@ -910,11 +905,26 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                                     color:
                                         _noiseStationMode(state) == modes[i]
                                         ? const Color(0xFF387AFF)
+                                        : state.noisePendingMode == modes[i]
+                                        ? Color.lerp(
+                                            const Color(0xFFFAFAFF),
+                                            const Color(0xFF387AFF),
+                                            budsNoiseArrivalFraction(
+                                              state.noisePendingProgress,
+                                            ),
+                                          )
                                         : const Color(0xFFFAFAFF),
                                     fontSize: 12,
                                     height: 1.2,
                                     fontWeight:
-                                        _noiseStationMode(state) == modes[i]
+                                        _noiseStationMode(state) == modes[i] ||
+                                            (state.noisePendingMode ==
+                                                    modes[i] &&
+                                                budsNoiseArrivalFraction(
+                                                      state
+                                                          .noisePendingProgress,
+                                                    ) >
+                                                    0.5)
                                         ? FontWeight.w600
                                         : FontWeight.w400,
                                   ),

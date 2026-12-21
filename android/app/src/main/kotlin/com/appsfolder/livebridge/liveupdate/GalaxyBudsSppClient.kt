@@ -2781,7 +2781,11 @@ internal object GalaxyBudsSppClient {
         // at 87%, the new slide starts from the thumb's actual
         // position instead of jumping to the previous target.
         val startProgress: Float = 0f,
-        @Volatile var progress: Float = startProgress
+        @Volatile var progress: Float = startProgress,
+        // Round 376: once Buds confirm, the arrival driver
+        // owns progress; the travel driver must not write
+        // it back toward the 87% hold and make the bar jump.
+        @Volatile var arriving: Boolean = false
     )
 
     private val pendingNoiseOverlays =
@@ -3003,7 +3007,7 @@ internal object GalaxyBudsSppClient {
                 Thread.sleep(frameMs)
                 if (!isPendingNoiseGeneration(
                         address, model, generation
-                    )
+                    ) || overlay.arriving
                 ) break
                 val elapsedMs =
                     SystemClock.elapsedRealtime() - startMs
@@ -3092,30 +3096,60 @@ internal object GalaxyBudsSppClient {
                         address, model, generation
                     )
                 ) {
-                    // Round 374/375: drive the arrival leg
-                    // past the 87% hold in small steps so
-                    // the whole train, tail included,
-                    // visibly enters the station on both
-                    // surfaces and disappears; the
-                    // destination button completes blue at
-                    // progress 1, with no blue segment left
-                    // on the track.
-                    for (arrivalProgress in listOf(
-                        0.90f, 0.94f, 0.97f, 1f
-                    )) {
-                        if (!isPendingNoiseGeneration(
+                    // Round 376: drive the arrival leg at
+                    // display frame rate from the bar's
+                    // actual current progress, not four
+                    // coarse steps. Confirmation can land
+                    // before the 87% hold; starting from
+                    // the current position avoids a jump.
+                    // Smootherstep easing over 200ms lands
+                    // progress 1 exactly as the destination
+                    // button completes blue.
+                    val overlay = pendingOverlay(address, model)
+                    if (overlay != null &&
+                        overlay.generation == generation
+                    ) {
+                        overlay.arriving = true
+                        val startProgress = overlay.progress
+                            .coerceIn(0f, 1f)
+                        val refreshRate = runCatching {
+                            appContext.getSystemService(
+                                DisplayManager::class.java
+                            )?.displays?.firstOrNull()?.refreshRate
+                        }.getOrNull() ?: 60f
+                        val fps = refreshRate.coerceIn(60f, 120f)
+                        val frameMs = (1000f / fps).toLong()
+                            .coerceAtLeast(1L)
+                        val durationMs =
+                            GalaxyBudsNoiseSliderGeometry
+                                .ARRIVAL_DURATION_MS
+                        val startMs = SystemClock.elapsedRealtime()
+                        while (isPendingNoiseGeneration(
                                 address, model, generation
                             )
-                        ) break
-                        setPendingProgress(
-                            address, model, generation,
-                            arrivalProgress
-                        )
-                        notifyNoiseOverlayChanged(
-                            pendingKey(address, model), address
-                        )
-                        refreshNoiseCapsule(appContext)
-                        Thread.sleep(30)
+                        ) {
+                            val elapsedMs =
+                                SystemClock.elapsedRealtime() - startMs
+                            val t = (elapsedMs.toFloat() / durationMs)
+                                .coerceIn(0f, 1f)
+                            setPendingProgress(
+                                address, model, generation,
+                                GalaxyBudsNoiseSliderGeometry
+                                    .arrivalProgress(startProgress, t)
+                            )
+                            notifyNoiseOverlayChanged(
+                                pendingKey(address, model), address
+                            )
+                            refreshNoiseCapsuleFrame(appContext)
+                            if (t >= 1f) break
+                            Thread.sleep(
+                                minOf(
+                                    frameMs,
+                                    (durationMs - elapsedMs)
+                                        .coerceAtLeast(1L)
+                                )
+                            )
+                        }
                     }
                 }
                 clearPendingNoiseMode(address, model, generation)
@@ -3170,7 +3204,12 @@ internal object GalaxyBudsSppClient {
     ) {
         val overlay = pendingOverlay(address, model) ?: return
         if (overlay.generation != generation) return
-        overlay.progress = progress.coerceIn(0f, 1f)
+        // Round 376: progress never moves backwards within
+        // one switch, so a late travel frame cannot pull
+        // the bar back after confirmation arrival begins.
+        overlay.progress = maxOf(
+            overlay.progress, progress.coerceIn(0f, 1f)
+        )
     }
 
     /** Confirmed cache mode for [address]/[model], twin-aware. */

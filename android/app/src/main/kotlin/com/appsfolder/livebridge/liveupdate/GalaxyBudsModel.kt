@@ -80,19 +80,34 @@ internal object GalaxyBudsNoiseFramePolicy {
 internal object GalaxyBudsNoiseSliderGeometry {
     const val EDGE_INSET_DP = 38f
 
-    // Round 375: full blue-train length (head 46 + gaps
-    // 7x3 + tails 30/20/12), mirrored by
+    // Round 376: one continuous blue bar, no separate
+    // cars or gaps; length mirrored by
     // budsNoiseTrainLength in Galaxy Buds home.
     const val TRAIN_LENGTH_DP = 129f
     const val TRAIN_HOLD_PROGRESS = 0.87f
+    const val ARRIVAL_DURATION_MS = 200L
+
+    /**
+     * Round 376: confirmation arrival easing. Smootherstep
+     * has zero velocity at both ends, so the bar neither
+     * jumps away from the 87% hold nor stops abruptly at
+     * the station; progress 1 still lands exactly on the
+     * confirmed activation frame.
+     */
+    fun arrivalProgress(startProgress: Float, t: Float): Float {
+        val start = startProgress.coerceIn(0f, 1f)
+        val x = t.coerceIn(0f, 1f)
+        val eased = x * x * x * (x * (x * 6f - 15f) + 10f)
+        return start + (1f - start) * eased
+    }
 
     /**
      * Head-front x in dp. Travel reaches the 87%
      * confirmation hold as before; the arrival leg
      * (0.87..1) overshoots the destination centre by one
-     * full train length, so the last tail car follows
-     * into the station and no blue segment is left on
-     * the track at progress 1, in either direction.
+     * full bar length, so the continuous tail follows
+     * into the station and no blue is left on the track
+     * at progress 1, in either direction.
      */
     fun trainHeadDp(
         sourceDp: Float,
