@@ -74,6 +74,7 @@ object LiveUpdateNotifier {
 
     private const val CHANNEL_NAME = "LiveBridge Updates"
     private const val TAG = "LiveUpdateNotifier"
+    private var lastBudsPillBoltProbeLog: String? = null
     private const val MEDIA_ONGOING_ACTIVITY_MARKER = "mediaongoingactivity"
     private const val MAX_MIRRORED_ACTIONS = 3
     private const val OTP_REPEAT_SUPPRESS_MS = 60_000L
@@ -2181,6 +2182,42 @@ object LiveUpdateNotifier {
         // secondary text source when the RemoteViews card is
         // present so Samsung has nothing left to draw there.
         val nowBarSecondary = collapsedText
+        // Round 361 probe: Samsung draws the standby pill from
+        // chipIcon + plain bridge text, so Round 358's inline
+        // RemoteViews bolt cannot replace the glyph there.
+        // secondIcon is the only unused bridge icon slot that
+        // could plausibly sit beside the primary segment; its
+        // rendered position is unproven. Send the real Samsung
+        // bolt there only, keeping Buds icon, text order and
+        // glyph untouched, so one screenshot shows exactly
+        // where Samsung draws this slot before any glyph is
+        // removed.
+        val pillBoltProbeParts = if (budsCapsule && budsBatteryTitle != null) {
+            budsPillBoltProbeParts(
+                budsBatteryTitleSegments(context, first)
+            )
+        } else {
+            emptyList()
+        }
+        val pillBoltProbeIcon = if (pillBoltProbeParts.isNotEmpty()) {
+            SamsungDeviceIcons.chargingBoltBitmap(
+                context, 0xFFFFFFFF.toInt()
+            )?.let { bitmap ->
+                runCatching { IconCompat.createWithBitmap(bitmap) }
+                    .getOrNull()
+            }
+        } else {
+            null
+        }
+        if (pillBoltProbeParts.isNotEmpty()) {
+            val probeLog = "Buds pill bolt probe slot=secondIcon " +
+                "charging=${pillBoltProbeParts.joinToString(",")} " +
+                "icon=${pillBoltProbeIcon != null} text=$chipText"
+            if (probeLog != lastBudsPillBoltProbeLog) {
+                lastBudsPillBoltProbeLog = probeLog
+                Log.i(TAG, probeLog)
+            }
+        }
         SamsungLiveUpdateReparser(context).applyNowBarBridge(
             builder = builder,
             source = bridgeSource,
@@ -2192,7 +2229,7 @@ object LiveUpdateNotifier {
             chipText = chipText,
             chipIcon = icon,
             nowBarIcon = icon,
-            rightIcon = null,
+            rightIcon = pillBoltProbeIcon,
             suppressSourceRemoteViews = true,
             suppressSourceNowBarRemoteView = budsExpandedView == null,
             // Round 172 (owner screenshot): the standby chip
@@ -2302,6 +2339,12 @@ object LiveUpdateNotifier {
     ): String? = segments.joinToString(" · ") { segment ->
         "${if (segment.charging) "⚡︎ " else ""}${segment.text}"
     }.takeIf { it.isNotBlank() }
+
+    internal fun budsPillBoltProbeParts(
+        segments: List<BudsTitleSegment>
+    ): List<String> = segments
+        .filter { it.charging }
+        .map { it.text.substringBefore(' ') }
 
     private fun budsBatteryTitleText(
         context: Context,
