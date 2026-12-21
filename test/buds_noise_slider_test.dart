@@ -83,7 +83,15 @@ void main() {
           decoration.color == const Color(0xFF387AFF) &&
           decoration.shape == BoxShape.rectangle;
     });
-    return fill.evaluate().isEmpty ? 0 : tester.getSize(fill.first).width;
+    if (fill.evaluate().isEmpty) return 0;
+    final Finder opacity = find.ancestor(
+      of: fill.first,
+      matching: find.byType(AnimatedOpacity),
+    );
+    final double alpha = opacity.evaluate().isEmpty
+        ? 1
+        : tester.widget<AnimatedOpacity>(opacity.first).opacity;
+    return tester.getSize(fill.first).width * alpha;
   }
 
   // Round 329: Round 327 fixed span for every mode count
@@ -105,7 +113,7 @@ void main() {
   });
 
   testWidgets(
-    'home slider fills blue through track and rests 1s like Now Bar',
+    'home slider blue transports only while pending and rests 1s',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(800, 1400);
       tester.view.devicePixelRatio = 1;
@@ -162,4 +170,29 @@ void main() {
       expect(blueTrackWidth(tester), 0);
     },
   );
+
+  testWidgets('active ANC leaves grey track and only button blue', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const MaterialApp(home: BudsHomeScreen()));
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(
+      find.text('Loại bỏ tiếng\nồn chủ động'),
+      warnIfMissed: false,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(blueTrackWidth(tester), greaterThan(0));
+
+    replies.single.complete(state(noiseMode: 'ANC', accepted: true));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(blueTrackWidth(tester), 0);
+  });
 }

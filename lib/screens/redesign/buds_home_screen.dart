@@ -589,28 +589,35 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                         ),
                       ),
                     ),
-                    // Blue fill follows the selected stop with
-                    // the same 400ms curve as the circles, so
-                    // home and Now Bar read as one slider.
+                    // Blue fill only transports through the
+                    // track while a switch is pending. Once
+                    // ANC/Tắt is active it fades out, leaving
+                    // the grey track and only the selected
+                    // button blue.
                     Positioned(
                       top: 21,
                       left: centers.first,
-                      child: AnimatedContainer(
+                      child: AnimatedOpacity(
                         duration: const Duration(milliseconds: 400),
                         curve: const Cubic(0.33, 0, 0.67, 1),
-                        width:
-                            (centers.last - centers.first) *
-                            (modes.indexOf(
-                                      state.noisePendingMode ??
-                                          state.noiseMode ??
-                                          modes.first,
-                                    ) /
-                                    (modes.length - 1))
-                                .clamp(0.0, 1.0),
-                        height: 6,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF387AFF),
-                          borderRadius: BorderRadius.circular(3),
+                        opacity: state.noisePendingMode == null ? 0 : 1,
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 400),
+                          curve: const Cubic(0.33, 0, 0.67, 1),
+                          width:
+                              (centers.last - centers.first) *
+                              (modes.indexOf(
+                                        state.noisePendingMode ??
+                                            state.noiseMode ??
+                                            modes.first,
+                                      ) /
+                                      (modes.length - 1))
+                                  .clamp(0.0, 1.0),
+                          height: 6,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF387AFF),
+                            borderRadius: BorderRadius.circular(3),
+                          ),
                         ),
                       ),
                     ),
