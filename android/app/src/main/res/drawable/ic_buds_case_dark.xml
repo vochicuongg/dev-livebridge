@@ -1,0 +1,17 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Round 335 fallback matching Samsung
+         ic_battery_case_buds3 (jellymgr REA, white PNG):
+         rounded case outline, lid curve, top notch, LED. -->
+    <path
+        android:strokeColor="#FF1A1C20"
+        android:strokeWidth="1.7"
+        android:fillColor="#00000000"
+        android:pathData="M7,2.8 h10 a5.2,5.2 0 0 1 5.2,5.2 v8 a5.2,5.2 0 0 1 -5.2,5.2 h-10 a5.2,5.2 0 0 1 -5.2,-5.2 v-8 a5.2,5.2 0 0 1 5.2,-5.2 z M8.2,2.9 l1.4,2.3 h4.8 l1.4,-2.3 M2,13.2 q10,4.6 20,0" />
+    <path
+        android:fillColor="#FF1A1C20"
+        android:pathData="M12,16.9 a1.05,1.05 0 1 1 -0.02,0 z" />
+</vector>

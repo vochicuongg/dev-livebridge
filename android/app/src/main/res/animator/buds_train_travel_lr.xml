@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:ordering="sequentially">
+    <objectAnimator android:propertyName="translateX"
+        android:valueType="floatType"
+        android:valueFrom="0.0" android:valueTo="202.0"
+        android:duration="520"
+        android:interpolator="@android:anim/linear_interpolator" />
+    <!-- Hold at the edge hold 4dp before
+         the destination button until the arrival
+         post replaces this drawable; final state persists. -->
+    <objectAnimator android:propertyName="translateX"
+        android:valueType="floatType"
+        android:valueFrom="202.0" android:valueTo="202.0"
+        android:duration="2500" />
+</set>

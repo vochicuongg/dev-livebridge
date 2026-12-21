@@ -1,6 +1,9 @@
 package com.kakao.taxi.liveupdate
 
 import android.app.Notification
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
 import android.app.NotificationManager
 import android.content.ComponentName
@@ -18,6 +21,10 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.NotificationListenerService.RankingMap
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import kotlin.math.min
 
 class LiveUpdateNotificationListenerService : NotificationListenerService() {
@@ -38,6 +45,14 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
     private val protectedMirrorDismissalsById = mutableMapOf<Int, ProtectedSourceDismissal>()
     private val selfDismissedFlashlightSourceKeys = mutableSetOf<String>()
     private var trackedFlashlightSourceKey: String? = null
+    private val progressDismissedSourceKeys = mutableSetOf<String>()
+    private val progressAbsentStreaks = mutableMapOf<String, Int>()
+    private val progressFingerprints = mutableMapOf<String, Pair<String, Long>>()
+    private val progressContentFingerprints = mutableMapOf<String, String>()
+    private val progressTapContentBaselines = mutableMapOf<String, String>()
+    private val staleProgressFingerprints = mutableMapOf<String, String>()
+    private val hardRetiredProgressContents = mutableMapOf<String, String>()
+    private val progressProbation = mutableMapOf<String, Pair<String, Long>>()
     private var isTorchCallbackRegistered = false
     private var rebindAttempts = 0
     private var rebindScheduled = false
@@ -63,6 +78,184 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         override fun onReceive(context: Context?, intent: Intent?) {
             handleChargingInfoBatteryChanged(intent)
         }
+    }
+
+    private var deviceConnectionReceiverRegistered = false
+    private var connectedDevices: List<ConnectedDeviceInfo> = emptyList()
+
+    // Round 296: device syncs are serialized (broadcast, BLE,
+    // profile-proxy, snapshot poll and SPP callbacks can all
+    // trigger one), ACL payloads drive a provisional pill /
+    // immediate disconnect hide, and resyncs coalesce instead
+    // of stacking a 500ms + 1500ms pair per broadcast.
+    private val connectedDevicesSyncLock = ReentrantLock()
+    // Round 385: at most one queued device sync plus one
+    // dirty rerun. BLE payload triggers can arrive every
+    // 300ms; posting a full Bluetooth scan/merge/capsule
+    // refresh to the main queue for each one let stale
+    // sync work accumulate ahead of noise taps, so later
+    // switches delayed even though the first were fast.
+    private val connectedDevicesSyncQueued = AtomicBoolean(false)
+    private val connectedDevicesSyncDirty = AtomicBoolean(false)
+    private val connectedDevicesSyncExecutor =
+        Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "buds-device-sync").apply {
+                isDaemon = true
+            }
+        }
+    @Volatile private var budsFastPathRegistered = false
+    private val budsFastPathListener: (GalaxyBudsSnapshot?) -> Unit = {
+        // Fast path: SPP frame -> merge into last scan ->
+        // notify, on the SPP thread. No main-handler hop, no
+        // Bluetooth re-scan; full sync remains the backstop
+        // for connect/disconnect/scan composition changes.
+        if (!destroyed &&
+            prefs.getSmartExternalDevicesEnabled() &&
+            prefs.getConverterEnabled()
+        ) {
+            // Round 384: never make a tap/ACK reader wait
+            // behind a periodic Bluetooth scan holding the
+            // sync lock. If a sync is already running it
+            // merges the latest pending/confirmed state;
+            // the travel/arrival cached refresh is the
+            // other immediate path. Skipping here prevents
+            // lock wait from growing into switch delay.
+            if (connectedDevicesSyncLock.tryLock()) {
+                try {
+                    if (connectedDevices.any {
+                            it.budsModel != null
+                        }
+                    ) {
+                        val merged = GalaxyBudsSppClient
+                            .mergeInto(connectedDevices)
+                        connectedDevices = merged
+                        LiveUpdateNotifier
+                            .refreshConnectedDevicesCapsule(
+                                applicationContext, prefs, merged
+                            )
+                    }
+                } finally {
+                    connectedDevicesSyncLock.unlock()
+                }
+            }
+        }
+    }
+    private val provisionalDevices =
+        mutableMapOf<String, Pair<ConnectedDeviceInfo, Long>>()
+    private val aclDisconnectedAtElapsedMs =
+        mutableMapOf<String, Pair<Long, String>>()
+
+    private val deviceResyncRunnable500 = Runnable {
+        if (!destroyed) syncConnectedDevicesMonitoring()
+    }
+    private val deviceResyncRunnable1500 = Runnable {
+        if (!destroyed) syncConnectedDevicesMonitoring()
+    }
+
+    private fun scheduleCoalescedDeviceResyncs() {
+        // The profile proxies lag the ACL broadcast, so the
+        // immediate scan can still see the old state; re-sync
+        // at 500ms and 1500ms to catch the settled state.
+        // Removing pending callbacks first coalesces a burst
+        // of broadcasts into one pair of resyncs.
+        mainHandler.removeCallbacks(deviceResyncRunnable500)
+        mainHandler.removeCallbacks(deviceResyncRunnable1500)
+        mainHandler.postDelayed(deviceResyncRunnable500, 500L)
+        mainHandler.postDelayed(deviceResyncRunnable1500, 1_500L)
+    }
+
+    private val deviceConnectionReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.action ?: return
+            // Round 296: use the broadcast payload device, not
+            // just the trigger. ACL connected shows the
+            // provisional pill (name + stack battery) before
+            // the profile proxies settle; ACL disconnected
+            // stops the SPP session and hides the pill now.
+            val device = intent.getParcelableExtra(
+                BluetoothDevice.EXTRA_DEVICE,
+                BluetoothDevice::class.java
+            )
+            Log.i(
+                TAG,
+                "Buds event source=acl/profile action=$action " +
+                    "addr=${device?.address?.takeLast(5)}"
+            )
+            when (action) {
+                BluetoothDevice.ACTION_ACL_CONNECTED ->
+                    device?.let { handleDeviceConnected(it) }
+                BluetoothDevice.ACTION_ACL_DISCONNECTED ->
+                    device?.let { handleDeviceDisconnected(it) }
+                "android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED",
+                "android.bluetooth.headset.profile.action.CONNECTION_STATE_CHANGED" -> {
+                    // Profile connect also proves the pair is
+                    // back; profile disconnect alone does not
+                    // stop the session (ACL decides that).
+                    val state = intent.getIntExtra(
+                        BluetoothProfile.EXTRA_STATE, -1
+                    )
+                    if (state == BluetoothProfile.STATE_CONNECTED &&
+                        device != null
+                    ) {
+                        handleDeviceConnected(device)
+                    }
+                }
+                BluetoothAdapter.ACTION_STATE_CHANGED -> {
+                    val state = intent.getIntExtra(
+                        BluetoothAdapter.EXTRA_STATE, -1
+                    )
+                    if (state == BluetoothAdapter.STATE_OFF) {
+                        connectedDevicesSyncLock.withLock {
+                            provisionalDevices.clear()
+                            aclDisconnectedAtElapsedMs.clear()
+                        }
+                        GalaxyBudsSppClient.stopAllSessions()
+                    }
+                }
+            }
+            syncConnectedDevicesMonitoring()
+            scheduleCoalescedDeviceResyncs()
+        }
+    }
+
+    private fun handleDeviceConnected(device: BluetoothDevice) {
+        val info = ConnectedDeviceScanner.infoFor(device)
+        connectedDevicesSyncLock.withLock {
+            aclDisconnectedAtElapsedMs.remove(device.address)
+            if (info.kind == ConnectedDeviceKind.BUDS) {
+                provisionalDevices[device.address] =
+                    info to SystemClock.elapsedRealtime()
+            }
+        }
+        Log.i(
+            TAG,
+            "Buds event source=acl-connected name=${info.name} " +
+                "kind=${info.kind} stackBattery=${info.batteryLevel}"
+        )
+    }
+
+    private fun handleDeviceDisconnected(device: BluetoothDevice) {
+        val info = ConnectedDeviceScanner.infoFor(device)
+        val known = connectedDevices.firstOrNull {
+            it.address == device.address
+        }
+        val model = info.budsModel ?: known?.budsModel
+        connectedDevicesSyncLock.withLock {
+            provisionalDevices.remove(device.address)
+            aclDisconnectedAtElapsedMs[device.address] =
+                SystemClock.elapsedRealtime() to
+                    (known?.capsuleKey ?: info.capsuleKey)
+        }
+        if (model != null) {
+            // Stop the session immediately; do not wait for
+            // the scan/proxies to notice the disconnect.
+            GalaxyBudsSppClient.markDisconnected(device.address, model)
+        }
+        Log.i(
+            TAG,
+            "Buds event source=acl-disconnected name=${info.name} " +
+                "kind=${info.kind} model=$model"
+        )
     }
 
     private data class ProtectedSourceDismissal(
@@ -160,6 +353,8 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                     val snapshots = sourceSnapshots()
                         ?: throw IllegalStateException("Notification snapshot unavailable")
                     reconcileSources(snapshots)
+                    syncFlashlightMirror(snapshots)
+                    syncConnectedDevicesMonitoring()
                     refreshPolicy.retain(snapshots.mapTo(mutableSetOf()) { it.key })
                     for (sbn in snapshots) {
                         if (sbn.packageName == packageName) continue
@@ -195,9 +390,14 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             LiveUpdateNotifier.cancelAllMirrored(applicationContext)
         }
 
+        // Round 370: first Buds post after service start
+        // cancels and reposts a surviving capsule once so
+        // Samsung rebuilds a standby pill it stopped drawing.
+        LiveUpdateNotifier.requestBudsCapsuleCleanRepost()
         registerLockscreenStateReceiver()
         syncTorchMonitoring()
         syncChargingInfoMonitoring()
+        syncConnectedDevicesMonitoring()
         LiveUpdateNotifier.ensureChannel(applicationContext)
         syncNetworkSpeedService()
         drainPendingReplySourceCancels()
@@ -232,6 +432,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                 null
             } ?: return@post
             reconcileSources(snapshots)
+            syncFlashlightMirror(snapshots)
             for (sbn in snapshots) {
                 if (sbn.packageName != packageName) processSafely(sbn)
             }
@@ -254,9 +455,25 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         if (sbn.packageName == packageName) {
             return
         }
+        // Round 182 (owner request): the Now Bar mode buttons
+        // should mirror the Customize app to end desync. Log
+        // what the Buds plugin packages post so their state
+        // source can be identified.
+        if (sbn.packageName.startsWith("com.samsung.accessory.")) {
+            val extras = sbn.notification.extras
+            Log.i(
+                "LiveUpdateListener",
+                "Buds plugin notification ${sbn.packageName}: " +
+                    "title=${extras.getCharSequence("android.title")} " +
+                    "text=${extras.getCharSequence("android.text")} " +
+                    "sub=${extras.getCharSequence("android.subText")}"
+            )
+        }
         processingHandler.post {
             if (!destroyed) {
                 maybeSnoozeSystemChargingNotification(sbn)
+                maybeSnoozeSystemLowBatteryNotification(sbn)
+                maybeSnoozeSystemFlashlightNotification(sbn)
                 sourceLifecycle.posted(sbn.key)
                 processSafely(sbn)
             }
@@ -319,6 +536,24 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                 return
             }
             refreshChargingInfoFromActiveNotifications()
+            if (LiveUpdateNotifier.isProgressSourceNotification(sbn)) {
+                // Round 64: the store cancelled its own record —
+                // e.g. the user pressed Cancel on the progress
+                // mirror, whose action fires the store's intent.
+                // Drop the mirror at once instead of waiting for the
+                // snapshot reconcile. The echo of our own snooze
+                // (round 63) still finds the record in the snoozed
+                // list and falls through to the guarded path below,
+                // so the mirror survives its source being hidden.
+                val stillSnoozed = runCatching {
+                    snoozedNotifications?.any { it.key == sbn.key } == true
+                }.getOrDefault(false)
+                if (!stillSnoozed) {
+                    LiveUpdateNotifier.cancelMirrored(applicationContext, sbn)
+                    refreshNotificationCapsuleFromActiveNotifications()
+                    return
+                }
+            }
             if (consumeSelfDismissedSource(sbn)) {
                 refreshNotificationCapsuleFromActiveNotifications()
                 return
@@ -573,6 +808,9 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         unregisterLockscreenStateReceiver()
         unregisterTorchCallbackIfNeeded()
         unregisterChargingInfoReceiverIfNeeded()
+        unregisterDeviceConnectionReceiverIfNeeded()
+        ConnectedDeviceScanner.onProfileProxyChanged = null
+        GalaxyBudsSppClient.removeEventListener(budsFastPathListener)
         destroyed = true
         listenerConnected = false
         mainHandler.removeCallbacksAndMessages(null)
@@ -613,13 +851,159 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         val activeKeys = active.mapTo(HashSet()) { it.key }
         val snoozedSources = snoozed.filter { snoozedSbn ->
             snoozedSbn.key !in activeKeys &&
-                LiveUpdateNotifier.isSmartStatusSource(applicationContext, prefs, snoozedSbn)
+                (LiveUpdateNotifier.isSmartStatusSource(applicationContext, prefs, snoozedSbn) ||
+                    LiveUpdateNotifier.isProgressSourceNotification(snoozedSbn))
         }
         return if (snoozedSources.isEmpty()) active else active + snoozedSources
     }
 
+    private fun progressFingerprint(sbn: StatusBarNotification): String {
+        return sbn.postTime.toString() + "|" + progressContentFingerprint(sbn)
+    }
+
+    // What the user would see: a pure repost of identical content
+    // changes only the postTime, while a real state change (the
+    // store reacting to a Pause tap with a "paused" state, progress
+    // advancing) changes this fingerprint.
+    private fun progressContentFingerprint(sbn: StatusBarNotification): String {
+        val extras = sbn.notification.extras
+        return listOf(
+            extras.getInt(Notification.EXTRA_PROGRESS, -1).toString(),
+            extras.getInt(Notification.EXTRA_PROGRESS_MAX, -1).toString(),
+            extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false).toString(),
+            extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty(),
+            extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        ).joinToString("|")
+    }
+
     private fun reconcileSources(snapshots: List<StatusBarNotification>) {
         val activeKeys = snapshots.asSequence().filter { it.packageName != packageName }.map { it.key }.toSet()
+        // Fingerprint every present progress record (round 66): a
+        // record whose content stops changing is a download the
+        // owning app ended without deleting its (snoozed) record —
+        // device-verified for the Play Store, whose record stays in
+        // the snoozed list after the download itself is cancelled.
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val presentProgressKeys = mutableSetOf<String>()
+        for (snapshot in snapshots) {
+            if (snapshot.packageName == packageName) continue
+            if (!LiveUpdateNotifier.isProgressSourceNotification(snapshot)) continue
+            presentProgressKeys.add(snapshot.key)
+            val contentFingerprint = progressContentFingerprint(snapshot)
+            val previousContent = progressContentFingerprints[snapshot.key]
+            if (previousContent != contentFingerprint) {
+                if (previousContent != null &&
+                    (staleProgressFingerprints.containsKey(snapshot.key) ||
+                        hardRetiredProgressContents.containsKey(snapshot.key))
+                ) {
+                    Log.i(TAG, "Retired progress record content changed: ${snapshot.key}")
+                }
+                // A pure repost (postTime only) must not lift the
+                // stale mark (round 70): only a content change can.
+                if (staleProgressFingerprints[snapshot.key] != null &&
+                    staleProgressFingerprints[snapshot.key] != contentFingerprint
+                ) {
+                    staleProgressFingerprints.remove(snapshot.key)
+                }
+                progressContentFingerprints[snapshot.key] = contentFingerprint
+            }
+            val fingerprint = progressFingerprint(snapshot)
+            val previous = progressFingerprints[snapshot.key]
+            if (previous == null || previous.first != fingerprint) {
+                progressFingerprints[snapshot.key] = fingerprint to nowElapsed
+            }
+        }
+        progressFingerprints.keys.retainAll(presentProgressKeys)
+        progressContentFingerprints.keys.retainAll(presentProgressKeys)
+        hardRetiredProgressContents.keys.retainAll(presentProgressKeys)
+        val probationIterator = progressProbation.entries.iterator()
+        while (probationIterator.hasNext()) {
+            val (probationKey, probation) = probationIterator.next()
+            if (probationKey !in presentProgressKeys) {
+                probationIterator.remove()
+                continue
+            }
+            if (nowElapsed >= probation.second) {
+                // The record moved once and froze again — the dying
+                // store's final post, not a new download: re-harden
+                // the retirement against the final content.
+                hardRetiredProgressContents[probationKey] = probation.first
+                probationIterator.remove()
+            }
+        }
+        // Progress mirrors have no driver besides their source record
+        // (round 65). The retention taken out when the source was
+        // hidden (round 63) must lapse once the record is gone from
+        // BOTH the active and the snoozed lists — both feed these
+        // snapshots — because the store deleting its snoozed record
+        // is not guaranteed to deliver a removal event (the owner's
+        // cancelled download left a zombie capsule whose tap intent
+        // the system had already cancelled with the record). Two
+        // consecutive absent cycles guard against a transient gap.
+        val progressIterator = progressDismissedSourceKeys.iterator()
+        while (progressIterator.hasNext()) {
+            val key = progressIterator.next()
+            if (key in activeKeys) {
+                progressAbsentStreaks.remove(key)
+                // The record is still listed, but it may be a frozen
+                // leftover (round 66): retire the mirror when an
+                // action tap on it was never followed by a CONTENT
+                // change (the store silently killed the download; a
+                // mere repost of identical content — e.g. a final
+                // post as the cancel lands — must not clear the
+                // suspicion, while a Pause tap survives because the
+                // store answers it with a changed state), or when
+                // the record has been frozen for a minute
+                // (cancelled inside the store app instead — no tap,
+                // no record change, no removal event either way).
+                val lastChange = progressFingerprints[key]?.second
+                val tapAt = LiveUpdateNotifier.progressActionTapAt(key)
+                if (tapAt != null) {
+                    val baseline = progressTapContentBaselines[key]
+                        ?: progressContentFingerprints[key]?.also { content ->
+                            progressTapContentBaselines[key] = content
+                        }
+                    if (baseline != null && progressContentFingerprints[key] != baseline) {
+                        LiveUpdateNotifier.clearProgressActionTap(key)
+                        progressTapContentBaselines.remove(key)
+                    }
+                }
+                val effectiveTapAt = LiveUpdateNotifier.progressActionTapAt(key)
+                val tapDead = effectiveTapAt != null &&
+                    nowElapsed - effectiveTapAt >= PROGRESS_TAP_DEAD_MS
+                val staleDead = lastChange != null &&
+                    nowElapsed - lastChange >= PROGRESS_STALE_MS
+                if (tapDead || staleDead) {
+                    Log.i(
+                        TAG,
+                        "Retire progress mirror: $key tapDead=$tapDead staleDead=$staleDead"
+                    )
+                    sourceLifecycle.cancelRetention(key)
+                    progressContentFingerprints[key]?.let { content ->
+                        staleProgressFingerprints[key] = content
+                    }
+                    LiveUpdateNotifier.clearProgressActionTap(key)
+                    progressTapContentBaselines.remove(key)
+                    progressIterator.remove()
+                    // The reconcile below can never report this key
+                    // missing — the frozen record still sits in the
+                    // snapshot list — so cancel the mirror directly
+                    // (round 68; the retention-only version was a
+                    // no-op and the capsule survived every retire).
+                    refreshPolicy.remove(key)
+                    LiveUpdateNotifier.cancelMirroredSourceKey(applicationContext, key)
+                }
+                continue
+            }
+            val streak = (progressAbsentStreaks[key] ?: 0) + 1
+            if (streak >= 2) {
+                sourceLifecycle.cancelRetention(key)
+                progressAbsentStreaks.remove(key)
+                progressIterator.remove()
+            } else {
+                progressAbsentStreaks[key] = streak
+            }
+        }
         val missing = sourceLifecycle.reconcile(activeKeys, LiveUpdateNotifier.trackedSourceKeys())
         if (missing.isNotEmpty()) refreshPolicy.invalidate()
         for (key in missing) {
@@ -641,6 +1025,36 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
     }
 
     private fun processIncomingNotification(sbn: StatusBarNotification): Boolean {
+        // Hard retirement (round 70): a source the user cancelled
+        // from the capsule stays dead even if the store posts one
+        // last update while dying — it may mirror again only as a
+        // demonstrably live download (its content moves twice in
+        // quick succession; a final post never moves twice) or
+        // after the record itself has left the system's lists.
+        val hardDeadContent = hardRetiredProgressContents[sbn.key]
+        if (hardDeadContent != null) {
+            val content = progressContentFingerprint(sbn)
+            if (content == hardDeadContent) return false
+            val probation = progressProbation[sbn.key]
+            if (probation != null && probation.first != content) {
+                hardRetiredProgressContents.remove(sbn.key)
+                progressProbation.remove(sbn.key)
+            } else {
+                if (probation == null) {
+                    progressProbation[sbn.key] =
+                        content to SystemClock.elapsedRealtime() + PROGRESS_PROBATION_MS
+                }
+                return false
+            }
+        }
+        // A retired progress source (round 66) must not rebuild its
+        // mirror from the frozen record the store left snoozed; it
+        // may mirror again only when that record's content changes.
+        val staleFingerprint = staleProgressFingerprints[sbn.key]
+        if (staleFingerprint != null) {
+            if (staleFingerprint == progressContentFingerprint(sbn)) return false
+            staleProgressFingerprints.remove(sbn.key)
+        }
         val ranking = Ranking()
         val channelName = try {
             if (currentRanking.getRanking(sbn.key, ranking)) ranking.channel?.name?.toString() else null
@@ -721,6 +1135,66 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         }
     }
 
+    // Flashlight counterpart of the charging snooze above (round
+    // 58): hide the system's flashlight notification in the posted
+    // event itself instead of waiting for the snapshot-sync ->
+    // tracked-key -> dismissal chain, which left the system card
+    // visible for ~1.5s after torch-on (owner feedback). The round
+    // 57 dismissal machinery stays as the backstop for records
+    // posted before the listener connected. The key is remembered
+    // and marked self-dismissed before snoozing, so a removal event
+    // caused by our own snooze is not mistaken for the user turning
+    // the torch off (which would tear the capsule down).
+    private fun maybeSnoozeSystemFlashlightNotification(sbn: StatusBarNotification) {
+        if (
+            !prefs.getConverterEnabled() ||
+            !prefs.getSmartFlashlightEnabled() ||
+            isUnsupportedDevice()
+        ) {
+            return
+        }
+        if (!isFlashlightSourceNotification(sbn)) {
+            return
+        }
+        rememberTrackedFlashlightSourceKey(sbn.key)
+        synchronized(selfDismissLock) {
+            selfDismissedFlashlightSourceKeys.add(sbn.key)
+        }
+        runCatching {
+            snoozeNotification(sbn.key, FLASHLIGHT_SOURCE_SNOOZE_MS)
+        }.onFailure { error ->
+            Log.w(TAG, "snoozeNotification failed for system flashlight source: ${sbn.key}", error)
+        }
+    }
+
+    // Low-battery counterpart of the charging snooze (round 98):
+    // hide the system's low-battery record while the capsule
+    // feature is on, so the user sees only LiveBridge's capsule.
+    // The record is harvested BEFORE snoozing: its power-saving
+    // action becomes the capsule's button and its remaining-time
+    // estimate seeds the capsule's own estimate until the
+    // discharge rate is learned. Without the harvest-first order
+    // the snoozed record would be gone from the active list and
+    // both would be lost.
+    private fun maybeSnoozeSystemLowBatteryNotification(sbn: StatusBarNotification) {
+        if (
+            !prefs.getConverterEnabled() ||
+            !prefs.getSmartChargingInfoEnabled() ||
+            isUnsupportedDevice()
+        ) {
+            return
+        }
+        if (!LiveUpdateNotifier.isSystemLowBatteryNotification(sbn)) {
+            return
+        }
+        LiveUpdateNotifier.rememberLowBatterySystemNotification(sbn)
+        runCatching {
+            snoozeNotification(sbn.key, SYSTEM_LOW_BATTERY_SOURCE_SNOOZE_MS)
+        }.onFailure { error ->
+            Log.w(TAG, "snoozeNotification failed for system low-battery source: ${sbn.key}", error)
+        }
+    }
+
     // Counterpart of the snooze above (round 49): when the charging
     // capsule feature is switched off, the system's charging
     // notification must come back. There is no un-snooze API, so the
@@ -745,6 +1219,28 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             }
     }
 
+    // Low-battery counterpart of the restore above (round 98):
+    // when the capsule feature is switched off, the system's
+    // low-battery notification must come back the same way.
+    private fun restoreSystemLowBatteryNotification() {
+        val snoozed = runCatching { snoozedNotifications?.toList() }
+            .getOrNull()
+            .orEmpty()
+        snoozed
+            .filter { sbn -> LiveUpdateNotifier.isSystemLowBatteryNotification(sbn) }
+            .forEach { sbn ->
+                runCatching {
+                    snoozeNotification(sbn.key, SYSTEM_LOW_BATTERY_RESTORE_SNOOZE_MS)
+                }.onFailure { error ->
+                    Log.w(
+                        TAG,
+                        "Failed to restore system low-battery notification: ${sbn.key}",
+                        error
+                    )
+                }
+            }
+    }
+
     private fun syncChargingInfoMonitoring(
         snapshots: Collection<StatusBarNotification>? = null
     ) {
@@ -758,8 +1254,12 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             // notification: keep that record snoozed while the capsule
             // feature is on (round 48). Re-checked here so toggling
             // the feature on mid-charge hides an already-posted one.
+            // Round 98 applies the same treatment to the system's
+            // low-battery record, so only the capsule remains.
             (snapshots ?: activeNotificationSnapshotsForChargingInfo())
                 .forEach(::maybeSnoozeSystemChargingNotification)
+            (snapshots ?: activeNotificationSnapshotsForChargingInfo())
+                .forEach(::maybeSnoozeSystemLowBatteryNotification)
             LiveUpdateNotifier.refreshChargingInfo(
                 context = applicationContext,
                 prefs = prefs,
@@ -767,6 +1267,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             )
         } else {
             restoreSystemChargingNotification()
+            restoreSystemLowBatteryNotification()
             unregisterChargingInfoReceiverIfNeeded()
             LiveUpdateNotifier.cancelChargingInfo(applicationContext)
         }
@@ -875,6 +1376,358 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         chargingInfoReceiverRegistered = false
     }
 
+    // Connected-devices capsule monitoring (tier 1, round 71):
+    // gated by the same "external devices" toggle as the
+    // notification-text rule, so one switch runs the whole feature.
+    // The capsule is re-pushed only when the scanned set changes;
+    // the 4s snapshot sync calls this as a backstop for any
+    // broadcast the receiver missed.
+    private fun syncConnectedDevicesMonitoring() {
+        if (destroyed) return
+        connectedDevicesSyncDirty.set(true)
+        if (!connectedDevicesSyncQueued.compareAndSet(false, true)) {
+            return
+        }
+        connectedDevicesSyncExecutor.execute {
+            try {
+                while (!destroyed &&
+                    connectedDevicesSyncDirty.getAndSet(false)
+                ) {
+                    // Round 296: serialize every trigger
+                    // (broadcast, BLE, proxy, poll, SPP
+                    // callback) so connectedDevices and the
+                    // capsule post never interleave. Round
+                    // 385 runs it off the main thread and
+                    // coalesces bursts to the latest state.
+                    connectedDevicesSyncLock.withLock {
+                        syncConnectedDevicesMonitoringLocked()
+                    }
+                }
+            } finally {
+                connectedDevicesSyncQueued.set(false)
+                if (!destroyed &&
+                    connectedDevicesSyncDirty.get()
+                ) {
+                    syncConnectedDevicesMonitoring()
+                }
+            }
+        }
+    }
+
+    private fun syncConnectedDevicesMonitoringLocked() {
+        if (
+            prefs.getSmartExternalDevicesEnabled() &&
+            prefs.getConverterEnabled() &&
+            !isUnsupportedDevice()
+        ) {
+            ensureDeviceConnectionReceiverRegistered()
+            if (!budsFastPathRegistered) {
+                budsFastPathRegistered = true
+                GalaxyBudsSppClient.addEventListener(
+                    budsFastPathListener
+                )
+            }
+            // Round 296: re-sync the moment a profile proxy
+            // binds/drops; it lags the ACL broadcast and gates
+            // when the scan can see the pair at all.
+            ConnectedDeviceScanner.onProfileProxyChanged = {
+                syncConnectedDevicesMonitoring()
+            }
+            val scannedFromStack =
+                ConnectedDeviceScanner.scan(applicationContext)
+            val nowElapsedMs = SystemClock.elapsedRealtime()
+            // Provisional ACL entries fill the gap until the
+            // scan sees the pair (15s cap, so a pair that never
+            // settles cannot ghost); ACL-disconnected marks
+            // hide the pill through proxy lag, then expire if
+            // the stack still lists the pair (missed reconnect)
+            // or after 15s absent.
+            val scannedAddresses =
+                scannedFromStack.mapTo(mutableSetOf()) { it.address }
+            provisionalDevices.entries.removeAll { (address, entry) ->
+                address in scannedAddresses ||
+                    address in aclDisconnectedAtElapsedMs ||
+                    nowElapsedMs - entry.second > 15_000L
+            }
+            aclDisconnectedAtElapsedMs.entries.removeAll {
+                (address, entry) ->
+                    (address in scannedAddresses &&
+                        nowElapsedMs - entry.first > 5_000L) ||
+                        (address !in scannedAddresses &&
+                            nowElapsedMs - entry.first > 15_000L)
+            }
+            val scanned = scannedFromStack +
+                provisionalDevices.values.map { it.first }
+                    .filter { it.address !in scannedAddresses }
+            val previousAddresses = connectedDevices.mapTo(mutableSetOf()) { it.address }
+            val previousBatteryByAddress = connectedDevices.associate {
+                it.address to it.batteryLevel
+            }
+            // Round 193: a changed scan address set means the
+            // case opened or closed; drop the old in-case
+            // snapshot so the pill follows immediately, then
+            // the forced re-read below fills real detail.
+            // Round 277: with a live SPP session the cache is
+            // fed by pushed status frames; invalidating it on
+            // scan changes would blank the pill and lose the
+            // resolved classic address. Only invalidate when no
+            // session is alive (short-fallback mode).
+            if (scanned.map { it.address }.toSet() != previousAddresses &&
+                !GalaxyBudsSppClient.hasLiveSession()
+            ) {
+                scanned.forEach { GalaxyBudsSppClient.invalidate(it.address) }
+            }
+            GalaxyBudsSppClient.ensureLoaded(applicationContext)
+            val merged = GalaxyBudsSppClient.mergeInto(scanned)
+                .map { device ->
+                    val aclDisconnected =
+                        device.address in aclDisconnectedAtElapsedMs ||
+                            (device.budsModel != null &&
+                                aclDisconnectedAtElapsedMs.values.any {
+                                    it.second == device.capsuleKey
+                                })
+                    if (aclDisconnected) {
+                        device.copy(
+                            budsSessionConnected = false,
+                            budsDetailKnown = true,
+                            budsExplicitDisconnect = true,
+                            budsFindRinging = false
+                        )
+                    } else {
+                        device
+                    }
+                }
+            // Round 186: capture the scan change BEFORE updating
+            // connectedDevices. The force check below compared
+            // against the already-updated list, so it was always
+            // equal and the Buds detail never re-read on
+            // connect/disconnect or battery change; only a
+            // button press updated the Now Bar.
+            val scanChanged = scanned != connectedDevices.map {
+                it.copy(
+                    budsBatteryLeft = null, budsBatteryRight = null,
+                    budsBatteryCase = null, budsNoiseMode = null,
+                    budsChargingLeft = false,
+                    budsChargingRight = false,
+                    budsChargingCase = false,
+                    budsConnectedLeft = false,
+                    budsConnectedRight = false,
+                    budsConnectedCase = false,
+                    budsWearingLeft = false,
+                    budsWearingRight = false,
+                    budsInCaseLeft = false,
+                    budsInCaseRight = false,
+                    budsSessionConnected = false,
+                    budsSessionGrace = false,
+                    budsDetailKnown = false,
+                    budsExplicitDisconnect = false,
+                    budsLidClosed = false,
+                    budsFitResultLeft = -1,
+                    budsFitResultRight = -1,
+                    budsFitResultAtMs = 0L,
+                    budsFindRinging = false,
+                    budsFindMuteLeft = false,
+                    budsFindMuteRight = false,
+                    budsEventAtElapsedMs = 0L
+                )
+            }
+            // Round 157: also re-post when a capsule the owner
+            // swiped away is missing from the active
+            // notifications, so the pill restores itself and
+            // only disappears on disconnect or app toggle-off.
+            if (
+                merged.map { it.copy(budsEventAtElapsedMs = 0L) } !=
+                    connectedDevices.map {
+                        it.copy(budsEventAtElapsedMs = 0L)
+                    } ||
+                LiveUpdateNotifier.connectedDevicesCapsulesMissing(
+                    applicationContext,
+                    prefs,
+                    merged
+                )
+            ) {
+                connectedDevices = merged
+                LiveUpdateNotifier.refreshConnectedDevicesCapsule(
+                    applicationContext,
+                    prefs,
+                    merged
+                )
+            }
+            // Round 151: keep the Galaxy Buds L/R/case + noise-mode detail
+            // fresh. The SPP read is a short background snapshot
+            // (connect, read, disconnect) with its own cooldown, so
+            // calling this on every snapshot sync is cheap; a newly
+            // appeared buds pair is read immediately. Round 155:
+            // when the stack's combined battery percent moves, the
+            // per-earbud split is re-read right away too, so the
+            // pill percent tracks the buds instead of waiting out
+            // the cooldown.
+            // Round 159: one physical pair appears twice in the
+            // scan (LE + classic entries); reading SPP on both
+            // addresses every 5s made the owner's Buds3 cycle
+            // disconnect/connect. Read one entry per pair.
+            GalaxyBudsBleScanner.onLevelsChanged = {
+                Log.i(TAG, "Buds event source=ble-advertisement")
+                // Round 290: apply the advertisement to the live
+                // snapshot and force an SPP status request right
+                // away, so an earbud dropped into the case shows
+                // its charging bolt and % on Now Bar immediately
+                // instead of after the next scan sync.
+                GalaxyBudsSppClient.applyBleAdvertisement(
+                    left = GalaxyBudsBleScanner.latestLeft,
+                    right = GalaxyBudsBleScanner.latestRight,
+                    case = GalaxyBudsBleScanner.latestCase,
+                    chargingLeft =
+                        GalaxyBudsBleScanner.latestLeftCharging,
+                    chargingRight =
+                        GalaxyBudsBleScanner.latestRightCharging,
+                    chargingCase =
+                        GalaxyBudsBleScanner.latestCaseCharging
+                )
+                syncConnectedDevicesMonitoring()
+            }
+            GalaxyBudsBleScanner.ensureScanning(applicationContext)
+            val budsScanned = scanned
+                .filter { it.kind == ConnectedDeviceKind.BUDS }
+                // UNKNOWN is read-only: no SPP session or
+                // refresh until the exact model is known.
+                .filter {
+                    it.budsModel != null &&
+                        it.budsModel != GalaxyBudsModel.UNKNOWN
+                }
+                // Round 296: an ACL-disconnected pair gets no
+                // session/refresh until the mark expires or a
+                // reconnect broadcast clears it.
+                .filter { device ->
+                    device.address !in aclDisconnectedAtElapsedMs &&
+                        aclDisconnectedAtElapsedMs.values.none {
+                            it.second == device.capsuleKey
+                        }
+                }
+            val budsToRead = if (
+                budsScanned.any {
+                    GalaxyBudsSppClient.cached(it.address) != null
+                }
+            ) {
+                budsScanned.distinctBy { it.capsuleKey }
+            } else {
+                budsScanned
+            }
+            // Round 277: yield the SPP channel when a pair
+            // disconnects or its capsule is switched off.
+            GalaxyBudsSppClient.retainSessions(
+                budsToRead
+                    .filter { prefs.isDeviceCapsuleEnabled(it.capsuleKey) }
+                    .map {
+                        it.address to
+                            (it.budsModel ?: GalaxyBudsModel.UNKNOWN)
+                    }
+            )
+            // Round 384: periodic sync must not request
+            // SPP status in the middle of a noise switch;
+            // the command path already owns confirmation.
+            val budsToRefresh = if (
+                GalaxyBudsSppClient.hasPendingNoiseMode()
+            ) {
+                emptyList()
+            } else {
+                budsToRead
+            }
+            for (device in budsToRefresh) {
+                // Round 157: a pair switched off in the app is
+                // not read at all.
+                if (!prefs.isDeviceCapsuleEnabled(device.capsuleKey)) continue
+                // Round 296: cache lookups resolve the LE twin
+                // to the classic session address.
+                val cachedSnapshot = GalaxyBudsSppClient.cached(
+                    GalaxyBudsSppClient.resolvedAddress(
+                        device.address,
+                        device.budsModel ?: GalaxyBudsModel.UNKNOWN
+                    )
+                )
+                GalaxyBudsSppClient.refreshAsync(
+                    applicationContext,
+                    device.address,
+                    device.budsModel ?: GalaxyBudsModel.UNKNOWN,
+                    // Round 179: SPP reads seize the single
+                    // manager channel and churn Samsung's
+                    // customize apps. Read once on connect;
+                    // continuous percent moves to passive BLE
+                    // advertisements. ANC taps still command.
+                    // Round 182: taking the second earbud out
+                    // changes the scan signature (battery/count)
+                    // but no new address appears, so the card
+                    // never updated. Force a throttled re-read
+                    // when the scanned list itself changes.
+                    force = device.address !in previousAddresses ||
+                        scanChanged ||
+                        GalaxyBudsBleScanner.latestLeftCharging !=
+                            cachedSnapshot?.chargingLeft ||
+                        GalaxyBudsBleScanner.latestRightCharging !=
+                            cachedSnapshot?.chargingRight ||
+                        GalaxyBudsBleScanner.latestCase !=
+                            cachedSnapshot?.batteryCase ||
+                        cachedSnapshot?.let {
+                            it.batteryLeft == null &&
+                                it.batteryRight == null
+                        } == true
+                ) {
+                    syncConnectedDevicesMonitoring()
+                }
+            }
+        } else {
+            provisionalDevices.clear()
+            aclDisconnectedAtElapsedMs.clear()
+            ConnectedDeviceScanner.onProfileProxyChanged = null
+            GalaxyBudsSppClient.stopAllSessions()
+            GalaxyBudsBleScanner.stop(applicationContext)
+            unregisterDeviceConnectionReceiverIfNeeded()
+            ConnectedDeviceScanner.releaseProfileProxies(applicationContext)
+            connectedDevices = emptyList()
+            LiveUpdateNotifier.cancelConnectedDevicesCapsule(applicationContext)
+        }
+    }
+
+    private fun ensureDeviceConnectionReceiverRegistered() {
+        if (deviceConnectionReceiverRegistered) {
+            return
+        }
+        val filter = IntentFilter().apply {
+            addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+            addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            addAction("android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED")
+            addAction("android.bluetooth.headset.profile.action.CONNECTION_STATE_CHANGED")
+            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+        }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(
+                    deviceConnectionReceiver,
+                    filter,
+                    Context.RECEIVER_NOT_EXPORTED
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(deviceConnectionReceiver, filter)
+            }
+        }.onSuccess {
+            deviceConnectionReceiverRegistered = true
+        }.onFailure { error ->
+            Log.w(TAG, "Failed to register device connection receiver", error)
+        }
+    }
+
+    private fun unregisterDeviceConnectionReceiverIfNeeded() {
+        if (!deviceConnectionReceiverRegistered) {
+            return
+        }
+        runCatching { unregisterReceiver(deviceConnectionReceiver) }
+            .onFailure { error ->
+                Log.w(TAG, "Failed to unregister device connection receiver", error)
+            }
+        deviceConnectionReceiverRegistered = false
+    }
+
     private fun handleChargingInfoBatteryChanged(intent: Intent?) {
         val batteryIntent = intent?.takeIf { it.action == Intent.ACTION_BATTERY_CHANGED }
         LiveUpdateNotifier.refreshChargingInfo(
@@ -957,6 +1810,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
     private fun syncFlashlightMirror(snapshots: Collection<StatusBarNotification>) {
         syncTorchMonitoring()
         if (!prefs.getSmartFlashlightEnabled()) {
+            restoreSnoozedFlashlightSource()
             resetFlashlightSourceDismissState()
             FlashlightSourceState.clear()
             FlashlightForegroundService.stop(applicationContext)
@@ -1009,6 +1863,28 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         mainHandler.removeCallbacks(snapshotSyncRunnable)
         snapshotSyncScheduled = true
         mainHandler.post(snapshotSyncRunnable)
+    }
+
+    // Instant retirement for a Cancel tap on the progress mirror
+    // itself (round 69): the frozen-record suspicion window stays
+    // as the backstop for cancels that happen inside the source
+    // app, but the user's own tap needs no waiting — the download
+    // is ending by their hand and the record will never change
+    // again. Mirrors the reconcile retire branch; kept separate
+    // because that loop must remove through its own iterator.
+    fun retireProgressSourceNow(sourceKey: String) {
+        processingHandler.post {
+            progressContentFingerprints[sourceKey]?.let { content ->
+                staleProgressFingerprints[sourceKey] = content
+                hardRetiredProgressContents[sourceKey] = content
+            }
+            sourceLifecycle.cancelRetention(sourceKey)
+            progressDismissedSourceKeys.remove(sourceKey)
+            progressTapContentBaselines.remove(sourceKey)
+            LiveUpdateNotifier.clearProgressActionTap(sourceKey)
+            refreshPolicy.remove(sourceKey)
+            LiveUpdateNotifier.cancelMirroredSourceKey(applicationContext, sourceKey)
+        }
     }
 
     private fun requestTrackedFlashlightSourceDismissal() {
@@ -1110,6 +1986,17 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         }
         if (result.retainOriginal) {
             return
+        }
+        // Progress retirement tracking must register BEFORE the
+        // already-snoozed early return below (round 68): a record
+        // snoozed by an earlier build/process arrives pre-snoozed,
+        // and skipping registration there left its mirror with no
+        // retirement path at all (device-log verified — taps were
+        // recorded but the key was never tracked).
+        if (result.removeSource && LiveUpdateNotifier.isProgressSourceNotification(sbn)) {
+            progressDismissedSourceKeys.add(sbn.key)
+            sourceLifecycle.retainMirrorAfterRemoval(sbn.key)
+            Log.i(TAG, "Progress source tracked for retirement: ${sbn.key}")
         }
         // A source that is already snoozed (round 41) is already
         // hidden; attempting to cancel it could delete the snoozed
@@ -1530,6 +2417,30 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         }
     }
 
+    // Counterpart of the long source snooze (round 55, same rule as
+    // the charging capsule in round 49): when the flashlight
+    // feature is switched off, hand the system's flashlight
+    // notification back by re-snoozing it for ~zero time — there is
+    // no un-snooze API.
+    private fun restoreSnoozedFlashlightSource() {
+        val snoozed = runCatching { snoozedNotifications?.toList() }
+            .getOrNull()
+            .orEmpty()
+        snoozed
+            .filter(::isFlashlightSourceNotification)
+            .forEach { sbn ->
+                runCatching {
+                    snoozeNotification(sbn.key, FLASHLIGHT_SOURCE_RESTORE_SNOOZE_MS)
+                }.onFailure { error ->
+                    Log.w(
+                        TAG,
+                        "Failed to restore system flashlight notification: ${sbn.key}",
+                        error
+                    )
+                }
+            }
+    }
+
     private fun resetFlashlightSourceDismissState() {
         synchronized(selfDismissLock) {
             trackedFlashlightSourceKey = null
@@ -1590,12 +2501,17 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         private const val INITIAL_REBIND_DELAY_MS = 1_000L
         private const val MAX_REBIND_DELAY_MS = 30_000L
         private const val MAX_REBIND_ATTEMPTS = 6
-        private const val SNAPSHOT_SYNC_INTERVAL_MS = 4_000L
+        private const val SNAPSHOT_SYNC_INTERVAL_MS = 1_000L
+        private const val PROGRESS_TAP_DEAD_MS = 8_000L
+        private const val PROGRESS_STALE_MS = 60_000L
+        private const val PROGRESS_PROBATION_MS = 10_000L
         private const val ORIGINAL_DISMISS_INITIAL_GRACE_MS = 750L
         private const val VPN_SOURCE_DISMISS_VERIFY_DELAY_MS = 1200L
         private const val VPN_SOURCE_SNOOZE_MS = 12 * 60 * 60 * 1000L
         private const val SYSTEM_CHARGING_SOURCE_SNOOZE_MS = 12 * 60 * 60 * 1000L
         private const val SYSTEM_CHARGING_RESTORE_SNOOZE_MS = 1_000L
+        private const val SYSTEM_LOW_BATTERY_SOURCE_SNOOZE_MS = 12 * 60 * 60 * 1000L
+        private const val SYSTEM_LOW_BATTERY_RESTORE_SNOOZE_MS = 1_000L
         private const val ORIGINAL_DISMISS_RETRY_DELAY_MS = 250L
         private const val ORIGINAL_DISMISS_MAX_ATTEMPTS = 6
         private const val ORIGINAL_SOURCE_SNOOZE_MS = 500L
@@ -1604,7 +2520,14 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         private const val PROTECTED_MIRROR_MAX_REPOSTS = 2
         private const val LOCKSCREEN_PRIVACY_REFRESH_DELAY_MS = 650L
         private const val CAPSULE_CLEAR_REFRESH_DELAY_MS = 250L
-        private const val FLASHLIGHT_SOURCE_SNOOZE_MS = 1_500L
+        // The snooze is the fallback that actually hides the
+        // SystemUI flashlight source on One UI builds that silently
+        // ignore listener cancels (the round-39 lesson): at 1.5s the
+        // source simply popped back, which is the duplication users
+        // reported. 12h matches the VPN / system-charging sources;
+        // the snooze dies with the record when the torch turns off.
+        private const val FLASHLIGHT_SOURCE_SNOOZE_MS = 12 * 60 * 60 * 1000L
+        private const val FLASHLIGHT_SOURCE_RESTORE_SNOOZE_MS = 1_000L
         private const val FLASHLIGHT_SOURCE_VERIFY_DELAY_MS = 300L
         private const val FLASHLIGHT_SOURCE_PACKAGE = "com.android.systemui"
         private const val FLASHLIGHT_SOURCE_CHANNEL_ID = "FLASHLIGHT_ONGOING"

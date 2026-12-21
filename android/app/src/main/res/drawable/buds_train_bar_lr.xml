@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Round 382: host-animated blue train bar. ProgressBar starts
+     this Animatable in SystemUI, so the bar moves at display
+     vsync with no notify() frames (Android drops notification
+     updates above ~5/sec). Clipped to the tube between the
+     two button edges (62..268); head starts at the
+     source edge and tail ends at the destination
+     edge, so blue never covers either icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="330dp" android:height="84dp"
+    android:viewportWidth="330" android:viewportHeight="84">
+    <clip-path android:pathData="M62,0 h206 v84 h-206 z" />
+    <group android:name="train">
+        <path android:fillColor="#387AFF" android:pathData="M-67,27 a3,3 0 0,1 3,-3 h123 a3,3 0 0,1 3,3 a3,3 0 0,1 -3,3 h-123 a3,3 0 0,1 -3,-3 z" />
+    </group>
+</vector>

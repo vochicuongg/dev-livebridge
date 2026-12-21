@@ -1,7 +1,0 @@
-                if (isChatApp) {
-                    // Messaging apps: every new message should alert (vibrate)
-                    builder.setOnlyAlertOnce(false)
-                    builder.setSilent(false)
-                    builder.setPriority(NotificationCompat.PRIORITY_HIGH)
-                    builder.setDefaults(NotificationCompat.DEFAULT_ALL)
-                } else {

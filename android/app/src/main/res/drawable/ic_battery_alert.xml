@@ -1,0 +1,18 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="26dp"
+    android:height="26dp"
+    android:viewportWidth="26"
+    android:viewportHeight="26">
+    <!-- Battery-with-exclamation glyph, Samsung SystemUI style
+        (rounds 102-104): VERTICAL solid-white battery with the
+        "!" cut out (evenOdd), so the "!" shows the surface
+        colour beneath — blue on Samsung's blue badge, red on
+        LiveBridge's red pill. Round 104: glyph enlarged to
+        fill the viewport like Samsung's (body 14x17 instead of
+        10x16, thicker "!" bar) after the owner reported the
+        round-103 glyph looked small next to the system one. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M9,6 L17,6 Q20,6 20,9 L20,20 Q20,23 17,23 L9,23 Q6,23 6,20 L6,9 Q6,6 9,6 z M11,3 L15,3 Q16,3 16,4 L16,6 L10,6 L10,4 Q10,3 11,3 z M11.5,11 A1.5,1.5 0 0 1 14.5,11 L14.5,15 A1.5,1.5 0 0 1 11.5,15 z M13,18.8 m-1.6,0 a1.6,1.6 0 1,0 3.2,0 a1.6,1.6 0 1,0 -3.2,0" />
+</vector>

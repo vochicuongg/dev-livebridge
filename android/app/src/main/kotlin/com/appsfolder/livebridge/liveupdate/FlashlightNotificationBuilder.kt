@@ -39,6 +39,8 @@ internal class FlashlightNotificationBuilder(
         }
         val secondaryText = secondaryText(capability)
         val nowBarCollapsedText = chipText()
+        // Round 148: drag screen removed at the owner's request — the
+        // content intent opens the app's home again, as before Round 143.
         val contentIntent = PendingIntent.getActivity(
             context,
             0,
@@ -140,8 +142,11 @@ internal class FlashlightNotificationBuilder(
     ): RemoteViews {
         return RemoteViews(context.packageName, R.layout.notification_flashlight_slider).apply {
             setTextViewText(R.id.flashlight_title, title)
-            setTextViewText(R.id.flashlight_action_button, disableButtonText())
-            setOnClickPendingIntent(R.id.flashlight_action_button, disablePendingIntent())
+            // Round 141: no action button in the Now Bar view (see the
+            // layout note) — turning off stays in the shade's expanded
+            // notification, the app, and the system tile. The theme call
+            // below still sets the (now absent) button's color; RemoteViews
+            // silently skips actions whose view id is not in the layout.
             applyRemoteViewTheme(includeWarning = false)
             applySliderState(
                 remoteViews = this,
@@ -301,63 +306,34 @@ internal class FlashlightNotificationBuilder(
         capability: FlashlightCapability
     ): String? {
         if (!capability.available) {
-            return if (isRussianLocale()) {
-                "\u0424\u043e\u043d\u0430\u0440\u0438\u043a \u043d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u0435\u043d"
-            } else {
-                "Flashlight unavailable"
-            }
+            return FlashlightStrings.unavailable(context)
         }
         if (!capability.supportsFiveLevels) {
-            return if (isRussianLocale()) {
-                "\u042f\u0440\u043a\u043e\u0441\u0442\u044c 1/5 \u043d\u0435 \u043f\u043e\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u0435\u0442\u0441\u044f"
-            } else {
-                "5-step brightness is unavailable"
-            }
+            return FlashlightStrings.fiveLevelUnavailable(context)
         }
         return null
     }
 
     private fun warningText(capability: FlashlightCapability): String? {
         if (!capability.available) {
-            return if (isRussianLocale()) {
-                "\u041d\u0430 \u044d\u0442\u043e\u043c \u0443\u0441\u0442\u0440\u043e\u0439\u0441\u0442\u0432\u0435 \u043d\u0435\u0442 \u0434\u043e\u0441\u0442\u0443\u043f\u043d\u043e\u0433\u043e \u0444\u043e\u043d\u0430\u0440\u0438\u043a\u0430."
-            } else {
-                "This device does not expose a usable flashlight."
-            }
+            return FlashlightStrings.warningUnavailable(context)
         }
         if (capability.supportsFiveLevels) {
             return null
         }
-        return if (isRussianLocale()) {
-            "\u0423\u0441\u0442\u0440\u043e\u0439\u0441\u0442\u0432\u043e \u043c\u043e\u0436\u0435\u0442 \u0442\u043e\u043b\u044c\u043a\u043e \u0432\u043a\u043b\u044e\u0447\u0430\u0442\u044c \u0444\u043e\u043d\u0430\u0440\u0438\u043a \u0431\u0435\u0437 5 \u0443\u0440\u043e\u0432\u043d\u0435\u0439 \u044f\u0440\u043a\u043e\u0441\u0442\u0438."
-        } else {
-            "This device can turn the flashlight on, but it does not expose 5 brightness levels."
-        }
+        return FlashlightStrings.warningNoLevels(context)
     }
 
     private fun notificationTitle(): String {
-        return if (isRussianLocale()) {
-            "\u0424\u043e\u043d\u0430\u0440\u0438\u043a \u0432\u043a\u043b\u044e\u0447\u0435\u043d"
-        } else {
-            "Flashlight on"
-        }
+        return FlashlightStrings.title(context)
     }
 
     private fun chipText(): String {
-        return "Flashlight"
+        return FlashlightStrings.chip(context)
     }
 
     private fun disableButtonText(): String {
-        return if (isRussianLocale()) {
-            "\u041e\u0442\u043a\u043b\u044e\u0447\u0438\u0442\u044c"
-        } else {
-            "Turn off"
-        }
-    }
-
-    private fun isRussianLocale(): Boolean {
-        val locale = context.resources.configuration.locales.get(0)
-        return locale?.language?.startsWith("ru", ignoreCase = true) == true
+        return FlashlightStrings.turnOff(context)
     }
 
     companion object {

@@ -1,4 +1,4 @@
-﻿# LiveBridge
+# LiveBridge
 > This app is a fork of the [livebridge](https://github.com/appsfolder/livebridge), which uses the Samsung whitelisted and closed API for the Now Bar and uses a spoof for com.locnall.KimGiSa to avoid whitelist
 
 ---
@@ -15,6 +15,27 @@
 
 > Dự án gốc thuộc về [appsfolder](https://github.com/appsfolder) — toàn bộ nội dung giới thiệu dưới đây là của dự án gốc.
 
+
+## Galaxy Buds (fork addition)
+
+This branch (`galaxy-buds-clean`) is the cleaned-up Galaxy Buds work for upstream review. It is based on `merge-upstream-2.2.0` with diagnostic logging and unrelated local files removed; Buds behaviour is unchanged.
+
+What it adds:
+
+- Samsung Now Bar capsule/card for Galaxy Buds: left/right/case battery, charging state, per-device toggle.
+- Noise control (Off / ANC and per-model modes) from Now Bar and the in-app Galaxy Buds home, kept in sync both ways, with the blue train/liquid button animation.
+- In-app Galaxy Buds manager: equalizer (presets + custom 9-band where supported), touch controls, find earbuds, fit test on supported models, battery ETA with a one-week learning period, and per-model feature gating for the Galaxy Buds line (see `docs/galaxy-buds-feature-matrix.md`). Firmware update is intentionally excluded; unsupported features are hidden, never faked.
+- Persistent Bluetooth Classic SPP session to the earbuds (Samsung manager channel), with BLE advertisements used as refresh triggers. While LiveBridge holds the SPP session, Samsung's own Buds manager stays disconnected; turn the Buds capsule off to hand the channel back.
+
+Device-proven on Galaxy Buds3 with a Galaxy Z Flip5. Other Buds models follow Samsung documentation and protocol analysis and still need real-device logs before being called supported.
+
+Key files:
+
+- `android/app/src/main/kotlin/com/appsfolder/livebridge/liveupdate/GalaxyBudsSppClient.kt` — SPP session, protocol, commands.
+- `.../GalaxyBudsModel.kt` — model catalog and feature gating.
+- `.../GalaxyBudsBleScanner.kt`, `.../GalaxyBudsBatteryEta.kt`, `.../GalaxyBudsAncReceiver.kt`
+- `.../LiveUpdateNotifier.kt` — Now Bar capsule/card rendering and animation posts.
+- `lib/screens/redesign/buds_home_screen.dart`, `buds_eq_screen.dart`, `buds_feature_screens.dart` — in-app manager UI.
 
 LiveBridge is a Flutter Android app with native Kotlin logic that converts regular notifications into Android Live Updates (Live Activity-like UX on Android 16+)
 

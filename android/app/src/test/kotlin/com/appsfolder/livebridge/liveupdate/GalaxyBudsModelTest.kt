@@ -1,0 +1,1061 @@
+package com.kakao.taxi.liveupdate
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GalaxyBudsModelTest {
+
+    @Test fun detectsEveryModelByBluetoothName() {
+        val cases = mapOf(
+            "Galaxy Buds (1234)" to GalaxyBudsModel.BUDS,
+            "Galaxy Buds+ (1234)" to GalaxyBudsModel.BUDS_PLUS,
+            "Galaxy Buds Live" to GalaxyBudsModel.BUDS_LIVE,
+            "Galaxy Buds Pro" to GalaxyBudsModel.BUDS_PRO,
+            "Galaxy Buds2" to GalaxyBudsModel.BUDS2,
+            "Galaxy Buds2 Pro" to GalaxyBudsModel.BUDS2_PRO,
+            "Galaxy Buds FE" to GalaxyBudsModel.BUDS_FE,
+            "Galaxy Buds Core" to GalaxyBudsModel.BUDS_CORE,
+            "Galaxy Buds3" to GalaxyBudsModel.BUDS3,
+            "Galaxy Buds3 Pro" to GalaxyBudsModel.BUDS3_PRO,
+            "Galaxy Buds3 FE" to GalaxyBudsModel.BUDS3_FE,
+            "Galaxy Buds4" to GalaxyBudsModel.BUDS4,
+            "Galaxy Buds4 Pro" to GalaxyBudsModel.BUDS4_PRO
+        )
+        for ((name, model) in cases) {
+            assertEquals(name, model, GalaxyBudsModel.detect(name, emptyList()))
+        }
+    }
+
+    @Test fun fitTestMatrixMatchesSamsungManuals() {
+        // Round 333: open-type Buds3 firmware ignores msg
+        // 157 (device proof 21/12/2026). Samsung lists fit
+        // test for these sealed/Pro/FE models only; Buds4
+        // (non-Pro) and Buds Core stay hidden.
+        val expected = setOf(
+            GalaxyBudsModel.BUDS2, GalaxyBudsModel.BUDS2_PRO,
+            GalaxyBudsModel.BUDS_FE, GalaxyBudsModel.BUDS3_PRO,
+            GalaxyBudsModel.BUDS3_FE, GalaxyBudsModel.BUDS4_PRO
+        )
+        for (model in GalaxyBudsModel.entries) {
+            assertEquals(
+                model.name, model in expected,
+                GalaxyBudsFeature.FIT_TEST in model.features
+            )
+        }
+    }
+
+    @Test fun proAndFeNamesNeverMatchTheBaseModel() {
+        assertEquals(
+            GalaxyBudsModel.BUDS3_PRO,
+            GalaxyBudsModel.detect("Buds3 Pro của Cường", emptyList())
+        )
+        assertEquals(
+            GalaxyBudsModel.BUDS2_PRO,
+            GalaxyBudsModel.detect("Galaxy Buds2 Pro (AB12)", emptyList())
+        )
+        assertEquals(
+            GalaxyBudsModel.BUDS3_FE,
+            GalaxyBudsModel.detect("Galaxy Buds3 FE", emptyList())
+        )
+    }
+
+    @Test fun detectsRenamedPairFromDeviceIdServiceUuid() {
+        // Buds3 Pro white = device ID 341 (0x0155).
+        val uuids = listOf(
+            GalaxyBudsModel.SPP_NEW_UUID,
+            "d908aab5-7a90-4cbe-8641-86a553db0155"
+        )
+        assertEquals(
+            GalaxyBudsModel.BUDS3_PRO,
+            GalaxyBudsModel.detect("Tai nghe của tôi", uuids)
+        )
+        // Byte-swapped suffix is accepted too.
+        val swapped = listOf("d908aab5-7a90-4cbe-8641-86a553db5501")
+        assertEquals(
+            GalaxyBudsModel.BUDS3_PRO,
+            GalaxyBudsModel.detect("Tai nghe của tôi", swapped)
+        )
+    }
+
+    @Test fun detectsBuds3ColourFromDeviceIdUuid() {
+        fun uuid(id: Int) =
+            "d908aab5-7a90-4cbe-8641-86a553db" +
+                id.toString(16).padStart(4, '0')
+        assertEquals(
+            "Silver",
+            GalaxyBudsModel.detectIdentity("Buds3", listOf(uuid(333)))
+                ?.colorName
+        )
+        assertEquals(
+            "White",
+            GalaxyBudsModel.detectIdentity("Buds3", listOf(uuid(334)))
+                ?.colorName
+        )
+        assertEquals(
+            "Graphite",
+            GalaxyBudsModel.detectIdentity("Buds FE", listOf(uuid(330)))
+                ?.colorName
+        )
+        // Name-only detection never guesses a colour.
+        assertNull(
+            GalaxyBudsModel.detectIdentity("Galaxy Buds3", emptyList())
+                ?.colorName
+        )
+    }
+
+    @Test fun samsungSppChannelWithoutReadableModelIsUnknown() {
+        assertEquals(
+            GalaxyBudsModel.UNKNOWN,
+            GalaxyBudsModel.detect("Tai nghe", listOf(GalaxyBudsModel.SPP_NEW_UUID))
+        )
+        assertNull(GalaxyBudsModel.detect("Pixel Buds Pro", emptyList()))
+        assertNull(GalaxyBudsModel.detect("Redmi Buds 5", emptyList()))
+        // Future Galaxy models are UNKNOWN read-only, never
+        // an old model with legacy UUID/frame.
+        assertEquals(
+            GalaxyBudsModel.UNKNOWN,
+            GalaxyBudsModel.detect("Galaxy Buds5", emptyList())
+        )
+        assertEquals(
+            GalaxyBudsModel.UNKNOWN,
+            GalaxyBudsModel.detect("Galaxy Buds4 FE", emptyList())
+        )
+        assertNull(GalaxyBudsModel.detect(null, emptyList()))
+    }
+
+    @Test fun noiseModesMatchEachModelsSettingsPage() {
+        fun modes(model: GalaxyBudsModel) = model.noiseModes.toSet()
+        val ancOff = setOf(GalaxyBudsNoiseMode.ANC, GalaxyBudsNoiseMode.OFF)
+        val ambientOff = setOf(GalaxyBudsNoiseMode.AMBIENT, GalaxyBudsNoiseMode.OFF)
+        val ancAmbientOff = ancOff + GalaxyBudsNoiseMode.AMBIENT
+        val allFour = ancAmbientOff + GalaxyBudsNoiseMode.ADAPTIVE
+
+        assertEquals(ambientOff, modes(GalaxyBudsModel.BUDS))
+        assertEquals(ambientOff, modes(GalaxyBudsModel.BUDS_PLUS))
+        assertEquals(ancOff, modes(GalaxyBudsModel.BUDS_LIVE))
+        assertEquals(ancOff, modes(GalaxyBudsModel.BUDS3))
+        for (model in listOf(
+            GalaxyBudsModel.BUDS_PRO,
+            GalaxyBudsModel.BUDS2,
+            GalaxyBudsModel.BUDS2_PRO,
+            GalaxyBudsModel.BUDS_FE,
+            GalaxyBudsModel.BUDS_CORE,
+            GalaxyBudsModel.BUDS3_FE
+        )) {
+            assertEquals(model.name, ancAmbientOff, modes(model))
+        }
+        for (model in listOf(
+            GalaxyBudsModel.BUDS3_PRO,
+            GalaxyBudsModel.BUDS4,
+            GalaxyBudsModel.BUDS4_PRO
+        )) {
+            assertEquals(model.name, allFour, modes(model))
+        }
+    }
+
+    @Test fun everyKnownModelEndsItsSegmentWithOff() {
+        for (model in GalaxyBudsModel.entries) {
+            if (model == GalaxyBudsModel.UNKNOWN) continue
+            assertEquals(model.name, GalaxyBudsNoiseMode.OFF, model.noiseModes.last())
+            assertTrue(model.name, model.noiseModes.size in 2..4)
+            assertEquals(model.name, model.noiseModes.size, model.noiseModes.toSet().size)
+        }
+    }
+
+    @Test fun sppChannelAndCommandMatchTheGeneration() {
+        assertEquals(GalaxyBudsModel.SPP_LEGACY_UUID, GalaxyBudsModel.BUDS.sppUuid)
+        assertTrue(GalaxyBudsModel.BUDS.legacyFrame)
+        assertEquals(
+            GalaxyBudsNoiseCommand.LEGACY_AMBIENT,
+            GalaxyBudsModel.BUDS.noiseCommand
+        )
+        assertEquals(
+            GalaxyBudsNoiseCommand.LEGACY_AMBIENT,
+            GalaxyBudsModel.BUDS_PLUS.noiseCommand
+        )
+        assertEquals(
+            GalaxyBudsNoiseCommand.LEGACY_ANC,
+            GalaxyBudsModel.BUDS_LIVE.noiseCommand
+        )
+        for (model in GalaxyBudsModel.entries) {
+            if (model != GalaxyBudsModel.UNKNOWN &&
+                model.noiseCommand == GalaxyBudsNoiseCommand.MODERN) {
+                assertTrue(model.name, GalaxyBudsNoiseMode.ANC in model.noiseModes)
+            }
+        }
+    }
+
+    @Test fun modeCodesMatchTheSppProtocol() {
+        assertEquals(0, GalaxyBudsNoiseMode.OFF.code)
+        assertEquals(1, GalaxyBudsNoiseMode.ANC.code)
+        assertEquals(2, GalaxyBudsNoiseMode.AMBIENT.code)
+        assertEquals(3, GalaxyBudsNoiseMode.ADAPTIVE.code)
+        assertEquals(GalaxyBudsNoiseMode.ADAPTIVE, GalaxyBudsNoiseMode.fromCode(3))
+        assertNull(GalaxyBudsNoiseMode.fromCode(4))
+        assertNull(GalaxyBudsNoiseMode.fromCode(null))
+    }
+
+    // Round 329: Round 327 fixed span for every mode count
+    // (no per-count auto spacing), edge inset 38dp so the
+    // span is 8dp shorter. Now Bar canvas 330dp, home ~332dp.
+    @Test fun noiseSliderFixedSpanEveryModeCount() {
+        fun centers(width: Float, count: Int) =
+            GalaxyBudsNoiseSliderGeometry.centersDp(width, count)
+
+        assertEquals(listOf(38f, 292f), centers(330f, 2))
+        assertEquals(listOf(38f, 165f, 292f), centers(330f, 3))
+        val four = centers(330f, 4)
+        assertEquals(38.0, four.first().toDouble(), 0.001)
+        assertEquals(292.0, four.last().toDouble(), 0.001)
+        assertEquals(84.667, (four[1] - four[0]).toDouble(), 0.001)
+
+        assertEquals(listOf(38f, 294f), centers(332f, 2))
+        assertEquals(listOf(38f, 166f, 294f), centers(332f, 3))
+        val homeFour = centers(332f, 4)
+        assertEquals(38.0, homeFour.first().toDouble(), 0.001)
+        assertEquals(294.0, homeFour.last().toDouble(), 0.001)
+        assertEquals(
+            85.333,
+            (homeFour[1] - homeFour[0]).toDouble(),
+            0.001
+        )
+        // Every group is centred on the card.
+        for (count in 2..4) {
+            val group = centers(330f, count)
+            assertEquals(
+                165.0,
+                ((group.first() + group.last()) / 2f).toDouble(),
+                0.001
+            )
+        }
+    }
+
+    // Round 376: arrival overshoots the destination by
+    // one full continuous-bar length, so the tail
+    // follows into the station and nothing blue is left
+    // on the track.
+    @Test fun noiseBlueBarTailFullyEntersStationBothDirections() {
+        fun head(source: Float, destination: Float, progress: Float) =
+            GalaxyBudsNoiseSliderGeometry.trainHeadDp(
+                source, destination, progress
+            )
+        // Hold unchanged from Round 374.
+        assertEquals(260.72, head(38f, 292f, 0.87f).toDouble(), 0.01)
+        assertEquals(71.28, head(292f, 38f, 0.87f).toDouble(), 0.01)
+        // Arrival: head front one bar length past the
+        // destination centre, both directions.
+        assertEquals(421.0, head(38f, 292f, 1f).toDouble(), 0.01)
+        assertEquals(-91.0, head(292f, 38f, 1f).toDouble(), 0.01)
+    }
+
+    // Round 383: Now Bar host bar is clipped to the tube
+    // between button edges (62..268 on the 330dp canvas),
+    // head starts at the source edge, holds 4dp before the
+    // destination edge, touches it at translate 206, and
+    // the 129dp tail ends at that edge at translate 335.
+    // Animator XML mirrors these constants.
+    @Test fun nowBarTrainRunsEdgeToEdgeOnly() {
+        val g = GalaxyBudsNoiseSliderGeometry
+        assertEquals(62.0, g.NOW_BAR_TRAIN_CLIP_LEFT_DP.toDouble(), 0.001)
+        assertEquals(
+            268.0,
+            (g.NOW_BAR_TRAIN_CLIP_LEFT_DP +
+                g.NOW_BAR_TRAIN_CLIP_WIDTH_DP).toDouble(),
+            0.001
+        )
+        assertEquals(
+            4.0,
+            (g.NOW_BAR_TRAIN_CONTACT_TRANSLATE_DP -
+                g.NOW_BAR_TRAIN_HOLD_TRANSLATE_DP).toDouble(),
+            0.001
+        )
+        assertEquals(
+            g.NOW_BAR_TRAIN_CLIP_WIDTH_DP.toDouble(),
+            (g.NOW_BAR_TRAIN_FINAL_TRANSLATE_DP -
+                g.TRAIN_LENGTH_DP).toDouble(),
+            0.001
+        )
+        // Round 392: grey track ends exactly at both
+        // button edges, whichever direction was travelled.
+        val centers = g.centersDp(330f, 2)
+        assertEquals(62.0, g.trackLeftDp(centers).toDouble(), 0.001)
+        assertEquals(268.0, g.trackRightDp(centers).toDouble(), 0.001)
+    }
+
+    // Round 376: arrival easing is smooth and monotonic
+    // from the actual current progress, landing exactly
+    // at 1 on activation in both switch directions.
+    @Test fun noiseArrivalEasingSmoothMonotonic() {
+        for (start in listOf(0.5f, 0.87f)) {
+            var previous = start
+            for (step in 0..20) {
+                val progress = GalaxyBudsNoiseSliderGeometry
+                    .arrivalProgress(start, step / 20f)
+                assertTrue(progress >= previous)
+                previous = progress
+            }
+            assertEquals(1.0, previous.toDouble(), 0.001)
+            assertEquals(
+                (start + 1f) / 2.0,
+                GalaxyBudsNoiseSliderGeometry
+                    .arrivalProgress(start, 0.5f).toDouble(),
+                0.001
+            )
+        }
+    }
+
+    // Round 380: early confirmation carries travel
+    // velocity into arrival (no zero-velocity stutter),
+    // still monotonic and landing exactly at 1.
+    @Test fun noiseArrivalCarriesTravelVelocity() {
+        var previous = 0.5f
+        for (step in 0..20) {
+            val progress = GalaxyBudsNoiseSliderGeometry
+                .arrivalProgress(0.5f, step / 20f, 3f)
+            assertTrue(progress >= previous)
+            previous = progress
+        }
+        assertEquals(1.0, previous.toDouble(), 0.001)
+        // First 10% of arrival moves materially, unlike a
+        // zero-velocity smootherstep restart.
+        assertTrue(
+            GalaxyBudsNoiseSliderGeometry
+                .arrivalProgress(0.5f, 0.1f, 3f) > 0.55f
+        )
+    }
+
+    // Round 378: destination button cannot turn blue
+    // before the bar head touches its circle.
+    @Test fun destinationBlueGatedByHeadContact() {
+        fun fraction(progress: Float) =
+            GalaxyBudsNoiseSliderGeometry
+                .destinationBlueFraction(progress, 254f)
+        assertEquals(0.0, fraction(0.87f).toDouble(), 0.001)
+        assertEquals(0.0, fraction(0.876f).toDouble(), 0.001)
+        assertTrue(fraction(0.89f) > 0f)
+        assertEquals(1.0, fraction(1f).toDouble(), 0.001)
+    }
+
+    // Round 319 switch matrix, both surfaces share this policy:
+    // Now Bar Tắt->ANC, home ANC->Tắt, Now Bar ANC->Tắt and
+    // home Tắt->ANC all run the same pending/guard arbitration.
+    @Test fun pendingMatchWinsOverPreviousAckGuardBothDirections() {
+        val off = GalaxyBudsNoiseMode.OFF
+        val anc = GalaxyBudsNoiseMode.ANC
+        // ANC->Tắt while the ANC ACK guard is still active:
+        // the buds' OFF report is the new truth, not stale.
+        assertFalse(GalaxyBudsNoiseFramePolicy.isStale(off, off, anc))
+        // A pre-switch ANC frame during that switch is stale.
+        assertTrue(GalaxyBudsNoiseFramePolicy.isStale(anc, off, anc))
+        // Tắt->ANC while the OFF ACK guard is still active.
+        assertFalse(GalaxyBudsNoiseFramePolicy.isStale(anc, anc, off))
+        assertTrue(GalaxyBudsNoiseFramePolicy.isStale(off, anc, off))
+        // Late confirmation after the guard expired still wins.
+        assertFalse(GalaxyBudsNoiseFramePolicy.isStale(off, off, null))
+        assertFalse(GalaxyBudsNoiseFramePolicy.isStale(anc, anc, null))
+    }
+
+    @Test fun ackGuardArbitratesOnlyWithNoCommandInFlight() {
+        val off = GalaxyBudsNoiseMode.OFF
+        val anc = GalaxyBudsNoiseMode.ANC
+        // External change (pinch-hold) inside the guard window:
+        // a contradicting frame is treated as pre-ACK stale and
+        // reconciled by the guard-expiry status request.
+        assertTrue(GalaxyBudsNoiseFramePolicy.isStale(off, null, anc))
+        assertFalse(GalaxyBudsNoiseFramePolicy.isStale(anc, null, anc))
+        assertTrue(GalaxyBudsNoiseFramePolicy.isStale(anc, null, off))
+        assertFalse(GalaxyBudsNoiseFramePolicy.isStale(off, null, off))
+        // No command, no guard: every real report is accepted.
+        assertFalse(GalaxyBudsNoiseFramePolicy.isStale(off, null, null))
+        assertFalse(GalaxyBudsNoiseFramePolicy.isStale(anc, null, null))
+    }
+
+    @Test fun cooldownRestsReverseTapAndDuplicateTarget() {
+        fun remaining(
+            lastTapAt: Long?,
+            now: Long,
+            duplicate: Boolean
+        ) = GalaxyBudsNoiseFramePolicy.cooldownRemainingMs(
+            lastTapAt, now, cooldownMs = 1_000L,
+            duplicateTarget = duplicate
+        )
+        // No accepted tap yet: either surface may switch.
+        assertEquals(0L, remaining(null, 5_000L, duplicate = false))
+        // Reverse tap 500ms after the accepted tap: rested.
+        assertEquals(500L, remaining(1_000L, 1_500L, duplicate = false))
+        // Reverse tap after the 1s rest: accepted, even while
+        // the first command is still awaiting confirmation.
+        assertEquals(0L, remaining(1_000L, 2_000L, duplicate = false))
+        assertEquals(0L, remaining(1_000L, 2_500L, duplicate = false))
+        // Duplicate tap on the mode already switching stays
+        // rested past the cooldown until the switch resolves.
+        assertEquals(500L, remaining(1_000L, 1_500L, duplicate = true))
+        assertEquals(1L, remaining(1_000L, 2_500L, duplicate = true))
+    }
+
+    // Round 322: Now Bar posts coalesce under Android's
+    // notification enqueue rate limit; the latest/final
+    // ANC/Tắt frame is trailed, never silently dropped.
+    @Test fun capsulePostsCoalesceAndTrailFinalNoiseState() {
+        val post = GalaxyBudsCapsulePostPolicy.Decision.POST
+        val defer = GalaxyBudsCapsulePostPolicy.Decision.DEFER
+        val dedupe = GalaxyBudsCapsulePostPolicy.Decision.DEDUPE
+        fun decision(
+            lastPostAt: Long?,
+            now: Long,
+            changed: Boolean = true,
+            force: Boolean = false
+        ) = GalaxyBudsCapsulePostPolicy.decision(
+            lastPostAt, now, changed, force
+        )
+        // First frame of either direction posts at once.
+        assertEquals(post, decision(null, 1_000L))
+        // 60-120Hz animation burst inside the window defers
+        // and coalesces instead of flooding notify().
+        assertEquals(defer, decision(1_000L, 1_008L))
+        assertEquals(defer, decision(1_000L, 1_249L))
+        assertEquals(
+            242L,
+            GalaxyBudsCapsulePostPolicy.delayRemainingMs(
+                1_000L, 1_008L
+            )
+        )
+        // Trailing latest/final frame posts at the boundary.
+        assertEquals(post, decision(1_000L, 1_250L))
+        assertEquals(
+            0L,
+            GalaxyBudsCapsulePostPolicy.delayRemainingMs(
+                1_000L, 1_250L
+            )
+        )
+        // Identical content dedupes; forced verification of
+        // the final noise state still posts after the window.
+        assertEquals(
+            dedupe,
+            decision(1_000L, 2_000L, changed = false)
+        )
+        assertEquals(
+            post,
+            decision(
+                1_000L, 2_000L,
+                changed = false, force = true
+            )
+        )
+        assertEquals(
+            defer,
+            decision(
+                1_000L, 1_100L,
+                changed = false, force = true
+            )
+        )
+        // Round 382: bitmap animation frames (three/four
+        // modes only; two modes animate in the host) post at
+        // 200ms = 5/sec, the AOSP update rate limit.
+        val animInterval =
+            GalaxyBudsCapsulePostPolicy.NOISE_ANIMATION_POST_INTERVAL_MS
+        assertEquals(200L, animInterval)
+        // Round 385: two-mode host train posts travel +
+        // arrival during a rapid switch; settled cleanup
+        // is delayed one second and cancelled by next tap.
+        assertTrue(
+            GalaxyBudsCapsulePostPolicy
+                .needsSettledVerification(2)
+        )
+        assertEquals(
+            1_000L,
+            GalaxyBudsCapsulePostPolicy
+                .settledVerificationDelayMs(2)
+        )
+        assertTrue(
+            GalaxyBudsCapsulePostPolicy
+                .shouldHoldHostTrainSettled(
+                    2, 1_000L, 1_780L, false
+                )
+        )
+        assertFalse(
+            GalaxyBudsCapsulePostPolicy
+                .shouldHoldHostTrainSettled(
+                    2, 1_000L, 2_000L, false
+                )
+        )
+        assertFalse(
+            GalaxyBudsCapsulePostPolicy
+                .shouldHoldHostTrainSettled(
+                    2, 1_000L, 1_780L, true
+                )
+        )
+        assertTrue(
+            GalaxyBudsCapsulePostPolicy
+                .needsSettledVerification(3)
+        )
+        assertTrue(
+            GalaxyBudsCapsulePostPolicy
+                .needsSettledVerification(4)
+        )
+        // Round 386: arrival post lead + variant by
+        // predicted real head position; variant durations
+        // keep one constant 780ms total run.
+        assertEquals(
+            50L,
+            GalaxyBudsNoiseSliderGeometry.ARRIVAL_POST_LEAD_MS
+        )
+        assertEquals(
+            780L,
+            GalaxyBudsNoiseSliderGeometry.arrivalDurationMs(0f)
+        )
+        assertEquals(
+            260L,
+            GalaxyBudsNoiseSliderGeometry
+                .arrivalDurationMs(202f)
+        )
+        // Round 387: the arrival animator's final hold
+        // must outlast the delayed settled cleanup, or
+        // the host ProgressBar restarts the finished
+        // Animatable and arrival replays (~5x in 1s).
+        assertTrue(
+            GalaxyBudsNoiseSliderGeometry
+                .ARRIVAL_FINAL_HOLD_MS >
+                GalaxyBudsCapsulePostPolicy
+                    .settledVerificationDelayMs(2)
+        )
+        // Posted 470ms after travel: with the 50ms lead
+        // the head is predicted at the hold on apply.
+        assertEquals(
+            202f,
+            GalaxyBudsNoiseSliderGeometry
+                .predictedNowBarTranslateDp(1_000L, 1_470L),
+            0.01f
+        )
+        assertEquals(
+            202f,
+            GalaxyBudsNoiseSliderGeometry
+                .arrivalVariantStartDp(190f),
+            0.01f
+        )
+        assertEquals(
+            127.7f,
+            GalaxyBudsNoiseSliderGeometry
+                .arrivalVariantStartDp(130f),
+            0.01f
+        )
+        // Round 391: liquid source empties exactly at
+        // head contact; destination fill starts then and
+        // completes with the tail at the final translate.
+        assertEquals(
+            0f,
+            GalaxyBudsNoiseSliderGeometry
+                .liquidSourceTranslateYDp(0f),
+            0.01f
+        )
+        assertEquals(
+            48f,
+            GalaxyBudsNoiseSliderGeometry
+                .liquidSourceTranslateYDp(206f),
+            0.01f
+        )
+        assertEquals(
+            8L,
+            GalaxyBudsNoiseSliderGeometry
+                .liquidContactDurationMs(202f)
+        )
+        assertEquals(
+            252L,
+            GalaxyBudsNoiseSliderGeometry
+                .liquidFillDurationMs(202f)
+        )
+        assertEquals(
+            780L,
+            GalaxyBudsNoiseSliderGeometry
+                .liquidContactDurationMs(0f) +
+                GalaxyBudsNoiseSliderGeometry
+                    .liquidFillDurationMs(0f)
+        )
+        // Round 381: slightly slower travel/arrival.
+        assertEquals(
+            520L,
+            GalaxyBudsNoiseSliderGeometry.TRAVEL_DURATION_MS
+        )
+        assertEquals(
+            260L,
+            GalaxyBudsNoiseSliderGeometry.ARRIVAL_DURATION_MS
+        )
+        assertEquals(
+            defer,
+            GalaxyBudsCapsulePostPolicy.decision(
+                1_000L, 1_199L, true, false, animInterval
+            )
+        )
+        assertEquals(
+            post,
+            GalaxyBudsCapsulePostPolicy.decision(
+                1_000L, 1_200L, true, false, animInterval
+            )
+        )
+        assertEquals(
+            192L,
+            GalaxyBudsCapsulePostPolicy.delayRemainingMs(
+                1_000L, 1_008L, animInterval
+            )
+        )
+    }
+
+    // Round 370: surviving Buds notification is cancelled
+    // and reposted once per start/style change so Samsung
+    // rebuilds the standby pill; scans never spam it.
+    @Test fun budsCapsuleCleanRepostOncePerStartOrStyle() {
+        fun needs(
+            active: Boolean = true,
+            cleaned: Boolean = false,
+            lastStyle: Int? = null,
+            style: Int = 370
+        ) = GalaxyBudsCapsuleCleanRepostPolicy.needsCleanRepost(
+            active, cleaned, lastStyle, style
+        )
+        // Service/process start with a surviving capsule.
+        assertTrue(needs())
+        // Style-version change re-arms it.
+        assertTrue(needs(lastStyle = 369))
+        // Already cleaned this start: ordinary dedupe.
+        assertFalse(needs(cleaned = true))
+        assertFalse(needs(cleaned = true, lastStyle = 370))
+        // Nothing surviving to cancel: plain first post.
+        assertFalse(needs(active = false))
+    }
+
+    // Round 320: earbud dropped into the open case shows
+    // bolt + % beside case %, one or both earbuds.
+    @Test fun inCaseEarbudChargesAndShowsLevelImmediately() {
+        // Placement frame before charging byte settles.
+        assertTrue(GalaxyBudsChargingPolicy.isCharging(false, 3, 90))
+        assertTrue(GalaxyBudsChargingPolicy.isCharging(false, 4, 90))
+        assertTrue(GalaxyBudsChargingPolicy.showsLevel(null, true, 3))
+        // Both charging: neither hides the other.
+        assertTrue(GalaxyBudsChargingPolicy.showsLevel(null, true, 4))
+        // Full earbud in case: level shows, no derived bolt.
+        assertFalse(GalaxyBudsChargingPolicy.isCharging(false, 3, 100))
+        assertTrue(GalaxyBudsChargingPolicy.showsLevel(null, false, 3))
+        // Worn earbud never derives charging.
+        assertFalse(GalaxyBudsChargingPolicy.isCharging(false, 1, 90))
+        assertFalse(GalaxyBudsChargingPolicy.isCharging(false, 2, 90))
+    }
+
+    // Round 321: case % stays beside a full in-case earbud.
+    @Test fun caseLevelFollowsOpenCaseNotCharging() {
+        // One worn, one full in the open case: case shows.
+        assertTrue(
+            GalaxyBudsChargingPolicy.showsCaseLevel(
+                inCaseLeft = false, inCaseRight = true,
+                batteryLeft = 98, batteryRight = 100
+            )
+        )
+        // Both full inside the open case: case shows.
+        assertTrue(
+            GalaxyBudsChargingPolicy.showsCaseLevel(
+                inCaseLeft = true, inCaseRight = true,
+                batteryLeft = 100, batteryRight = 100
+            )
+        )
+        // Both worn: case hides.
+        assertFalse(
+            GalaxyBudsChargingPolicy.showsCaseLevel(
+                inCaseLeft = false, inCaseRight = false,
+                batteryLeft = 98, batteryRight = 97
+            )
+        )
+        // In case but no level reported: case hides.
+        assertFalse(
+            GalaxyBudsChargingPolicy.showsCaseLevel(
+                inCaseLeft = true, inCaseRight = true,
+                batteryLeft = null, batteryRight = null
+            )
+        )
+    }
+
+    // Round 325: BLE silence / LE-twin drop while SPP is
+    // alive must not hide a charging earbud in the open case.
+    @Test fun bleSilenceDoesNotCloseOpenCaseWhileSppAlive() {
+        assertFalse(
+            GalaxyBudsChargingPolicy.shouldMarkCaseClosed(
+                sessionAlive = true, bleSilenceMs = 10_000L
+            )
+        )
+        assertFalse(
+            GalaxyBudsChargingPolicy.shouldMarkCaseClosed(
+                sessionAlive = false, bleSilenceMs = 1_300L
+            )
+        )
+        assertTrue(
+            GalaxyBudsChargingPolicy.shouldMarkCaseClosed(
+                sessionAlive = false, bleSilenceMs = 2_500L
+            )
+        )
+    }
+
+    @Test fun unknownGuessesNoCapability() {
+        val unknown = GalaxyBudsModel.UNKNOWN
+        assertTrue(unknown.noiseModes.isEmpty())
+        assertEquals(
+            setOf(GalaxyBudsFeature.ABOUT), unknown.features
+        )
+        assertNull(unknown.manualCode)
+        assertTrue(unknown.touchHoldOptions.isEmpty())
+        for (mode in GalaxyBudsNoiseMode.entries) {
+            assertFalse(
+                GalaxyBudsCommandPolicy.allowsNoiseMode(
+                    unknown, mode
+                )
+            )
+        }
+        for (command in listOf(
+            "touchLock", "inEar", "gaming", "fitTest",
+            "resetBuds", "findStart", "voiceNoti"
+        )) {
+            assertFalse(
+                command,
+                GalaxyBudsCommandPolicy.allows(unknown, command)
+            )
+        }
+    }
+
+    @Test fun featureMatrixSpotChecksWholeLine() {
+        fun modelsWith(feature: GalaxyBudsFeature) =
+            GalaxyBudsModel.entries
+                .filter { feature in it.features }.toSet()
+        assertEquals(
+            setOf(GalaxyBudsModel.BUDS3_PRO),
+            modelsWith(GalaxyBudsFeature.EARBUD_LIGHTS)
+        )
+        assertEquals(
+            setOf(
+                GalaxyBudsModel.BUDS_PRO,
+                GalaxyBudsModel.BUDS2_PRO,
+                GalaxyBudsModel.BUDS3_PRO,
+                GalaxyBudsModel.BUDS4_PRO
+            ),
+            modelsWith(GalaxyBudsFeature.VOICE_DETECT)
+        )
+        assertEquals(
+            setOf(
+                GalaxyBudsModel.BUDS3,
+                GalaxyBudsModel.BUDS3_PRO,
+                GalaxyBudsModel.BUDS4,
+                GalaxyBudsModel.BUDS4_PRO
+            ),
+            modelsWith(GalaxyBudsFeature.ADAPTIVE_EQ)
+        )
+        assertEquals(
+            setOf(
+                GalaxyBudsModel.BUDS3,
+                GalaxyBudsModel.BUDS3_PRO,
+                GalaxyBudsModel.BUDS4,
+                GalaxyBudsModel.BUDS4_PRO
+            ),
+            modelsWith(GalaxyBudsFeature.CUSTOM_EQUALIZER)
+        )
+        assertFalse(
+            GalaxyBudsFeature.GAMING_MODE in
+                GalaxyBudsModel.BUDS.features
+        )
+        assertFalse(
+            GalaxyBudsFeature.SEAMLESS_CONNECTION in
+                GalaxyBudsModel.BUDS.features
+        )
+        assertFalse(
+            GalaxyBudsFeature.AUDIO_360 in
+                GalaxyBudsModel.BUDS_FE.features
+        )
+        assertFalse(
+            GalaxyBudsFeature.AUDIO_360 in
+                GalaxyBudsModel.BUDS_CORE.features
+        )
+        assertTrue(
+            GalaxyBudsFeature.NECK_STRETCH in
+                GalaxyBudsModel.BUDS2_PRO.features
+        )
+        assertFalse(
+            GalaxyBudsFeature.NECK_STRETCH in
+                GalaxyBudsModel.BUDS3_FE.features
+        )
+        // Every identified model has manual/rename/reset.
+        for (model in GalaxyBudsModel.entries) {
+            if (model == GalaxyBudsModel.UNKNOWN) continue
+            assertTrue(model.name, model.manualCode != null)
+            assertTrue(
+                model.name,
+                GalaxyBudsFeature.RENAME in model.features
+            )
+            assertTrue(
+                model.name,
+                GalaxyBudsFeature.RESET in model.features
+            )
+            assertTrue(
+                model.name,
+                GalaxyBudsFeature.EQUALIZER in model.features
+            )
+        }
+    }
+
+    @Test fun revisionGatesHideUntilProven() {
+        assertFalse(
+            GalaxyBudsModel.BUDS_PLUS.hasFeature(
+                GalaxyBudsFeature.SEAMLESS_CONNECTION, null
+            )
+        )
+        assertFalse(
+            GalaxyBudsModel.BUDS_PLUS.hasFeature(
+                GalaxyBudsFeature.SEAMLESS_CONNECTION, 10
+            )
+        )
+        assertTrue(
+            GalaxyBudsModel.BUDS_PLUS.hasFeature(
+                GalaxyBudsFeature.SEAMLESS_CONNECTION, 11
+            )
+        )
+        assertFalse(
+            GalaxyBudsCommandPolicy.allows(
+                GalaxyBudsModel.BUDS2, "callPinch",
+                value = 1, extRevision = 6
+            )
+        )
+        assertTrue(
+            GalaxyBudsCommandPolicy.allows(
+                GalaxyBudsModel.BUDS2, "callPinch",
+                value = 1, extRevision = 7
+            )
+        )
+        assertFalse(
+            GalaxyBudsModel.BUDS3.hasFeature(
+                GalaxyBudsFeature.VOICE_BOOST, 2
+            )
+        )
+        assertTrue(
+            GalaxyBudsModel.BUDS3.hasFeature(
+                GalaxyBudsFeature.VOICE_BOOST, 3
+            )
+        )
+    }
+
+    @Test fun commandPolicyRefusesUnsupportedAndBadValues() {
+        assertFalse(
+            GalaxyBudsCommandPolicy.allows(
+                GalaxyBudsModel.BUDS, "gaming", value = 1
+            )
+        )
+        assertTrue(
+            GalaxyBudsCommandPolicy.allows(
+                GalaxyBudsModel.BUDS_PLUS, "gaming", value = 1
+            )
+        )
+        assertFalse(
+            GalaxyBudsCommandPolicy.allows(
+                GalaxyBudsModel.BUDS3, "voiceDetect", value = 1
+            )
+        )
+        assertTrue(
+            GalaxyBudsCommandPolicy.allows(
+                GalaxyBudsModel.BUDS3_PRO, "voiceDetect",
+                value = 1
+            )
+        )
+        assertFalse(
+            GalaxyBudsCommandPolicy.allows(
+                GalaxyBudsModel.BUDS3_PRO,
+                "voiceDetectDuration", value = 3
+            )
+        )
+        assertFalse(
+            GalaxyBudsCommandPolicy.allows(
+                GalaxyBudsModel.BUDS3, "soundBalance", value = 33
+            )
+        )
+        assertFalse(
+            GalaxyBudsCommandPolicy.allows(
+                GalaxyBudsModel.BUDS3, "voiceNoti", value = 1
+            )
+        )
+        // Original Buds hold 0 is assistant, not off; other
+        // models accept 0 as off and reject pinch-only codes.
+        assertTrue(
+            GalaxyBudsCommandPolicy.allows(
+                GalaxyBudsModel.BUDS, "touchHold",
+                left = 0, right = 4
+            )
+        )
+        assertFalse(
+            GalaxyBudsCommandPolicy.allows(
+                GalaxyBudsModel.BUDS, "touchHold",
+                left = 5, right = 0
+            )
+        )
+        assertTrue(
+            GalaxyBudsCommandPolicy.allows(
+                GalaxyBudsModel.BUDS3, "touchHold",
+                left = 0, right = 5
+            )
+        )
+        assertFalse(
+            GalaxyBudsCommandPolicy.allows(
+                GalaxyBudsModel.BUDS2, "touchHold",
+                left = 5, right = 2, extRevision = 7
+            )
+        )
+    }
+
+    @Test fun touchPayloadAndGamingMessageByGeneration() {
+        fun payload(
+            model: GalaxyBudsModel,
+            extRevision: Int? = null
+        ) = GalaxyBudsCommandPolicy.touchOptionsPayload(
+            model, locked = false, media = true,
+            callPinch = true, callHold = false,
+            extRevision = extRevision
+        ).toList()
+        assertEquals(
+            listOf<Byte>(1, 1, 1, 1, 1),
+            payload(GalaxyBudsModel.BUDS)
+        )
+        assertEquals(
+            listOf<Byte>(1, 1, 1, 1, 1),
+            payload(GalaxyBudsModel.BUDS2, extRevision = 6)
+        )
+        assertEquals(
+            listOf<Byte>(1, 1, 1, 1, 1, 1, 0),
+            payload(GalaxyBudsModel.BUDS2, extRevision = 7)
+        )
+        assertEquals(
+            listOf<Byte>(1, 1, 1, 1, 1, 1, 0, 1, 0),
+            payload(GalaxyBudsModel.BUDS3)
+        )
+        assertEquals(
+            listOf<Byte>(1, 1, 1, 1, 1, 1, 0, 1, 1, 1),
+            payload(GalaxyBudsModel.BUDS4_PRO)
+        )
+        assertEquals(
+            135,
+            GalaxyBudsCommandPolicy.gamingMessageId(
+                GalaxyBudsModel.BUDS2_PRO
+            )
+        )
+        assertEquals(
+            133,
+            GalaxyBudsCommandPolicy.gamingMessageId(
+                GalaxyBudsModel.BUDS3
+            )
+        )
+        assertEquals(
+            133,
+            GalaxyBudsCommandPolicy.gamingMessageId(
+                GalaxyBudsModel.BUDS4
+            )
+        )
+        assertEquals(
+            listOf<Byte>(2),
+            GalaxyBudsCommandPolicy.gamingPayload(
+                GalaxyBudsModel.BUDS2, true
+            ).toList()
+        )
+        assertEquals(
+            listOf<Byte>(1),
+            GalaxyBudsCommandPolicy.gamingPayload(
+                GalaxyBudsModel.BUDS3, true
+            ).toList()
+        )
+    }
+
+    @Test fun eqPresetPayloadByGeneration() {
+        fun payload(
+            model: GalaxyBudsModel,
+            preset: Int?,
+            enabled: Boolean = true
+        ) = GalaxyBudsCommandPolicy.eqPresetPayload(
+            model, preset, enabled
+        )?.toList()
+        assertEquals(
+            listOf<Byte>(1, 5),
+            payload(GalaxyBudsModel.BUDS, 0)
+        )
+        assertEquals(
+            listOf<Byte>(1, 9),
+            payload(GalaxyBudsModel.BUDS, 4)
+        )
+        assertEquals(
+            listOf<Byte>(0),
+            payload(GalaxyBudsModel.BUDS2, null, false)
+        )
+        assertEquals(
+            listOf<Byte>(1),
+            payload(GalaxyBudsModel.BUDS2, 0)
+        )
+        assertEquals(
+            listOf<Byte>(5),
+            payload(GalaxyBudsModel.BUDS2_PRO, 4)
+        )
+        assertNull(payload(GalaxyBudsModel.BUDS2, 5))
+        assertEquals(
+            listOf<Byte>(0),
+            payload(GalaxyBudsModel.BUDS3, 0)
+        )
+        assertEquals(
+            listOf<Byte>(5),
+            payload(GalaxyBudsModel.BUDS3, 5)
+        )
+        // Buds3 FE: Balanced preset generation, no custom.
+        assertEquals(
+            listOf<Byte>(0),
+            payload(GalaxyBudsModel.BUDS3_FE, 0)
+        )
+        assertFalse(GalaxyBudsModel.BUDS3_FE.supportsCustomEq)
+        assertNull(payload(GalaxyBudsModel.UNKNOWN, 0))
+        assertEquals(
+            5,
+            GalaxyBudsCommandPolicy.eqPresetCount(
+                GalaxyBudsModel.BUDS_FE
+            )
+        )
+        assertEquals(
+            6,
+            GalaxyBudsCommandPolicy.eqPresetCount(
+                GalaxyBudsModel.BUDS4_PRO
+            )
+        )
+        assertEquals(
+            6,
+            GalaxyBudsCommandPolicy.eqPresetCount(
+                GalaxyBudsModel.BUDS3_FE
+            )
+        )
+    }
+    @Test fun buds3EqWireSequenceAndCustom() {
+        // Round 355 regression: every Buds3 pill maps to
+        // its exact msg-134 byte in Samsung order, Custom
+        // UI index 6 is wire 7, and preset-only models
+        // refuse Custom instead of clamping it.
+        val sequence = (0..6).map { preset ->
+            GalaxyBudsCommandPolicy.eqWirePayload(
+                GalaxyBudsModel.BUDS3, preset, true
+            )?.single()
+        }
+        assertEquals(
+            listOf<Byte>(0, 1, 2, 3, 4, 5, 7),
+            sequence
+        )
+        assertNull(
+            GalaxyBudsCommandPolicy.eqWirePayload(
+                GalaxyBudsModel.BUDS3_FE, 6, true
+            )
+        )
+        assertNull(
+            GalaxyBudsCommandPolicy.eqWirePayload(
+                GalaxyBudsModel.BUDS2, 6, true
+            )
+        )
+        assertNull(
+            GalaxyBudsCommandPolicy.eqWirePayload(
+                GalaxyBudsModel.UNKNOWN, 2, true
+            )
+        )
+    }
+}

@@ -3,10 +3,10 @@
     android:id="@+id/flashlight_notification_root"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginTop="8dp"
+    android:layout_marginTop="2dp"
     android:layoutDirection="ltr"
     android:orientation="vertical"
-    android:paddingBottom="2dp">
+    android:paddingBottom="10dp">
 
     <TextView
         android:id="@+id/flashlight_title"
@@ -21,7 +21,7 @@
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="24dp"
-        android:layout_marginTop="8dp">
+        android:layout_marginTop="2dp">
 
         <LinearLayout
             android:id="@+id/flashlight_slider_track"
@@ -186,14 +186,8 @@
             android:visibility="gone" />
     </FrameLayout>
 
-    <TextView
-        android:id="@+id/flashlight_action_button"
-        android:layout_width="match_parent"
-        android:layout_height="36dp"
-        android:layout_marginTop="10dp"
-        android:background="@drawable/bg_flashlight_action_button"
-        android:gravity="center"
-        android:textColor="#FFF5F7FA"
-        android:textSize="14sp"
-        android:textStyle="bold" />
+    <!-- Round 141: no full-width button here. It never fit Samsung's
+         Now Bar slot on the lock screen (it was clipped away entirely),
+         and its 46dp pushed the slider down onto the pill's bottom edge.
+         The shade's expanded notification keeps the button. -->
 </LinearLayout>
