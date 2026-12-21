@@ -50,7 +50,7 @@ class BudsTitleSegmentsTest {
         )
     }
 
-    @Test fun standbySolidBoltAttachesToEveryChargingPart() {
+    @Test fun standbyFallbackBoltAttachesToEveryChargingPart() {
         val segments = LiveUpdateNotifier.budsBatteryTitleSegments(
             left = 98,
             right = 97,
@@ -60,8 +60,10 @@ class BudsTitleSegmentsTest {
             chargingCase = true,
             caseLabel = "Hộp"
         )
+        // Round 379: U+1F5F2 was tofu on the Flip5 chip;
+        // fallback is ⚡︎ + thin space before each part.
         assertEquals(
-            "\uD83D\uDDF2\u2009L 98% · \uD83D\uDDF2\u2009R 97% · \uD83D\uDDF2\u2009Hộp 100%",
+            "⚡︎\u2009L 98% · ⚡︎\u2009R 97% · ⚡︎\u2009Hộp 100%",
             LiveUpdateNotifier.budsStandbyChipPlainText(segments)
         )
         // Expanded/plain title keeps the Round 358 fallback glyph;

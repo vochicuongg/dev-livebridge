@@ -99,7 +99,11 @@ object LiveUpdateNotifier {
     // Round 377: standby pill gains a custom nowbarRemoteView
     // while a part charges (exact Samsung bolt inline), so the
     // surviving capsule is reposted once in the new shape.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 377
+    // Round 379: fallback chip/primary text returns to the
+    // Samsung-font-safe ⚡︎ glyph; U+1F5F2 rendered as tofu on
+    // the owner's Flip5 status-bar chip, which does not use
+    // the custom nowbarRemoteView.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 379
     private const val DEVICES_CAPSULE_COLOR = 0xFF2E7CF6.toInt()
 
     // Shade-side color for the devices capsule (round 79): One UI
@@ -2097,9 +2101,11 @@ object LiveUpdateNotifier {
                     } ?: "")
             }
         }
-        // Round 366: standby pill text carries a solid
-        // koppa bolt immediately before each charging part.
-        // chipIcon stays the untouched Buds glyph.
+        // Round 379: fallback chip/primary text carries the
+        // Samsung-font-safe ⚡︎ immediately before each
+        // charging part. chipIcon stays the untouched Buds
+        // glyph; surfaces honouring nowbarRemoteView draw
+        // the exact Samsung bolt bitmap instead.
         val standbyTitle = if (budsCapsule && budsBatteryTitle != null) {
             budsStandbyChipPlainText(budsBatteryTitleSegments(context, first))
         } else {
@@ -2394,20 +2400,20 @@ object LiveUpdateNotifier {
         "${if (segment.charging) "⚡︎ " else ""}${segment.text}"
     }.takeIf { it.isNotBlank() }
 
-    // Round 371: U+1F5F2 LIGHTNING MOOD is the solid bolt in
-    // Noto Sans Symbols 2, Android's symbol fallback. The
-    // earlier U+03DF koppa rendered as a thin slanted stroke
-    // on the owner's Samsung, unlike Samsung's filled bolt.
-    // Plain String only: Round 368 spanned text made Samsung
-    // drop the standby pill entirely. It stays attached to
-    // L/R/Hộp in standby text only, with a thin space
-    // (U+2009) so it reads as a small clear gap, neither
-    // stuck to the letter nor as wide as the old glyph plus
-    // a regular space.
+    // Round 379: fallback text for surfaces that ignore
+    // nowbarRemoteView (the status-bar chip in the owner's
+    // screenshot draws chipExpandedText, not the custom
+    // view). U+1F5F2 LIGHTNING MOOD rendered as a tofu box
+    // there on the Flip5, so return to ⚡︎ (U+26A1 U+FE0E),
+    // which Samsung's font draws as a white bolt. Plain
+    // String only: Round 368 spanned text made Samsung drop
+    // the standby pill entirely. A thin space (U+2009)
+    // keeps a small clear gap before L/R/Hộp, neither stuck
+    // to the letter nor as wide as a regular space.
     internal fun budsStandbyChipPlainText(
         segments: List<BudsTitleSegment>
     ): String? = segments.joinToString(" · ") { segment ->
-        "${if (segment.charging) "\uD83D\uDDF2\u2009" else ""}${segment.text}"
+        "${if (segment.charging) "⚡︎\u2009" else ""}${segment.text}"
     }.takeIf { it.isNotBlank() }
 
     private fun budsBatteryTitleText(
