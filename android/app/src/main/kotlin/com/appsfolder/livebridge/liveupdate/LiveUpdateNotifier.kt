@@ -2373,21 +2373,20 @@ object LiveUpdateNotifier {
         "${if (segment.charging) "⚡︎ " else ""}${segment.text}"
     }.takeIf { it.isNotBlank() }
 
-    // Round 366: U+03DF GREEK SMALL LETTER KOPPA is a solid
-    // monochrome zigzag in Noto Sans (Android's Greek fallback),
-    // unlike the outlined U+26A1 text glyph and without the
-    // supplementary-plane / pictograph risk of U+1F5F2 or the
-    // thin arrow stroke of U+21AF. Plain String only:
-    // Round 368 spanned text made Samsung drop the standby
-    // pill entirely. It stays attached to L/R/Hộp in
-    // standby text only,
-    // with a thin space (U+2009) so it reads as a small
-    // clear gap, neither stuck to the letter nor as wide
-    // as the old glyph plus a regular space.
+    // Round 371: U+1F5F2 LIGHTNING MOOD is the solid bolt in
+    // Noto Sans Symbols 2, Android's symbol fallback. The
+    // earlier U+03DF koppa rendered as a thin slanted stroke
+    // on the owner's Samsung, unlike Samsung's filled bolt.
+    // Plain String only: Round 368 spanned text made Samsung
+    // drop the standby pill entirely. It stays attached to
+    // L/R/Hộp in standby text only, with a thin space
+    // (U+2009) so it reads as a small clear gap, neither
+    // stuck to the letter nor as wide as the old glyph plus
+    // a regular space.
     internal fun budsStandbyChipPlainText(
         segments: List<BudsTitleSegment>
     ): String? = segments.joinToString(" · ") { segment ->
-        "${if (segment.charging) "\u03DF\u2009" else ""}${segment.text}"
+        "${if (segment.charging) "\uD83D\uDDF2\u2009" else ""}${segment.text}"
     }.takeIf { it.isNotBlank() }
 
     private fun budsBatteryTitleText(
