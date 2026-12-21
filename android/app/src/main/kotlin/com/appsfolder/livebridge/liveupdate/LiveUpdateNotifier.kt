@@ -107,7 +107,13 @@ object LiveUpdateNotifier {
     // once so Samsung rebuilds the card in the new shape.
     // Round 387: arrival animators gain a final hold so
     // the host does not replay arrival; repost once.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 387
+    // Round 388: remove the custom nowbarRemoteView. On
+    // the lock screen after tap/dismiss, Samsung drew it
+    // together with the default nowbar text, doubling the
+    // pill. The owner accepted the fallback bolt glyph,
+    // so Samsung's default pill is the only standby layer;
+    // repost once to clear the surviving custom view.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 388
     private const val DEVICES_CAPSULE_COLOR = 0xFF2E7CF6.toInt()
 
     // Shade-side color for the devices capsule (round 79): One UI
@@ -2400,11 +2406,12 @@ object LiveUpdateNotifier {
                     } ?: "")
             }
         }
-        // Round 379: fallback chip/primary text carries the
+        // Round 379/388: chip/primary text carries the
         // Samsung-font-safe ⚡︎ immediately before each
         // charging part. chipIcon stays the untouched Buds
-        // glyph; surfaces honouring nowbarRemoteView draw
-        // the exact Samsung bolt bitmap instead.
+        // glyph. No custom nowbarRemoteView is supplied:
+        // Samsung's lock-screen surface drew that view and
+        // the default nowbar text together after tap/dismiss.
         val standbyTitle = if (budsCapsule && budsBatteryTitle != null) {
             budsStandbyChipPlainText(budsBatteryTitleSegments(context, first))
         } else {
@@ -2590,24 +2597,6 @@ object LiveUpdateNotifier {
             showSecondaryInNowBar = collapsedText.isNotBlank(),
             disableNowBarRemoteView = budsExpandedView == null,
             reuseNotificationRemoteViews = false,
-            // Round 377: while a part charges, the standby
-            // pill content is our RemoteViews carrying the
-            // exact Samsung bolt bitmap before each charging
-            // L/R/Hộp segment. Every text/icon extra above
-            // stays as-is, so the status-bar chip, expanded
-            // card and any surface ignoring the custom view
-            // keep the previous rendering; chipIcon is the
-            // untouched Buds glyph and order is unchanged.
-            customNowBarRemoteView = if (budsCapsule &&
-                budsBatteryTitle != null
-            ) {
-                buildBudsNowBarRemoteViews(
-                    context, first, collapsedText,
-                    samsungBitmap, iconRes
-                )
-            } else {
-                null
-            },
             lockscreenOnly = false
         )
         val notification = SamsungOneUi7NowBarCompat.markEligible(builder.build())
@@ -2702,11 +2691,10 @@ object LiveUpdateNotifier {
         "${if (segment.charging) "⚡︎ " else ""}${segment.text}"
     }.takeIf { it.isNotBlank() }
 
-    // Round 379: fallback text for surfaces that ignore
-    // nowbarRemoteView (the status-bar chip in the owner's
-    // screenshot draws chipExpandedText, not the custom
-    // view). U+1F5F2 LIGHTNING MOOD rendered as a tofu box
-    // there on the Flip5, so return to ⚡︎ (U+26A1 U+FE0E),
+    // Round 379/388: standby text for Samsung's default
+    // pill and status-bar chip. U+1F5F2 LIGHTNING MOOD
+    // rendered as a tofu box there on the Flip5, so
+    // return to ⚡︎ (U+26A1 U+FE0E),
     // which Samsung's font draws as a white bolt. Plain
     // String only: Round 368 spanned text made Samsung drop
     // the standby pill entirely. A thin space (U+2009)
@@ -2832,81 +2820,6 @@ object LiveUpdateNotifier {
             )
             setTextViewText(
                 R.id.buds_collapsed_subtitle, subtitle
-            )
-        }
-    }
-
-    // Round 377: standby Now Bar pill as a custom RemoteViews
-    // (android.ongoingActivityNoti.nowbarRemoteView). REA of
-    // Samsung SystemUI Android 15 (One UI 7) and Android 16
-    // (One UI 8): OngoingActivityData reads that extra into
-    // mCustomNowBarView and SystemUI inserts it into
-    // ongoing_nowbar_view's custom-content slot, removing the
-    // default nowbarIcon + nowbarPrimaryInfo (String, so no
-    // inline icon and no surviving span) +
-    // nowbarSecondaryInfo content. No first/second/
-    // secondaryInfoIcon slot sits inside the pill text:
-    // secondIcon binds the expanded card's right image and
-    // secondaryInfoIcon binds beside the secondary line of
-    // the collapsed/expanded card. So the custom view is the
-    // only route to the exact Samsung bolt before each
-    // charging segment without compositing chipIcon.
-    // Supplied only while a part charges and the Samsung
-    // bolt bitmap exists; otherwise null and Samsung draws
-    // the pill itself exactly as before.
-    private fun buildBudsNowBarRemoteViews(
-        context: Context,
-        device: ConnectedDeviceInfo,
-        subtitle: String,
-        iconBitmap: Bitmap?,
-        iconRes: Int
-    ): RemoteViews? {
-        val segments = budsBatteryTitleSegments(context, device)
-        if (segments.none { it.charging }) {
-            return null
-        }
-        val boltIcon = SamsungDeviceIcons.chargingBoltBitmap(
-            context, 0xFFFFFFFF.toInt()
-        ) ?: return null
-        val plainTitle = budsBatteryTitlePlainText(segments)
-            ?: return null
-        return RemoteViews(
-            context.packageName,
-            R.layout.notification_buds_nowbar
-        ).apply {
-            if (iconBitmap != null) {
-                setImageViewBitmap(
-                    R.id.buds_nowbar_icon, iconBitmap
-                )
-            } else {
-                setImageViewResource(
-                    R.id.buds_nowbar_icon, iconRes
-                )
-            }
-            setBudsTitle(
-                BudsTitleViewIds(
-                    R.id.buds_nowbar_title,
-                    R.id.buds_nowbar_title_segments,
-                    listOf(
-                        R.id.buds_nowbar_title_bolt_1,
-                        R.id.buds_nowbar_title_bolt_2,
-                        R.id.buds_nowbar_title_bolt_3
-                    ),
-                    listOf(
-                        R.id.buds_nowbar_title_text_1,
-                        R.id.buds_nowbar_title_text_2,
-                        R.id.buds_nowbar_title_text_3
-                    ),
-                    listOf(
-                        R.id.buds_nowbar_title_sep_1,
-                        R.id.buds_nowbar_title_sep_2
-                    )
-                ),
-                plainTitle, segments, boltIcon,
-                0xFFFFFFFF.toInt()
-            )
-            setTextViewText(
-                R.id.buds_nowbar_subtitle, subtitle
             )
         }
     }
