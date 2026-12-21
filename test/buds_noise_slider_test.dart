@@ -167,6 +167,34 @@ void main() {
       ),
       isEmpty,
     );
+
+    // Round 375: at the 87% hold the tail is still on
+    // the track; on arrival the whole train follows into
+    // the station, so at progress 1 no blue segment is
+    // left in either direction.
+    for (final (double source, double destination, int direction)
+        in <(double, double, int)>[(38, 294, 1), (294, 38, -1)]) {
+      List<BudsNoiseTrainSegment> at(double progress) =>
+          budsNoiseTrainSegments(
+            headX: budsNoiseTrainHeadX(
+              sourceX: source,
+              destinationX: destination,
+              progress: progress,
+            ),
+            direction: direction,
+            trackLeft: 38,
+            trackRight: 294,
+          );
+      expect(at(0.87), isNotEmpty);
+      final double holdWidth = at(
+        0.87,
+      ).fold(0, (double sum, BudsNoiseTrainSegment s) => sum + s.width);
+      final double enteringWidth = at(
+        0.97,
+      ).fold(0, (double sum, BudsNoiseTrainSegment s) => sum + s.width);
+      expect(enteringWidth, lessThan(holdWidth));
+      expect(at(1), isEmpty);
+    }
   });
 
   testWidgets(
@@ -264,6 +292,15 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(blueTrackWidth(tester), 0);
+    // Round 375: no leftover tail cars on the track.
+    expect(
+      find.byKey(const ValueKey<String>('buds-noise-train-tail-0')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('buds-noise-train-tail-2')),
+      findsNothing,
+    );
     expect(blueButtonCount(tester), 1);
   });
 }

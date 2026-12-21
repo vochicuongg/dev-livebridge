@@ -80,6 +80,40 @@ internal object GalaxyBudsNoiseFramePolicy {
 internal object GalaxyBudsNoiseSliderGeometry {
     const val EDGE_INSET_DP = 38f
 
+    // Round 375: full blue-train length (head 46 + gaps
+    // 7x3 + tails 30/20/12), mirrored by
+    // budsNoiseTrainLength in Galaxy Buds home.
+    const val TRAIN_LENGTH_DP = 129f
+    const val TRAIN_HOLD_PROGRESS = 0.87f
+
+    /**
+     * Head-front x in dp. Travel reaches the 87%
+     * confirmation hold as before; the arrival leg
+     * (0.87..1) overshoots the destination centre by one
+     * full train length, so the last tail car follows
+     * into the station and no blue segment is left on
+     * the track at progress 1, in either direction.
+     */
+    fun trainHeadDp(
+        sourceDp: Float,
+        destinationDp: Float,
+        progress: Float
+    ): Float {
+        val p = progress.coerceIn(0f, 1f)
+        val direction = when {
+            destinationDp > sourceDp -> 1f
+            destinationDp < sourceDp -> -1f
+            else -> 0f
+        }
+        val arrival = if (p <= TRAIN_HOLD_PROGRESS) {
+            0f
+        } else {
+            (p - TRAIN_HOLD_PROGRESS) / (1f - TRAIN_HOLD_PROGRESS)
+        }
+        return sourceDp + (destinationDp - sourceDp) * p +
+            direction * TRAIN_LENGTH_DP * arrival
+    }
+
     fun centersDp(widthDp: Float, modeCount: Int): List<Float> {
         require(widthDp >= 0f) { "widthDp must not be negative" }
         require(modeCount in 1..4) { "modeCount must be in 1..4" }

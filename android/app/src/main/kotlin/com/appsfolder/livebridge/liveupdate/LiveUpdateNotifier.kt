@@ -3064,21 +3064,23 @@ object LiveUpdateNotifier {
         if (centers.size > 1) {
             canvas.drawLine(centers.first(), centerY, centers.last(), centerY, paint)
         }
-        // Round 374: same blue train as Galaxy Buds home.
-        // The head car's front travels centre to centre
-        // from the source stop to the destination stop,
-        // holding at 87% until Buds confirm, then arriving
-        // at 100% as the destination button turns blue.
-        // Three shorter, fainter tail cars follow behind.
-        // At rest there is no train: grey track, only the
-        // selected button blue.
+        // Round 374/375: same blue train as Galaxy Buds
+        // home. The head car's front travels centre to
+        // centre, holding at 87% until Buds confirm; the
+        // arrival leg overshoots the destination centre
+        // by one full train length so every tail car
+        // follows into the station and disappears. At
+        // progress 1 and at rest there is no blue segment
+        // on the grey track, only the selected button.
         if (trainDirection != 0 && centers.size > 1 &&
             trainFromIndex in centers.indices &&
             trainTargetIndex in centers.indices
         ) {
-            val headX = centers[trainFromIndex] +
-                (centers[trainTargetIndex] - centers[trainFromIndex]) *
-                trainProgress.coerceIn(0f, 1f)
+            val headX = GalaxyBudsNoiseSliderGeometry.trainHeadDp(
+                centers[trainFromIndex] / scale,
+                centers[trainTargetIndex] / scale,
+                trainProgress
+            ) * scale
             val lengths = listOf(46f, 30f, 20f, 12f)
             val alphas = listOf(1f, 0.55f, 0.35f, 0.18f)
             var cursor = headX

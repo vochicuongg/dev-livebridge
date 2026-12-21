@@ -233,6 +233,23 @@ class GalaxyBudsModelTest {
         }
     }
 
+    // Round 375: arrival overshoots the destination by
+    // one full train length, so the tail follows into
+    // the station and nothing blue is left on the track.
+    @Test fun noiseTrainTailFullyEntersStationBothDirections() {
+        fun head(source: Float, destination: Float, progress: Float) =
+            GalaxyBudsNoiseSliderGeometry.trainHeadDp(
+                source, destination, progress
+            )
+        // Hold unchanged from Round 374.
+        assertEquals(260.72, head(38f, 292f, 0.87f).toDouble(), 0.01)
+        assertEquals(71.28, head(292f, 38f, 0.87f).toDouble(), 0.01)
+        // Arrival: head front one train length past the
+        // destination centre, both directions.
+        assertEquals(421.0, head(38f, 292f, 1f).toDouble(), 0.01)
+        assertEquals(-91.0, head(292f, 38f, 1f).toDouble(), 0.01)
+    }
+
     // Round 319 switch matrix, both surfaces share this policy:
     // Now Bar Tắt->ANC, home ANC->Tắt, Now Bar ANC->Tắt and
     // home Tắt->ANC all run the same pending/guard arbitration.

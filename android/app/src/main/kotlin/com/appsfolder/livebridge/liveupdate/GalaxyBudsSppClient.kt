@@ -3092,19 +3092,31 @@ internal object GalaxyBudsSppClient {
                         address, model, generation
                     )
                 ) {
-                    setPendingProgress(
-                        address, model, generation, 1f
-                    )
-                    // Round 374: wake Galaxy Buds home on the
-                    // arrival frame too, so its train completes
-                    // and the destination button turns blue at
-                    // the same confirmed moment as Now Bar,
-                    // not only when the overlay clears.
-                    notifyNoiseOverlayChanged(
-                        pendingKey(address, model), address
-                    )
-                    refreshNoiseCapsule(appContext)
-                    Thread.sleep(90)
+                    // Round 374/375: drive the arrival leg
+                    // past the 87% hold in small steps so
+                    // the whole train, tail included,
+                    // visibly enters the station on both
+                    // surfaces and disappears; the
+                    // destination button completes blue at
+                    // progress 1, with no blue segment left
+                    // on the track.
+                    for (arrivalProgress in listOf(
+                        0.90f, 0.94f, 0.97f, 1f
+                    )) {
+                        if (!isPendingNoiseGeneration(
+                                address, model, generation
+                            )
+                        ) break
+                        setPendingProgress(
+                            address, model, generation,
+                            arrivalProgress
+                        )
+                        notifyNoiseOverlayChanged(
+                            pendingKey(address, model), address
+                        )
+                        refreshNoiseCapsule(appContext)
+                        Thread.sleep(30)
+                    }
                 }
                 clearPendingNoiseMode(address, model, generation)
                 Log.i(

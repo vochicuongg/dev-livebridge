@@ -20,13 +20,16 @@ List<double> budsNoiseSliderCenters(double width, int modeCount) {
   return <double>[for (int i = 0; i < modeCount; i++) edgeInset + i * spacing];
 }
 
-/// Round 374: the blue segment is a train, not a track
-/// fill. Its head car runs from the source stop to the
-/// destination stop with three shorter, fainter tail cars
-/// behind it, clipped to the track. The destination
-/// button turns blue only when the train arrives (the
-/// switch confirms); then the train fades, leaving the
-/// grey track and only the destination button blue.
+/// Round 374/375: the blue segment is a train, not a
+/// track fill. Its head car runs from the source stop to
+/// the destination stop with three shorter, fainter tail
+/// cars behind it, clipped to the track. On confirmation
+/// the whole train keeps travelling into the station:
+/// the head front overshoots the destination centre by
+/// the full train length, so every tail car follows in
+/// and disappears instead of being left on the track.
+/// Only then is the destination button blue, with the
+/// grey track behind it.
 class BudsNoiseTrainSegment {
   const BudsNoiseTrainSegment({
     required this.left,
@@ -37,6 +40,29 @@ class BudsNoiseTrainSegment {
   final double left;
   final double width;
   final double opacity;
+}
+
+/// Full train length: head 46 + gaps 7x3 + tails
+/// 30/20/12. Mirrored by GalaxyBudsNoiseSliderGeometry.
+const double budsNoiseTrainLength = 46 + 7 + 30 + 7 + 20 + 7 + 12;
+
+/// Head-front x for [progress] 0..1. Travel eases to the
+/// 87% confirmation hold exactly as before; the arrival
+/// leg (0.87..1) carries the head front one full train
+/// length past the destination centre, so at progress 1
+/// the last tail car has entered the station and no blue
+/// segment remains on the track in either direction.
+double budsNoiseTrainHeadX({
+  required double sourceX,
+  required double destinationX,
+  required double progress,
+}) {
+  final double p = progress.clamp(0, 1).toDouble();
+  final double direction = (destinationX - sourceX).sign;
+  final double arrival = p <= 0.87 ? 0 : (p - 0.87) / 0.13;
+  return sourceX +
+      (destinationX - sourceX) * p +
+      direction * budsNoiseTrainLength * arrival;
 }
 
 List<BudsNoiseTrainSegment> budsNoiseTrainSegments({
@@ -661,18 +687,20 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                         ),
                       ),
                     ),
-                    // Round 374: blue train into the station.
-                    // It eases to the 87% confirmation hold
-                    // while pending and completes the last
-                    // leg only when Buds confirm the mode
-                    // (pendingProgress 1 / pending cleared),
-                    // so the destination button turns blue
-                    // exactly as the train arrives and the
-                    // feature activates. Then the train
-                    // fades, leaving the grey track.
+                    // Round 374/375: blue train into the
+                    // station. It eases to the 87%
+                    // confirmation hold while pending; on
+                    // confirmation the whole train, tail
+                    // included, travels into the destination
+                    // button and disappears, so no blue
+                    // segment is left on the grey track.
                     Positioned.fill(
                       child: AnimatedOpacity(
-                        duration: const Duration(milliseconds: 400),
+                        duration: Duration(
+                          milliseconds: state.noisePendingMode == null
+                              ? 120
+                              : 400,
+                        ),
                         curve: const Cubic(0.33, 0, 0.67, 1),
                         opacity: state.noisePendingMode == null ? 0 : 1,
                         child: TweenAnimationBuilder<double>(
@@ -697,17 +725,23 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                               if (targetIndex < 0 || fromIndex < 0) {
                                 return confirmedIndex.toDouble();
                               }
-                              if (state.noisePendingProgress >= 1) {
-                                return targetIndex.toDouble();
-                              }
+                              // Arrival leg follows native
+                              // progress past the hold so the
+                              // tail visibly enters the
+                              // station instead of fading out
+                              // on the track.
+                              final double progress =
+                                  state.noisePendingProgress < 0.87
+                                  ? 0.87
+                                  : state.noisePendingProgress;
                               return fromIndex +
-                                  (targetIndex - fromIndex) * 0.87;
+                                  (targetIndex - fromIndex) * progress;
                             }(),
                           ),
                           duration: Duration(
                             milliseconds:
                                 state.noisePendingMode == null ||
-                                    state.noisePendingProgress >= 1
+                                    state.noisePendingProgress > 0.87
                                 ? 120
                                 : 400,
                           ),
@@ -718,11 +752,6 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                                 double position,
                                 Widget? child,
                               ) {
-                                final double spacing =
-                                    (centers.last - centers.first) /
-                                    (modes.length - 1);
-                                final double headX =
-                                    centers.first + spacing * position;
                                 final int targetIndex = modes.indexOf(
                                   state.noisePendingMode ??
                                       state.noiseMode ??
@@ -736,7 +765,37 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                                 final int direction =
                                     state.noisePendingMode != null
                                     ? (targetIndex - fromIndex).sign
+                                    : position < targetIndex
+                                    ? 1
+                                    : position > targetIndex
+                                    ? -1
                                     : (targetIndex > 0 ? 1 : -1);
+                                // Progress in index units from
+                                // the tween position; after
+                                // pending clears, the final
+                                // approach to the confirmed
+                                // stop is the arrival leg.
+                                final double progress =
+                                    targetIndex != fromIndex
+                                    ? (position - fromIndex) /
+                                          (targetIndex - fromIndex)
+                                    : (1 - (targetIndex - position).abs())
+                                          .clamp(0.87, 1)
+                                          .toDouble();
+                                final double sourceX =
+                                    targetIndex != fromIndex
+                                    ? centers[fromIndex]
+                                    : centers[targetIndex] -
+                                          direction *
+                                              (centers.last -
+                                                  centers.first) /
+                                              (modes.length - 1);
+                                final double headX =
+                                    budsNoiseTrainHeadX(
+                                      sourceX: sourceX,
+                                      destinationX: centers[targetIndex],
+                                      progress: progress,
+                                    );
                                 final List<BudsNoiseTrainSegment> train =
                                     budsNoiseTrainSegments(
                                       headX: headX,
