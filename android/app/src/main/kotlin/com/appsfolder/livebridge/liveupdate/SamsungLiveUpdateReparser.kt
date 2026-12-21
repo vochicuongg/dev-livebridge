@@ -36,6 +36,11 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
         keepCollapsedRemoteView: Boolean = false,
         preferExpandedRemoteBody: Boolean = false,
         reuseNotificationRemoteViews: Boolean = true,
+        // Round 377: full custom standby Now Bar pill content
+        // (android.ongoingActivityNoti.nowbarRemoteView). Null
+        // keeps Samsung's default icon + nowbarPrimaryInfo /
+        // nowbarSecondaryInfo rendering.
+        customNowBarRemoteView: RemoteViews? = null,
         showSmallIcon: Boolean = true,
         allowNowBarProgress: Boolean = true,
         lockscreenOnly: Boolean = false
@@ -139,6 +144,10 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
             extras.putInt(KEY_NOWBAR_CHRONOMETER_POSITION, nowBarChronometerPosition)
         }
 
+        customNowBarRemoteView?.let { view ->
+            extras.putParcelable(KEY_NOWBAR_REMOTE_VIEW, view)
+        }
+
         builder.addExtras(extras)
     }
 
@@ -224,6 +233,8 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
         private const val KEY_NOWBAR_ICON = "${ONGOING_PREFIX}nowbarIcon"
         private const val KEY_SECOND_ICON = "${ONGOING_PREFIX}secondIcon"
         private const val KEY_SHOW_SMALL_ICON = "android.showSmallIcon"
+        private const val KEY_NOWBAR_REMOTE_VIEW =
+            "${ONGOING_PREFIX}nowbarRemoteView"
         private const val KEY_REMOTE_VIEW = "${ONGOING_PREFIX}chronometerRemoteView"
         private const val KEY_REMOTE_VIEW_POSITION = "${ONGOING_PREFIX}chronometerRemoteViewPosition"
         private const val KEY_REMOTE_VIEW_TAG = "${ONGOING_PREFIX}chronometerRemoteViewTag"
