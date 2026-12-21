@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:livebridge/screens/redesign/buds_home_screen.dart';
+import 'package:livebridge/screens/redesign/buds_part_icon.dart';
 
 void main() {
   const MethodChannel channel = MethodChannel('livebridge/platform');
@@ -212,6 +213,10 @@ void main() {
       await tester.pump();
       await tester.pump();
 
+      final List<Widget> iconsBefore = tester
+          .widgetList(find.byType(BudsNoiseIcon))
+          .toList();
+      expect(iconsBefore, hasLength(2));
       expect(find.text('Tắt'), findsOneWidget);
       expect(find.text('Loại bỏ tiếng\nồn chủ động'), findsOneWidget);
       expect(blueTrackWidth(tester), 0);
@@ -228,6 +233,13 @@ void main() {
       // Mid-journey no button is blue yet: the destination
       // turns blue only when the train arrives.
       expect(blueButtonCount(tester), 0);
+      // Round 381: button icons are stable widgets, not
+      // rebuilt/refetched per animation frame.
+      final List<Widget> iconsDuring = tester
+          .widgetList(find.byType(BudsNoiseIcon))
+          .toList();
+      expect(identical(iconsBefore[0], iconsDuring[0]), isTrue);
+      expect(identical(iconsBefore[1], iconsDuring[1]), isTrue);
 
       await tester.pump(const Duration(milliseconds: 300));
       expect(trainBarCenterX(tester), greaterThan(earlyBarX));

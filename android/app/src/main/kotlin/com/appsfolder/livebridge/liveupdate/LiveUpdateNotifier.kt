@@ -447,6 +447,11 @@ object LiveUpdateNotifier {
     private var capsuleTrailingScheduled = false
     private var capsuleTrailingForceBudsRepost = false
     private var capsuleTrailingGeneration = 0L
+    // Round 381: settled verification has its own slot. It
+    // must not be coalesced into an already-scheduled
+    // deferred animation refresh, which could fire before
+    // the rate-limit window and leave no later final post.
+    private var capsuleVerificationGeneration = 0L
     private val lastPostedBudsNoiseMode =
         mutableMapOf<Int, GalaxyBudsNoiseMode?>()
     private val lastPostedBudsPendingMode =
@@ -1595,6 +1600,52 @@ object LiveUpdateNotifier {
         capsuleTrailingGeneration += 1
         capsuleTrailingScheduled = false
         capsuleTrailingForceBudsRepost = false
+        capsuleVerificationGeneration += 1
+    }
+
+    /**
+     * Round 381: guaranteed settled-frame verification after
+     * a noise switch. Separate from the deferred trailing
+     * slot; a newer pending switch supersedes it and gets
+     * its own verification when it settles.
+     */
+    internal fun scheduleBudsCapsuleSettledVerification(
+        context: Context
+    ) {
+        val appContext = context.applicationContext
+        synchronized(capsulePostLock) {
+            val generation = ++capsuleVerificationGeneration
+            mainHandler.postDelayed({
+                synchronized(capsulePostLock) {
+                    if (generation !=
+                        capsuleVerificationGeneration
+                    ) {
+                        return@synchronized
+                    }
+                    val devices = lastConnectedDevices
+                    val stillPending = devices.any {
+                        it.budsModel != null &&
+                            GalaxyBudsSppClient.pendingMode(
+                                it.address, it.budsModel
+                            ) != null
+                    }
+                    if (devices.isEmpty() || stillPending) {
+                        return@synchronized
+                    }
+                    Log.i(
+                        TAG,
+                        "Buds capsule settled verification"
+                    )
+                    refreshConnectedDevicesCapsuleLocked(
+                        appContext,
+                        ConverterPrefs(appContext),
+                        devices,
+                        forceBudsRepost = true,
+                        isTrailingVerification = true
+                    )
+                }
+            }, GalaxyBudsCapsulePostPolicy.MIN_POST_INTERVAL_MS + 100L)
+        }
     }
 
     private fun refreshConnectedDevicesCapsuleLocked(
@@ -1747,8 +1798,21 @@ object LiveUpdateNotifier {
                     minIntervalMs = postIntervalMs
                 )
             ) {
-                GalaxyBudsCapsulePostPolicy.Decision.DEDUPE ->
+                GalaxyBudsCapsulePostPolicy.Decision.DEDUPE -> {
+                    // Round 381: signature cache may believe
+                    // the settled frame posted while Android
+                    // dropped it. If the last posted frame
+                    // was still pending, verify settled once
+                    // on the dedicated slot instead of
+                    // returning silently.
+                    if (noiseSettling) {
+                        lastPostedBudsPendingMode[id] = null
+                        scheduleBudsCapsuleSettledVerification(
+                            context
+                        )
+                    }
                     return true
+                }
                 GalaxyBudsCapsulePostPolicy.Decision.DEFER -> {
                     // Round 322: do not store this signature.
                     // The frame has not posted; one trailing
@@ -1845,11 +1909,8 @@ object LiveUpdateNotifier {
                     if (!isTrailingVerification &&
                         noiseTransition
                     ) {
-                        scheduleCapsuleTrailingRefreshLocked(
-                            context,
-                            GalaxyBudsCapsulePostPolicy
-                                .MIN_POST_INTERVAL_MS,
-                            forceBudsRepost = true
+                        scheduleBudsCapsuleSettledVerification(
+                            context
                         )
                     }
                 }

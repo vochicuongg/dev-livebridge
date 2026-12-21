@@ -423,6 +423,15 @@ class GalaxyBudsModelTest {
         val animInterval =
             GalaxyBudsCapsulePostPolicy.NOISE_ANIMATION_POST_INTERVAL_MS
         assertEquals(50L, animInterval)
+        // Round 381: slightly slower travel/arrival.
+        assertEquals(
+            520L,
+            GalaxyBudsNoiseSliderGeometry.TRAVEL_DURATION_MS
+        )
+        assertEquals(
+            260L,
+            GalaxyBudsNoiseSliderGeometry.ARRIVAL_DURATION_MS
+        )
         assertEquals(
             defer,
             GalaxyBudsCapsulePostPolicy.decision(

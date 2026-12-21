@@ -203,6 +203,7 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
   String? _phaseKey;
+  final Map<String, Widget> _stableIcons = <String, Widget>{};
 
   int _indexOf(String? mode, int fallback) {
     final int index = widget.modes.indexOf(mode ?? '');
@@ -257,11 +258,11 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
       _phaseKey = key;
       if (arriving) {
         // Real confirmation has landed. Enter the station in
-        // the native 200ms arrival window; remaining distance
+        // the native 260ms arrival window; remaining distance
         // scales the duration so an early confirmation does
         // not crawl and a late one does not jump.
         final double remaining = (target - _controller.value).abs();
-        final int ms = (200 * (remaining / 0.13)).round().clamp(90, 200);
+        final int ms = (260 * (remaining / 0.13)).round().clamp(120, 260);
         _animateTo(
           target.toDouble(),
           Duration(milliseconds: ms),
@@ -270,7 +271,7 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
       } else {
         final double hold = from + (target - from) * 0.87;
         final double remaining = (hold - _controller.value).abs();
-        final int ms = (400 * (remaining / 0.87)).round().clamp(80, 400);
+        final int ms = (520 * (remaining / 0.87)).round().clamp(110, 520);
         _animateTo(
           hold,
           Duration(milliseconds: ms),
@@ -287,9 +288,9 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
       _controller.value = confirmed.toDouble();
       return;
     }
-    // Confirmation/revert settle: same 200ms arrival window,
+    // Confirmation/revert settle: same 260ms arrival window,
     // scaled by the distance still to travel.
-    final int ms = (200 * (remaining / 0.13)).round().clamp(90, 260);
+    final int ms = (260 * (remaining / 0.13)).round().clamp(120, 340);
     _animateTo(
       confirmed.toDouble(),
       Duration(milliseconds: ms),
@@ -328,6 +329,21 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
                 widget.pendingFromMode,
                 confirmedIndex,
               );
+              // Round 381: build each Samsung button icon
+              // once per layout/mode list, outside the
+              // per-frame AnimatedBuilder. Rebuilding
+              // Image.memory every vsync made both icons
+              // flicker while the bar ran.
+              final List<Widget> stableIcons = <Widget>[
+                for (final String mode in modes)
+                  _stableIcons.putIfAbsent(
+                    mode,
+                    () => RepaintBoundary(
+                      key: ValueKey<String>('buds-noise-icon-$mode'),
+                      child: BudsNoiseIcon(mode: mode),
+                    ),
+                  ),
+              ];
               return SizedBox(
                 height: 48 + 8 + 30,
                 child: Stack(
@@ -456,15 +472,7 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
                                                         ),
                                                       ),
                                                       child: Center(
-                                                        child: BudsNoiseIcon(
-                                                          mode: modes[i],
-                                                          fallbackAlpha:
-                                                              modes[i] == 'OFF'
-                                                              ? 0.4 +
-                                                                    0.6 *
-                                                                        blueFraction
-                                                              : 1,
-                                                        ),
+                                                        child: stableIcons[i],
                                                       ),
                                                     ),
                                                   ),

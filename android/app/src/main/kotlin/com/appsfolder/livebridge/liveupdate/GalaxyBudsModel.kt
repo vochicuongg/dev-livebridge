@@ -85,7 +85,10 @@ internal object GalaxyBudsNoiseSliderGeometry {
     // budsNoiseTrainLength in Galaxy Buds home.
     const val TRAIN_LENGTH_DP = 129f
     const val TRAIN_HOLD_PROGRESS = 0.87f
-    const val ARRIVAL_DURATION_MS = 200L
+    // Round 381: slightly slower than Round 380 on the
+    // owner's device; home mirrors both durations.
+    const val TRAVEL_DURATION_MS = 520L
+    const val ARRIVAL_DURATION_MS = 260L
 
     /**
      * Round 376: confirmation arrival easing. Smootherstep

@@ -2963,17 +2963,37 @@ internal object GalaxyBudsSppClient {
                 isDaemon = true
             }
         }
-    private val capsuleFrameQueued = AtomicBoolean(false)
+    private val capsuleFrameRunning = AtomicBoolean(false)
+    private val capsuleFrameDirty = AtomicBoolean(false)
 
     private fun refreshNoiseCapsuleFrame(context: Context) {
-        if (!capsuleFrameQueued.compareAndSet(false, true)) return
+        // Round 381: keep the running flag for the whole
+        // refresh. Clearing it before the work let vsync
+        // queue a backlog of stale animation frames on the
+        // single thread; those posts flooded notify() after
+        // confirmation and Android could drop the settled
+        // frame, leaving Now Bar stuck mid-animation. Now
+        // at most one extra coalesced pass runs, and it
+        // re-reads live state.
+        capsuleFrameDirty.set(true)
+        if (!capsuleFrameRunning.compareAndSet(false, true)) return
         capsuleFrameExecutor.execute {
-            capsuleFrameQueued.set(false)
-            runCatching {
-                if (!LiveUpdateNotifier
-                        .refreshConnectedDevicesCapsuleCached(context)
-                ) {
-                    refreshNoiseCapsule(context)
+            try {
+                while (capsuleFrameDirty.getAndSet(false)) {
+                    runCatching {
+                        if (!LiveUpdateNotifier
+                                .refreshConnectedDevicesCapsuleCached(
+                                    context
+                                )
+                        ) {
+                            refreshNoiseCapsule(context)
+                        }
+                    }
+                }
+            } finally {
+                capsuleFrameRunning.set(false)
+                if (capsuleFrameDirty.get()) {
+                    refreshNoiseCapsuleFrame(context)
                 }
             }
         }
@@ -3005,7 +3025,9 @@ internal object GalaxyBudsSppClient {
             appContext.getSystemService(DisplayManager::class.java)
                 ?.displays?.firstOrNull()?.refreshRate
         }.getOrNull() ?: 60f
-        val durationMs = (400f * (0.87f - startProgress) / 0.87f)
+        val durationMs = (GalaxyBudsNoiseSliderGeometry
+            .TRAVEL_DURATION_MS.toFloat() *
+            (0.87f - startProgress) / 0.87f)
             .toLong().coerceAtLeast(16L)
         Log.i(
             TAG,
@@ -3035,7 +3057,7 @@ internal object GalaxyBudsSppClient {
                     (frameTimeNs - startFrameNs) / 1_000_000L
                 val t = (elapsedMs.toFloat() / durationMs)
                     .coerceIn(0f, 1f)
-                // Home curve Cubic(0.33, 0, 0.67, 1), 400ms.
+                // Home curve Cubic(0.33, 0, 0.67, 1), 520ms.
                 val eased = run {
                     var lo = 0f
                     var hi = 1f
@@ -3125,6 +3147,11 @@ internal object GalaxyBudsSppClient {
                             confirmedNoiseMode(address, model) == mode
                     }
                 }
+                // Round 381: arrival rendering must never
+                // strand the pending overlay. Any failure or
+                // a Choreographer that never fires still
+                // clears this generation and posts settled.
+                runCatching {
                 if (confirmed && isPendingNoiseGeneration(
                         address, model, generation
                     )
@@ -3210,6 +3237,7 @@ internal object GalaxyBudsSppClient {
                         done.await(2, TimeUnit.SECONDS)
                     }
                 }
+                }
                 clearPendingNoiseMode(address, model, generation)
                 Log.i(
                     TAG,
@@ -3218,6 +3246,13 @@ internal object GalaxyBudsSppClient {
                         "confirmed=$confirmed gen=$generation"
                 )
                 refreshNoiseCapsule(appContext)
+                // Guaranteed settled verification on its own
+                // slot, not coalesced with a deferred
+                // animation trailing refresh.
+                LiveUpdateNotifier
+                    .scheduleBudsCapsuleSettledVerification(
+                        appContext
+                    )
             } finally {
                 onFinished(confirmed)
             }

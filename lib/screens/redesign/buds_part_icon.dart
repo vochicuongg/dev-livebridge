@@ -76,6 +76,7 @@ class _BudsPartIconState extends State<BudsPartIcon> {
         width: widget.size,
         height: widget.size,
         fit: BoxFit.contain,
+        gaplessPlayback: true,
       );
     }
     return SizedBox(
@@ -174,27 +175,36 @@ class BudsNoiseIcon extends StatefulWidget {
 }
 
 class _BudsNoiseIconState extends State<BudsNoiseIcon> {
+  // Round 381: cache Samsung icon bytes per mode for the
+  // process, so slider rebuilds never refetch or flash the
+  // fallback glyph while switching.
+  static final Map<String, Uint8List> _cache =
+      <String, Uint8List>{};
+
   Uint8List? _bytes;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _bytes = _cache[widget.mode];
+    if (_bytes == null) _load();
   }
 
   @override
   void didUpdateWidget(BudsNoiseIcon oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.mode != widget.mode) {
-      _bytes = null;
-      _load();
+      _bytes = _cache[widget.mode];
+      if (_bytes == null) _load();
     }
   }
 
   Future<void> _load() async {
+    final String mode = widget.mode;
     final Uint8List? bytes =
-        await LiveBridgePlatform.getBudsNoiseIcon(widget.mode);
-    if (mounted && bytes != null) {
+        await LiveBridgePlatform.getBudsNoiseIcon(mode);
+    if (bytes != null) _cache[mode] = bytes;
+    if (mounted && bytes != null && widget.mode == mode) {
       setState(() => _bytes = bytes);
     }
   }
@@ -208,6 +218,7 @@ class _BudsNoiseIconState extends State<BudsNoiseIcon> {
         width: widget.size,
         height: widget.size,
         fit: BoxFit.contain,
+        gaplessPlayback: true,
       );
     }
     return Icon(
