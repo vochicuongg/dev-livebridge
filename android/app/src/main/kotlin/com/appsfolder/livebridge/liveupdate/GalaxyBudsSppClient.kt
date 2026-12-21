@@ -412,6 +412,14 @@ internal object GalaxyBudsSppClient {
             appContext?.let {
                 runCatching { GalaxyBudsBatteryHistory.record(it, snapshot) }
             }
+        } else {
+            // Round 347: no ETA learning segment may span a
+            // disconnect / closed lid / lost session.
+            runCatching {
+                GalaxyBudsBatteryHistory.invalidateAnchors(
+                    appContext, snapshot.address
+                )
+            }
         }
         if ((snapshot.inCaseLeft || snapshot.inCaseRight) &&
             !snapshot.lidClosed && !snapshot.explicitDisconnect

@@ -61,13 +61,14 @@ class GalaxyBudsBatteryEtaTest {
     }
 
     @Test fun learnedRateBlendsWithSpecPrior() {
-        // Learned drain 10%/h (idle-ish) vs spec ANC 20%/h:
-        // weight 60 dominates the 10-point prior, so 50%
-        // lasts close to the learned 300 min, not spec 150.
+        // Round 347: learned drain 10%/h is below the plausible
+        // band for ANC spec 20%/h (low bound 13%/h = standby),
+        // so it is clamped to 13%/h before blending: 50% lasts
+        // ~219 min, not the idle-inflated 300.
         val blended = eta(
             level = 50, learnedRate = 10.0, learnedWeight = 60.0
         )!!
-        assertTrue(blended in 260..300)
+        assertTrue(blended in 200..240)
         // Small weight barely moves the spec estimate.
         val slight = eta(
             level = 50, learnedRate = 10.0, learnedWeight = 2.0
@@ -128,7 +129,7 @@ class GalaxyBudsBatteryEtaTest {
         )!!
         assertEquals(5.0, first.first, 0.001)
         assertEquals(5.0, first.second, 0.001)
-        // Too short / single point in a short window / jump.
+        // Too short / small move / jump.
         assertNull(
             GalaxyBudsBatteryEta.updatedRate(
                 null, 0.0, 5, 60 * 1000L
@@ -136,7 +137,7 @@ class GalaxyBudsBatteryEtaTest {
         )
         assertNull(
             GalaxyBudsBatteryEta.updatedRate(
-                null, 0.0, 1, 10 * 60 * 1000L
+                null, 0.0, 2, 60 * 60 * 1000L
             )
         )
         assertNull(
@@ -144,5 +145,68 @@ class GalaxyBudsBatteryEtaTest {
                 null, 0.0, 40, 5 * 60 * 1000L
             )
         )
+        // Idle-rate segment (3%/h) rejected by the spec band
+        // for Buds3 off (low bound ~10.8%/h).
+        val bounds = GalaxyBudsBatteryEta.rateBounds(
+            GalaxyBudsModel.BUDS3,
+            GalaxyBudsBatteryEta.Part.LEFT,
+            charging = false,
+            mode = GalaxyBudsNoiseMode.OFF
+        )
+        assertTrue(bounds.first in 10.0..11.5)
+        assertTrue(bounds.second in 29.0..31.0)
+        assertNull(
+            GalaxyBudsBatteryEta.updatedRate(
+                null, 0.0, 3, 60 * 60 * 1000L,
+                bounds.first, bounds.second
+            )
+        )
+        // Real listening segment inside the band learns.
+        val real = GalaxyBudsBatteryEta.updatedRate(
+            null, 0.0, 8, 30 * 60 * 1000L,
+            bounds.first, bounds.second
+        )!!
+        assertEquals(16.0, real.first, 0.001)
+    }
+
+    @Test fun ownerScreenshotCaseIsMonotonicAndCapped() {
+        // Round 344 screenshot: Tắt, L 97% showed ≈6h15p and
+        // R 98% ≈6h. Spec-only now reads 349 / 353 min.
+        val left = eta(level = 97, mode = GalaxyBudsNoiseMode.OFF)!!
+        val right = eta(level = 98, mode = GalaxyBudsNoiseMode.OFF)!!
+        assertEquals(349, left)
+        assertEquals(353, right)
+        assertTrue(left < right)
+        assertEquals(
+            "≈ 5h 45p",
+            GalaxyBudsBatteryEta.formatCompact(left, false, true)
+        )
+        assertEquals(
+            "≈ 6h",
+            GalaxyBudsBatteryEta.formatCompact(right, false, true)
+        )
+        // Even a dirty slow learned rate at full weight can
+        // neither exceed the 6h spec ceiling nor invert L/R
+        // when both share the pooled rate.
+        val dirtyLeft = eta(
+            level = 97, mode = GalaxyBudsNoiseMode.OFF,
+            learnedRate = 5.0, learnedWeight = 60.0
+        )!!
+        val dirtyRight = eta(
+            level = 98, mode = GalaxyBudsNoiseMode.OFF,
+            learnedRate = 5.0, learnedWeight = 60.0
+        )!!
+        assertTrue(dirtyLeft <= 360)
+        assertTrue(dirtyLeft <= dirtyRight)
+    }
+
+    @Test fun chargingLearnedRateKeepsTaper() {
+        // Fast early-charge rate must not promise a linear
+        // finish at 90%: taper keeps several minutes.
+        val at90 = eta(
+            level = 90, charging = true,
+            learnedRate = 200.0, learnedWeight = 60.0
+        )!!
+        assertTrue(at90 in 5..14)
     }
 }
