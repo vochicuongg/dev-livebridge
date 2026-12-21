@@ -3,7 +3,6 @@ package com.kakao.taxi.liveupdate
 import android.app.Notification
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
-import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
 import android.app.NotificationManager
 import android.content.ComponentName
@@ -21,10 +20,6 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.NotificationListenerService.RankingMap
 import android.service.notification.StatusBarNotification
 import android.util.Log
-import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.locks.ReentrantLock
-import kotlin.concurrent.withLock
 import kotlin.math.min
 
 class LiveUpdateNotificationListenerService : NotificationListenerService() {
@@ -83,179 +78,13 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
     private var deviceConnectionReceiverRegistered = false
     private var connectedDevices: List<ConnectedDeviceInfo> = emptyList()
 
-    // Round 296: device syncs are serialized (broadcast, BLE,
-    // profile-proxy, snapshot poll and SPP callbacks can all
-    // trigger one), ACL payloads drive a provisional pill /
-    // immediate disconnect hide, and resyncs coalesce instead
-    // of stacking a 500ms + 1500ms pair per broadcast.
-    private val connectedDevicesSyncLock = ReentrantLock()
-    // Round 385: at most one queued device sync plus one
-    // dirty rerun. BLE payload triggers can arrive every
-    // 300ms; posting a full Bluetooth scan/merge/capsule
-    // refresh to the main queue for each one let stale
-    // sync work accumulate ahead of noise taps, so later
-    // switches delayed even though the first were fast.
-    private val connectedDevicesSyncQueued = AtomicBoolean(false)
-    private val connectedDevicesSyncDirty = AtomicBoolean(false)
-    private val connectedDevicesSyncExecutor =
-        Executors.newSingleThreadExecutor { runnable ->
-            Thread(runnable, "buds-device-sync").apply {
-                isDaemon = true
-            }
-        }
-    @Volatile private var budsFastPathRegistered = false
-    private val budsFastPathListener: (GalaxyBudsSnapshot?) -> Unit = {
-        // Fast path: SPP frame -> merge into last scan ->
-        // notify, on the SPP thread. No main-handler hop, no
-        // Bluetooth re-scan; full sync remains the backstop
-        // for connect/disconnect/scan composition changes.
-        if (!destroyed &&
-            prefs.getSmartExternalDevicesEnabled() &&
-            prefs.getConverterEnabled()
-        ) {
-            // Round 384: never make a tap/ACK reader wait
-            // behind a periodic Bluetooth scan holding the
-            // sync lock. If a sync is already running it
-            // merges the latest pending/confirmed state;
-            // the travel/arrival cached refresh is the
-            // other immediate path. Skipping here prevents
-            // lock wait from growing into switch delay.
-            if (connectedDevicesSyncLock.tryLock()) {
-                try {
-                    if (connectedDevices.any {
-                            it.budsModel != null
-                        }
-                    ) {
-                        val merged = GalaxyBudsSppClient
-                            .mergeInto(connectedDevices)
-                        connectedDevices = merged
-                        LiveUpdateNotifier
-                            .refreshConnectedDevicesCapsule(
-                                applicationContext, prefs, merged
-                            )
-                    }
-                } finally {
-                    connectedDevicesSyncLock.unlock()
-                }
-            }
-        }
-    }
-    private val provisionalDevices =
-        mutableMapOf<String, Pair<ConnectedDeviceInfo, Long>>()
-    private val aclDisconnectedAtElapsedMs =
-        mutableMapOf<String, Pair<Long, String>>()
-
-    private val deviceResyncRunnable500 = Runnable {
-        if (!destroyed) syncConnectedDevicesMonitoring()
-    }
-    private val deviceResyncRunnable1500 = Runnable {
-        if (!destroyed) syncConnectedDevicesMonitoring()
-    }
-
-    private fun scheduleCoalescedDeviceResyncs() {
-        // The profile proxies lag the ACL broadcast, so the
-        // immediate scan can still see the old state; re-sync
-        // at 500ms and 1500ms to catch the settled state.
-        // Removing pending callbacks first coalesces a burst
-        // of broadcasts into one pair of resyncs.
-        mainHandler.removeCallbacks(deviceResyncRunnable500)
-        mainHandler.removeCallbacks(deviceResyncRunnable1500)
-        mainHandler.postDelayed(deviceResyncRunnable500, 500L)
-        mainHandler.postDelayed(deviceResyncRunnable1500, 1_500L)
-    }
-
     private val deviceConnectionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            val action = intent?.action ?: return
-            // Round 296: use the broadcast payload device, not
-            // just the trigger. ACL connected shows the
-            // provisional pill (name + stack battery) before
-            // the profile proxies settle; ACL disconnected
-            // stops the SPP session and hides the pill now.
-            val device = intent.getParcelableExtra(
-                BluetoothDevice.EXTRA_DEVICE,
-                BluetoothDevice::class.java
-            )
-            Log.i(
-                TAG,
-                "Buds event source=acl/profile action=$action " +
-                    "addr=${device?.address?.takeLast(5)}"
-            )
-            when (action) {
-                BluetoothDevice.ACTION_ACL_CONNECTED ->
-                    device?.let { handleDeviceConnected(it) }
-                BluetoothDevice.ACTION_ACL_DISCONNECTED ->
-                    device?.let { handleDeviceDisconnected(it) }
-                "android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED",
-                "android.bluetooth.headset.profile.action.CONNECTION_STATE_CHANGED" -> {
-                    // Profile connect also proves the pair is
-                    // back; profile disconnect alone does not
-                    // stop the session (ACL decides that).
-                    val state = intent.getIntExtra(
-                        BluetoothProfile.EXTRA_STATE, -1
-                    )
-                    if (state == BluetoothProfile.STATE_CONNECTED &&
-                        device != null
-                    ) {
-                        handleDeviceConnected(device)
-                    }
-                }
-                BluetoothAdapter.ACTION_STATE_CHANGED -> {
-                    val state = intent.getIntExtra(
-                        BluetoothAdapter.EXTRA_STATE, -1
-                    )
-                    if (state == BluetoothAdapter.STATE_OFF) {
-                        connectedDevicesSyncLock.withLock {
-                            provisionalDevices.clear()
-                            aclDisconnectedAtElapsedMs.clear()
-                        }
-                        GalaxyBudsSppClient.stopAllSessions()
-                    }
-                }
-            }
+            // The broadcast is only a trigger: the scan re-reads the
+            // stack's own state, which also settles profile-specific
+            // events this receiver does not subscribe to.
             syncConnectedDevicesMonitoring()
-            scheduleCoalescedDeviceResyncs()
         }
-    }
-
-    private fun handleDeviceConnected(device: BluetoothDevice) {
-        val info = ConnectedDeviceScanner.infoFor(device)
-        connectedDevicesSyncLock.withLock {
-            aclDisconnectedAtElapsedMs.remove(device.address)
-            if (info.kind == ConnectedDeviceKind.BUDS) {
-                provisionalDevices[device.address] =
-                    info to SystemClock.elapsedRealtime()
-            }
-        }
-        Log.i(
-            TAG,
-            "Buds event source=acl-connected name=${info.name} " +
-                "kind=${info.kind} stackBattery=${info.batteryLevel}"
-        )
-    }
-
-    private fun handleDeviceDisconnected(device: BluetoothDevice) {
-        val info = ConnectedDeviceScanner.infoFor(device)
-        val known = connectedDevices.firstOrNull {
-            it.address == device.address
-        }
-        val model = info.budsModel ?: known?.budsModel
-        connectedDevicesSyncLock.withLock {
-            provisionalDevices.remove(device.address)
-            aclDisconnectedAtElapsedMs[device.address] =
-                SystemClock.elapsedRealtime() to
-                    (known?.capsuleKey ?: info.capsuleKey)
-        }
-        if (model != null) {
-            // Stop the session immediately; do not wait for
-            // the scan/proxies to notice the disconnect.
-            GalaxyBudsSppClient.markDisconnected(device.address, model)
-        }
-        Log.i(
-            TAG,
-            "Buds event source=acl-disconnected name=${info.name} " +
-                "kind=${info.kind} model=$model"
-        )
     }
 
     private data class ProtectedSourceDismissal(
@@ -390,10 +219,6 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             LiveUpdateNotifier.cancelAllMirrored(applicationContext)
         }
 
-        // Round 370: first Buds post after service start
-        // cancels and reposts a surviving capsule once so
-        // Samsung rebuilds a standby pill it stopped drawing.
-        LiveUpdateNotifier.requestBudsCapsuleCleanRepost()
         registerLockscreenStateReceiver()
         syncTorchMonitoring()
         syncChargingInfoMonitoring()
@@ -454,20 +279,6 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         sbn ?: return
         if (sbn.packageName == packageName) {
             return
-        }
-        // Round 182 (owner request): the Now Bar mode buttons
-        // should mirror the Customize app to end desync. Log
-        // what the Buds plugin packages post so their state
-        // source can be identified.
-        if (sbn.packageName.startsWith("com.samsung.accessory.")) {
-            val extras = sbn.notification.extras
-            Log.i(
-                "LiveUpdateListener",
-                "Buds plugin notification ${sbn.packageName}: " +
-                    "title=${extras.getCharSequence("android.title")} " +
-                    "text=${extras.getCharSequence("android.text")} " +
-                    "sub=${extras.getCharSequence("android.subText")}"
-            )
         }
         processingHandler.post {
             if (!destroyed) {
@@ -809,8 +620,6 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         unregisterTorchCallbackIfNeeded()
         unregisterChargingInfoReceiverIfNeeded()
         unregisterDeviceConnectionReceiverIfNeeded()
-        ConnectedDeviceScanner.onProfileProxyChanged = null
-        GalaxyBudsSppClient.removeEventListener(budsFastPathListener)
         destroyed = true
         listenerConnected = false
         mainHandler.removeCallbacksAndMessages(null)
@@ -1383,304 +1192,22 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
     // the 4s snapshot sync calls this as a backstop for any
     // broadcast the receiver missed.
     private fun syncConnectedDevicesMonitoring() {
-        if (destroyed) return
-        connectedDevicesSyncDirty.set(true)
-        if (!connectedDevicesSyncQueued.compareAndSet(false, true)) {
-            return
-        }
-        connectedDevicesSyncExecutor.execute {
-            try {
-                while (!destroyed &&
-                    connectedDevicesSyncDirty.getAndSet(false)
-                ) {
-                    // Round 296: serialize every trigger
-                    // (broadcast, BLE, proxy, poll, SPP
-                    // callback) so connectedDevices and the
-                    // capsule post never interleave. Round
-                    // 385 runs it off the main thread and
-                    // coalesces bursts to the latest state.
-                    connectedDevicesSyncLock.withLock {
-                        syncConnectedDevicesMonitoringLocked()
-                    }
-                }
-            } finally {
-                connectedDevicesSyncQueued.set(false)
-                if (!destroyed &&
-                    connectedDevicesSyncDirty.get()
-                ) {
-                    syncConnectedDevicesMonitoring()
-                }
-            }
-        }
-    }
-
-    private fun syncConnectedDevicesMonitoringLocked() {
         if (
             prefs.getSmartExternalDevicesEnabled() &&
             prefs.getConverterEnabled() &&
             !isUnsupportedDevice()
         ) {
             ensureDeviceConnectionReceiverRegistered()
-            if (!budsFastPathRegistered) {
-                budsFastPathRegistered = true
-                GalaxyBudsSppClient.addEventListener(
-                    budsFastPathListener
-                )
-            }
-            // Round 296: re-sync the moment a profile proxy
-            // binds/drops; it lags the ACL broadcast and gates
-            // when the scan can see the pair at all.
-            ConnectedDeviceScanner.onProfileProxyChanged = {
-                syncConnectedDevicesMonitoring()
-            }
-            val scannedFromStack =
-                ConnectedDeviceScanner.scan(applicationContext)
-            val nowElapsedMs = SystemClock.elapsedRealtime()
-            // Provisional ACL entries fill the gap until the
-            // scan sees the pair (15s cap, so a pair that never
-            // settles cannot ghost); ACL-disconnected marks
-            // hide the pill through proxy lag, then expire if
-            // the stack still lists the pair (missed reconnect)
-            // or after 15s absent.
-            val scannedAddresses =
-                scannedFromStack.mapTo(mutableSetOf()) { it.address }
-            provisionalDevices.entries.removeAll { (address, entry) ->
-                address in scannedAddresses ||
-                    address in aclDisconnectedAtElapsedMs ||
-                    nowElapsedMs - entry.second > 15_000L
-            }
-            aclDisconnectedAtElapsedMs.entries.removeAll {
-                (address, entry) ->
-                    (address in scannedAddresses &&
-                        nowElapsedMs - entry.first > 5_000L) ||
-                        (address !in scannedAddresses &&
-                            nowElapsedMs - entry.first > 15_000L)
-            }
-            val scanned = scannedFromStack +
-                provisionalDevices.values.map { it.first }
-                    .filter { it.address !in scannedAddresses }
-            val previousAddresses = connectedDevices.mapTo(mutableSetOf()) { it.address }
-            val previousBatteryByAddress = connectedDevices.associate {
-                it.address to it.batteryLevel
-            }
-            // Round 193: a changed scan address set means the
-            // case opened or closed; drop the old in-case
-            // snapshot so the pill follows immediately, then
-            // the forced re-read below fills real detail.
-            // Round 277: with a live SPP session the cache is
-            // fed by pushed status frames; invalidating it on
-            // scan changes would blank the pill and lose the
-            // resolved classic address. Only invalidate when no
-            // session is alive (short-fallback mode).
-            if (scanned.map { it.address }.toSet() != previousAddresses &&
-                !GalaxyBudsSppClient.hasLiveSession()
-            ) {
-                scanned.forEach { GalaxyBudsSppClient.invalidate(it.address) }
-            }
-            GalaxyBudsSppClient.ensureLoaded(applicationContext)
-            val merged = GalaxyBudsSppClient.mergeInto(scanned)
-                .map { device ->
-                    val aclDisconnected =
-                        device.address in aclDisconnectedAtElapsedMs ||
-                            (device.budsModel != null &&
-                                aclDisconnectedAtElapsedMs.values.any {
-                                    it.second == device.capsuleKey
-                                })
-                    if (aclDisconnected) {
-                        device.copy(
-                            budsSessionConnected = false,
-                            budsDetailKnown = true,
-                            budsExplicitDisconnect = true,
-                            budsFindRinging = false
-                        )
-                    } else {
-                        device
-                    }
-                }
-            // Round 186: capture the scan change BEFORE updating
-            // connectedDevices. The force check below compared
-            // against the already-updated list, so it was always
-            // equal and the Buds detail never re-read on
-            // connect/disconnect or battery change; only a
-            // button press updated the Now Bar.
-            val scanChanged = scanned != connectedDevices.map {
-                it.copy(
-                    budsBatteryLeft = null, budsBatteryRight = null,
-                    budsBatteryCase = null, budsNoiseMode = null,
-                    budsChargingLeft = false,
-                    budsChargingRight = false,
-                    budsChargingCase = false,
-                    budsConnectedLeft = false,
-                    budsConnectedRight = false,
-                    budsConnectedCase = false,
-                    budsWearingLeft = false,
-                    budsWearingRight = false,
-                    budsInCaseLeft = false,
-                    budsInCaseRight = false,
-                    budsSessionConnected = false,
-                    budsSessionGrace = false,
-                    budsDetailKnown = false,
-                    budsExplicitDisconnect = false,
-                    budsLidClosed = false,
-                    budsFitResultLeft = -1,
-                    budsFitResultRight = -1,
-                    budsFitResultAtMs = 0L,
-                    budsFindRinging = false,
-                    budsFindMuteLeft = false,
-                    budsFindMuteRight = false,
-                    budsEventAtElapsedMs = 0L
-                )
-            }
-            // Round 157: also re-post when a capsule the owner
-            // swiped away is missing from the active
-            // notifications, so the pill restores itself and
-            // only disappears on disconnect or app toggle-off.
-            if (
-                merged.map { it.copy(budsEventAtElapsedMs = 0L) } !=
-                    connectedDevices.map {
-                        it.copy(budsEventAtElapsedMs = 0L)
-                    } ||
-                LiveUpdateNotifier.connectedDevicesCapsulesMissing(
-                    applicationContext,
-                    prefs,
-                    merged
-                )
-            ) {
-                connectedDevices = merged
+            val scanned = ConnectedDeviceScanner.scan(applicationContext)
+            if (scanned != connectedDevices) {
+                connectedDevices = scanned
                 LiveUpdateNotifier.refreshConnectedDevicesCapsule(
                     applicationContext,
                     prefs,
-                    merged
+                    scanned
                 )
-            }
-            // Round 151: keep the Galaxy Buds L/R/case + noise-mode detail
-            // fresh. The SPP read is a short background snapshot
-            // (connect, read, disconnect) with its own cooldown, so
-            // calling this on every snapshot sync is cheap; a newly
-            // appeared buds pair is read immediately. Round 155:
-            // when the stack's combined battery percent moves, the
-            // per-earbud split is re-read right away too, so the
-            // pill percent tracks the buds instead of waiting out
-            // the cooldown.
-            // Round 159: one physical pair appears twice in the
-            // scan (LE + classic entries); reading SPP on both
-            // addresses every 5s made the owner's Buds3 cycle
-            // disconnect/connect. Read one entry per pair.
-            GalaxyBudsBleScanner.onLevelsChanged = {
-                Log.i(TAG, "Buds event source=ble-advertisement")
-                // Round 290: apply the advertisement to the live
-                // snapshot and force an SPP status request right
-                // away, so an earbud dropped into the case shows
-                // its charging bolt and % on Now Bar immediately
-                // instead of after the next scan sync.
-                GalaxyBudsSppClient.applyBleAdvertisement(
-                    left = GalaxyBudsBleScanner.latestLeft,
-                    right = GalaxyBudsBleScanner.latestRight,
-                    case = GalaxyBudsBleScanner.latestCase,
-                    chargingLeft =
-                        GalaxyBudsBleScanner.latestLeftCharging,
-                    chargingRight =
-                        GalaxyBudsBleScanner.latestRightCharging,
-                    chargingCase =
-                        GalaxyBudsBleScanner.latestCaseCharging
-                )
-                syncConnectedDevicesMonitoring()
-            }
-            GalaxyBudsBleScanner.ensureScanning(applicationContext)
-            val budsScanned = scanned
-                .filter { it.kind == ConnectedDeviceKind.BUDS }
-                // UNKNOWN is read-only: no SPP session or
-                // refresh until the exact model is known.
-                .filter {
-                    it.budsModel != null &&
-                        it.budsModel != GalaxyBudsModel.UNKNOWN
-                }
-                // Round 296: an ACL-disconnected pair gets no
-                // session/refresh until the mark expires or a
-                // reconnect broadcast clears it.
-                .filter { device ->
-                    device.address !in aclDisconnectedAtElapsedMs &&
-                        aclDisconnectedAtElapsedMs.values.none {
-                            it.second == device.capsuleKey
-                        }
-                }
-            val budsToRead = if (
-                budsScanned.any {
-                    GalaxyBudsSppClient.cached(it.address) != null
-                }
-            ) {
-                budsScanned.distinctBy { it.capsuleKey }
-            } else {
-                budsScanned
-            }
-            // Round 277: yield the SPP channel when a pair
-            // disconnects or its capsule is switched off.
-            GalaxyBudsSppClient.retainSessions(
-                budsToRead
-                    .filter { prefs.isDeviceCapsuleEnabled(it.capsuleKey) }
-                    .map {
-                        it.address to
-                            (it.budsModel ?: GalaxyBudsModel.UNKNOWN)
-                    }
-            )
-            // Round 384: periodic sync must not request
-            // SPP status in the middle of a noise switch;
-            // the command path already owns confirmation.
-            val budsToRefresh = if (
-                GalaxyBudsSppClient.hasPendingNoiseMode()
-            ) {
-                emptyList()
-            } else {
-                budsToRead
-            }
-            for (device in budsToRefresh) {
-                // Round 157: a pair switched off in the app is
-                // not read at all.
-                if (!prefs.isDeviceCapsuleEnabled(device.capsuleKey)) continue
-                // Round 296: cache lookups resolve the LE twin
-                // to the classic session address.
-                val cachedSnapshot = GalaxyBudsSppClient.cached(
-                    GalaxyBudsSppClient.resolvedAddress(
-                        device.address,
-                        device.budsModel ?: GalaxyBudsModel.UNKNOWN
-                    )
-                )
-                GalaxyBudsSppClient.refreshAsync(
-                    applicationContext,
-                    device.address,
-                    device.budsModel ?: GalaxyBudsModel.UNKNOWN,
-                    // Round 179: SPP reads seize the single
-                    // manager channel and churn Samsung's
-                    // customize apps. Read once on connect;
-                    // continuous percent moves to passive BLE
-                    // advertisements. ANC taps still command.
-                    // Round 182: taking the second earbud out
-                    // changes the scan signature (battery/count)
-                    // but no new address appears, so the card
-                    // never updated. Force a throttled re-read
-                    // when the scanned list itself changes.
-                    force = device.address !in previousAddresses ||
-                        scanChanged ||
-                        GalaxyBudsBleScanner.latestLeftCharging !=
-                            cachedSnapshot?.chargingLeft ||
-                        GalaxyBudsBleScanner.latestRightCharging !=
-                            cachedSnapshot?.chargingRight ||
-                        GalaxyBudsBleScanner.latestCase !=
-                            cachedSnapshot?.batteryCase ||
-                        cachedSnapshot?.let {
-                            it.batteryLeft == null &&
-                                it.batteryRight == null
-                        } == true
-                ) {
-                    syncConnectedDevicesMonitoring()
-                }
             }
         } else {
-            provisionalDevices.clear()
-            aclDisconnectedAtElapsedMs.clear()
-            ConnectedDeviceScanner.onProfileProxyChanged = null
-            GalaxyBudsSppClient.stopAllSessions()
-            GalaxyBudsBleScanner.stop(applicationContext)
             unregisterDeviceConnectionReceiverIfNeeded()
             ConnectedDeviceScanner.releaseProfileProxies(applicationContext)
             connectedDevices = emptyList()
@@ -1695,8 +1222,6 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         val filter = IntentFilter().apply {
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
             addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
-            addAction("android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED")
-            addAction("android.bluetooth.headset.profile.action.CONNECTION_STATE_CHANGED")
             addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
         }
         runCatching {
@@ -2501,7 +2026,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         private const val INITIAL_REBIND_DELAY_MS = 1_000L
         private const val MAX_REBIND_DELAY_MS = 30_000L
         private const val MAX_REBIND_ATTEMPTS = 6
-        private const val SNAPSHOT_SYNC_INTERVAL_MS = 1_000L
+        private const val SNAPSHOT_SYNC_INTERVAL_MS = 4_000L
         private const val PROGRESS_TAP_DEAD_MS = 8_000L
         private const val PROGRESS_STALE_MS = 60_000L
         private const val PROGRESS_PROBATION_MS = 10_000L

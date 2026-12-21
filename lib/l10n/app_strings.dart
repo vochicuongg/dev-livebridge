@@ -3727,24 +3727,6 @@ class AppStrings {
     vi: 'hiển thị thiết bị ngoại vi đã kết nối trong Live Updates',
   );
 
-  String get nowBarDevicesTitle => tr(
-    en: 'Devices on the Now Bar',
-    ru: 'Устройства на Now Bar',
-    vi: 'Thiết bị trên Now Bar',
-  );
-
-  String get nowBarDevicesDescription => tr(
-    en: 'choose which connected devices appear on the Now Bar',
-    ru: 'выберите, какие подключённые устройства показывать на Now Bar',
-    vi: 'chọn thiết bị đã kết nối nào được hiện trên Now Bar',
-  );
-
-  String get nowBarDevicesEmpty => tr(
-    en: 'No connected devices right now',
-    ru: 'Сейчас нет подключённых устройств',
-    vi: 'Hiện không có thiết bị nào đang kết nối',
-  );
-
   String get ignoreDebuggingDevicesDescription => tr(
     en: 'hides ADB and debugging device notifications',
     es: 'oculta notificaciones de ADB y dispositivos de depuración',

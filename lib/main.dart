@@ -1,12 +1,8 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'l10n/app_locale_controller.dart';
-import 'platform/livebridge_platform.dart';
-import 'screens/redesign/buds_home_screen.dart';
 import 'screens/redesign/home_redesign_screen.dart';
 import 'theme/livebridge_tokens.dart';
 
@@ -25,90 +21,8 @@ Future<void> main() async {
   runApp(const LiveBridgeApp());
 }
 
-/// Tracks route names so a Now Bar tap can return to an already
-/// open Galaxy Buds home instead of stacking a duplicate.
-class _RouteNameTracker extends NavigatorObserver {
-  final List<String?> _names = <String?>[];
-
-  bool contains(String name) => _names.contains(name);
-
-  @override
-  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    _names.add(route.settings.name);
-  }
-
-  @override
-  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    _names.remove(route.settings.name);
-  }
-
-  @override
-  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    _names.remove(route.settings.name);
-  }
-
-  @override
-  void didReplace({
-    Route<dynamic>? newRoute,
-    Route<dynamic>? oldRoute,
-  }) {
-    final int index = _names.indexOf(oldRoute?.settings.name);
-    if (index >= 0) {
-      _names[index] = newRoute?.settings.name;
-    } else if (newRoute != null) {
-      _names.add(newRoute.settings.name);
-    }
-  }
-}
-
-class LiveBridgeApp extends StatefulWidget {
+class LiveBridgeApp extends StatelessWidget {
   const LiveBridgeApp({super.key});
-
-  @override
-  State<LiveBridgeApp> createState() => _LiveBridgeAppState();
-}
-
-class _LiveBridgeAppState extends State<LiveBridgeApp> {
-  final GlobalKey<NavigatorState> _navigatorKey =
-      GlobalKey<NavigatorState>();
-  final _RouteNameTracker _routeTracker = _RouteNameTracker();
-
-  @override
-  void initState() {
-    super.initState();
-    // Warm start: Buds Now Bar tap while LiveBridge is running.
-    LiveBridgePlatform.setDestinationHandler(_openDestination);
-    // Cold start: Buds Now Bar tap launched LiveBridge.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(_consumeInitialDestination());
-    });
-  }
-
-  Future<void> _consumeInitialDestination() async {
-    final String? destination =
-        await LiveBridgePlatform.consumeInitialDestination();
-    if (destination != null) {
-      await _openDestination(destination);
-    }
-  }
-
-  Future<void> _openDestination(String destination) async {
-    if (destination != 'galaxy_buds') return;
-    final NavigatorState? navigator = _navigatorKey.currentState;
-    if (navigator == null) return;
-    if (_routeTracker.contains('/galaxy-buds')) {
-      navigator.popUntil(
-        (Route<dynamic> route) => route.settings.name == '/galaxy-buds',
-      );
-      return;
-    }
-    await navigator.push<void>(
-      MaterialPageRoute<void>(
-        settings: const RouteSettings(name: '/galaxy-buds'),
-        builder: (BuildContext context) => const BudsHomeScreen(),
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -118,8 +32,6 @@ class _LiveBridgeAppState extends State<LiveBridgeApp> {
         return MaterialApp(
           title: 'LiveBridge',
           debugShowCheckedModeBanner: false,
-          navigatorKey: _navigatorKey,
-          navigatorObservers: <NavigatorObserver>[_routeTracker],
           locale: locale,
           supportedLocales: supportedAppLocales(),
           localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
