@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:livebridge/screens/redesign/buds_home_screen.dart';
 
@@ -30,9 +31,51 @@ void main() {
     expect(budsBatteryBarTrackColor.toARGB32(), isNot(0xFFFFFFFF));
   });
 
-  test('learning label names the 7-day window', () {
-    expect(budsEtaLearningText(0), 'Đang học thời gian pin · ngày 0/7');
-    expect(budsEtaLearningText(3), 'Đang học thời gian pin · ngày 3/7');
-    expect(budsEtaLearningText(9), 'Đang học thời gian pin · ngày 7/7');
+  test('learning label is two short lines', () {
+    expect(budsEtaLearningText(0), 'Đang học cách sử dụng pin\nNgày 0/7');
+    expect(budsEtaLearningText(3), 'Đang học cách sử dụng pin\nNgày 3/7');
+    expect(budsEtaLearningText(9), 'Đang học cách sử dụng pin\nNgày 7/7');
+  });
+
+  testWidgets('learning status stays centred in its own column',
+      (WidgetTester tester) async {
+    // Round 352 device screenshot: the one-line learning
+    // label ran across all three columns and touched the
+    // neighbouring text. Three 120dp columns must each
+    // contain their own centred three-line block.
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 360,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                for (final String status in <String>[
+                  'Đang đeo',
+                  'Đang sạc',
+                  'Đã kết nối',
+                ])
+                  Expanded(
+                    child: budsBatteryStatusBlock(
+                      '$status\n${budsEtaLearningText(1)}',
+                      learning: true,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    final Finder texts = find.byType(Text);
+    expect(texts, findsNWidgets(3));
+    for (int i = 0; i < 3; i++) {
+      final Rect rect = tester.getRect(texts.at(i));
+      expect(rect.width, lessThanOrEqualTo(114));
+      expect(rect.center.dx, closeTo(60 + 120.0 * i, 1));
+      expect(rect.height, lessThanOrEqualTo(42));
+    }
   });
 }

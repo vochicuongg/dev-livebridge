@@ -481,6 +481,109 @@ class GalaxyBudsBatteryEtaTest {
         )
     }
 
+    @Test fun displayedLearningDayNeverDropsAcrossStates() {
+        // Round 352 owner report: charging showed học 1/7,
+        // unplugging fell back to học 0/7. The displayed day
+        // now comes from one common pair clock; only the
+        // evidence gate is bucket-local.
+        val dayMs = GalaxyBudsBatteryEta.LEARNING_DAY_MS
+        val start = 1_000_000L
+        // First clean anchor is earbud charging: day 1.
+        val charging = GalaxyBudsBatteryEta.displayLearningState(
+            start, 0.0, start
+        )
+        assertEquals(1, charging.day)
+        assertFalse(charging.ready)
+        // Unplug into discharge (no evidence there yet),
+        // switch ANC <-> off, look at the case: same day,
+        // never 0/7 again.
+        for (evidence in listOf(0.0, 5.0, 20.0)) {
+            val state = GalaxyBudsBatteryEta.displayLearningState(
+                start, evidence, start + 2 * dayMs
+            )
+            assertEquals(3, state.day)
+            assertFalse(state.ready)
+        }
+        // Past the week, a bucket still short of evidence
+        // holds học 7/7 instead of dropping or showing a
+        // number; with evidence it becomes ready.
+        val thin = GalaxyBudsBatteryEta.displayLearningState(
+            start, 19.0, start + 9 * dayMs
+        )
+        assertEquals(7, thin.day)
+        assertFalse(thin.ready)
+        val ready = GalaxyBudsBatteryEta.displayLearningState(
+            start, 20.0, start + 9 * dayMs
+        )
+        assertEquals(7, ready.day)
+        assertTrue(ready.ready)
+        // Common start is the earliest clean anchor in any
+        // bucket/part; empty/zero starts do not count.
+        assertEquals(
+            start,
+            GalaxyBudsBatteryEta.commonLearningStartedAt(
+                listOf(null, 0L, start + dayMs, start)
+            )
+        )
+        assertNull(
+            GalaxyBudsBatteryEta.commonLearningStartedAt(
+                listOf(null, 0L)
+            )
+        )
+    }
+
+    @Test fun commonLearningStartMigratesFromV4AndRestarts() {
+        // Round 350 v4 data on Cường's device: only the
+        // charging bucket had started; discharge/case had
+        // no start and displayed 0/7. Migration adopts the
+        // earliest bucket start as the common clock.
+        val identity = GalaxyBudsBatteryHistory.identityKey(
+            GalaxyBudsModel.BUDS3, "AA:BB"
+        )
+        val persisted = mapOf(
+            "$identity|LEFT|chg" to "1000|99||0|1000|1000",
+            "$identity|RIGHT|disch-off" to "2000|99||0|2000|0",
+            "$identity|CASE|chg" to "3000|92||0|3000|0",
+            // A different pair/model never inherits the clock.
+            "BUDS3|CC:DD|LEFT|chg" to "500|99||0|500|500",
+            "BUDS3_PRO|AA:BB|LEFT|chg" to "600|99||0|600|600"
+        )
+        val migrated = GalaxyBudsBatteryHistory
+            .migratedCommonLearningStarts(persisted)
+        assertEquals(1000L, migrated[identity])
+        assertEquals(500L, migrated["BUDS3|CC:DD"])
+        assertEquals(600L, migrated["BUDS3_PRO|AA:BB"])
+
+        // Restart: the persisted common record plus bucket
+        // entries round-trip, and an explicit earlier common
+        // start wins over later bucket starts.
+        val entry = GalaxyBudsBatteryHistory.Entry(
+            anchorAtMs = 4000L,
+            anchorLevel = 97,
+            rate = 16.7,
+            weight = 20.0,
+            lastSeenMs = 4000L,
+            learningStartedAtMs = 1000L
+        )
+        val restored = GalaxyBudsBatteryHistory
+            .parsePersistedEntry(
+                GalaxyBudsBatteryHistory
+                    .serializePersistedEntry(entry)
+            )
+        assertEquals(entry, restored)
+        val afterRestart = GalaxyBudsBatteryHistory
+            .migratedCommonLearningStarts(
+                mapOf(
+                    GalaxyBudsBatteryHistory
+                        .commonLearningKey(identity) to "900",
+                    "$identity|LEFT|chg" to
+                        GalaxyBudsBatteryHistory
+                            .serializePersistedEntry(entry)
+                )
+            )
+        assertEquals(900L, afterRestart[identity])
+    }
+
     @Test fun learningLabelFitsEtaSlot() {
         assertEquals(
             "học 0/7",

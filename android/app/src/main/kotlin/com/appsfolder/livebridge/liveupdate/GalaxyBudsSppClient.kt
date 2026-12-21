@@ -2994,13 +2994,15 @@ internal object GalaxyBudsSppClient {
                 !(snapshot.lidClosed && !snapshot.wearingRight)
             val chargingCase = liveDetail && snapshot.chargingCase &&
                 !snapshot.lidClosed
-            // Round 350: numeric ETA only after the 7-day
-            // learning window for this pair + model + bucket
-            // and 20 clean percent-points; before that the
-            // part carries its learning day and both surfaces
-            // show "học N/7" in the ETA slot instead of a
-            // number nobody has earned yet. A full charging
-            // part has no ETA slot, so it shows neither.
+            // Round 350/352: numeric ETA only after the
+            // pair's common 7-day learning clock and 20 clean
+            // percent-points in this bucket; before that the
+            // part carries the common learning day (same for
+            // left/right/case, never dropping when charging,
+            // mode or part changes) and both surfaces show
+            // "học N/7" in the ETA slot instead of a number
+            // nobody has earned yet. A full charging part has
+            // no ETA slot, so it shows neither.
             fun eta(
                 part: GalaxyBudsBatteryEta.Part,
                 level: Int?,

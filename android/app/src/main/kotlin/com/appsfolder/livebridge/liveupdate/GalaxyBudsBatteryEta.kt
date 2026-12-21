@@ -43,16 +43,24 @@ import kotlin.math.roundToInt
  *    full 7 calendar days AND rests on at least 20 clean
  *    observed percent-points. Until then both surfaces show
  *    a learning state ("học 3/7") in the exact slot the
- *    number will occupy. The window is per pair + model +
- *    bucket: earbud discharge ANC-ish and off learn apart
- *    (different drain), earbud charging learns apart, case
- *    charging learns apart, and the non-charging case
- *    (extra listening time) follows the current discharge
- *    bucket because it has no direct drain evidence of its
- *    own. The window starts at the first clean evidence
- *    anchor (audio-active discharge / active charging),
- *    persists across restarts, and resets with the pair,
- *    the model, or a history-version bump.
+ *    number will occupy. Internal rates/evidence stay per
+ *    pair + model + bucket: earbud discharge ANC-ish and
+ *    off learn apart (different drain), earbud charging
+ *    learns apart, case charging learns apart, and the
+ *    non-charging case (extra listening time) follows the
+ *    current discharge bucket because it has no direct
+ *    drain evidence of its own. Round 352 (owner report):
+ *    the DISPLAYED day is one common clock per pair +
+ *    model, starting at the first clean evidence anchor in
+ *    any state (audio-active discharge / active charging).
+ *    Per-bucket display days fell back to 0/7 whenever the
+ *    owner unplugged an earbud or switched mode, which
+ *    reads as lost progress; the common day only moves
+ *    1/7 -> 7/7 for left/right/case alike, while a bucket
+ *    still short of evidence after the week keeps showing
+ *    "học 7/7" instead of a number. The common start
+ *    persists across restarts and migrates from the
+ *    earliest Round 350 bucket start already on device.
  *
  * Semantics: earbud discharging = listening time left at the
  * current noise mode; earbud/case charging = time to full;
@@ -111,7 +119,11 @@ internal object GalaxyBudsBatteryEta {
     const val LEARNING_DAY_MS = 24L * 60L * 60L * 1000L
     const val LEARNING_MIN_EVIDENCE = 20.0
 
-    /** Round 350 learning-window state for one bucket. */
+    /**
+     * Round 350 learning-window state. [day] is the common
+     * displayed day for the pair (Round 352); [evidence] and
+     * [ready] still belong to the current internal bucket.
+     */
     data class LearningState(
         val day: Int,
         val ready: Boolean,
@@ -121,11 +133,13 @@ internal object GalaxyBudsBatteryEta {
 
     /**
      * Pure learning-window arithmetic. [day] is 0 before the
-     * first clean anchor, then 1 on the first day through 7
-     * (capped: past a week with too little evidence it stays
-     * "học 7/7" until the evidence gate also passes).
-     * [ready] needs the full 7 days elapsed and at least
-     * [LEARNING_MIN_EVIDENCE] clean percent-points.
+     * first clean anchor in any state, then 1 on the first
+     * day through 7 (capped: past a week with too little
+     * bucket evidence it stays "học 7/7" until the evidence
+     * gate also passes). [ready] needs the full 7 days
+     * elapsed on the common clock and at least
+     * [LEARNING_MIN_EVIDENCE] clean percent-points in the
+     * current bucket.
      */
     fun learningState(
         startedAtMs: Long?,
@@ -145,6 +159,31 @@ internal object GalaxyBudsBatteryEta {
             evidence >= LEARNING_MIN_EVIDENCE
         return LearningState(day, ready, evidence, startedAtMs)
     }
+
+    /**
+     * Round 352: earliest clean start across every bucket
+     * of one pair + model. This is the single displayed
+     * learning clock, so charging -> discharge, ANC <-> off
+     * and earbud <-> case can never drop the day back.
+     */
+    fun commonLearningStartedAt(
+        starts: Iterable<Long?>
+    ): Long? = starts
+        .filterNotNull()
+        .filter { it > 0L }
+        .minOrNull()
+
+    /**
+     * Displayed learning state: common pair clock for the
+     * day, current bucket evidence for numeric readiness.
+     */
+    fun displayLearningState(
+        commonStartedAtMs: Long?,
+        bucketEvidence: Double,
+        nowMs: Long
+    ): LearningState = learningState(
+        commonStartedAtMs, bucketEvidence, nowMs
+    )
 
     /**
      * Which part's pooled evidence gates this ETA. The
@@ -463,6 +502,12 @@ internal object GalaxyBudsBatteryEta {
  * starts fresh, entries key by model + address + part +
  * bucket (a different pair or model never inherits another
  * window), and each entry persists its learning start.
+ * Round 352: bucket entries/evidence stay separate, but a
+ * common learning start per model + address is persisted
+ * beside them in the same v4 prefs and drives the
+ * displayed day for every part/state. On first load after
+ * the update it migrates from the earliest bucket start
+ * already stored, so an in-progress week never resets.
  */
 internal object GalaxyBudsBatteryHistory {
 
@@ -471,7 +516,7 @@ internal object GalaxyBudsBatteryHistory {
     private const val MAX_ANCHOR_AGE_MS = 3 * 60 * 60 * 1000L
     private const val MAX_RECORD_GAP_MS = 20 * 60 * 1000L
 
-    private data class Entry(
+    internal data class Entry(
         var anchorAtMs: Long,
         var anchorLevel: Int,
         var rate: Double?,
@@ -481,6 +526,13 @@ internal object GalaxyBudsBatteryHistory {
     )
 
     private val entries = mutableMapOf<String, Entry>()
+
+    // Round 352: one displayed learning clock per
+    // model + address, keyed by identityKey(). Bucket
+    // entries above keep their own starts/evidence; this
+    // map only stops the visible day falling back when the
+    // current state changes.
+    private val commonLearningStarts = mutableMapOf<String, Long>()
     private var loaded = false
 
     fun bucket(
@@ -528,11 +580,16 @@ internal object GalaxyBudsBatteryHistory {
     }
 
     /**
-     * Round 350: learning-window state for one pair + model
-     * + bucket. Earbud buckets pool left/right (earliest
-     * start, heaviest evidence, matching the pooled rate);
-     * the case bucket reads its own entry. No entry or no
-     * clean anchor yet means day 0, not ready.
+     * Round 350/352: learning-window state for one pair +
+     * model + bucket. Evidence is bucket-local (earbud
+     * buckets pool left/right, matching the pooled rate;
+     * the case bucket reads its own entry), but the
+     * displayed day comes from the common pair clock: the
+     * earliest clean start in ANY bucket/part. Switching
+     * charging -> discharge, ANC <-> off, or earbud <-> case
+     * therefore keeps the same day instead of falling back
+     * to that bucket's own 0/7. Only a pair with no clean
+     * anchor anywhere still shows day 0.
      */
     @Synchronized
     fun learningState(
@@ -544,7 +601,9 @@ internal object GalaxyBudsBatteryHistory {
         nowMs: Long = System.currentTimeMillis()
     ): GalaxyBudsBatteryEta.LearningState {
         if (context == null) {
-            return GalaxyBudsBatteryEta.learningState(null, 0.0, nowMs)
+            return GalaxyBudsBatteryEta.displayLearningState(
+                null, 0.0, nowMs
+            )
         }
         ensureLoaded(context)
         val pool = if (part == GalaxyBudsBatteryEta.Part.CASE) {
@@ -558,13 +617,30 @@ internal object GalaxyBudsBatteryHistory {
         val found = pool.mapNotNull {
             entries[key(model, address, it, bucket)]
         }
-        val startedAt = found
-            .map { it.learningStartedAtMs }
-            .filter { it > 0L }
-            .minOrNull()
         val evidence = found.maxOfOrNull { it.weight } ?: 0.0
-        return GalaxyBudsBatteryEta.learningState(
-            startedAt, evidence, nowMs
+        val identity = identityKey(model, address)
+        // Defensive derivation as well as the load-time
+        // migration: if a bucket start exists but the common
+        // record is somehow missing, adopt/persist the
+        // earliest one instead of showing 0/7 again.
+        val derived = GalaxyBudsBatteryEta.commonLearningStartedAt(
+            entries
+                .filterKeys { it.startsWith("$identity|") }
+                .values
+                .map { it.learningStartedAtMs }
+        )
+        val commonStartedAt = GalaxyBudsBatteryEta
+            .commonLearningStartedAt(
+                listOf(commonLearningStarts[identity], derived)
+            )
+        if (commonStartedAt != null &&
+            commonLearningStarts[identity] != commonStartedAt
+        ) {
+            commonLearningStarts[identity] = commonStartedAt
+            persistCommonLearningStart(context, identity)
+        }
+        return GalaxyBudsBatteryEta.displayLearningState(
+            commonStartedAt, evidence, nowMs
         )
     }
 
@@ -666,18 +742,29 @@ internal object GalaxyBudsBatteryHistory {
         if (entry == null) {
             // Round 350: first clean anchor (audio-active
             // discharge / active charging) starts this
-            // bucket's 7-day learning window.
+            // bucket's learning. Round 352: it also starts
+            // the pair's common displayed clock if this is
+            // the first clean anchor in any state.
             entries[key] = Entry(
                 now, level, null, 0.0, now,
                 learningStartedAtMs = now
             )
             persist(context, key)
+            ensureCommonLearningStart(
+                context, identityKey(model, address), now
+            )
             return
         }
         if (entry.learningStartedAtMs <= 0L) {
             entry.learningStartedAtMs = now
             persist(context, key)
         }
+        // Adopt an older bucket start into the common clock
+        // (migration / defensive path); never move it later.
+        ensureCommonLearningStart(
+            context, identityKey(model, address),
+            entry.learningStartedAtMs
+        )
         if (entry.anchorLevel == 0 ||
             (entry.lastSeenMs > 0 &&
                 now - entry.lastSeenMs > MAX_RECORD_GAP_MS)
@@ -824,36 +911,154 @@ internal object GalaxyBudsBatteryHistory {
     // Round 350: model is part of the identity, so the same
     // address reporting a different model (or a different
     // pair reusing an address) starts its own window.
+    internal fun identityKey(
+        model: GalaxyBudsModel,
+        address: String
+    ): String = "${model.name}|$address"
+
     private fun key(
         model: GalaxyBudsModel,
         address: String,
         part: GalaxyBudsBatteryEta.Part,
         bucket: String
-    ): String = "${model.name}|$address|${part.name}|$bucket"
+    ): String = "${identityKey(model, address)}|${part.name}|$bucket"
+
+    // Round 352 common displayed clock, stored in the same
+    // v4 prefs beside the bucket entries. An older build
+    // reading it sees a one-field value and ignores it.
+    internal fun commonLearningKey(identity: String): String =
+        "$identity|LEARNING|common"
 
     private fun keyAddress(key: String): String? =
         key.split("|").getOrNull(1)
+
+    private fun keyIdentity(key: String): String? {
+        val parts = key.split("|")
+        if (parts.size < 4 || parts[0].isEmpty() ||
+            parts[1].isEmpty()
+        ) {
+            return null
+        }
+        return "${parts[0]}|${parts[1]}"
+    }
+
+    /** Parse one persisted v4 bucket entry; null if malformed. */
+    internal fun parsePersistedEntry(value: String): Entry? {
+        val parts = value.split("|")
+        if (parts.size < 4) return null
+        return Entry(
+            anchorAtMs = parts[0].toLongOrNull() ?: 0L,
+            anchorLevel = parts[1].toIntOrNull() ?: 0,
+            rate = parts[2].toDoubleOrNull(),
+            weight = parts[3].toDoubleOrNull() ?: 0.0,
+            lastSeenMs = parts.getOrNull(4)?.toLongOrNull() ?: 0L,
+            learningStartedAtMs = parts.getOrNull(5)
+                ?.toLongOrNull() ?: 0L
+        )
+    }
+
+    internal fun serializePersistedEntry(entry: Entry): String =
+        listOf(
+            entry.anchorAtMs.toString(),
+            entry.anchorLevel.toString(),
+            entry.rate?.toString() ?: "",
+            entry.weight.toString(),
+            entry.lastSeenMs.toString(),
+            entry.learningStartedAtMs.toString()
+        ).joinToString("|")
+
+    /**
+     * Round 352 migration: derive each pair's common start
+     * from persisted v4 data — explicit common records and
+     * every bucket entry's own learning start — taking the
+     * earliest positive value per identity. A week already
+     * in progress under Round 350 therefore continues from
+     * its first clean anchor instead of resetting.
+     */
+    internal fun migratedCommonLearningStarts(
+        persisted: Map<String, *>
+    ): Map<String, Long> {
+        val starts = mutableMapOf<String, MutableList<Long?>>()
+        persisted.forEach { (key, value) ->
+            val identity = keyIdentity(key) ?: return@forEach
+            val text = value as? String ?: return@forEach
+            val startedAt = if (
+                key == commonLearningKey(identity)
+            ) {
+                text.toLongOrNull()
+            } else {
+                parsePersistedEntry(text)?.learningStartedAtMs
+            }
+            starts.getOrPut(identity) { mutableListOf() }
+                .add(startedAt)
+        }
+        return starts.mapNotNull { (identity, candidates) ->
+            GalaxyBudsBatteryEta.commonLearningStartedAt(candidates)
+                ?.let { identity to it }
+        }.toMap()
+    }
+
+    private fun ensureCommonLearningStart(
+        context: Context,
+        identity: String,
+        candidateMs: Long
+    ) {
+        if (candidateMs <= 0L) return
+        val current = commonLearningStarts[identity]
+        if (current == null || candidateMs < current) {
+            commonLearningStarts[identity] = candidateMs
+            persistCommonLearningStart(context, identity)
+        }
+    }
+
+    private fun persistCommonLearningStart(
+        context: Context,
+        identity: String
+    ) {
+        val startedAt = commonLearningStarts[identity] ?: return
+        runCatching {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putString(
+                    commonLearningKey(identity),
+                    startedAt.toString()
+                )
+                .apply()
+        }
+    }
 
     private fun ensureLoaded(context: Context) {
         if (loaded) return
         loaded = true
         runCatching {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .all.forEach { (key, value) ->
-                    val parts = (value as? String)?.split("|")
-                        ?: return@forEach
-                    if (parts.size < 4) return@forEach
-                    entries[key] = Entry(
-                        anchorAtMs = parts[0].toLongOrNull() ?: 0L,
-                        anchorLevel = parts[1].toIntOrNull() ?: 0,
-                        rate = parts[2].toDoubleOrNull(),
-                        weight = parts[3].toDoubleOrNull() ?: 0.0,
-                        lastSeenMs = parts.getOrNull(4)
-                            ?.toLongOrNull() ?: 0L,
-                        learningStartedAtMs = parts.getOrNull(5)
-                            ?.toLongOrNull() ?: 0L
-                    )
+            val prefs = context.getSharedPreferences(
+                PREFS, Context.MODE_PRIVATE
+            )
+            val persisted = prefs.all
+            persisted.forEach { (key, value) ->
+                val identity = keyIdentity(key) ?: return@forEach
+                if (key == commonLearningKey(identity)) {
+                    return@forEach
                 }
+                val entry = (value as? String)
+                    ?.let(::parsePersistedEntry)
+                    ?: return@forEach
+                entries[key] = entry
+            }
+            // Round 352 migration/restart: restore the common
+            // clock from explicit records or the earliest
+            // Round 350 bucket start, then persist it so the
+            // displayed day survives every later restart and
+            // state switch.
+            val migrated = migratedCommonLearningStarts(persisted)
+            commonLearningStarts.putAll(migrated)
+            migrated.forEach { (identity, startedAt) ->
+                if (persisted[commonLearningKey(identity)] !=
+                    startedAt.toString()
+                ) {
+                    persistCommonLearningStart(context, identity)
+                }
+            }
         }
     }
 
@@ -862,17 +1067,7 @@ internal object GalaxyBudsBatteryHistory {
         runCatching {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit()
-                .putString(
-                    key,
-                    listOf(
-                        entry.anchorAtMs.toString(),
-                        entry.anchorLevel.toString(),
-                        entry.rate?.toString() ?: "",
-                        entry.weight.toString(),
-                        entry.lastSeenMs.toString(),
-                        entry.learningStartedAtMs.toString()
-                    ).joinToString("|")
-                )
+                .putString(key, serializePersistedEntry(entry))
                 .apply()
         }
     }

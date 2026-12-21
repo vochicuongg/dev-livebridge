@@ -29,11 +29,46 @@ List<double> budsNoiseSliderCenters(double width, int modeCount) {
 /// "g". Round 348: discharge floors to 5 min (98/99% off
 /// read 5h50p/5h55p, not both the full-charge 6h);
 /// charging rounds to the nearest 5 min.
-/// Round 350: learning-window label for Galaxy Buds home,
-/// shown in the same fixed-height status block the numeric
-/// ETA will occupy after 7 days + enough clean evidence.
+/// Round 350/352: learning-window label for Galaxy Buds
+/// home. Two short centred lines under the part status:
+/// the one-line form overflowed its column and ran into
+/// the neighbouring columns on device. The day is the
+/// pair's common displayed day, so left/right/case agree.
 String budsEtaLearningText(int day) =>
-    'Đang học thời gian pin · ngày ${day.clamp(0, 7)}/7';
+    'Đang học cách sử dụng pin\nNgày ${day.clamp(0, 7)}/7';
+
+/// Round 352: fixed status block under each battery bar.
+/// Learning needs three lines (status + the two learning
+/// lines); numeric ETA / plain status keep the original
+/// two-line block. Explicit full column width, a small
+/// side inset and scale-down text keep every line centred
+/// inside its own Trái/Phải/Hộp column — never overflowing
+/// into the next column, never moving bar/slider geometry.
+Widget budsBatteryStatusBlock(String statusText,
+    {required bool learning}) {
+  return Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 3),
+    child: SizedBox(
+      width: double.infinity,
+      height: learning ? 42 : 28,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.center,
+        child: Text(
+          statusText,
+          textAlign: TextAlign.center,
+          maxLines: learning ? 3 : 2,
+          softWrap: false,
+          style: const TextStyle(
+            color: Color(0xFF9E9EA7),
+            fontSize: 11,
+            height: 1.25,
+          ),
+        ),
+      ),
+    ),
+  );
+}
 
 /// Round 351: battery-bar colours, mirroring native
 /// GalaxyBudsBatteryBarColors. Charging keeps the established
@@ -337,9 +372,10 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
       bool charging, int? etaMinutes, int? etaLearningDay, String status) {
     // Round 342: ETA is the second line of the existing
     // fixed-height status block; column geometry unchanged.
-    // Round 350: during the 7-day learning window that line
-    // says so instead of a number; FittedBox below shrinks
-    // only this text to the existing column width.
+    // Round 350/352: during the 7-day learning window the
+    // status is followed by two short centred learning
+    // lines ("Đang học cách sử dụng pin" / "Ngày N/7"); the
+    // block below keeps them inside this column.
     final String statusText = etaMinutes != null
         ? '$status\n${charging ? 'Đầy sau' : part == BudsPart.chargingCase ? 'Nghe thêm' : 'Còn'} '
             '${budsEtaCompact(etaMinutes, charging: charging)}'
@@ -415,26 +451,9 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
               ),
             ),
           ),
-          SizedBox(
-            // Two status lines at 11pt: a one-line status keeps
-            // the same block height as a wrapped one.
-            height: 28,
-            child: FittedBox(
-              // Round 350: keep the learning label inside the
-              // existing column; scale text only, never the
-              // column/bar/slider geometry.
-              fit: BoxFit.scaleDown,
-              child: Text(
-                statusText,
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                style: const TextStyle(
-                  color: Color(0xFF9E9EA7),
-                  fontSize: 11,
-                  height: 1.25,
-                ),
-              ),
-            ),
+          budsBatteryStatusBlock(
+            statusText,
+            learning: etaMinutes == null && etaLearningDay != null,
           ),
         ],
       ),
