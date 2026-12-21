@@ -20,11 +20,13 @@ List<double> budsNoiseSliderCenters(double width, int modeCount) {
   return <double>[for (int i = 0; i < modeCount; i++) edgeInset + i * spacing];
 }
 
-/// Round 373: blue train tail behind the transporting
-/// noise-slider head. Three shorter, fainter cars trail
-/// opposite the travel direction, clipped to the track;
-/// they fade with the main blue fill when the switch
-/// lands, leaving the grey track and selected button.
+/// Round 374: the blue segment is a train, not a track
+/// fill. Its head car runs from the source stop to the
+/// destination stop with three shorter, fainter tail cars
+/// behind it, clipped to the track. The destination
+/// button turns blue only when the train arrives (the
+/// switch confirms); then the train fades, leaving the
+/// grey track and only the destination button blue.
 class BudsNoiseTrainSegment {
   const BudsNoiseTrainSegment({
     required this.left,
@@ -37,7 +39,7 @@ class BudsNoiseTrainSegment {
   final double opacity;
 }
 
-List<BudsNoiseTrainSegment> budsNoiseTrainTailSegments({
+List<BudsNoiseTrainSegment> budsNoiseTrainSegments({
   required double headX,
   required int direction,
   required double trackLeft,
@@ -46,15 +48,18 @@ List<BudsNoiseTrainSegment> budsNoiseTrainTailSegments({
   if (direction == 0 || trackRight <= trackLeft) {
     return const <BudsNoiseTrainSegment>[];
   }
-  const List<double> lengths = <double>[30, 20, 12];
-  const List<double> opacities = <double>[0.55, 0.35, 0.18];
+  // Head car first: its front edge is headX. Tail cars
+  // follow behind with a small gap, shorter and fainter.
+  const List<double> lengths = <double>[46, 30, 20, 12];
+  const List<double> opacities = <double>[1, 0.55, 0.35, 0.18];
   const double gap = 7;
   final List<BudsNoiseTrainSegment> segments = <BudsNoiseTrainSegment>[];
   double cursor = headX;
   for (int i = 0; i < lengths.length; i++) {
+    final double carGap = i == 0 ? 0 : gap;
     final double rawLeft = direction > 0
-        ? cursor - gap - lengths[i]
-        : cursor + gap;
+        ? cursor - carGap - lengths[i]
+        : cursor + carGap;
     final double rawRight = rawLeft + lengths[i];
     final double left = rawLeft.clamp(trackLeft, trackRight).toDouble();
     final double right = rawRight.clamp(trackLeft, trackRight).toDouble();
@@ -285,6 +290,17 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
     } catch (_) {
       // Native state/events reconcile the slider.
     }
+  }
+
+  /// Round 374: mode whose button may be blue. While the
+  /// train is still travelling (pending, progress < 1) no
+  /// button is blue; the destination turns blue only on
+  /// arrival, which native reports as pendingProgress 1
+  /// on real Buds confirmation, then pending clears.
+  static String? _noiseStationMode(BudsHomeState state) {
+    final String? pending = state.noisePendingMode;
+    if (pending == null) return state.noiseMode;
+    return state.noisePendingProgress >= 1 ? pending : null;
   }
 
   static String _noiseLabel(String mode) => switch (mode) {
@@ -645,12 +661,15 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                         ),
                       ),
                     ),
-                    // Blue fill only transports through the
-                    // track while a switch is pending, with a
-                    // fading train tail behind its head. Once
-                    // ANC/Tắt is active both fade out, leaving
-                    // the grey track and only the selected
-                    // button blue.
+                    // Round 374: blue train into the station.
+                    // It eases to the 87% confirmation hold
+                    // while pending and completes the last
+                    // leg only when Buds confirm the mode
+                    // (pendingProgress 1 / pending cleared),
+                    // so the destination button turns blue
+                    // exactly as the train arrives and the
+                    // feature activates. Then the train
+                    // fades, leaving the grey track.
                     Positioned.fill(
                       child: AnimatedOpacity(
                         duration: const Duration(milliseconds: 400),
@@ -658,27 +677,52 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                         opacity: state.noisePendingMode == null ? 0 : 1,
                         child: TweenAnimationBuilder<double>(
                           tween: Tween<double>(
-                            end:
-                                (modes.indexOf(
-                                          state.noisePendingMode ??
-                                              state.noiseMode ??
-                                              modes.first,
-                                        ) /
-                                        (modes.length - 1))
-                                    .clamp(0.0, 1.0),
+                            end: () {
+                              final int confirmedIndex = modes
+                                  .indexOf(state.noiseMode ?? modes.first)
+                                  .clamp(0, modes.length - 1);
+                              final String? pending =
+                                  state.noisePendingMode;
+                              if (pending == null) {
+                                return confirmedIndex.toDouble();
+                              }
+                              final int targetIndex = modes.indexOf(
+                                pending,
+                              );
+                              final int fromIndex = modes.indexOf(
+                                state.noisePendingFromMode ??
+                                    state.noiseMode ??
+                                    modes.first,
+                              );
+                              if (targetIndex < 0 || fromIndex < 0) {
+                                return confirmedIndex.toDouble();
+                              }
+                              if (state.noisePendingProgress >= 1) {
+                                return targetIndex.toDouble();
+                              }
+                              return fromIndex +
+                                  (targetIndex - fromIndex) * 0.87;
+                            }(),
                           ),
-                          duration: const Duration(milliseconds: 400),
+                          duration: Duration(
+                            milliseconds:
+                                state.noisePendingMode == null ||
+                                    state.noisePendingProgress >= 1
+                                ? 120
+                                : 400,
+                          ),
                           curve: const Cubic(0.33, 0, 0.67, 1),
                           builder:
                               (
                                 BuildContext context,
-                                double fraction,
+                                double position,
                                 Widget? child,
                               ) {
-                                final double span =
-                                    centers.last - centers.first;
+                                final double spacing =
+                                    (centers.last - centers.first) /
+                                    (modes.length - 1);
                                 final double headX =
-                                    centers.first + span * fraction;
+                                    centers.first + spacing * position;
                                 final int targetIndex = modes.indexOf(
                                   state.noisePendingMode ??
                                       state.noiseMode ??
@@ -690,11 +734,11 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                                       modes.first,
                                 );
                                 final int direction =
-                                    state.noisePendingMode == null
-                                    ? (targetIndex == 0 ? -1 : 1)
-                                    : (targetIndex - fromIndex).sign;
-                                final List<BudsNoiseTrainSegment> tail =
-                                    budsNoiseTrainTailSegments(
+                                    state.noisePendingMode != null
+                                    ? (targetIndex - fromIndex).sign
+                                    : (targetIndex > 0 ? 1 : -1);
+                                final List<BudsNoiseTrainSegment> train =
+                                    budsNoiseTrainSegments(
                                       headX: headX,
                                       direction: direction,
                                       trackLeft: centers.first,
@@ -703,40 +747,30 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                                 return Stack(
                                   clipBehavior: Clip.none,
                                   children: <Widget>[
-                                    Positioned(
-                                      top: 21,
-                                      left: centers.first,
-                                      child: Container(
-                                        width: span * fraction,
-                                        height: 6,
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFF387AFF),
-                                          borderRadius: BorderRadius.circular(
-                                            3,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
                                     for (
                                       int i = 0;
-                                      i < tail.length;
+                                      i < train.length;
                                       i++
                                     )
                                       Positioned(
                                         top: 21,
-                                        left: tail[i].left,
+                                        left: train[i].left,
                                         child: Container(
                                           key: ValueKey<String>(
-                                            'buds-noise-train-tail-$i',
+                                            i == 0
+                                                ? 'buds-noise-train-head'
+                                                : 'buds-noise-train-tail-${i - 1}',
                                           ),
-                                          width: tail[i].width,
+                                          width: train[i].width,
                                           height: 6,
                                           decoration: BoxDecoration(
-                                            color: const Color(
-                                              0xFF7FB0FF,
-                                            ).withValues(
-                                              alpha: tail[i].opacity,
-                                            ),
+                                            color: i == 0
+                                                ? const Color(0xFF387AFF)
+                                                : const Color(
+                                                    0xFF7FB0FF,
+                                                  ).withValues(
+                                                    alpha: train[i].opacity,
+                                                  ),
                                             borderRadius:
                                                 BorderRadius.circular(3),
                                           ),
@@ -763,8 +797,15 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                                     Positioned(
                                       left: labelWidthFor(i) / 2 - 24,
                                       child: AnimatedContainer(
-                                        duration: const Duration(
-                                          milliseconds: 400,
+                                        // Departure fade 400ms;
+                                        // arrival blue lands with
+                                        // the train's final leg.
+                                        duration: Duration(
+                                          milliseconds:
+                                              _noiseStationMode(state) ==
+                                                  null
+                                              ? 400
+                                              : 120,
                                         ),
                                         curve: const Cubic(0.33, 0, 0.67, 1),
                                         width: 48,
@@ -772,8 +813,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                                         decoration: BoxDecoration(
                                           shape: BoxShape.circle,
                                           color:
-                                              (state.noisePendingMode ??
-                                                      state.noiseMode) ==
+                                              _noiseStationMode(state) ==
                                                   modes[i]
                                               ? const Color(0xFF387AFF)
                                               : const Color(0xFF3E3E3E),
@@ -788,8 +828,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                                             mode: modes[i],
                                             fallbackAlpha:
                                                 modes[i] == 'OFF' &&
-                                                    (state.noisePendingMode ??
-                                                            state.noiseMode) !=
+                                                    _noiseStationMode(state) !=
                                                         modes[i]
                                                 ? 0.4
                                                 : 1,
@@ -810,17 +849,13 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
                                     color:
-                                        (state.noisePendingMode ??
-                                                state.noiseMode) ==
-                                            modes[i]
+                                        _noiseStationMode(state) == modes[i]
                                         ? const Color(0xFF387AFF)
                                         : const Color(0xFFFAFAFF),
                                     fontSize: 12,
                                     height: 1.2,
                                     fontWeight:
-                                        (state.noisePendingMode ??
-                                                state.noiseMode) ==
-                                            modes[i]
+                                        _noiseStationMode(state) == modes[i]
                                         ? FontWeight.w600
                                         : FontWeight.w400,
                                   ),

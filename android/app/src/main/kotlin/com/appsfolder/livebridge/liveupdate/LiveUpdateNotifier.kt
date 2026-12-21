@@ -2859,9 +2859,10 @@ object LiveUpdateNotifier {
                 // joined by a fixed grey track, person icons,
                 // labels below, and endpoint/label colours
                 // cross-fading between dark and blue. No sliding
-                // thumb; Round 373 adds the blue train
-                // tail while pending. The whole slider
-                // is one bitmap per frame, so a stuck effect is
+                // thumb; Round 374 runs the blue train
+                // into the destination stop while pending.
+                // The whole slider is one bitmap per frame,
+                // so a stuck effect is
                 // impossible in either direction. Timing is
                 // unchanged: travel eases to 87% at the display
                 // refresh rate (60-120Hz), holds there, and
@@ -2895,11 +2896,9 @@ object LiveUpdateNotifier {
                         modes,
                         thumbPosition,
                         nightMode == Configuration.UI_MODE_NIGHT_YES,
-                        trainDirection = if (sliding) {
-                            (targetIndex - fromIndex).coerceIn(-1, 1)
-                        } else {
-                            0
-                        }
+                        trainFromIndex = if (sliding) fromIndex else -1,
+                        trainTargetIndex = if (sliding) targetIndex else -1,
+                        trainProgress = if (sliding) travel else 0f
                     )
                 )
                 segmentIds.forEachIndexed { index, segmentId ->
@@ -2949,7 +2948,8 @@ object LiveUpdateNotifier {
      * progress in mode-index units; endpoint and label colours
      * cross-fade dark<->blue with it, exactly like home's
      * AnimatedContainer. No sliding thumb; blue train
-     * tail only while pending (Round 373),
+     * only while pending, destination blue on arrival
+     * (Round 374),
      * so neither direction can look stuck.
      */
     private fun budsNoiseSliderBitmap(
@@ -2957,7 +2957,9 @@ object LiveUpdateNotifier {
         modes: List<GalaxyBudsNoiseMode>,
         thumbPosition: Float,
         night: Boolean,
-        trainDirection: Int = 0
+        trainFromIndex: Int = -1,
+        trainTargetIndex: Int = -1,
+        trainProgress: Float = 0f
     ): Bitmap {
         // Round 318/329/336: Galaxy Buds home slider with
         // 48dp circles, exact Samsung noise-mode icons, 6dp
@@ -3032,8 +3034,26 @@ object LiveUpdateNotifier {
         }
 
         val clamped = thumbPosition.coerceIn(0f, (modes.size - 1).toFloat())
-        fun selectionWeight(index: Int): Float =
-            (1f - kotlin.math.abs(clamped - index)).coerceIn(0f, 1f)
+        val trainDirection = (trainTargetIndex - trainFromIndex)
+            .coerceIn(-1, 1)
+        // Round 374: while the train travels no button is
+        // blue. The source fades out as it departs; the
+        // destination turns blue only on the arrival frame
+        // (progress 1, set by native only on real Buds
+        // confirmation), exactly when the feature activates.
+        fun selectionWeight(index: Int): Float {
+            if (trainDirection == 0) {
+                return (1f - kotlin.math.abs(clamped - index))
+                    .coerceIn(0f, 1f)
+            }
+            return when (index) {
+                trainTargetIndex ->
+                    ((trainProgress - 0.9f) / 0.1f).coerceIn(0f, 1f)
+                trainFromIndex ->
+                    (1f - trainProgress / 0.15f).coerceIn(0f, 1f)
+                else -> 0f
+            }
+        }
 
         // Fixed 6dp grey track behind the circles, rounded
         // ends, spanning centre to centre as on home.
@@ -3044,36 +3064,42 @@ object LiveUpdateNotifier {
         if (centers.size > 1) {
             canvas.drawLine(centers.first(), centerY, centers.last(), centerY, paint)
         }
-        // Round 373: same blue train as Galaxy Buds home
-        // while a switch is pending — main blue segment to
-        // the travelling head plus three shorter, fainter
-        // cars trailing behind it. At rest trainDirection
-        // is 0, so the track stays grey and only the
-        // selected button is blue.
-        if (trainDirection != 0 && centers.size > 1) {
-            val span = centers.last() - centers.first()
-            val headX = centers.first() +
-                span * (clamped / (modes.size - 1)).coerceIn(0f, 1f)
-            paint.color = blue
-            if (headX > centers.first()) {
-                canvas.drawLine(centers.first(), centerY, headX, centerY, paint)
-            }
-            val lengths = listOf(30f, 20f, 12f)
-            val alphas = listOf(0.55f, 0.35f, 0.18f)
+        // Round 374: same blue train as Galaxy Buds home.
+        // The head car's front travels centre to centre
+        // from the source stop to the destination stop,
+        // holding at 87% until Buds confirm, then arriving
+        // at 100% as the destination button turns blue.
+        // Three shorter, fainter tail cars follow behind.
+        // At rest there is no train: grey track, only the
+        // selected button blue.
+        if (trainDirection != 0 && centers.size > 1 &&
+            trainFromIndex in centers.indices &&
+            trainTargetIndex in centers.indices
+        ) {
+            val headX = centers[trainFromIndex] +
+                (centers[trainTargetIndex] - centers[trainFromIndex]) *
+                trainProgress.coerceIn(0f, 1f)
+            val lengths = listOf(46f, 30f, 20f, 12f)
+            val alphas = listOf(1f, 0.55f, 0.35f, 0.18f)
             var cursor = headX
             lengths.forEachIndexed { index, lengthDp ->
                 val length = lengthDp * scale
+                val carGap = if (index == 0) 0f else 7f * scale
                 val rawLeft = if (trainDirection > 0) {
-                    cursor - 7f * scale - length
+                    cursor - carGap - length
                 } else {
-                    cursor + 7f * scale
+                    cursor + carGap
                 }
                 val rawRight = rawLeft + length
                 val left = rawLeft.coerceIn(centers.first(), centers.last())
                 val right = rawRight.coerceIn(centers.first(), centers.last())
                 if (right > left) {
-                    paint.color = (0x007FB0FF) or
-                        ((alphas[index] * 255f).toInt() shl 24)
+                    paint.color = if (index == 0) {
+                        blue
+                    } else {
+                        (0x007FB0FF) or
+                            ((alphas[index] * 255f).toInt() shl 24)
+                    }
                     canvas.drawLine(left, centerY, right, centerY, paint)
                 }
                 cursor = if (trainDirection > 0) rawLeft else rawRight

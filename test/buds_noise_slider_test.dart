@@ -75,23 +75,43 @@ void main() {
     binding.defaultBinaryMessenger.setMockStreamHandler(events, null);
   });
 
+  // Visible blue train head width (0 once it has faded
+  // into the station), via the head car's key.
   double blueTrackWidth(WidgetTester tester) {
-    final Finder fill = find.byWidgetPredicate((Widget widget) {
-      if (widget is! Container) return false;
-      final Decoration? decoration = widget.decoration;
-      return decoration is BoxDecoration &&
-          decoration.color == const Color(0xFF387AFF) &&
-          decoration.shape == BoxShape.rectangle;
-    });
-    if (fill.evaluate().isEmpty) return 0;
+    final Finder head = find.byKey(
+      const ValueKey<String>('buds-noise-train-head'),
+    );
+    if (head.evaluate().isEmpty) return 0;
     final Finder opacity = find.ancestor(
-      of: fill.first,
+      of: head.first,
       matching: find.byType(AnimatedOpacity),
     );
     final double alpha = opacity.evaluate().isEmpty
         ? 1
         : tester.widget<AnimatedOpacity>(opacity.first).opacity;
-    return tester.getSize(fill.first).width * alpha;
+    return tester.getSize(head.first).width * alpha;
+  }
+
+  double trainHeadCenterX(WidgetTester tester) {
+    final Finder head = find.byKey(
+      const ValueKey<String>('buds-noise-train-head'),
+    );
+    return tester.getCenter(head.first).dx;
+  }
+
+  // Blue endpoint buttons currently rendered (circle
+  // decoration in the selected blue).
+  int blueButtonCount(WidgetTester tester) {
+    return find
+        .byWidgetPredicate((Widget widget) {
+          if (widget is! AnimatedContainer) return false;
+          final Decoration? decoration = widget.decoration;
+          return decoration is BoxDecoration &&
+              decoration.shape == BoxShape.circle &&
+              decoration.color == const Color(0xFF387AFF);
+        })
+        .evaluate()
+        .length;
   }
 
   // Round 329: Round 327 fixed span for every mode count
@@ -112,32 +132,34 @@ void main() {
     }
   });
 
-  // Round 373: train tail trails behind the head in both
-  // directions, clipped to the track.
-  test('noise train tail trails behind head both directions', () {
-    final List<BudsNoiseTrainSegment> right = budsNoiseTrainTailSegments(
+  // Round 374: train head front at headX, tail cars
+  // behind it in both directions, clipped to the track.
+  test('noise train head and tail both directions', () {
+    final List<BudsNoiseTrainSegment> right = budsNoiseTrainSegments(
       headX: 200,
       direction: 1,
       trackLeft: 38,
       trackRight: 294,
     );
-    expect(right.length, 3);
-    expect(right.first.left + right.first.width, 193);
+    expect(right.length, 4);
+    expect(right.first.left + right.first.width, 200);
+    expect(right.first.opacity, 1);
     expect(right[1].left + right[1].width, lessThan(right.first.left));
-    expect(right.last.opacity, lessThan(right.first.opacity));
+    expect(right.last.opacity, lessThan(right[1].opacity));
 
-    final List<BudsNoiseTrainSegment> left = budsNoiseTrainTailSegments(
+    final List<BudsNoiseTrainSegment> left = budsNoiseTrainSegments(
       headX: 100,
       direction: -1,
       trackLeft: 38,
       trackRight: 294,
     );
-    expect(left.length, 3);
-    expect(left.first.left, 107);
+    expect(left.length, 4);
+    expect(left.first.left, 100);
     expect(left[1].left, greaterThan(left.first.left + left.first.width));
 
+    // Departing the left stop, tail cars clip away.
     expect(
-      budsNoiseTrainTailSegments(
+      budsNoiseTrainSegments(
         headX: 38,
         direction: 1,
         trackLeft: 38,
@@ -148,7 +170,7 @@ void main() {
   });
 
   testWidgets(
-    'home slider blue transports only while pending and rests 1s',
+    'train runs to destination, button blue only on arrival, rests 1s',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(800, 1400);
       tester.view.devicePixelRatio = 1;
@@ -170,15 +192,20 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       expect(writes, <String>['ANC']);
-      final double earlyFill = blueTrackWidth(tester);
-      expect(earlyFill, greaterThan(0));
+      expect(blueTrackWidth(tester), greaterThan(0));
+      final double earlyHeadX = trainHeadCenterX(tester);
+      // Mid-journey no button is blue yet: the destination
+      // turns blue only when the train arrives.
+      expect(blueButtonCount(tester), 0);
 
       await tester.pump(const Duration(milliseconds: 300));
-      expect(blueTrackWidth(tester), greaterThan(earlyFill));
+      expect(trainHeadCenterX(tester), greaterThan(earlyHeadX));
       expect(
         find.byKey(const ValueKey<String>('buds-noise-train-tail-0')),
         findsOneWidget,
       );
+      // Still unconfirmed at the 87% hold: not arrived.
+      expect(blueButtonCount(tester), 0);
 
       // Inside the shared 1s cooldown the reverse tap is
       // ignored, exactly like Now Bar.
@@ -198,15 +225,18 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       expect(writes, <String>['ANC', 'OFF']);
-      final double reverseFill = blueTrackWidth(tester);
+      final double reverseHeadX = trainHeadCenterX(tester);
       await tester.pump(const Duration(milliseconds: 300));
-      expect(blueTrackWidth(tester), lessThan(reverseFill));
+      expect(trainHeadCenterX(tester), lessThan(reverseHeadX));
+      expect(blueButtonCount(tester), 0);
 
       replies[0].complete(state(noiseMode: 'OFF', accepted: true));
       replies[1].complete(state(noiseMode: 'OFF', accepted: true));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
+      // Arrived back at Tắt: train gone, only Tắt blue.
       expect(blueTrackWidth(tester), 0);
+      expect(blueButtonCount(tester), 1);
     },
   );
 
@@ -228,10 +258,12 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(blueTrackWidth(tester), greaterThan(0));
+    expect(blueButtonCount(tester), 0);
 
     replies.single.complete(state(noiseMode: 'ANC', accepted: true));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(blueTrackWidth(tester), 0);
+    expect(blueButtonCount(tester), 1);
   });
 }
