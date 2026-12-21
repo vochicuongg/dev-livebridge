@@ -2388,6 +2388,58 @@ class AppStrings {
     vi: 'Quyền gửi thông báo',
   );
 
+  String get batteryUnrestricted => tr(
+    en: 'Unrestricted app permission',
+    es: 'Permiso de aplicación sin restricciones',
+    de: 'Uneingeschränkte App-Berechtigung',
+    ru: 'Разрешение приложения без ограничений',
+    tr: 'Kısıtlamasız uygulama izni',
+    ptBr: 'Permissão irrestrita do aplicativo',
+    zhHans: '应用无限制权限',
+    zhHant: '應用程式無限制權限',
+    ko: '제한 없는 앱 권한',
+    vi: 'Quyền không hạn chế ứng dụng',
+  );
+
+  String get batterySettingsUnavailable => tr(
+    en: 'Battery settings are unavailable.',
+    es: 'La configuración de batería no está disponible.',
+    de: 'Die Akku-Einstellungen sind nicht verfügbar.',
+    ru: 'Настройки батареи недоступны.',
+    tr: 'Pil ayarları kullanılamıyor.',
+    ptBr: 'As configurações de bateria não estão disponíveis.',
+    zhHans: '电池设置不可用。',
+    zhHant: '電池設定無法使用。',
+    ko: '배터리 설정을 사용할 수 없습니다.',
+    vi: 'Không mở được cài đặt Pin.',
+  );
+
+  String get batteryDozeGranted => tr(
+    en: 'LiveBridge\'s battery usage has been optimized.',
+    es: 'El uso de batería de LiveBridge ha sido optimizado.',
+    de: 'Die Akkunutzung von LiveBridge wurde optimiert.',
+    ru: 'Использование батареи LiveBridge оптимизировано.',
+    tr: 'LiveBridge\'in pil kullanımı optimize edildi.',
+    ptBr: 'O uso de bateria do LiveBridge foi otimizado.',
+    zhHans: 'LiveBridge 的电池使用已优化。',
+    zhHant: 'LiveBridge 的電池使用已最佳化。',
+    ko: 'LiveBridge의 배터리 사용이 최적화되었습니다.',
+    vi: 'LiveBridge đã được tối ưu mức sử dụng pin.',
+  );
+
+  String get batteryDozeUnavailable => tr(
+    en: 'Could not open the Doze dialog.',
+    es: 'No se pudo abrir el diálogo de Doze.',
+    de: 'Der Doze-Dialog konnte nicht geöffnet werden.',
+    ru: 'Не удалось открыть диалог Doze.',
+    tr: 'Doze iletişim kutusu açılamadı.',
+    ptBr: 'Não foi possível abrir o diálogo do Doze.',
+    zhHans: '无法打开 Doze 对话框。',
+    zhHant: '無法開啟 Doze 對話框。',
+    ko: 'Doze 대화상자를 열 수 없습니다.',
+    vi: 'Không mở được hộp thoại Doze.',
+  );
+
   String get liveUpdatesAccess => tr(
     en: 'Live Updates promotion',
     es: 'Permiso de Live Updates',

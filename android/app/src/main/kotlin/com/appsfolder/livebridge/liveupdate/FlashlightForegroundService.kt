@@ -27,6 +27,15 @@ class FlashlightForegroundService : Service() {
     private var isForegroundActive = false
     private var isTorchCallbackRegistered = false
 
+    /**
+     * Round 142: the strength level the torch was last set to. A level
+     * tap that repeats the current level must not re-apply the torch:
+     * re-asserting the strength makes the LED blink even though nothing
+     * changed. -1 means "unknown" (service (re)started, torch changed
+     * elsewhere) — the next level tap always applies.
+     */
+    private var lastAppliedLevelIndex = -1
+
     private val torchCallback = object : CameraManager.TorchCallback() {
         override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
             val activeCameraId = capability.cameraId ?: return
@@ -66,9 +75,17 @@ class FlashlightForegroundService : Service() {
             }
             capability = controller.getCapability()
             if (capability.supportsFiveLevels) {
-                prefs.setSmartFlashlightLevel(
-                    controller.resolveLevelIndexForStrength(capability, newStrengthLevel)
+                val resolved = controller.resolveLevelIndexForStrength(
+                    capability,
+                    newStrengthLevel
                 )
+                prefs.setSmartFlashlightLevel(resolved)
+                // Round 142: the strength changed somewhere else (system
+                // Quick Panel, another app). Record it so a later tap on
+                // the same level does not re-apply the torch.
+                if (resolved != lastAppliedLevelIndex) {
+                    lastAppliedLevelIndex = resolved
+                }
             }
             refreshNotification()
         }
@@ -112,12 +129,21 @@ class FlashlightForegroundService : Service() {
         }
 
         val desiredLevel = prefs.getSmartFlashlightLevel()
-        capability = if (intent?.action == ACTION_SET_LEVEL) {
+        val isSetLevel = intent?.action == ACTION_SET_LEVEL
+        capability = if (isSetLevel) {
             runCatching {
-                controller.apply(
-                    enabled = true,
-                    requestedLevelIndex = desiredLevel
-                )
+                // Round 142: only touch the torch when the level really
+                // changed. Re-asserting the same strength makes the LED
+                // blink for no reason (same-level re-tap, duplicate
+                // intent, strength-change echo).
+                if (desiredLevel != lastAppliedLevelIndex) {
+                    controller.apply(
+                        enabled = true,
+                        requestedLevelIndex = desiredLevel
+                    ).also { lastAppliedLevelIndex = desiredLevel }
+                } else {
+                    controller.getCapability()
+                }
             }.onFailure { error ->
                 Log.e(TAG, "Failed to adjust flashlight level", error)
                 stopSelfSafely(clearPreference = false)
@@ -138,6 +164,11 @@ class FlashlightForegroundService : Service() {
         }
 
         ensureTorchCallbackRegistered()
+        // Round 145: plain update again — the Round 142 force-repost
+        // (cancel + re-post on every level change) made Samsung tear
+        // down and rebuild the Now Bar card, so the pill visibly reset
+        // on every brightness change. Plain notify keeps the pill
+        // stable, like before Round 142.
         refreshNotification()
         return START_STICKY
     }
@@ -150,6 +181,15 @@ class FlashlightForegroundService : Service() {
         super.onDestroy()
     }
 
+    /**
+     * Round 145: plain notification update, no re-post. Round 142
+     * re-posted (cancel + startForeground) on every level change to
+     * force Samsung to rebuild the Now Bar card, but that made the pill
+     * visibly reset/collapse on every brightness change — worse than
+     * the plain update, which keeps the pill stable. The same-level
+     * torch guard (lastAppliedLevelIndex) from Round 142 stays: it only
+     * stops redundant torch applies.
+     */
     private fun refreshNotification() {
         val notification = runCatching {
             notificationBuilder.build(
@@ -187,6 +227,9 @@ class FlashlightForegroundService : Service() {
     }
 
     private fun stopSelfSafely(clearPreference: Boolean) {
+        // Round 142: the torch is going away — forget the applied level
+        // so the next enable always applies it.
+        lastAppliedLevelIndex = -1
         if (clearPreference) {
             prefs.setSmartFlashlightEnabled(false)
         }
@@ -234,12 +277,6 @@ class FlashlightForegroundService : Service() {
         const val EXTRA_LEVEL_INDEX = "level_index"
 
         private const val TAG = "FlashlightService"
-        private const val CHANNEL_NAME_EN = "Flashlight"
-        private const val CHANNEL_NAME_RU = "\u0424\u043e\u043d\u0430\u0440\u0438\u043a"
-        private const val CHANNEL_DESCRIPTION_EN =
-            "Shows a flashlight control notification and mirrors it into the Now Bar"
-        private const val CHANNEL_DESCRIPTION_RU =
-            "\u041f\u043e\u043a\u0430\u0437\u044b\u0432\u0430\u0435\u0442 \u0443\u0432\u0435\u0434\u043e\u043c\u043b\u0435\u043d\u0438\u0435 \u0444\u043e\u043d\u0430\u0440\u0438\u043a\u0430 \u0438 \u0432\u044b\u0432\u043e\u0434\u0438\u0442 \u0435\u0433\u043e \u0432 Now Bar"
 
         @Volatile
         private var activeNotificationVisible = false
@@ -274,12 +311,8 @@ class FlashlightForegroundService : Service() {
         private fun ensureChannel(context: Context) {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val existing = manager.getNotificationChannel(FlashlightNotificationBuilder.CHANNEL_ID)
-            val channelName = if (isRussianLocale(context)) CHANNEL_NAME_RU else CHANNEL_NAME_EN
-            val channelDescription = if (isRussianLocale(context)) {
-                CHANNEL_DESCRIPTION_RU
-            } else {
-                CHANNEL_DESCRIPTION_EN
-            }
+            val channelName = FlashlightStrings.channelName(context)
+            val channelDescription = FlashlightStrings.channelDescription(context)
 
             if (existing != null) {
                 existing.description = channelDescription
@@ -305,9 +338,5 @@ class FlashlightForegroundService : Service() {
             )
         }
 
-        private fun isRussianLocale(context: Context): Boolean {
-            val locale = context.resources.configuration.locales.get(0)
-            return locale?.language?.startsWith("ru", ignoreCase = true) == true
-        }
     }
 }

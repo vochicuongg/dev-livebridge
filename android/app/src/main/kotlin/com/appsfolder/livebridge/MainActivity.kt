@@ -13,6 +13,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.Settings
@@ -54,6 +55,7 @@ import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
     private var notificationPermissionResult: MethodChannel.Result? = null
+    private var bluetoothConnectPermissionResult: MethodChannel.Result? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -108,6 +110,11 @@ class MainActivity : FlutterActivity() {
             notificationPermissionResult?.success(granted)
             notificationPermissionResult = null
         }
+        if (requestCode == REQUEST_BLUETOOTH_CONNECT) {
+            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            bluetoothConnectPermissionResult?.success(granted)
+            bluetoothConnectPermissionResult = null
+        }
     }
 
     private fun handleMethodCall(call: MethodCall, res: MethodChannel.Result) {
@@ -123,10 +130,14 @@ class MainActivity : FlutterActivity() {
             "openNotificationListenerSettings" -> res.success(openNotificationListenerSettings())
             "isNotificationPermissionGranted" -> res.success(isNotificationPermissionGranted())
             "requestNotificationPermission" -> requestNotificationPermission(res)
+            "requestBluetoothConnectPermission" -> requestBluetoothConnectPermission(res)
             "canPostPromotedNotifications" -> res.success(canPostPromotedNotifications())
             "getPromotedNotificationAccess" -> res.success(getPromotedNotificationAccess())
             "openPromotedNotificationSettings" -> res.success(openPromotedNotificationSettings())
             "openAppNotificationSettings" -> res.success(openAppNotificationSettings())
+            "openBatterySettings" -> res.success(openBatterySettings())
+            "requestDozeExemption" -> res.success(requestDozeExemption())
+            "isDozeExempt" -> res.success(isDozeExempt())
             "getInstalledApps" -> loadInstalledAppsAsync(
                 forceRefresh = call.argument<Boolean>("forceRefresh") ?: false,
                 res = res
@@ -1328,6 +1339,42 @@ class MainActivity : FlutterActivity() {
         )
     }
 
+    private fun isBluetoothConnectPermissionGranted(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return true
+        }
+        return ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.BLUETOOTH_CONNECT
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    // The connected-devices capsule (tier 1) reads device names and
+    // connection state from the Bluetooth stack, which Android 12+
+    // gates behind this runtime permission. Requested from the
+    // Network & connections screen when the external-devices
+    // toggle is switched on.
+    private fun requestBluetoothConnectPermission(res: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || isBluetoothConnectPermissionGranted()) {
+            res.success(true)
+            return
+        }
+        if (bluetoothConnectPermissionResult != null) {
+            res.error(
+                "permission_in_progress",
+                "Bluetooth connect permission request is already in progress",
+                null
+            )
+            return
+        }
+        bluetoothConnectPermissionResult = res
+        ActivityCompat.requestPermissions(
+            this,
+            arrayOf(Manifest.permission.BLUETOOTH_CONNECT),
+            REQUEST_BLUETOOTH_CONNECT
+        )
+    }
+
     private fun promotionSettingsIntent() =
         Intent("android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS").apply {
             putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
@@ -1376,6 +1423,62 @@ class MainActivity : FlutterActivity() {
         }
 
         return launchSettingsIntent(appDetailsIntent())
+    }
+
+    private fun openBatterySettings(): Boolean {
+        // Round 114: Samsung's per-app Battery setting
+        // (Unrestricted / Optimized / Restricted) — the
+        // "Quyền sử dụng Pin không hạn chế" step that keeps
+        // the system from closing LiveBridge. The entry opens
+        // the app-details page, where the user picks Battery >
+        // Unrestricted; Samsung does not expose this setting's
+        // state to apps, so the permissions screen shows no
+        // granted badge.
+        // Round 116 tried a direct deep link to the
+        // PowerBackgroundUsageDetail fragment inside
+        // com.android.settings/.SubSettings, but SubSettings
+        // is not exported to third-party apps, so the launch
+        // always fell back here (confirmed on the owner's J7).
+        // A third-party app cannot open the per-app Battery
+        // page directly; the app-details page (Battery one tap
+        // away) is the deepest reachable page. The direct code
+        // was removed in round 117 for that reason.
+        return launchSettingsIntent(appDetailsIntent())
+    }
+
+    private fun requestDozeExemption(): String {
+        // Round 120: supplementary to Samsung's Unrestricted
+        // setting — the AOSP Doze exemption dialog. Returns
+        // "granted" when already exempt (no dialog shown),
+        // "requested" when the system dialog was launched, and
+        // "failed" when it could not be launched. Note this
+        // does NOT replace Samsung's Unrestricted: Samsung can
+        // still sleep the app even when Doze is exempted.
+        val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+            ?: return "failed"
+        if (powerManager.isIgnoringBatteryOptimizations(packageName)) {
+            return "granted"
+        }
+        return try {
+            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                data = Uri.parse("package:$packageName")
+            }
+            startActivity(intent)
+            "requested"
+        } catch (e: ActivityNotFoundException) {
+            "failed"
+        } catch (e: SecurityException) {
+            "failed"
+        }
+    }
+
+    private fun isDozeExempt(): Boolean {
+        // Round 126: PowerManager check used by the permissions
+        // screen to confirm a Doze grant after the user returns
+        // from the system dialog.
+        val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+            ?: return false
+        return powerManager.isIgnoringBatteryOptimizations(packageName)
     }
 
     private fun openPromotedNotificationSettings(): Boolean {
@@ -1490,6 +1593,7 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val METHOD_CHANNEL = "livebridge/platform"
         private const val REQUEST_POST_NOTIFICATIONS = 2406
+        private const val REQUEST_BLUETOOTH_CONNECT = 2407
         private const val TAG = "MainActivity"
         private const val UPDATE_CHANNEL_ID = "livebridge_update_checks"
         private const val UPDATE_NOTIFICATION_ID = 32001
