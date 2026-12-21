@@ -347,6 +347,29 @@ class GalaxyBudsModelTest {
         )
     }
 
+    // Round 370: surviving Buds notification is cancelled
+    // and reposted once per start/style change so Samsung
+    // rebuilds the standby pill; scans never spam it.
+    @Test fun budsCapsuleCleanRepostOncePerStartOrStyle() {
+        fun needs(
+            active: Boolean = true,
+            cleaned: Boolean = false,
+            lastStyle: Int? = null,
+            style: Int = 370
+        ) = GalaxyBudsCapsuleCleanRepostPolicy.needsCleanRepost(
+            active, cleaned, lastStyle, style
+        )
+        // Service/process start with a surviving capsule.
+        assertTrue(needs())
+        // Style-version change re-arms it.
+        assertTrue(needs(lastStyle = 369))
+        // Already cleaned this start: ordinary dedupe.
+        assertFalse(needs(cleaned = true))
+        assertFalse(needs(cleaned = true, lastStyle = 370))
+        // Nothing surviving to cancel: plain first post.
+        assertFalse(needs(active = false))
+    }
+
     // Round 320: earbud dropped into the open case shows
     // bolt + % beside case %, one or both earbuds.
     @Test fun inCaseEarbudChargesAndShowsLevelImmediately() {

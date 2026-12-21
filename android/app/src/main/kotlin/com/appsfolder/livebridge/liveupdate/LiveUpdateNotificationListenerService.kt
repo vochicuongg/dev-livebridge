@@ -357,6 +357,10 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             LiveUpdateNotifier.cancelAllMirrored(applicationContext)
         }
 
+        // Round 370: first Buds post after service start
+        // cancels and reposts a surviving capsule once so
+        // Samsung rebuilds a standby pill it stopped drawing.
+        LiveUpdateNotifier.requestBudsCapsuleCleanRepost()
         registerLockscreenStateReceiver()
         syncTorchMonitoring()
         syncChargingInfoMonitoring()

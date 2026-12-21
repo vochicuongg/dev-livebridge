@@ -131,6 +131,29 @@ internal object GalaxyBudsCapsulePostPolicy {
 }
 
 /**
+ * Round 370: after the spanned-text rounds, Cường's Buds
+ * notification still existed with chip text/icons and SPP/BLE
+ * running, but Samsung no longer drew the standby pill.
+ * Updating that same notification id in place did not make
+ * Samsung rebuild the Now Bar. The first Buds post of a
+ * process/service start (or after a capsule style-version
+ * change) therefore cancels the surviving notification and
+ * posts the same data again, exactly once per pair; later
+ * scans return to ordinary signature dedupe.
+ */
+internal object GalaxyBudsCapsuleCleanRepostPolicy {
+    fun needsCleanRepost(
+        notificationActive: Boolean,
+        alreadyCleanedThisStart: Boolean,
+        lastPostedStyleVersion: Int?,
+        currentStyleVersion: Int
+    ): Boolean =
+        notificationActive &&
+            !alreadyCleanedThisStart &&
+            lastPostedStyleVersion != currentStyleVersion
+}
+
+/**
  * Round 320: an earbud dropped into the open case must show
  * its white bolt and % beside the case % at once. The old
  * parse only kept a charging earbud's level when the other

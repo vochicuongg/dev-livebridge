@@ -91,6 +91,12 @@ object LiveUpdateNotifier {
     // per-pair id is this base plus a hash of the Bluetooth
     // address, so two pairs never share a notification.
     private const val BUDS_CAPSULE_ID_BASE = 41245
+    // Round 370: bump when the Buds capsule's bridge/style
+    // shape changes. A surviving notification from an older
+    // shape is cancelled and reposted once so Samsung
+    // rebuilds the standby pill instead of keeping a card
+    // whose pill it stopped drawing.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 370
     private const val DEVICES_CAPSULE_COLOR = 0xFF2E7CF6.toInt()
 
     // Shade-side color for the devices capsule (round 79): One UI
@@ -404,6 +410,14 @@ object LiveUpdateNotifier {
     // feature being switched off) cancels exactly its own pill.
     private val postedBudsCapsuleIds = mutableSetOf<Int>()
     private val postedCapsuleSignatures = mutableMapOf<Int, String>()
+    // Round 370: guarded by capsulePostLock. One clean
+    // cancel+repost per Buds pair per service/process start;
+    // requestBudsCapsuleCleanRepost() re-arms it on service
+    // start, and a style-version change re-arms it through
+    // lastPostedBudsCapsuleStyleVersions.
+    private val cleanRepostedBudsCapsuleIds = mutableSetOf<Int>()
+    private val lastPostedBudsCapsuleStyleVersions =
+        mutableMapOf<Int, Int>()
     // Round 319: capsule refreshes arrive on several threads
     // (SPP fast path, 60-120Hz animation driver, confirmation
     // finish, listener sync). Signature check, bitmap build
@@ -1510,6 +1524,20 @@ object LiveUpdateNotifier {
     }
 
     /**
+     * Round 370: called once from the listener service's
+     * onCreate. The next Buds capsule post for each pair
+     * cancels the surviving notification id and posts the
+     * same data again so Samsung rebuilds the standby pill;
+     * scans after that dedupe normally.
+     */
+    internal fun requestBudsCapsuleCleanRepost() {
+        synchronized(capsulePostLock) {
+            cleanRepostedBudsCapsuleIds.clear()
+            lastPostedBudsCapsuleStyleVersions.clear()
+        }
+    }
+
+    /**
      * Round 322: schedule one coalesced trailing capsule
      * refresh. Caller must hold [capsulePostLock]. The runnable
      * re-reads [lastConnectedDevices] plus live pending /
@@ -1663,7 +1691,24 @@ object LiveUpdateNotifier {
                 postedCapsuleSignatures[id] != signature ||
                     id !in activeIds
             }
-            val force = budsCapsule && forceBudsRepost
+            // Round 370: a surviving Buds notification whose
+            // pill Samsung stopped drawing must be cancelled
+            // and reposted once, even when the rendered
+            // signature is unchanged. Deferred posts do not
+            // consume the clean repost; the trailing refresh
+            // retries it after the rate-limit window.
+            val cleanRepost = budsCapsule &&
+                GalaxyBudsCapsuleCleanRepostPolicy.needsCleanRepost(
+                    notificationActive = id in activeIds,
+                    alreadyCleanedThisStart =
+                        id in cleanRepostedBudsCapsuleIds,
+                    lastPostedStyleVersion =
+                        lastPostedBudsCapsuleStyleVersions[id],
+                    currentStyleVersion =
+                        BUDS_CAPSULE_STYLE_VERSION
+                )
+            val force = budsCapsule &&
+                (forceBudsRepost || cleanRepost)
             val nowElapsedMs = SystemClock.elapsedRealtime()
             when (
                 GalaxyBudsCapsulePostPolicy.decision(
@@ -1700,12 +1745,21 @@ object LiveUpdateNotifier {
                 GalaxyBudsCapsulePostPolicy.Decision.POST -> Unit
             }
             val ok = runCatching {
-                manager.notify(
-                    id,
+                // Build first so a build failure never leaves
+                // the pair with no notification at all.
+                val notification =
                     buildConnectedDevicesNotification(
                         context, devices, budsCapsule = budsCapsule
                     )
-                )
+                if (cleanRepost) {
+                    Log.i(
+                        TAG,
+                        "Buds capsule clean repost id=$id " +
+                            "style=$BUDS_CAPSULE_STYLE_VERSION"
+                    )
+                    manager.cancel(id)
+                }
+                manager.notify(id, notification)
                 true
             }.onFailure { error ->
                 Log.e(TAG, "Failed to post devices capsule", error)
@@ -1713,6 +1767,11 @@ object LiveUpdateNotifier {
             if (ok) {
                 lastCapsuleNotifyAtElapsedMs =
                     SystemClock.elapsedRealtime()
+                if (budsCapsule) {
+                    cleanRepostedBudsCapsuleIds.add(id)
+                    lastPostedBudsCapsuleStyleVersions[id] =
+                        BUDS_CAPSULE_STYLE_VERSION
+                }
                 synchronized(stateLock) {
                     postedCapsuleSignatures[id] = signature
                 }
@@ -1867,7 +1926,13 @@ object LiveUpdateNotifier {
 
     private fun capsuleSignature(
         devices: List<ConnectedDeviceInfo>
-    ): String = devices.joinToString("|") { d ->
+    ): String = (
+        if (devices.any { it.budsModel != null }) {
+            "budsStyle=$BUDS_CAPSULE_STYLE_VERSION|"
+        } else {
+            ""
+        }
+        ) + devices.joinToString("|") { d ->
         listOf(
             d.name, d.kind, d.batteryLevel, d.budsModel,
             d.budsBatteryLeft, d.budsBatteryRight, d.budsBatteryCase,
