@@ -35,6 +35,18 @@ List<double> budsNoiseSliderCenters(double width, int modeCount) {
 String budsEtaLearningText(int day) =>
     'Đang học thời gian pin · ngày ${day.clamp(0, 7)}/7';
 
+/// Round 351: battery-bar colours, mirroring native
+/// GalaxyBudsBatteryBarColors. Charging keeps the established
+/// blue; not charging is white. Home is always on a black
+/// card, so one muted track keeps both fills visible.
+const Color budsBatteryChargingBarColor = Color(0xFF2E7CF6);
+const Color budsBatteryNotChargingBarColor = Colors.white;
+const Color budsBatteryBarTrackColor = Color(0xFF343A44);
+
+Color budsBatteryBarColor(bool charging) => charging
+    ? budsBatteryChargingBarColor
+    : budsBatteryNotChargingBarColor;
+
 String budsEtaCompact(int minutes, {required bool charging}) {
   const int step = 5;
   int rounded = charging
@@ -379,7 +391,30 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
               ],
             ),
           ),
-          const SizedBox(height: 2),
+          // Round 351: slim per-part battery bar in the gap
+          // under the percent. Blue while this part is really
+          // charging, white while it is not; column width,
+          // status block and slider geometry are unchanged.
+          SizedBox(
+            height: 6,
+            child: Center(
+              child: SizedBox(
+                width: 56,
+                height: 4,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(2),
+                  child: LinearProgressIndicator(
+                    value: level == null
+                        ? 0
+                        : (level.clamp(0, 100) / 100).toDouble(),
+                    minHeight: 4,
+                    color: budsBatteryBarColor(charging),
+                    backgroundColor: budsBatteryBarTrackColor,
+                  ),
+                ),
+              ),
+            ),
+          ),
           SizedBox(
             // Two status lines at 11pt: a one-line status keeps
             // the same block height as a wrapped one.

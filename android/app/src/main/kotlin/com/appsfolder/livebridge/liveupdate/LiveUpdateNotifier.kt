@@ -46,6 +46,7 @@ import android.net.TrafficStats
 import android.os.SystemClock
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.view.View
 import android.view.ViewGroup
@@ -2461,6 +2462,26 @@ object LiveUpdateNotifier {
                 setTextViewText(labelId, label)
                 setTextColor(labelId, primaryText)
                 setProgressBar(barId, 100, level, false)
+                // Round 351 (owner request): each part's bar
+                // follows its own real charging state — blue
+                // while charging, white while not. The track
+                // is theme-aware so the white fill still reads
+                // on a light card. Geometry, learning label,
+                // bolt, slider and pill are unchanged.
+                setColorStateList(
+                    barId, "setProgressTintList",
+                    ColorStateList.valueOf(
+                        GalaxyBudsBatteryBarColors.fillColor(charging)
+                    )
+                )
+                setColorStateList(
+                    barId, "setProgressBackgroundTintList",
+                    ColorStateList.valueOf(
+                        GalaxyBudsBatteryBarColors.trackColor(
+                            nightMode == Configuration.UI_MODE_NIGHT_YES
+                        )
+                    )
+                )
                 val valueText = "${if (charging) "⚡︎ " else ""}$level%"
                 // Round 350: while the 7-day learning window
                 // runs, the ETA slot after the percent reads

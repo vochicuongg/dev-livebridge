@@ -92,7 +92,8 @@
         <ProgressBar
             android:id="@+id/buds_bar_left"
             style="?android:attr/progressBarStyleHorizontal"
-            android:progressTint="#2E7CF6"
+            android:progressTint="#FFFFFF"
+            android:progressBackgroundTint="#343A44"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_gravity="center_vertical"
@@ -144,7 +145,8 @@
         <ProgressBar
             android:id="@+id/buds_bar_right"
             style="?android:attr/progressBarStyleHorizontal"
-            android:progressTint="#2E7CF6"
+            android:progressTint="#FFFFFF"
+            android:progressBackgroundTint="#343A44"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_gravity="center_vertical"
@@ -195,7 +197,8 @@
         <ProgressBar
             android:id="@+id/buds_bar_case"
             style="?android:attr/progressBarStyleHorizontal"
-            android:progressTint="#2E7CF6"
+            android:progressTint="#FFFFFF"
+            android:progressBackgroundTint="#343A44"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_gravity="center_vertical"

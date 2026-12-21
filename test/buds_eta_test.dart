@@ -24,6 +24,12 @@ void main() {
     expect(budsEtaCompact(300, charging: false), '≈ 5h');
   });
 
+  test('battery bar is blue charging and white otherwise', () {
+    expect(budsBatteryBarColor(true).toARGB32(), 0xFF2E7CF6);
+    expect(budsBatteryBarColor(false).toARGB32(), 0xFFFFFFFF);
+    expect(budsBatteryBarTrackColor.toARGB32(), isNot(0xFFFFFFFF));
+  });
+
   test('learning label names the 7-day window', () {
     expect(budsEtaLearningText(0), 'Đang học thời gian pin · ngày 0/7');
     expect(budsEtaLearningText(3), 'Đang học thời gian pin · ngày 3/7');
