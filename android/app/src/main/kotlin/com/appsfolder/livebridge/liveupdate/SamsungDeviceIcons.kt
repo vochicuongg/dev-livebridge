@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
+import android.graphics.RectF
 import android.util.Log
 import java.util.concurrent.ConcurrentHashMap
 
@@ -417,6 +418,132 @@ internal object SamsungDeviceIcons {
         )
         chargingBoltMissing.add(tintColor)
         return null
+    }
+
+    // Round 359 (owner request): Samsung draws the standby
+    // pill itself from chipIcon + a plain String
+    // (chipExpandedText / shortCriticalText); there is no
+    // inline-icon span in that bridge (ImageSpan is not a
+    // ParcelableSpan, so it cannot cross to SystemUI), and
+    // the collapsed RemoteViews segment row is not what the
+    // standby pill renders. The one proven drawable slot in
+    // the pill is therefore chipIcon itself, so while a part
+    // charges the chip icon becomes a composite of the Buds
+    // glyph and the real Samsung bolt side by side, and the
+    // chip text drops the text glyph for the first charging
+    // segment (see LiveUpdateNotifier.budsStandbyChipText).
+    // The expanded card keeps the plain Buds icon
+    // (nowbarIcon / small icon); only the standby chip icon
+    // changes. No Samsung bolt found: null, and the caller
+    // keeps the plain icon + text bolt. Nothing is redrawn:
+    // both glyphs are Samsung bitmaps loaded at runtime
+    // (the built-in earbud vector only stands in when no
+    // SystemUI Buds glyph exists, as before).
+    internal data class ChipRect(
+        val left: Float,
+        val top: Float,
+        val right: Float,
+        val bottom: Float
+    ) {
+        val width: Float get() = right - left
+        val height: Float get() = bottom - top
+        fun toRectF(): RectF = RectF(left, top, right, bottom)
+    }
+
+    internal data class BudsChargingChipLayout(
+        val canvasSize: Int,
+        val budsRect: ChipRect,
+        val boltRect: ChipRect
+    )
+
+    internal fun budsChargingChipLayout(
+        boltWidth: Int,
+        boltHeight: Int
+    ): BudsChargingChipLayout {
+        val canvas = RENDER_SIZE_PX
+        // Buds glyph keeps most of the slot; the bolt sits
+        // to its right at roughly digit height relative to
+        // the pill text (the chip icon slot renders a little
+        // taller than the text digits).
+        val budsSize = canvas * 0.75f
+        val budsRect = ChipRect(
+            0f,
+            (canvas - budsSize) / 2f,
+            budsSize,
+            (canvas + budsSize) / 2f
+        )
+        val maxBoltHeight = canvas * 0.54f
+        val maxBoltWidth = canvas * 0.21f
+        val scale = minOf(
+            maxBoltHeight / boltHeight.coerceAtLeast(1),
+            maxBoltWidth / boltWidth.coerceAtLeast(1)
+        )
+        val boltDrawWidth = boltWidth * scale
+        val boltDrawHeight = boltHeight * scale
+        val boltRect = ChipRect(
+            canvas - boltDrawWidth - canvas * 0.01f,
+            (canvas - boltDrawHeight) / 2f,
+            canvas - canvas * 0.01f,
+            (canvas + boltDrawHeight) / 2f
+        )
+        return BudsChargingChipLayout(canvas, budsRect, boltRect)
+    }
+
+    @Volatile
+    private var budsChargingChipCache: Pair<Int, Bitmap>? = null
+
+    fun budsChargingChipIconBitmap(
+        context: Context,
+        baseBitmap: Bitmap?,
+        fallbackIconRes: Int
+    ): Bitmap? {
+        val bolt = chargingBoltBitmap(context, 0xFFFFFFFF.toInt())
+            ?: return null
+        val cacheKey = System.identityHashCode(baseBitmap) xor
+            fallbackIconRes
+        budsChargingChipCache?.let { (key, bitmap) ->
+            if (key == cacheKey) return bitmap
+        }
+        val base = baseBitmap?.let(::trimTransparent)
+            ?: renderResourceBitmap(context, fallbackIconRes)
+            ?: return null
+        val layout = budsChargingChipLayout(bolt.width, bolt.height)
+        val out = Bitmap.createBitmap(
+            layout.canvasSize, layout.canvasSize,
+            Bitmap.Config.ARGB_8888
+        )
+        val canvas = Canvas(out)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or
+            Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(base, null, layout.budsRect.toRectF(), paint)
+        canvas.drawBitmap(bolt, null, layout.boltRect.toRectF(), paint)
+        Log.i(
+            TAG,
+            "SamsungIcons: standby chip icon is Buds + " +
+                "Samsung charging bolt composite"
+        )
+        budsChargingChipCache = cacheKey to out
+        return out
+    }
+
+    private fun renderResourceBitmap(
+        context: Context,
+        resourceId: Int
+    ): Bitmap? {
+        return try {
+            val drawable = context.getDrawable(resourceId)
+                ?: return null
+            val bitmap = Bitmap.createBitmap(
+                RENDER_SIZE_PX, RENDER_SIZE_PX,
+                Bitmap.Config.ARGB_8888
+            )
+            val canvas = Canvas(bitmap)
+            drawable.setBounds(0, 0, RENDER_SIZE_PX, RENDER_SIZE_PX)
+            drawable.draw(canvas)
+            trimTransparent(bitmap)
+        } catch (error: Exception) {
+            null
+        }
     }
 
     // The status-bar bolt is tall and narrow; rendering it
