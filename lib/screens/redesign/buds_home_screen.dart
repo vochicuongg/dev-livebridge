@@ -77,13 +77,14 @@ BudsNoiseTrainBar? budsNoiseTrainBar({
   return BudsNoiseTrainBar(left: left, width: right - left);
 }
 
-/// Round 389: Galaxy Buds home button blue is a liquid
-/// level, not a colour cross-fade. The source level
-/// drains downward and the destination level rises from
-/// the bottom in the same frame as the solid blue bar:
-/// progress 0 is source full / destination empty,
-/// progress 1 (tail fully in the station) is source
-/// empty / destination full. Now Bar is unchanged.
+/// Round 389/390: Galaxy Buds home button blue is a
+/// liquid level, not a colour cross-fade. Physics order:
+/// the source drains downward while the solid blue bar
+/// leaves it, the destination stays empty until the bar
+/// head touches its edge, then rises from the bottom
+/// while the tail enters the station. It is full at
+/// progress 1, when the bar has disappeared and the mode
+/// activates. Now Bar is unchanged.
 /// Round 385: Galaxy Buds home uses the Now Bar host
 /// bar's linear speed, not eased travel/arrival. Now Bar
 /// travel covers 202dp in 520ms and arrival covers
@@ -101,11 +102,37 @@ Duration budsNoiseArrivalDuration(double span) {
   return Duration(milliseconds: ms);
 }
 
+/// Progress at which the bar head first touches the
+/// destination button edge (radius 24dp). Head distance
+/// follows budsNoiseTrainHeadX: linear travel to the
+/// 87% hold, then the arrival leg overshoots by one bar
+/// length. For the two-mode 256dp span this is just
+/// after the hold, so the destination cannot fill while
+/// the head is still travelling across the track.
+double budsNoiseLiquidFillStart({double span = 256}) {
+  final double touchDistance = span - 24;
+  if (touchDistance <= 0) return 0;
+  final double holdDistance = span * 0.87;
+  if (touchDistance <= holdDistance) return touchDistance / span;
+  return 0.87 +
+      0.13 *
+          (touchDistance - holdDistance) /
+          (span * 0.13 + budsNoiseTrainLength);
+}
+
 ({double source, double destination}) budsNoiseLiquidFractions(
-  double progress,
-) {
+  double progress, {
+  double span = 256,
+}) {
   final double p = progress.clamp(0, 1).toDouble();
-  return (source: 1 - p, destination: p);
+  final double fillStart = budsNoiseLiquidFillStart(span: span);
+  final double source = fillStart <= 0
+      ? 0
+      : (1 - p / fillStart).clamp(0, 1).toDouble();
+  final double destination = p <= fillStart
+      ? 0
+      : ((p - fillStart) / (1 - fillStart)).clamp(0, 1).toDouble();
+  return (source: source, destination: destination);
 }
 
 /// Round 342: compact battery ETA, mirroring native
@@ -281,8 +308,11 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
   }
 
   double _currentLiquidFraction(int index) {
+    final double span = widget.modes.length > 1
+        ? 256 / (widget.modes.length - 1)
+        : 256;
     final ({double source, double destination}) fractions =
-        budsNoiseLiquidFractions(_liquidProgress());
+        budsNoiseLiquidFractions(_liquidProgress(), span: span);
     if (index == _liquidTargetIndex) {
       return _liquidStartTarget +
           (1 - _liquidStartTarget) * fractions.destination;
@@ -509,8 +539,9 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
                                     child: Builder(
                                       builder: (BuildContext context) {
                                         // Same controller frame as
-                                        // the blue bar: source level
-                                        // drains, destination rises.
+                                        // the blue bar: source drains
+                                        // as it leaves; destination
+                                        // rises only after head contact.
                                         final double blueFraction =
                                             _currentLiquidFraction(i);
                                         return Column(

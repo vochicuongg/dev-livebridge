@@ -198,15 +198,26 @@ void main() {
     expect(budsNoiseArrivalDuration(256).inMilliseconds, 317);
   });
 
-  test('button liquid drains source and fills destination', () {
+  test('button liquid drains source, destination fills on contact', () {
+    final double fillStart = budsNoiseLiquidFillStart();
+    // Two-mode span 256dp, button radius 24dp: head touches
+    // the destination edge just after the 87% hold.
+    expect(fillStart, greaterThan(0.87));
+    expect(fillStart, lessThan(0.89));
     expect(budsNoiseLiquidFractions(0).source, 1);
     expect(budsNoiseLiquidFractions(0).destination, 0);
-    expect(budsNoiseLiquidFractions(0.5).source, 0.5);
-    expect(budsNoiseLiquidFractions(0.5).destination, 0.5);
-    // At the 87% confirmation hold the levels freeze with
-    // the bar; arrival completes the transfer.
-    expect(budsNoiseLiquidFractions(0.87).source, closeTo(0.13, 0.001));
-    expect(budsNoiseLiquidFractions(0.87).destination, 0.87);
+    // Mid-track the source is draining but the destination
+    // has not been touched, so it cannot receive liquid yet.
+    expect(budsNoiseLiquidFractions(0.5).source, inInclusiveRange(0.4, 0.45));
+    expect(budsNoiseLiquidFractions(0.5).destination, 0);
+    expect(budsNoiseLiquidFractions(0.87).destination, 0);
+    expect(budsNoiseLiquidFractions(fillStart).source, 0);
+    expect(budsNoiseLiquidFractions(fillStart).destination, 0);
+    // Arrival: tail entering the station fills destination.
+    expect(
+      budsNoiseLiquidFractions((fillStart + 1) / 2).destination,
+      closeTo(0.5, 0.001),
+    );
     expect(budsNoiseLiquidFractions(1).source, 0);
     expect(budsNoiseLiquidFractions(1).destination, 1);
   });
@@ -242,15 +253,10 @@ void main() {
       expect(writes, <String>['ANC']);
       expect(blueTrackWidth(tester), greaterThan(0));
       final double earlyBarX = trainBarCenterX(tester);
-      // Liquid transfer is under way: Tắt has drained from
-      // the top, ANC has risen from the bottom, neither is
-      // full yet and the two levels sum to one button.
+      // Source is draining as the bar leaves it. The head
+      // has not touched ANC yet, so ANC stays empty.
       expect(liquidHeight(tester, 'OFF'), inInclusiveRange(1, 47));
-      expect(liquidHeight(tester, 'ANC'), inInclusiveRange(1, 47));
-      expect(
-        liquidHeight(tester, 'OFF') + liquidHeight(tester, 'ANC'),
-        closeTo(48, 0.1),
-      );
+      expect(liquidHeight(tester, 'ANC'), 0);
       expect(blueButtonCount(tester), 0);
       // Round 381: button icons are stable widgets, not
       // rebuilt/refetched per animation frame.
@@ -267,12 +273,10 @@ void main() {
         find.byKey(const ValueKey<String>('buds-noise-train-bar')),
         findsOneWidget,
       );
-      // Still unconfirmed near the 87% hold: ANC level is
-      // high but not full, Tắt keeps the remaining level.
-      expect(
-        liquidHeight(tester, 'ANC'),
-        greaterThan(liquidHeight(tester, 'OFF')),
-      );
+      // Still unconfirmed near the 87% hold: Tắt is almost
+      // drained and ANC is still empty before head contact.
+      expect(liquidHeight(tester, 'OFF'), lessThan(2));
+      expect(liquidHeight(tester, 'ANC'), 0);
       expect(blueButtonCount(tester), 0);
 
       // Inside the shared 1s cooldown the reverse tap is
@@ -293,14 +297,11 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       expect(writes, <String>['ANC', 'OFF']);
-      // Reverse drains ANC from its visible 87% level, not
-      // from a snapped-full button; levels still sum to 48.
-      expect(liquidHeight(tester, 'ANC'), inInclusiveRange(1, 47));
-      expect(liquidHeight(tester, 'OFF'), inInclusiveRange(1, 47));
-      expect(
-        liquidHeight(tester, 'OFF') + liquidHeight(tester, 'ANC'),
-        closeTo(48, 0.1),
-      );
+      // Reverse before ANC was ever touched: both buttons
+      // are empty while the bar carries the liquid back;
+      // Tắt only refills after the returning head touches it.
+      expect(liquidHeight(tester, 'ANC'), 0);
+      expect(liquidHeight(tester, 'OFF'), 0);
       final double reverseBarX = trainBarCenterX(tester);
       await tester.pump(const Duration(milliseconds: 300));
       expect(trainBarCenterX(tester), lessThan(reverseBarX));
