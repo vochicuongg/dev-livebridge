@@ -156,6 +156,49 @@ class SamsungBudsIconCandidatesTest {
         assertEquals(0, at(mirrored, 35, 38))
     }
 
+    @Test fun budsLiveNubAndFringeRingRemoved() {
+        // Round 425: only the largest solid component
+        // survives. A rear-bean crescent enclosed above
+        // the body (the pill nubs) and a faint fringe
+        // ring outside the stroke (spare outline on
+        // pill/L/R) are separated from the body by the
+        // carved groove and must drop out.
+        val width = 60
+        val height = 100
+        val alpha = IntArray(width * height)
+        fun set(x: Int, y: Int, value: Int = 255) {
+            alpha[y * width + x] = value
+        }
+        for (x in 5..54) {
+            set(x, 5)
+            set(x, 94)
+        }
+        for (y in 5..94) {
+            set(54, y)
+            set(if (y in 43..57) 12 else 5, y)
+        }
+        for (x in 5..12) {
+            set(x, 43)
+            set(x, 57)
+        }
+        // Rear-bean arc enclosing a crescent above the
+        // body's top stroke.
+        for (x in 20..40) set(x, 1)
+        for (y in 1..5) {
+            set(20, y)
+            set(40, y)
+        }
+        // Anti-aliased fringe outside the left stroke.
+        for (y in 20..80) set(3, y, 100)
+        val mask = SamsungDeviceIcons.budsLiveDetailedAlphaMask(
+            alpha, width, height, pillProfile = true
+        )
+        fun at(x: Int, y: Int) = mask[y * width + x]
+        assertEquals(0, at(30, 3)) // crescent nub gone
+        assertEquals(0, at(3, 50)) // fringe ring gone
+        assertEquals(255, at(30, 80)) // solid body kept
+    }
+
     @Test fun exactGenerationGlyphKeptAsFallback() {
         assertTrue(
             "ic_buds3_pro" in SamsungDeviceIcons.budsIconCandidates(

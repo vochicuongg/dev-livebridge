@@ -434,6 +434,17 @@ internal object SamsungDeviceIcons {
      * Existing separate interior marks in the manager
      * glyphs are not carved (largest stroke only), so
      * they do not duplicate the photo's holes/grille.
+     * Round 425: keep only the largest solid component
+     * of that mask. The carved outline groove separates
+     * the body interior from everything the owner asked
+     * to drop: list_ic_bean's rear-bean crescent (the
+     * two nubs atop the pill pair) and the faint
+     * anti-aliased fringe ring outside the stroke on
+     * the pill and the manager L/R glyphs (255 - alpha
+     * turned the stroke's outer partial-alpha edge into
+     * a spare outline). Detail placement below still
+     * uses the original glyph bounds, so the grille and
+     * holes stay where Round 424 put them.
      */
     internal fun budsLiveDetailedAlphaMask(
         alpha: IntArray,
@@ -441,8 +452,12 @@ internal object SamsungDeviceIcons {
         height: Int,
         pillProfile: Boolean
     ): IntArray {
-        val base = detailedAlphaMask(
-            alpha, width, height, largestStrokeOnly = true
+        val base = largestComponentOnly(
+            detailedAlphaMask(
+                alpha, width, height,
+                largestStrokeOnly = true
+            ),
+            width, height
         )
         var left = width
         var top = height
@@ -577,7 +592,13 @@ internal object SamsungDeviceIcons {
                         value = maxOf(value, 255f * dot)
                     }
                 }
-                out[index] = value.roundToInt().coerceIn(0, 255)
+                // Round 425 sharpening: steepen the
+                // alpha ramp (midpoint unchanged) so the
+                // body edge, grille and holes render crisp
+                // at Now Bar size instead of carrying the
+                // stroke's soft anti-aliased gradient.
+                out[index] = ((value - 48f) * 255f / 159f)
+                    .roundToInt().coerceIn(0, 255)
             }
         }
         return out
@@ -631,6 +652,63 @@ internal object SamsungDeviceIcons {
         }
         val out = IntArray(alpha.size)
         for (index in largest) out[index] = alpha[index]
+        return out
+    }
+
+    /**
+     * Round 425: alpha of only the largest connected
+     * component (8-connected, alpha > 128) of a mask;
+     * every smaller component becomes transparent. In
+     * the Buds Live detailed-solid mask the carved
+     * outline groove isolates the body interior (the
+     * largest component) from the rear-bean crescent
+     * and the stroke's outer anti-aliased fringe ring.
+     * The 128 threshold matters: the manager L/R stroke
+     * is thin, so at 32 the groove's partial-alpha spots
+     * bridged the fringe ring back onto the body.
+     */
+    private fun largestComponentOnly(
+        mask: IntArray,
+        width: Int,
+        height: Int
+    ): IntArray {
+        val seen = BooleanArray(mask.size)
+        var largest = emptyList<Int>()
+        for (start in mask.indices) {
+            if (mask[start] <= 128 || seen[start]) continue
+            val component = mutableListOf<Int>()
+            val queue = ArrayDeque<Int>()
+            seen[start] = true
+            queue.addLast(start)
+            while (queue.isNotEmpty()) {
+                val index = queue.removeFirst()
+                component += index
+                val x = index % width
+                val y = index / width
+                for (dy in -1..1) {
+                    for (dx in -1..1) {
+                        if (dx == 0 && dy == 0) continue
+                        val nx = x + dx
+                        val ny = y + dy
+                        if (nx !in 0 until width ||
+                            ny !in 0 until height
+                        ) {
+                            continue
+                        }
+                        val next = ny * width + nx
+                        if (!seen[next] && mask[next] > 128) {
+                            seen[next] = true
+                            queue.addLast(next)
+                        }
+                    }
+                }
+            }
+            if (component.size > largest.size) {
+                largest = component
+            }
+        }
+        val out = IntArray(mask.size)
+        for (index in largest) out[index] = mask[index]
         return out
     }
 

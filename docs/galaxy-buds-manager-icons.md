@@ -258,3 +258,16 @@ is inset), so manager L/R mirror correctly. Only the largest
 connected stroke is carved as the outline groove, so the
 manager glyphs' separate interior marks do not duplicate the
 photo details. Silhouette remains Samsung's; nothing copied.
+
+Round 425: owner asked to drop the two rear-bean nubs atop
+the pill pair and the spare outline ring on pill/L/R, and to
+sharpen the icon. The detailed-solid mask now keeps only its
+largest connected component: the carved outline groove
+separates the body interior from `list_ic_bean`'s rear-bean
+crescent and from the stroke's outer anti-aliased fringe
+(`255 - alpha` had turned that fringe into a faint ring).
+The same mask serves pill and manager L/R, so both lose the
+ring; the cradle (`#detail`) is unchanged. A steepened alpha
+ramp (midpoint unchanged) crisps the body edge, grille and
+holes at Now Bar size. Grille/hole placement still uses the
+original glyph bounds.
