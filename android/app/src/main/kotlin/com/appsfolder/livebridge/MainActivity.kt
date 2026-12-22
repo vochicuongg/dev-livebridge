@@ -66,6 +66,7 @@ import io.flutter.plugin.common.MethodChannel
 import org.json.JSONObject
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : FlutterActivity() {
     private var platformChannel: MethodChannel? = null
@@ -567,17 +568,46 @@ class MainActivity : FlutterActivity() {
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, "livebridge/buds_events")
             .setStreamHandler(object : EventChannel.StreamHandler {
                 private var listener: ((com.kakao.taxi.liveupdate.GalaxyBudsSnapshot?) -> Unit)? = null
+                // Round 409: first-connect snapshot bursts used
+                // to run a Bluetooth scan + merge on the UI
+                // thread for every event, starving both the
+                // Flutter slider and the native Choreographer.
+                // Coalesce to one background scan + one dirty
+                // rerun; the rerun reads the latest state.
+                private val eventExecutor = Executors.newSingleThreadExecutor { r ->
+                    Thread(r, "buds-home-events").apply { isDaemon = true }
+                }
+                private val eventRunning = AtomicBoolean(false)
+                private val eventDirty = AtomicBoolean(false)
+                @Volatile private var activeSink: EventChannel.EventSink? = null
+                private fun publishLatest() {
+                    eventDirty.set(true)
+                    if (!eventRunning.compareAndSet(false, true)) return
+                    eventExecutor.execute {
+                        try {
+                            while (eventDirty.getAndSet(false)) {
+                                val map = budsHomeMap(budsHomeDevice())
+                                runOnUiThread { activeSink?.success(map) }
+                            }
+                        } finally {
+                            eventRunning.set(false)
+                            if (eventDirty.get()) publishLatest()
+                        }
+                    }
+                }
                 override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    activeSink = events
                     val cb: (com.kakao.taxi.liveupdate.GalaxyBudsSnapshot?) -> Unit = {
-                        runOnUiThread { events?.success(budsHomeMap(budsHomeDevice())) }
+                        publishLatest()
                     }
                     listener = cb
                     GalaxyBudsSppClient.addEventListener(cb)
-                    events?.success(budsHomeMap(budsHomeDevice()))
+                    publishLatest()
                 }
                 override fun onCancel(arguments: Any?) {
                     listener?.let { GalaxyBudsSppClient.removeEventListener(it) }
                     listener = null
+                    activeSink = null
                 }
             })
 

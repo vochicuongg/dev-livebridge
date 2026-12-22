@@ -3364,7 +3364,14 @@ internal object GalaxyBudsSppClient {
                     return@FrameCallback
                 }
                 if (startFrameNs == 0L) {
-                    startFrameNs = frameTimeNs
+                    // Round 409: anchor to the tap, not the
+                    // first frame. A busy first-connect main
+                    // thread delays Choreographer; anchoring
+                    // to that late frame replayed the whole
+                    // travel in slow motion (stuck bar).
+                    val lateMs = (SystemClock.elapsedRealtime() -
+                        overlay.startedAtElapsedMs).coerceAtLeast(0L)
+                    startFrameNs = frameTimeNs - lateMs * 1_000_000L
                     lastFrameNs = frameTimeNs
                 }
                 val elapsedMs =

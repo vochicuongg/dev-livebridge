@@ -357,6 +357,16 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
           'pending:$from>$target:${arriving ? 'arrive' : 'travel'}';
       if (key == _phaseKey) return;
       _phaseKey = key;
+      // Round 409: a late first pending event (first-connect
+      // burst) carries native progress already part-way;
+      // start from that position instead of replaying the
+      // whole travel from the source button.
+      final double nativePosition =
+          from + (target - from) * widget.pendingProgress.clamp(0, 1);
+      if ((nativePosition - from).abs() >
+          (_controller.value - from).abs()) {
+        _controller.value = nativePosition;
+      }
       final double span = 256 / (widget.modes.length - 1);
       if (arriving) {
         // Real confirmation has landed. Enter the station

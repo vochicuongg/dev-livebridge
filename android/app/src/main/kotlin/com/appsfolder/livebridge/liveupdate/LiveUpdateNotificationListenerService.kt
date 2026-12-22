@@ -109,7 +109,14 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         // notify, on the SPP thread. No main-handler hop, no
         // Bluetooth re-scan; full sync remains the backstop
         // for connect/disconnect/scan composition changes.
+        // Round 409: while a noise switch animates, snapshot
+        // bursts (worst on first connect) must not rebuild /
+        // repost the capsule behind the travel/arrival posts
+        // or spend the notify budget. Confirmation is owned
+        // by finishPendingNoiseMode; settled verification
+        // reposts the latest battery state afterwards.
         if (!destroyed &&
+            !GalaxyBudsSppClient.hasPendingNoiseMode() &&
             prefs.getSmartExternalDevicesEnabled() &&
             prefs.getConverterEnabled()
         ) {
