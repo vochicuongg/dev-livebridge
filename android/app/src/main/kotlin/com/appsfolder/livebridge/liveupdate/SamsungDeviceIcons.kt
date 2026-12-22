@@ -226,21 +226,33 @@ internal object SamsungDeviceIcons {
         }
     }
 
-    // Round 335 (owner request): exact Samsung left/right/case
-    // battery icons, not hand-drawn shapes. REA evidence:
-    // jellymgr (com.samsung.accessory.jellymgr, Galaxy Buds3
-    // Manager) resources.arsc maps drawable
-    // ic_battery_left_buds3 / ic_battery_right_buds3 (24dp
-    // white vectors) and ic_battery_case_buds3 (72px white
-    // PNG); budsunitemgr carries ic_battery_left_buds3 plus
-    // the Buds4 set ic_battery_left/right/case_buds4. No
-    // SystemUI APK is available offline, so SystemUI is
-    // probed first at runtime with the same names (plus
-    // generic variants), then the two Samsung manager
-    // packages installed on the phone. Nothing is copied
-    // into this app; the glyph is loaded from Samsung's
-    // package and tinted to the card text colour (Samsung
-    // draws them white / #252528, a single-colour mask).
+    // Round 335/410 (owner request): exact Samsung
+    // left/right/case battery icons, not hand-drawn shapes.
+    // Round 410 REA of 12 manager APKs proved only four
+    // real sets, chosen atomically per model so L/R/Hộp
+    // never mix generations (the Buds3 Pro photo: L took
+    // budsunitemgr's lone left_buds3 while R fell through
+    // to right_buds4, straight vs slanted stem):
+    //  - generic bean set ic_battery_left/right/case:
+    //    Buds+ popcornmgr, Live neobeanmgr, Pro atticmgr,
+    //    Buds2 berrymgr, Buds2 Pro zenithmgr, FE pearlmgr
+    //    (byte-identical drawables, code-proven usage).
+    //  - Buds3 stem set ic_battery_*_buds3: Buds3 jellymgr,
+    //    Buds3 Pro paranmgr (full trio in both).
+    //  - Buds4 stem set ic_battery_*_buds4: Buds4/4 Pro
+    //    budsunitemgr.
+    //  - Buds 2019 fridaymgr: fd_home_gear_triathlon_*
+    //    L/R only, no case icon exists.
+    // Buds3 FE (gemstonemgr) and Buds Core (pianomgr)
+    // packages are routing-proven in budsunitemgr/
+    // watchmanager but their APKs were not obtainable
+    // (APKMirror Cloudflare), so their set choice below
+    // is the family set, unproven until REA of those APKs.
+    // SystemUI ships no ic_battery_* part icon (REA of
+    // Android 15/16 tables), so it is not probed here.
+    // Nothing is copied into this app; the glyph is loaded
+    // from Samsung's package and tinted to the card text
+    // colour (single-colour mask).
     enum class BudsPart { LEFT, RIGHT, CASE }
 
     private val partIconCache = ConcurrentHashMap<String, Bitmap>()
@@ -273,46 +285,99 @@ internal object SamsungDeviceIcons {
         return null
     }
 
-    private fun partIconCandidates(
+    // One manager package + one icon set. A set is only
+    // listed for a package REA proved carries the full
+    // trio (or L/R for Buds 2019), so whichever entry
+    // answers first, all three parts come from the same
+    // generation. Partial carriers (budsunitemgr's lone
+    // left_buds3, jellymgr's lone left_buds4) are never
+    // listed for that set.
+    private data class PartIconSet(
+        val sourcePackage: String,
+        val left: String,
+        val right: String,
+        val case: String?
+    ) {
+        fun resource(part: BudsPart): String? = when (part) {
+            BudsPart.LEFT -> left
+            BudsPart.RIGHT -> right
+            BudsPart.CASE -> case
+        }
+    }
+
+    private fun genericSet(pkg: String) = PartIconSet(
+        "com.samsung.accessory.$pkg",
+        "ic_battery_left", "ic_battery_right", "ic_battery_case"
+    )
+
+    private fun buds3Set(pkg: String) = PartIconSet(
+        "com.samsung.accessory.$pkg",
+        "ic_battery_left_buds3", "ic_battery_right_buds3",
+        "ic_battery_case_buds3"
+    )
+
+    private val BUDS4_SET = PartIconSet(
+        "com.samsung.accessory.budsunitemgr",
+        "ic_battery_left_buds4", "ic_battery_right_buds4",
+        "ic_battery_case_buds4"
+    )
+
+    internal fun partIconCandidates(
         part: BudsPart,
         model: GalaxyBudsModel?
     ): List<Pair<String, String>> {
-        val stem = when (part) {
-            BudsPart.LEFT -> "left"
-            BudsPart.RIGHT -> "right"
-            BudsPart.CASE -> "case"
+        val genericFallback = listOf(
+            genericSet("berrymgr"), genericSet("zenithmgr"),
+            genericSet("pearlmgr"), genericSet("popcornmgr"),
+            genericSet("neobeanmgr"), genericSet("atticmgr")
+        )
+        val buds3Fallback = listOf(
+            buds3Set("jellymgr"), buds3Set("paranmgr")
+        )
+        val sets = when (model) {
+            GalaxyBudsModel.BUDS -> listOf(
+                PartIconSet(
+                    "com.samsung.accessory.fridaymgr",
+                    "fd_home_gear_triathlon_left",
+                    "fd_home_gear_triathlon_right",
+                    null
+                )
+            ) + genericFallback
+            GalaxyBudsModel.BUDS_PLUS ->
+                listOf(genericSet("popcornmgr")) + genericFallback
+            GalaxyBudsModel.BUDS_LIVE ->
+                listOf(genericSet("neobeanmgr")) + genericFallback
+            GalaxyBudsModel.BUDS_PRO ->
+                listOf(genericSet("atticmgr")) + genericFallback
+            GalaxyBudsModel.BUDS2 ->
+                listOf(genericSet("berrymgr")) + genericFallback
+            GalaxyBudsModel.BUDS2_PRO ->
+                listOf(genericSet("zenithmgr")) + genericFallback
+            GalaxyBudsModel.BUDS_FE ->
+                listOf(genericSet("pearlmgr")) + genericFallback
+            // pianomgr APK unobtained; family generic set
+            // first, then proven generic carriers.
+            GalaxyBudsModel.BUDS_CORE ->
+                listOf(genericSet("pianomgr")) + genericFallback
+            GalaxyBudsModel.BUDS3 ->
+                buds3Fallback + listOf(BUDS4_SET)
+            GalaxyBudsModel.BUDS3_PRO -> listOf(
+                buds3Set("paranmgr"), buds3Set("jellymgr"),
+                BUDS4_SET
+            )
+            // gemstonemgr APK unobtained; Buds3 family set
+            // first, then proven Buds3 carriers.
+            GalaxyBudsModel.BUDS3_FE -> listOf(
+                buds3Set("gemstonemgr")
+            ) + buds3Fallback + listOf(BUDS4_SET)
+            GalaxyBudsModel.BUDS4, GalaxyBudsModel.BUDS4_PRO ->
+                listOf(BUDS4_SET) + buds3Fallback
+            GalaxyBudsModel.UNKNOWN, null ->
+                buds3Fallback + listOf(BUDS4_SET)
         }
-        // Exact generation first (Buds4 line -> buds4 set,
-        // everything else -> buds3 set, the only sets Samsung
-        // ships), then the other generation.
-        val generations = if (
-            model == GalaxyBudsModel.BUDS4 ||
-            model == GalaxyBudsModel.BUDS4_PRO
-        ) {
-            listOf("buds4", "buds3")
-        } else {
-            listOf("buds3", "buds4")
-        }
-        val candidates = mutableListOf<Pair<String, String>>()
-        for (generation in generations) {
-            val exact = "ic_battery_${stem}_$generation"
-            candidates += SYSTEMUI_PACKAGE to exact
-            candidates += "com.samsung.accessory.jellymgr" to exact
-            candidates += "com.samsung.accessory.budsunitemgr" to exact
-        }
-        // Generic SystemUI / Wearable variants, if a One UI
-        // build names them without the generation suffix.
-        for (name in listOf(
-            "ic_battery_$stem",
-            "ic_buds_$stem",
-            "buds_$stem",
-            "ic_earbud_$stem",
-            "stat_sys_buds_$stem"
-        )) {
-            candidates += SYSTEMUI_PACKAGE to name
-            candidates += SOURCE_PACKAGE to name
-        }
-        return candidates
+        return sets.mapNotNull { set ->
+            set.resource(part)?.let { set.sourcePackage to it }
+        }.distinct()
     }
 
     // Round 336 (owner request): exact Samsung noise-mode
