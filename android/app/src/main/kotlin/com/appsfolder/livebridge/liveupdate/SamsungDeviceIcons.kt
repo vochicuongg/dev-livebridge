@@ -86,9 +86,15 @@ internal object SamsungDeviceIcons {
     // generation glyphs ic_buds / ic_buds2 / ic_buds3_pro /
     // ic_buds3f / list_ic_earbuds_buds4 plus stem and true-
     // wireless generics; Android 15 lacks the Buds4 name.
-    // Probe the exact generation first, then Samsung's generic
-    // stem/true-wireless glyph, then the older candidate names.
-    // Runtime lookup only; nothing is copied or hand-drawn.
+    // Round 406: the card/pill icon must show the pair. The
+    // generation glyphs above are single-earbud silhouettes;
+    // ic_buds is SystemUI's two-earbud stem pair (the pre-400
+    // card icon) and soundcraft_ic_buds2_pair_solid is the
+    // Android 16 Buds2 pair. Probe a pair glyph first where
+    // SystemUI ships one, then the exact generation glyph,
+    // then Samsung's generic stem/true-wireless glyph, then
+    // the older candidate names. Runtime lookup only; nothing
+    // is copied or hand-drawn.
     fun budsIconBitmap(
         context: Context,
         model: GalaxyBudsModel? = null
@@ -116,21 +122,35 @@ internal object SamsungDeviceIcons {
         return null
     }
 
-    private fun budsIconCandidates(model: GalaxyBudsModel?): List<String> {
+    internal fun budsIconCandidates(model: GalaxyBudsModel?): List<String> {
         val exact = when (model) {
             GalaxyBudsModel.BUDS4, GalaxyBudsModel.BUDS4_PRO ->
-                listOf("list_ic_earbuds_buds4", "systemui_ic_buds4_solid")
-            GalaxyBudsModel.BUDS3_PRO -> listOf("ic_buds3_pro")
-            GalaxyBudsModel.BUDS3_FE -> listOf("ic_buds3f")
+                listOf(
+                    "ic_buds",
+                    "list_ic_earbuds_buds4",
+                    "systemui_ic_buds4_solid"
+                )
+            GalaxyBudsModel.BUDS3_PRO ->
+                listOf("ic_buds", "ic_buds3_pro")
+            GalaxyBudsModel.BUDS3_FE ->
+                listOf("ic_buds", "ic_buds3f")
             GalaxyBudsModel.BUDS3 ->
-                listOf("systemui_ic_buds3_solid", "tw_ic_audio_buds3_solid")
+                listOf(
+                    "ic_buds",
+                    "systemui_ic_buds3_solid",
+                    "tw_ic_audio_buds3_solid"
+                )
             GalaxyBudsModel.BUDS2, GalaxyBudsModel.BUDS2_PRO ->
-                listOf("ic_buds2", "systemui_ic_buds2_solid")
+                listOf(
+                    "soundcraft_ic_buds2_pair_solid",
+                    "ic_buds2",
+                    "systemui_ic_buds2_solid"
+                )
             GalaxyBudsModel.BUDS, GalaxyBudsModel.BUDS_PLUS,
             GalaxyBudsModel.BUDS_LIVE, GalaxyBudsModel.BUDS_PRO,
             GalaxyBudsModel.BUDS_FE, GalaxyBudsModel.BUDS_CORE ->
                 listOf("ic_buds", "list_ic_true_wireless_earbuds")
-            GalaxyBudsModel.UNKNOWN, null -> emptyList()
+            GalaxyBudsModel.UNKNOWN, null -> listOf("ic_buds")
         }
         val stem = if (
             model == GalaxyBudsModel.BUDS3 || model == GalaxyBudsModel.BUDS3_PRO ||
