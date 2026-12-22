@@ -123,7 +123,7 @@ Mapping now probed in `SamsungDeviceIcons`:
 | Model | Pill pair (SystemUI) | L/R/Hộp first | Fallback |
 |---|---|---|---|
 | Buds (2019) | `soundcraft_ic_buds2_pair_solid` | fridaymgr `fd_home_gear_triathlon_left/right`; Hộp: popcornmgr `widget_buds_cradle_white`, then SystemUI `soundcraft_ic_buds2_case_solid` | generic manager trio |
-| Buds Live | SystemUI `list_ic_bean` filled solid, mirrored pair (Round 421) | neobeanmgr `widget_buds_left/right/cradle_white` filled solid (Round 421) | Buds2 pair/trio, then generic manager trio |
+| Buds Live | SystemUI `list_ic_bean` detailed solid, mirrored pair (Round 423) | neobeanmgr `widget_buds_left/right/cradle_white` detailed solid (Round 423) | Buds2 pair/trio, then generic manager trio |
 | Buds+, Pro, Buds2, Buds2 Pro, FE, Core | `soundcraft_ic_buds2_pair_solid` | SystemUI `soundcraft_ic_buds2_left/right/case_solid` | exact manager generic trio, then other generic managers |
 | Buds3, Buds3 Pro, Buds3 FE | `ic_buds` (stem pair) | SystemUI `soundcraft_ic_buds3_*_solid` (solid, see below) | manager `ic_buds3_main_*_solid`, then outline `ic_battery_*_buds3`, then buds4 set |
 | Buds4, Buds4 Pro | exact SystemUI `systemui_ic_buds4_solid` composed as mirrored pair (Round 418) | exact SystemUI `systemui_ic_buds4_solid` L + mirror R, solid SystemUI `soundcraft_ic_buds3_case_solid` case (Round 420) | outline `list_ic_earbuds_buds4` pair, `ic_buds`; part fallback manager solid case, then exact outline Buds4 trio |
@@ -227,9 +227,17 @@ settingslib resource). The exact bean trio is neobeanmgr's
 widget PNGs `widget_buds_left_white` /
 `widget_buds_right_white` / `widget_buds_cradle_white`
 (108x108, 108x108, 135x108, outline, dex-used). Per the
-owner's solid direction, Live probes `list_ic_bean#solidpair`
-first for the pill and the widget trio with `#solid` for
-L/R/Hộp: the enclosed interior of Samsung's own outline is
-flood-filled opaque at runtime and tinted, shape unchanged,
-nothing copied or hand-drawn. Buds2 pair/trio and the generic
-manager trio remain fallbacks.
+owner's solid direction, Live probes `list_ic_bean#detailpair`
+first for the pill and the widget trio with `#detail` for
+L/R/Hộp. Round 421 flood-filled the enclosed interior plain
+and the owner screenshot (2026-12-23) showed a detail-less
+blob: the rear-bean arc, L/R sensor marks and cradle lid
+line were erased. Round 423 fills the interior solid, then
+carves Samsung's own stroke/detail alpha back out as
+transparent grooves (`255 - alpha` inside the flood
+boundary, exterior transparent), so the body stays solid
+with Samsung's detail legible. Nothing copied or
+hand-drawn; Buds2 pair/trio and the generic manager trio
+remain fallbacks. The exact manager L/R/Hộp trio stays
+ahead of SystemUI for parts because it carries the sensor
+marks and cradle the single SystemUI bean glyph lacks.

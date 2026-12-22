@@ -128,10 +128,10 @@ internal object SamsungDeviceIcons {
             // Normalize by the glyph's alpha bounds instead,
             // preserving aspect and never clipping it.
             val pairGlyph = resourceName.endsWith("#pair") ||
-                resourceName.endsWith("#solidpair")
-            val solidGlyph = resourceName.endsWith("#solidpair")
+                resourceName.endsWith("#detailpair")
+            val detailGlyph = resourceName.endsWith("#detailpair")
             val glyphName = resourceName
-                .removeSuffix("#solidpair")
+                .removeSuffix("#detailpair")
                 .removeSuffix("#pair")
             val single = loadBitmap(
                 appContext,
@@ -140,14 +140,18 @@ internal object SamsungDeviceIcons {
                 normalizeAlphaBounds =
                     glyphName in BEAN_BUDS_ICON_NAMES
             )
-            val prepared = if (solidGlyph && single != null) {
+            val prepared = if (detailGlyph && single != null) {
                 // Round 421 REA: SystemUI list_ic_bean is
                 // the exact Buds Live bean shape but an
-                // outline (#252525 stroke). Fill its
-                // enclosed interior and tint white so the
-                // pill pair is solid like every other
-                // model, without redrawing Samsung's shape.
-                tintBitmap(filledOutlineBitmap(single), -1)
+                // outline (#252525 stroke). Round 423:
+                // filling it plain (Round 421) erased the
+                // overlapping rear-bean arc and left a
+                // detail-less blob (owner screenshot
+                // 2026-12-23). Fill the enclosed interior
+                // solid, then carve Samsung's own stroke
+                // back out as a transparent groove, so the
+                // pair stays solid with its detail legible.
+                tintBitmap(detailedSolidBitmap(single), -1)
             } else {
                 single
             }
@@ -197,9 +201,9 @@ internal object SamsungDeviceIcons {
                     "tw_ic_audio_buds3_solid"
                 )
             GalaxyBudsModel.BUDS_LIVE -> listOf(
-                // Exact bean glyph, filled solid above;
+                // Exact bean glyph, detailed solid above;
                 // bean pair remains the fallback.
-                "list_ic_bean#solidpair",
+                "list_ic_bean#detailpair",
                 "soundcraft_ic_buds2_pair_solid",
                 "ic_buds2",
                 "systemui_ic_buds2_solid",
@@ -336,29 +340,42 @@ internal object SamsungDeviceIcons {
     }
 
     /**
-     * Solid version of an outline glyph: flood-fill the
-     * exterior from the bitmap border; every pixel the
-     * flood cannot reach is enclosed interior and becomes
-     * opaque. Samsung's outline shape is unchanged, only
-     * its hollow centre is filled (owner: solid icons).
+     * Detailed solid version of an outline glyph
+     * (Round 423): fill the enclosed interior opaque,
+     * then carve the original stroke/detail alpha back
+     * out. Samsung's lines survive as transparent
+     * grooves in a solid body instead of being erased
+     * by a plain fill (Buds Live rear-bean arc, L/R
+     * sensor marks, cradle lid line).
      */
-    internal fun filledOutlineBitmap(source: Bitmap): Bitmap {
+    internal fun detailedSolidBitmap(source: Bitmap): Bitmap {
         val width = source.width
         val height = source.height
         val pixels = IntArray(width * height)
         source.getPixels(pixels, 0, width, 0, 0, width, height)
         val alpha = IntArray(pixels.size) { pixels[it] ushr 24 }
-        val filled = filledAlphaMask(alpha, width, height)
+        val detailed = detailedAlphaMask(alpha, width, height)
         val out = Bitmap.createBitmap(
             width, height, Bitmap.Config.ARGB_8888
         )
         out.setPixels(
             IntArray(pixels.size) {
-                (filled[it] shl 24) or (pixels[it] and 0x00FFFFFF)
+                (detailed[it] shl 24) or (pixels[it] and 0x00FFFFFF)
             },
             0, width, 0, 0, width, height
         )
         return out
+    }
+
+    internal fun detailedAlphaMask(
+        alpha: IntArray,
+        width: Int,
+        height: Int
+    ): IntArray {
+        val exterior = exteriorMask(alpha, width, height)
+        return IntArray(alpha.size) {
+            if (exterior[it]) 0 else 255 - alpha[it]
+        }
     }
 
     internal fun filledAlphaMask(
@@ -366,6 +383,17 @@ internal object SamsungDeviceIcons {
         width: Int,
         height: Int
     ): IntArray {
+        val exterior = exteriorMask(alpha, width, height)
+        return IntArray(alpha.size) {
+            if (exterior[it]) alpha[it] else 255
+        }
+    }
+
+    private fun exteriorMask(
+        alpha: IntArray,
+        width: Int,
+        height: Int
+    ): BooleanArray {
         val exterior = BooleanArray(width * height)
         val queue = ArrayDeque<Int>()
         fun seed(index: Int) {
@@ -391,9 +419,7 @@ internal object SamsungDeviceIcons {
             if (y > 0) seed(index - width)
             if (y + 1 < height) seed(index + width)
         }
-        return IntArray(alpha.size) {
-            if (exterior[it]) alpha[it] else 255
-        }
+        return exterior
     }
 
     private fun alphaBounds(bitmap: Bitmap): IntArray? {
@@ -679,10 +705,10 @@ internal object SamsungDeviceIcons {
             val loaded = loadBitmap(
                 appContext, sourcePackage,
                 resourceName.removeSuffix("#mirror")
-                    .removeSuffix("#solid")
+                    .removeSuffix("#detail")
             ) ?: continue
-            val filled = if (resourceName.endsWith("#solid")) {
-                filledOutlineBitmap(loaded)
+            val filled = if (resourceName.endsWith("#detail")) {
+                detailedSolidBitmap(loaded)
             } else {
                 loaded
             }
@@ -804,15 +830,19 @@ internal object SamsungDeviceIcons {
             GalaxyBudsModel.BUDS_LIVE -> listOf(
                 // Round 421 REA: neobeanmgr widget trio is
                 // the exact bean L/R + Live cradle shape,
-                // outline only; #solid fills the enclosed
-                // interior before tinting. SystemUI buds2
-                // solid trio and generic manager trio stay
-                // as fallbacks.
+                // outline only. Round 423: #detail fills
+                // the enclosed interior solid and carves
+                // Samsung's own strokes back out, keeping
+                // the L/R sensor marks and the cradle lid
+                // line that plain filling erased. The
+                // exact manager trio stays ahead of the
+                // SystemUI buds2 solid trio and the
+                // generic manager trio fallbacks.
                 PartIconSet(
                     "com.samsung.accessory.neobeanmgr",
-                    "widget_buds_left_white#solid",
-                    "widget_buds_right_white#solid",
-                    "widget_buds_cradle_white#solid"
+                    "widget_buds_left_white#detail",
+                    "widget_buds_right_white#detail",
+                    "widget_buds_cradle_white#detail"
                 ),
                 SYSTEMUI_BUDS2_SET, genericSet("neobeanmgr")
             ) + genericFallback

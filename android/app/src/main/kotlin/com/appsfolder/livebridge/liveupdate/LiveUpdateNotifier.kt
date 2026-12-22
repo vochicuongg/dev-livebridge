@@ -125,7 +125,10 @@ object LiveUpdateNotifier {
     // Round 421: Buds capsule moves to its own
     // IMPORTANCE_MAX channel (below), so it ranks first
     // in the shade, ahead of charging; repost once.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 421
+    // Round 423: Buds Live pill/L/R/Hộp icons keep
+    // Samsung's detail grooves in the solid body;
+    // repost once so the surviving capsule picks them up.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 423
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does

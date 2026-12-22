@@ -191,7 +191,7 @@ class SamsungBudsPartIconCandidatesTest {
                     "soundcraft_ic_buds2_left_solid"),
             GalaxyBudsModel.BUDS_LIVE to
                 ("com.samsung.accessory.neobeanmgr" to
-                    "widget_buds_left_white#solid"),
+                    "widget_buds_left_white#detail"),
             GalaxyBudsModel.BUDS_PRO to
                 ("com.android.systemui" to
                     "soundcraft_ic_buds2_left_solid"),
@@ -229,6 +229,28 @@ class SamsungBudsPartIconCandidatesTest {
                 first(SamsungDeviceIcons.BudsPart.LEFT, model)
             )
         }
+    }
+
+    @Test fun budsLiveExactTrioDetailedSolid() {
+        // Round 423: exact neobeanmgr L/R/Hộp first,
+        // detailed solid so sensor marks and the cradle
+        // lid line survive; case icon included.
+        assertEquals(
+            "com.samsung.accessory.neobeanmgr" to
+                "widget_buds_right_white#detail",
+            first(
+                SamsungDeviceIcons.BudsPart.RIGHT,
+                GalaxyBudsModel.BUDS_LIVE
+            )
+        )
+        assertEquals(
+            "com.samsung.accessory.neobeanmgr" to
+                "widget_buds_cradle_white#detail",
+            first(
+                SamsungDeviceIcons.BudsPart.CASE,
+                GalaxyBudsModel.BUDS_LIVE
+            )
+        )
     }
 
     @Test fun beanModelsProbeSystemUiTrioAtomically() {

@@ -59,14 +59,16 @@ class SamsungBudsIconCandidatesTest {
         }
     }
 
-    @Test fun budsLiveExactBeanGlyphFilledSolidFirst() {
+    @Test fun budsLiveExactBeanGlyphDetailedSolidFirst() {
         // Round 421 REA: list_ic_bean is SystemUI's exact
-        // Buds Live bean shape, outline only; #solidpair
-        // fills it and composes the pair.
+        // Buds Live bean shape, outline only. Round 423:
+        // #detailpair fills it solid, carves Samsung's
+        // stroke back out as a groove, and composes the
+        // pair; plain filling erased the rear-bean arc.
         val candidates = SamsungDeviceIcons.budsIconCandidates(
             GalaxyBudsModel.BUDS_LIVE
         )
-        assertEquals("list_ic_bean#solidpair", candidates.first())
+        assertEquals("list_ic_bean#detailpair", candidates.first())
         assertEquals(
             "soundcraft_ic_buds2_pair_solid", candidates[1]
         )
@@ -84,6 +86,21 @@ class SamsungBudsIconCandidatesTest {
         assertEquals(0, filled[0])
         assertEquals(255, filled[5])
         assertEquals(255, filled[10])
+        // Detailed solid: interior fills, but the
+        // original stroke/detail is carved back out.
+        val detailed = SamsungDeviceIcons.detailedAlphaMask(
+            intArrayOf(
+                0, 255, 255, 255, 0,
+                255, 0, 0, 0, 255,
+                255, 0, 255, 0, 255,
+                255, 0, 0, 0, 255,
+                0, 255, 255, 255, 0
+            ), 5, 5
+        )
+        assertEquals(0, detailed[0]) // exterior
+        assertEquals(0, detailed[1]) // outline groove
+        assertEquals(255, detailed[6]) // solid interior
+        assertEquals(0, detailed[12]) // detail mark groove
     }
 
     @Test fun exactGenerationGlyphKeptAsFallback() {
