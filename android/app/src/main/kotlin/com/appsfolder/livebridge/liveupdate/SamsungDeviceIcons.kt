@@ -235,19 +235,20 @@ internal object SamsungDeviceIcons {
     // to right_buds4, straight vs slanted stem):
     //  - generic bean set ic_battery_left/right/case:
     //    Buds+ popcornmgr, Live neobeanmgr, Pro atticmgr,
-    //    Buds2 berrymgr, Buds2 Pro zenithmgr, FE pearlmgr
-    //    (byte-identical drawables, code-proven usage).
+    //    Buds2 berrymgr, Buds2 Pro zenithmgr, FE pearlmgr,
+    //    Core pianomgr (Round 411 dex usage; its unused
+    //    *_buds3 drawables are shared-library entries).
     //  - Buds3 stem set ic_battery_*_buds3: Buds3 jellymgr,
-    //    Buds3 Pro paranmgr (full trio in both).
+    //    Buds3 Pro paranmgr, Buds3 FE gemstonemgr
+    //    (Round 411 dex usage; full trio in all three).
     //  - Buds4 stem set ic_battery_*_buds4: Buds4/4 Pro
     //    budsunitemgr.
     //  - Buds 2019 fridaymgr: fd_home_gear_triathlon_*
     //    L/R only, no case icon exists.
-    // Buds3 FE (gemstonemgr) and Buds Core (pianomgr)
-    // packages are routing-proven in budsunitemgr/
-    // watchmanager but their APKs were not obtainable
-    // (APKMirror Cloudflare), so their set choice below
-    // is the family set, unproven until REA of those APKs.
+    // Round 411 REA of pianomgr 7.0.25051551 and
+    // gemstonemgr 8.0.25082151 proved the Round 410 family
+    // inference exactly; atticmgr 6.0.26031351 re-checked
+    // 2026-12-22 as still the latest Buds Pro Manager.
     // SystemUI ships no ic_battery_* part icon (REA of
     // Android 15/16 tables), so it is not probed here.
     // Nothing is copied into this app; the glyph is loaded
@@ -329,10 +330,12 @@ internal object SamsungDeviceIcons {
         val genericFallback = listOf(
             genericSet("berrymgr"), genericSet("zenithmgr"),
             genericSet("pearlmgr"), genericSet("popcornmgr"),
-            genericSet("neobeanmgr"), genericSet("atticmgr")
+            genericSet("neobeanmgr"), genericSet("atticmgr"),
+            genericSet("pianomgr")
         )
         val buds3Fallback = listOf(
-            buds3Set("jellymgr"), buds3Set("paranmgr")
+            buds3Set("jellymgr"), buds3Set("paranmgr"),
+            buds3Set("gemstonemgr")
         )
         val sets = when (model) {
             GalaxyBudsModel.BUDS -> listOf(
@@ -355,8 +358,7 @@ internal object SamsungDeviceIcons {
                 listOf(genericSet("zenithmgr")) + genericFallback
             GalaxyBudsModel.BUDS_FE ->
                 listOf(genericSet("pearlmgr")) + genericFallback
-            // pianomgr APK unobtained; family generic set
-            // first, then proven generic carriers.
+            // pianomgr generic trio proven Round 411.
             GalaxyBudsModel.BUDS_CORE ->
                 listOf(genericSet("pianomgr")) + genericFallback
             GalaxyBudsModel.BUDS3 ->
@@ -365,8 +367,7 @@ internal object SamsungDeviceIcons {
                 buds3Set("paranmgr"), buds3Set("jellymgr"),
                 BUDS4_SET
             )
-            // gemstonemgr APK unobtained; Buds3 family set
-            // first, then proven Buds3 carriers.
+            // gemstonemgr buds3 trio proven Round 411.
             GalaxyBudsModel.BUDS3_FE -> listOf(
                 buds3Set("gemstonemgr")
             ) + buds3Fallback + listOf(BUDS4_SET)
