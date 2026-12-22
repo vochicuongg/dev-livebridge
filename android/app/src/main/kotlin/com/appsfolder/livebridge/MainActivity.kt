@@ -604,7 +604,11 @@ class MainActivity : FlutterActivity() {
             notificationPermissionResult = null
         }
         if (requestCode == REQUEST_BLUETOOTH_CONNECT) {
-            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            // Both CONNECT and SCAN are requested together;
+            // granting only the first still leaves BLE scan
+            // (and the Buds advertisement trigger) dead.
+            val granted = grantResults.isNotEmpty() &&
+                grantResults.all { it == PackageManager.PERMISSION_GRANTED }
             bluetoothConnectPermissionResult?.success(granted)
             bluetoothConnectPermissionResult = null
         }
@@ -1412,6 +1416,11 @@ class MainActivity : FlutterActivity() {
             "getSmartExternalDevicesEnabled" -> res.success(prefs.getSmartExternalDevicesEnabled())
             "setSmartExternalDevicesEnabled" -> {
                 prefs.setSmartExternalDevicesEnabled(call.argument<Boolean>("value") ?: true)
+                // Round 397: turning external devices on must
+                // start the device scan/capsule sync at once
+                // (fresh install: nothing has scanned yet),
+                // not wait for the next unrelated snapshot.
+                LiveUpdateNotificationListenerService.requestSnapshotSync()
                 res.success(true)
             }
             // Round 157: per-device Now Bar toggles. The list is

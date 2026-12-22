@@ -36,6 +36,7 @@ class _RulesNetworkConnectionsScreenState
   bool _externalDevicesEnabled = true;
   bool _ignoreDebuggingDevices = false;
   List<NowBarDevice> _nowBarDevices = const <NowBarDevice>[];
+  int _nowBarDeviceRefreshGeneration = 0;
   bool _networkSpeedEnabled = false;
   bool _networkSpeedHideWhenLocked = false;
   bool _savingHideWhenLocked = false;
@@ -148,6 +149,9 @@ class _RulesNetworkConnectionsScreenState
           networkSpeedNotificationColor,
         );
       });
+      if (externalDevicesEnabled) {
+        unawaited(_refreshNowBarDevices());
+      }
     } catch (_) {}
   }
 
@@ -167,17 +171,61 @@ class _RulesNetworkConnectionsScreenState
     await LiveBridgePlatform.setSmartVpnLockscreenOnly(value);
   }
 
+  Future<void> _refreshNowBarDevices() async {
+    final int generation = ++_nowBarDeviceRefreshGeneration;
+    // Round 397: after a fresh install/data clear the first
+    // list load can run before Bluetooth permission is granted
+    // and before the headset/A2DP profile proxies bind, so it
+    // comes back empty. Re-scan right away and a few times
+    // over the next seconds; each result replaces the list in
+    // place, no need to leave and re-enter the screen.
+    const List<Duration> delays = <Duration>[
+      Duration.zero,
+      Duration(milliseconds: 400),
+      Duration(milliseconds: 1200),
+      Duration(milliseconds: 2500),
+    ];
+    for (final Duration delay in delays) {
+      if (delay > Duration.zero) {
+        await Future<void>.delayed(delay);
+      }
+      if (!mounted ||
+          generation != _nowBarDeviceRefreshGeneration ||
+          !_externalDevicesEnabled) {
+        return;
+      }
+      try {
+        final List<NowBarDevice> devices =
+            await LiveBridgePlatform.getNowBarDevices();
+        if (!mounted ||
+            generation != _nowBarDeviceRefreshGeneration ||
+            !_externalDevicesEnabled) {
+          return;
+        }
+        // Keep the last non-empty list through a transient
+        // empty scan (profile proxy flap) inside this window.
+        if (devices.isNotEmpty || _nowBarDevices.isEmpty) {
+          setState(() => _nowBarDevices = devices);
+        }
+      } catch (_) {}
+    }
+  }
+
   Future<void> _setExternalDevicesEnabled(bool value) async {
     if (value == _externalDevicesEnabled) {
       return;
     }
     setState(() => _externalDevicesEnabled = value);
+    if (!value) {
+      _nowBarDeviceRefreshGeneration++;
+    }
     await LiveBridgePlatform.setSmartExternalDevicesEnabled(value);
     if (value) {
       // The connected-devices capsule reads names and connection
       // state from the Bluetooth stack (Android 12+ runtime
       // permission); ask for it right where the feature is enabled.
       await LiveBridgePlatform.requestBluetoothConnectPermission();
+      await _refreshNowBarDevices();
     }
   }
 
