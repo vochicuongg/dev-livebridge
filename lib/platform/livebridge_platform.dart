@@ -159,6 +159,10 @@ class BudsHomeState {
     this.findMuteRight = false,
     this.callActive = false,
     this.featureCommandSent = true,
+    this.simulatorEnabled = false,
+    this.simulatorModel,
+    this.simulatorColor,
+    this.simulatorModels = const <Map<String, Object?>>[],
   });
 
   final bool connected;
@@ -249,6 +253,11 @@ class BudsHomeState {
   // never reached the buds because no SPP session was live;
   // Dart must not run a fake checking phase on it.
   final bool featureCommandSent;
+  // Round 413 dev simulator (hidden long-press entry).
+  final bool simulatorEnabled;
+  final String? simulatorModel;
+  final String? simulatorColor;
+  final List<Map<String, Object?>> simulatorModels;
 
   bool hasFeature(String feature) => features.contains(feature);
 
@@ -326,6 +335,25 @@ class BudsHomeState {
       findMuteRight: m['findMuteRight'] as bool? ?? false,
       callActive: m['callActive'] as bool? ?? false,
       featureCommandSent: m['featureCommandSent'] as bool? ?? true,
+      simulatorEnabled: m['simulatorEnabled'] as bool? ?? false,
+      simulatorModel: m['simulatorModel'] as String?,
+      simulatorColor: m['simulatorColor'] as String?,
+      simulatorModels: m['simulatorModels'] is List
+          ? (m['simulatorModels'] as List)
+                .whereType<Map<dynamic, dynamic>>()
+                .map(
+                  (Map<dynamic, dynamic> e) => <String, Object?>{
+                    'model': e['model'],
+                    'name': e['name'],
+                    'colors': e['colors'] is List
+                        ? (e['colors'] as List)
+                              .whereType<String>()
+                              .toList()
+                        : const <String>[],
+                  },
+                )
+                .toList()
+          : const <Map<String, Object?>>[],
     );
   }
 }
@@ -808,6 +836,15 @@ class LiveBridgePlatform {
       );
   static Future<BudsHomeState> setBudsNoiseMode(String mode) =>
       _budsHome('setBudsNoiseMode', {'mode': mode});
+  static Future<BudsHomeState> setBudsSimulator({
+    required bool enabled,
+    String? model,
+    String? color,
+  }) => _budsHome('setBudsSimulator', {
+    'enabled': enabled,
+    'model': model,
+    'color': color,
+  });
   static Future<BudsHomeState> budsFeatureCommand(
     String command, {
     int value = 0,

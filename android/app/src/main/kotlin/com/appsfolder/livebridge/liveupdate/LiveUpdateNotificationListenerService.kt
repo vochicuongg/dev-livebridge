@@ -1629,6 +1629,10 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             } else {
                 budsScanned
             }
+            // Round 413: simulator on = leave any real pair's
+            // SPP session exactly as it is (no retain/refresh
+            // against the fake entry, no stopping the real one).
+            if (!GalaxyBudsSimulator.enabled) {
             // Round 277: yield the SPP channel when a pair
             // disconnects or its capsule is switched off.
             GalaxyBudsSppClient.retainSessions(
@@ -1690,6 +1694,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                 ) {
                     syncConnectedDevicesMonitoring()
                 }
+            }
             }
         } else {
             provisionalDevices.clear()

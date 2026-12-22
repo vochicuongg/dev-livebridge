@@ -331,8 +331,9 @@ internal object ConnectedDeviceScanner {
     fun scan(context: Context): List<ConnectedDeviceInfo> {
         val manager =
             context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
-                ?: return emptyList()
-        val adapter = manager.adapter ?: return emptyList()
+                ?: return GalaxyBudsSimulator.inject(context, emptyList())
+        val adapter = manager.adapter
+            ?: return GalaxyBudsSimulator.inject(context, emptyList())
         val bluetoothOn = runCatching { adapter.isEnabled }.getOrDefault(false)
         val permission = hasBluetoothConnectPermission(context)
         if (!bluetoothOn || !permission) {
@@ -340,7 +341,7 @@ internal object ConnectedDeviceScanner {
                 TAG,
                 "Device scan unavailable: btOn=$bluetoothOn bluetoothConnectPermission=$permission"
             )
-            return emptyList()
+            return GalaxyBudsSimulator.inject(context, emptyList())
         }
         ensureProfileProxies(context, adapter)
         val gattDevices = runCatching {
@@ -391,7 +392,7 @@ internal object ConnectedDeviceScanner {
                     "(proxy ${if (a2dpProxy != null) "bound" else "pending"})"
             )
         }
-        return result
+        return GalaxyBudsSimulator.inject(context, result)
     }
 
     fun classify(

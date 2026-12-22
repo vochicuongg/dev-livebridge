@@ -848,6 +848,10 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           findMuteLeft: s.findMuteLeft,
           findMuteRight: s.findMuteRight,
           callActive: s.callActive,
+          simulatorEnabled: s.simulatorEnabled,
+          simulatorModel: s.simulatorModel,
+          simulatorColor: s.simulatorColor,
+          simulatorModels: s.simulatorModels,
         );
       }
     });
@@ -871,6 +875,135 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
     'ADAPTIVE' => 'Adaptive',
     _ => 'Tắt',
   };
+
+  Future<void> _showSimulatorSheet() async {
+    BudsHomeState? current = _state;
+    if (current == null) {
+      await _load();
+      current = _state;
+    }
+    if (!mounted || current == null) return;
+    bool enabled = current.simulatorEnabled;
+    String? model = current.simulatorModel;
+    String? color = current.simulatorColor;
+    final List<Map<String, Object?>> models =
+        current.simulatorModels;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF1C1C1E),
+      isScrollControlled: true,
+      builder: (BuildContext sheetContext) {
+        return StatefulBuilder(
+          builder: (BuildContext context, StateSetter setSheet) {
+            Future<void> apply() async {
+              final BudsHomeState next =
+                  await LiveBridgePlatform.setBudsSimulator(
+                    enabled: enabled,
+                    model: model,
+                    color: color,
+                  );
+              if (mounted) setState(() => _state = next);
+              setSheet(() {
+                enabled = next.simulatorEnabled;
+                model = next.simulatorModel;
+                color = next.simulatorColor;
+              });
+            }
+
+            final Map<String, Object?> selected = models.firstWhere(
+              (Map<String, Object?> e) => e['model'] == model,
+              orElse: () => const <String, Object?>{},
+            );
+            final List<String> colors =
+                (selected['colors'] as List<String>?) ??
+                const <String>[];
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      const Text(
+                        'Giả lập Galaxy Buds (dev)',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Chỉ thay giao diện/Now Bar để test. '
+                        'Không gửi lệnh tới tai nghe thật; tắt '
+                        'giả lập là quay về tai nghe thật.',
+                        style: TextStyle(color: Color(0xFF9E9EA7)),
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text(
+                          'Bật giả lập',
+                          style: TextStyle(color: Colors.white),
+                        ),
+                        value: enabled,
+                        onChanged: (bool value) {
+                          enabled = value;
+                          unawaited(apply());
+                        },
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: <Widget>[
+                          for (final Map<String, Object?> e in models)
+                            ChoiceChip(
+                              label: Text('${e['name']}'),
+                              selected: model == e['model'],
+                              onSelected: (_) {
+                                model = e['model'] as String?;
+                                color = null;
+                                unawaited(apply());
+                              },
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'Màu',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: <Widget>[
+                          for (final String c in colors)
+                            ChoiceChip(
+                              label: Text(c),
+                              selected: color == c,
+                              onSelected: (_) {
+                                color = c;
+                                unawaited(apply());
+                              },
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+    await _load();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -900,12 +1033,18 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                     ),
                   ),
                   Expanded(
-                    child: Text(
-                      state?.modelName ?? 'Galaxy Buds',
+                    child: GestureDetector(
+                      // Round 413: hidden dev entry. Long-press
+                      // the title to simulate any Galaxy Buds.
+                      onLongPress: () =>
+                          unawaited(_showSimulatorSheet()),
+                      child: Text(
+                        state?.modelName ?? 'Galaxy Buds',
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 28,
-                        fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ),

@@ -41,6 +41,7 @@ import com.kakao.taxi.liveupdate.GalaxyBudsEqState
 import com.kakao.taxi.liveupdate.GalaxyBudsCommandPolicy
 import com.kakao.taxi.liveupdate.GalaxyBudsFeature
 import com.kakao.taxi.liveupdate.GalaxyBudsModel
+import com.kakao.taxi.liveupdate.GalaxyBudsSimulator
 import com.kakao.taxi.liveupdate.GalaxyBudsNoiseMode
 import com.kakao.taxi.liveupdate.ConnectedDeviceInfo
 import com.kakao.taxi.liveupdate.GalaxyBudsSppClient
@@ -186,6 +187,9 @@ class MainActivity : FlutterActivity() {
             "ok" to ok, "message" to message,
             "state" to budsHomeMap(budsHomeDevice())
         )
+        if (GalaxyBudsSimulator.enabled) {
+            return result(false, "Đang giả lập, không đổi tên tai nghe thật")
+        }
         if (newName.isEmpty() || newName.contains('\n')) {
             return result(false, "Tên không hợp lệ")
         }
@@ -340,6 +344,17 @@ class MainActivity : FlutterActivity() {
         val model = device?.budsModel
         return mapOf<String, Any?>(
             "connected" to (device != null),
+            "simulatorEnabled" to GalaxyBudsSimulator.enabled,
+            "simulatorModel" to GalaxyBudsSimulator.model.name,
+            "simulatorColor" to GalaxyBudsSimulator.colorName,
+            "simulatorModels" to GalaxyBudsSimulator.models.map {
+                mapOf<String, Any?>(
+                    "model" to it.name,
+                    "name" to it.displayName,
+                    "colors" to
+                        GalaxyBudsSimulator.colorsByModel[it]
+                )
+            },
             "deviceName" to device?.name,
             "model" to model?.name,
             "modelName" to model?.displayName,
@@ -476,19 +491,47 @@ class MainActivity : FlutterActivity() {
     private fun budsSettings() =
         getSharedPreferences("buds_feature_settings", MODE_PRIVATE)
 
+    private fun budsSettingPrefix(
+        model: com.kakao.taxi.liveupdate.GalaxyBudsModel?
+    ): String =
+        if (GalaxyBudsSimulator.enabled) {
+            "SIM_${model?.name ?: "UNKNOWN"}_"
+        } else {
+            "${model?.name ?: "UNKNOWN"}_"
+        }
+
     private fun budsSetting(
         model: com.kakao.taxi.liveupdate.GalaxyBudsModel?,
         key: String, fallback: Boolean
     ): Boolean = budsSettings().getBoolean(
-        "${model?.name ?: "UNKNOWN"}_$key", fallback
+        budsSettingPrefix(model) + key, fallback
     )
 
     private fun budsSetting(
         model: com.kakao.taxi.liveupdate.GalaxyBudsModel?,
         key: String, fallback: Int
     ): Int = budsSettings().getInt(
-        "${model?.name ?: "UNKNOWN"}_$key", fallback
+        budsSettingPrefix(model) + key, fallback
     )
+
+    private fun budsSimulatorEqMap(): Map<String, Any?> {
+        val model = GalaxyBudsSimulator.model
+        return mapOf<String, Any?>(
+            "supported" to
+                model.hasFeature(GalaxyBudsFeature.EQUALIZER),
+            "connected" to true,
+            "bands" to GalaxyBudsSimulator.eqBands(applicationContext),
+            "presetBands" to emptyList<List<Int>>(),
+            "savedBands" to
+                GalaxyBudsSimulator.eqBands(applicationContext),
+            "preset" to GalaxyBudsSimulator.eqPreset(applicationContext),
+            "enabled" to true,
+            "ownership" to true,
+            "confirmed" to true,
+            "error" to null,
+            "deviceName" to "${model.displayName} (Giả lập)"
+        )
+    }
 
     private fun budsEqNoDevice(res: MethodChannel.Result) {
         res.success(
@@ -1582,6 +1625,31 @@ class MainActivity : FlutterActivity() {
                     stream.toByteArray()
                 })
             }
+            // Round 413: dev-only Galaxy Buds simulator
+            // (long-press the Galaxy Buds home title).
+            "setBudsSimulator" -> {
+                GalaxyBudsSimulator.configure(
+                    applicationContext,
+                    call.argument<Boolean>("enabled") ?: false,
+                    GalaxyBudsModel.entries.firstOrNull {
+                        it.name == call.argument<String>("model")
+                    },
+                    call.argument<String>("color")
+                )
+                if (GalaxyBudsSimulator.enabled) {
+                    // Fake pair only: pre-enable its Now Bar
+                    // toggle so the capsule can post at once.
+                    GalaxyBudsSimulator.device(applicationContext)
+                        ?.let {
+                            prefs.setDeviceCapsuleEnabled(
+                                it.capsuleKey, true
+                            )
+                        }
+                }
+                LiveUpdateNotificationListenerService
+                    .requestSnapshotSync()
+                res.success(budsHomeMap(budsHomeDevice()))
+            }
             // Round 286: Galaxy Buds home screen.
             "getBudsHomeState" -> {
                 val device = budsHomeDevice()
@@ -1715,7 +1783,7 @@ class MainActivity : FlutterActivity() {
                     }
                     if (sent || (allowed && command == "inEar")) {
                         val e = budsSettings().edit()
-                        val prefix = "${model.name}_"
+                        val prefix = budsSettingPrefix(model)
                         when (command) {
                             "touchLock" -> e.putBoolean(
                                 prefix + "touchLocked", value != 0)
@@ -1779,6 +1847,10 @@ class MainActivity : FlutterActivity() {
             // Try each known Samsung route, then Bluetooth
             // settings; never claim success without a start.
             "openSamsungBudsApp" -> {
+                if (GalaxyBudsSimulator.enabled) {
+                    res.success(false)
+                    return
+                }
                 val components = listOf(
                     "com.samsung.accessory.jellymgr" to
                         "com.samsung.accessory.hearablemgr.module.LaunchActivity",
@@ -1828,6 +1900,10 @@ class MainActivity : FlutterActivity() {
 
             // Round 278: LiveBridge EQ screen.
             "getBudsEqState" -> {
+                if (GalaxyBudsSimulator.enabled) {
+                    res.success(budsSimulatorEqMap())
+                    return
+                }
                 val device = budsEqDevice()
                 if (device == null) {
                     budsEqNoDevice(res)
@@ -1839,6 +1915,15 @@ class MainActivity : FlutterActivity() {
                 }
             }
             "applyBudsEq" -> {
+                if (GalaxyBudsSimulator.enabled) {
+                    GalaxyBudsSimulator.setEqBands(
+                        applicationContext,
+                        call.argument<List<Number>>("bands")
+                            ?.map { it.toInt() } ?: emptyList()
+                    )
+                    res.success(budsSimulatorEqMap())
+                    return
+                }
                 val device = budsEqDevice()
                 val bands = call.argument<List<Number>>("bands")
                     ?.map { it.toInt() } ?: emptyList()
@@ -1852,6 +1937,14 @@ class MainActivity : FlutterActivity() {
                 }
             }
             "applyBudsEqPreset" -> {
+                if (GalaxyBudsSimulator.enabled) {
+                    GalaxyBudsSimulator.setEqPreset(
+                        applicationContext,
+                        call.argument<Number>("preset")?.toInt()
+                    )
+                    res.success(budsSimulatorEqMap())
+                    return
+                }
                 val device = budsEqDevice()
                 if (device == null) {
                     budsEqNoDevice(res)
@@ -1865,6 +1958,10 @@ class MainActivity : FlutterActivity() {
                 }
             }
             "setBudsEqOwnership" -> {
+                if (GalaxyBudsSimulator.enabled) {
+                    res.success(budsSimulatorEqMap())
+                    return
+                }
                 val device = budsEqDevice()
                 if (device == null) {
                     budsEqNoDevice(res)

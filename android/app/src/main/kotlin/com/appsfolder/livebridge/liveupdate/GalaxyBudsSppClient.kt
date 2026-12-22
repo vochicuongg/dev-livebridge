@@ -544,6 +544,7 @@ internal object GalaxyBudsSppClient {
     }
 
     private fun resolveAddress(address: String, model: GalaxyBudsModel): String {
+        if (GalaxyBudsSimulator.isSimulated(address)) return address
         // Round 355: a live session for this exact model is
         // the binding every surface must share. The LE/classic
         // twins carry different addresses, and resolving to a
@@ -583,6 +584,12 @@ internal object GalaxyBudsSppClient {
     fun extRevision(model: GalaxyBudsModel?): Int? =
         if (model == null || model == GalaxyBudsModel.UNKNOWN) {
             null
+        } else if (GalaxyBudsSimulator.enabled &&
+            GalaxyBudsSimulator.model == model
+        ) {
+            // Simulator: newest revision so every catalogued
+            // per-model feature is testable.
+            99
         } else {
             bestSnapshot(model)?.extRevision
         }
@@ -593,6 +600,7 @@ internal object GalaxyBudsSppClient {
      * onSnapshot callback, so Now Bar updates keep flowing.
      */
     fun requestStatus(address: String, model: GalaxyBudsModel) {
+        if (GalaxyBudsSimulator.isSimulated(address)) return
         // Explicit Buds-home refresh: force bypasses the 250ms
         // duplicate window (Round 296 same-shape fix).
         liveSession(address, model)?.let {
@@ -1108,6 +1116,7 @@ internal object GalaxyBudsSppClient {
         address: String, model: GalaxyBudsModel,
         command: String, value: Int, left: Int, right: Int
     ): Boolean {
+        if (GalaxyBudsSimulator.isSimulated(address)) return true
         val session = liveSession(address, model) ?: run {
             if (command == "fitTest") {
                 Log.i(TAG, "Buds fit test command refused: no live " +
@@ -1443,6 +1452,7 @@ internal object GalaxyBudsSppClient {
         model: GalaxyBudsModel,
         onSnapshot: ((GalaxyBudsSnapshot?) -> Unit)? = null
     ): Boolean {
+        if (GalaxyBudsSimulator.isSimulated(address)) return false
         if (model == GalaxyBudsModel.UNKNOWN) return false
         appContext = context.applicationContext
         val target = resolveAddress(address, model)
@@ -3121,7 +3131,11 @@ internal object GalaxyBudsSppClient {
         // overlay's target when one is in flight.
         val previous = pendingOverlay(address, model)
         val fromMode = previous?.mode
-            ?: bestSnapshot(model, address)?.noiseMode
+            ?: if (GalaxyBudsSimulator.isSimulated(address)) {
+                GalaxyBudsSimulator.noiseMode
+            } else {
+                bestSnapshot(model, address)?.noiseMode
+            }
         fun modeOrder(value: GalaxyBudsNoiseMode): Int = when (value) {
             GalaxyBudsNoiseMode.OFF -> 0
             GalaxyBudsNoiseMode.ANC -> 1
@@ -3727,7 +3741,11 @@ internal object GalaxyBudsSppClient {
         address: String,
         model: GalaxyBudsModel? = null
     ): GalaxyBudsNoiseMode? =
-        bestSnapshot(model, address)?.noiseMode
+        if (GalaxyBudsSimulator.isSimulated(address)) {
+            GalaxyBudsSimulator.noiseMode
+        } else {
+            bestSnapshot(model, address)?.noiseMode
+        }
 
     /** Clears only the overlay of [generation], never a newer tap. */
     fun clearPendingNoiseMode(
@@ -3744,6 +3762,11 @@ internal object GalaxyBudsSppClient {
 
     fun mergeInto(devices: List<ConnectedDeviceInfo>): List<ConnectedDeviceInfo> =
         devices.map { device ->
+            // Simulator entry is already complete; never fold
+            // a real pair's snapshot into it.
+            if (GalaxyBudsSimulator.isSimulated(device.address)) {
+                return@map device
+            }
             val snapshot = if (device.budsModel != null) {
                 bestSnapshot(device.budsModel, device.address)
             } else {
@@ -3976,6 +3999,10 @@ internal object GalaxyBudsSppClient {
         force: Boolean = false,
         onDone: (GalaxyBudsSnapshot?) -> Unit = {}
     ) {
+        if (GalaxyBudsSimulator.isSimulated(address)) {
+            onDone(null)
+            return
+        }
         val targetAddress = resolveAddress(address, model)
         // Round 277: a live session already receives every
         // status push; never reconnect for a snapshot. Starting
@@ -4086,6 +4113,21 @@ internal object GalaxyBudsSppClient {
     ) {
         // Round 353: never send a noise mode the model does
         // not offer (UNKNOWN offers none).
+        if (GalaxyBudsSimulator.isSimulated(address) &&
+            GalaxyBudsCommandPolicy.allowsNoiseMode(model, mode)
+        ) {
+            // Fake confirmation after a realistic delay; the
+            // pending overlay/arrival animation runs exactly
+            // like a real switch, no SPP is touched.
+            Thread {
+                Thread.sleep(650)
+                GalaxyBudsSimulator.setNoiseMode(context, mode)
+                onDone(GalaxyBudsNoiseOutcome(
+                    null, GalaxyBudsNoiseResult.Confirmed, generation
+                ))
+            }.apply { isDaemon = true }.start()
+            return
+        }
         if (!GalaxyBudsCommandPolicy.allowsNoiseMode(model, mode)) {
             Log.i(TAG, "Buds noise command refused: " +
                 "model=$model mode=$mode")
