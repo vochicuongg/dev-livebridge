@@ -123,7 +123,7 @@ Mapping now probed in `SamsungDeviceIcons`:
 | Model | Pill pair (SystemUI) | L/R/Hộp first | Fallback |
 |---|---|---|---|
 | Buds (2019) | `soundcraft_ic_buds2_pair_solid` | fridaymgr `fd_home_gear_triathlon_left/right`; Hộp: popcornmgr `widget_buds_cradle_white`, then SystemUI `soundcraft_ic_buds2_case_solid` | generic manager trio |
-| Buds Live | SystemUI `list_ic_bean` detailed solid + speaker grille/two holes, mirrored pair (Round 424) | neobeanmgr `widget_buds_left/right` detailed solid + speaker grille/two holes, `widget_buds_cradle_white` detailed solid (Round 424) | Buds2 pair/trio, then generic manager trio |
+| Buds Live | SystemUI `list_ic_bean` detailed solid + speaker grille/two holes, mirrored pair (Round 424) | SystemUI `list_ic_bean` detailed solid L (mirror) / R with rear-bean nub + grille/two holes, neobeanmgr `widget_buds_cradle_white` detailed solid Hộp (Round 426) | neobeanmgr widget L/R (no nub), Buds2 pair/trio, then generic manager trio |
 | Buds+, Pro, Buds2, Buds2 Pro, FE, Core | `soundcraft_ic_buds2_pair_solid` | SystemUI `soundcraft_ic_buds2_left/right/case_solid` | exact manager generic trio, then other generic managers |
 | Buds3, Buds3 Pro, Buds3 FE | `ic_buds` (stem pair) | SystemUI `soundcraft_ic_buds3_*_solid` (solid, see below) | manager `ic_buds3_main_*_solid`, then outline `ic_battery_*_buds3`, then buds4 set |
 | Buds4, Buds4 Pro | exact SystemUI `systemui_ic_buds4_solid` composed as mirrored pair (Round 418) | exact SystemUI `systemui_ic_buds4_solid` L + mirror R, solid SystemUI `soundcraft_ic_buds3_case_solid` case (Round 420) | outline `list_ic_earbuds_buds4` pair, `ic_buds`; part fallback manager solid case, then exact outline Buds4 trio |
@@ -271,3 +271,19 @@ ring; the cradle (`#detail`) is unchanged. A steepened alpha
 ramp (midpoint unchanged) crisps the body edge, grille and
 holes at Now Bar size. Grille/hole placement still uses the
 original glyph bounds.
+
+Round 426: owner reversed Round 425's nub removal — the
+rear-bean crescent stays on the pill pair and on L/R —
+and called the edge jagged. L/R therefore switch from
+the neobeanmgr widget bean (no nub) to SystemUI
+`list_ic_bean` itself, mirrored for the left ear, with
+the neobeanmgr cradle still answering Hộp and the
+widget trio as fallback. The mask keeps the body plus
+compact substantial components (crescent ~13% of body
+area, bbox ~79%x41% of body, fill ~0.31) and still
+drops the fringe ring (whole-glyph bbox, fill < 0.1).
+Anti-jaggies: the Live glyph renders at 4x (768), the
+mask gets a smoothstep S-curve instead of Round 425's
+clipped linear ramp, then box-downsamples (area
+average) back to 192. The speaker grille shrinks to
+0.066/0.074 of glyph bounds (was 0.088/0.098).

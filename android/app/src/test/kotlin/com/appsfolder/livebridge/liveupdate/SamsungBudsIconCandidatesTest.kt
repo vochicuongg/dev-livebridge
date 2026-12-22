@@ -141,8 +141,8 @@ class SamsungBudsIconCandidatesTest {
             mask[y * width + x]
         assertEquals(0, at(mask, 41, 26)) // upper hole
         assertEquals(0, at(mask, 41, 61)) // lower hole
-        assertEquals(0, at(mask, 24, 38)) // grille opening
-        assertTrue(at(mask, 27, 43) > 0) // grille mesh dot
+        assertEquals(0, at(mask, 29, 42)) // grille opening
+        assertTrue(at(mask, 26, 43) > 0) // grille mesh dot
         assertEquals(255, at(mask, 20, 20)) // old mark filled
         assertEquals(255, at(mask, 30, 80)) // solid body
 
@@ -153,16 +153,14 @@ class SamsungBudsIconCandidatesTest {
             )
         assertEquals(0, at(mirrored, 18, 26))
         assertEquals(0, at(mirrored, 18, 61))
-        assertEquals(0, at(mirrored, 35, 38))
+        assertEquals(0, at(mirrored, 30, 42))
     }
 
-    @Test fun budsLiveNubAndFringeRingRemoved() {
-        // Round 425: only the largest solid component
-        // survives. A rear-bean crescent enclosed above
-        // the body (the pill nubs) and a faint fringe
-        // ring outside the stroke (spare outline on
-        // pill/L/R) are separated from the body by the
-        // carved groove and must drop out.
+    @Test fun budsLiveNubKeptFringeRingRemoved() {
+        // Round 426: the rear-bean crescent enclosed
+        // above the body (the nub on pill and L/R)
+        // survives; a faint fringe ring outside the
+        // stroke (spare outline) still drops out.
         val width = 60
         val height = 100
         val alpha = IntArray(width * height)
@@ -194,9 +192,25 @@ class SamsungBudsIconCandidatesTest {
             alpha, width, height, pillProfile = true
         )
         fun at(x: Int, y: Int) = mask[y * width + x]
-        assertEquals(0, at(30, 3)) // crescent nub gone
+        assertTrue(at(30, 3) > 0) // crescent nub kept
         assertEquals(0, at(3, 50)) // fringe ring gone
         assertEquals(255, at(30, 80)) // solid body kept
+    }
+
+    @Test fun boxDownsampleAveragesAlpha() {
+        // Round 426 supersampling: 4x4 blocks average
+        // to one anti-aliased pixel, never a hard step.
+        val alpha = IntArray(16) { if (it % 4 < 2) 255 else 0 }
+        val out = SamsungDeviceIcons.boxDownsampleAlpha(
+            alpha, 4, 4, 4
+        )
+        assertEquals(1, out.size)
+        assertEquals(128, out[0])
+        val identity = SamsungDeviceIcons.boxDownsampleAlpha(
+            alpha, 4, 4, 1
+        )
+        assertEquals(255, identity[0])
+        assertEquals(0, identity[3])
     }
 
     @Test fun exactGenerationGlyphKeptAsFallback() {

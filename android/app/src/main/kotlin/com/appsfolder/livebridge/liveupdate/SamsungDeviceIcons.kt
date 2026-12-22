@@ -147,7 +147,17 @@ internal object SamsungDeviceIcons {
                 SYSTEMUI_PACKAGE,
                 glyphName,
                 normalizeAlphaBounds =
-                    glyphName in BEAN_BUDS_ICON_NAMES
+                    glyphName in BEAN_BUDS_ICON_NAMES,
+                // Round 426: render the Live bean at 4x
+                // and box-downsample the detailed mask
+                // back to 192, so the solid edge is
+                // anti-aliased instead of stair-stepped
+                // by Round 425's steep alpha ramp.
+                renderSizePx = if (liveDetailGlyph) {
+                    RENDER_SIZE_PX * 4
+                } else {
+                    RENDER_SIZE_PX
+                }
             )
             val prepared = if (detailGlyph && single != null) {
                 // Round 421 REA: SystemUI list_ic_bean is
@@ -385,15 +395,75 @@ internal object SamsungDeviceIcons {
         } else {
             detailedAlphaMask(alpha, width, height)
         }
+        // Round 426 supersampling: a Live glyph rendered
+        // at 4x is area-averaged back to the standard
+        // 192 canvas. Box downsampling the alpha mask
+        // (instead of a steep per-pixel ramp at 192)
+        // keeps the edge crisp and smooth, with no
+        // stair-stepping at Now Bar size. Tinting later
+        // replaces RGB, so only alpha is averaged.
+        val factor = if (
+            liveDetails && width > RENDER_SIZE_PX &&
+            width % RENDER_SIZE_PX == 0 &&
+            height % RENDER_SIZE_PX == 0
+        ) {
+            width / RENDER_SIZE_PX
+        } else {
+            1
+        }
+        val outWidth = width / factor
+        val outHeight = height / factor
+        val outAlpha = if (factor > 1) {
+            boxDownsampleAlpha(
+                detailed, width, height, factor
+            )
+        } else {
+            detailed
+        }
         val out = Bitmap.createBitmap(
-            width, height, Bitmap.Config.ARGB_8888
+            outWidth, outHeight, Bitmap.Config.ARGB_8888
         )
         out.setPixels(
-            IntArray(pixels.size) {
-                (detailed[it] shl 24) or (pixels[it] and 0x00FFFFFF)
+            IntArray(outAlpha.size) {
+                (outAlpha[it] shl 24) or 0x00FFFFFF
             },
-            0, width, 0, 0, width, height
+            0, outWidth, 0, 0, outWidth, outHeight
         )
+        return out
+    }
+
+    /**
+     * Area-average an alpha mask down by an integer
+     * [factor] (Round 426 supersampling). Each output
+     * pixel is the mean of its factor x factor block,
+     * which is what makes a 4x-rendered glyph edge
+     * anti-aliased rather than jagged at final size.
+     */
+    internal fun boxDownsampleAlpha(
+        alpha: IntArray,
+        width: Int,
+        height: Int,
+        factor: Int
+    ): IntArray {
+        if (factor <= 1) return alpha.copyOf()
+        val outWidth = width / factor
+        val outHeight = height / factor
+        val out = IntArray(outWidth * outHeight)
+        val block = factor * factor
+        for (oy in 0 until outHeight) {
+            for (ox in 0 until outWidth) {
+                var sum = 0
+                for (dy in 0 until factor) {
+                    val row = (oy * factor + dy) * width +
+                        ox * factor
+                    for (dx in 0 until factor) {
+                        sum += alpha[row + dx]
+                    }
+                }
+                out[oy * outWidth + ox] =
+                    (sum + block / 2) / block
+            }
+        }
         return out
     }
 
@@ -434,17 +504,19 @@ internal object SamsungDeviceIcons {
      * Existing separate interior marks in the manager
      * glyphs are not carved (largest stroke only), so
      * they do not duplicate the photo's holes/grille.
-     * Round 425: keep only the largest solid component
-     * of that mask. The carved outline groove separates
-     * the body interior from everything the owner asked
-     * to drop: list_ic_bean's rear-bean crescent (the
-     * two nubs atop the pill pair) and the faint
-     * anti-aliased fringe ring outside the stroke on
-     * the pill and the manager L/R glyphs (255 - alpha
-     * turned the stroke's outer partial-alpha edge into
-     * a spare outline). Detail placement below still
-     * uses the original glyph bounds, so the grille and
-     * holes stay where Round 424 put them.
+     * Round 425 kept only the largest solid component
+     * to drop the rear-bean nubs and the fringe ring;
+     * Round 426 owner direction reverses the nub half:
+     * the rear-bean crescent (the nub atop each ear)
+     * stays, on the pill pair and on L/R alike, while
+     * the faint anti-aliased fringe ring outside the
+     * stroke (255 - alpha turned the stroke's outer
+     * partial-alpha edge into a spare outline) still
+     * drops. substantialComponentsOnly tells them
+     * apart by geometry: the crescent is a compact
+     * component above the body, the fringe is a thin
+     * ring spanning the whole glyph. Detail placement
+     * below still uses the original glyph bounds.
      */
     internal fun budsLiveDetailedAlphaMask(
         alpha: IntArray,
@@ -452,7 +524,7 @@ internal object SamsungDeviceIcons {
         height: Int,
         pillProfile: Boolean
     ): IntArray {
-        val base = largestComponentOnly(
+        val base = substantialComponentsOnly(
             detailedAlphaMask(
                 alpha, width, height,
                 largestStrokeOnly = true
@@ -517,8 +589,10 @@ internal object SamsungDeviceIcons {
 
         val grilleX = mapX(grilleFraction.first)
         val grilleY = mapY(grilleFraction.second)
-        val grilleRadiusX = 0.088f * boundsWidth
-        val grilleRadiusY = 0.098f * boundsHeight
+        // Round 426: smaller grille, closer to the
+        // photo's proportion of the bean face.
+        val grilleRadiusX = 0.066f * boundsWidth
+        val grilleRadiusY = 0.074f * boundsHeight
         // Long axis tilted from vertical, top toward the
         // convex side as in the photo; mirrored with the
         // glyph so L/R lean the correct way.
@@ -554,6 +628,11 @@ internal object SamsungDeviceIcons {
         }
         val meshDotRadius = maxOf(1.1f, grilleRadiusX * 0.16f)
 
+        // Carve feather in source pixels: at the 4x
+        // supersampled render it must scale too, or the
+        // grille/hole edges come back jagged after the
+        // box downsample.
+        val feather = maxOf(0.8f, width / 240f)
         val out = base.copyOf()
         for (y in 0 until height) {
             for (x in 0 until width) {
@@ -564,7 +643,7 @@ internal object SamsungDeviceIcons {
                     val dx = x - holeX
                     val dy = y - holeY
                     val distance = sqrt(dx * dx + dy * dy)
-                    val carve = (holeRadius + 0.8f - distance)
+                    val carve = (holeRadius + feather - distance)
                         .coerceIn(0f, 1f)
                     value = minOf(value, 255f * (1f - carve))
                 }
@@ -579,7 +658,7 @@ internal object SamsungDeviceIcons {
                 if (q < 1.44f) {
                     val edge = (1f - sqrt(q)) *
                         minOf(grilleRadiusX, grilleRadiusY)
-                    val carve = (edge + 0.8f).coerceIn(0f, 1f)
+                    val carve = (edge + feather).coerceIn(0f, 1f)
                     value = minOf(value, 255f * (1f - carve))
                     for ((dotX, dotY) in meshDots) {
                         val dotDx = x - dotX
@@ -587,17 +666,21 @@ internal object SamsungDeviceIcons {
                         val distance = sqrt(
                             dotDx * dotDx + dotDy * dotDy
                         )
-                        val dot = (meshDotRadius + 0.6f - distance)
+                        val dot = (meshDotRadius + feather * 0.75f - distance)
                             .coerceIn(0f, 1f)
                         value = maxOf(value, 255f * dot)
                     }
                 }
-                // Round 425 sharpening: steepen the
-                // alpha ramp (midpoint unchanged) so the
-                // body edge, grille and holes render crisp
-                // at Now Bar size instead of carrying the
-                // stroke's soft anti-aliased gradient.
-                out[index] = ((value - 48f) * 255f / 159f)
+                // Round 426 sharpening without jaggies:
+                // a smoothstep S-curve (endpoints and
+                // midpoint fixed) firms the edge up, and
+                // the 4x render + box downsample in
+                // detailedSolidBitmap turns it into a
+                // clean anti-aliased ramp at final size.
+                // Round 425's clipped linear ramp at 192
+                // is what stair-stepped.
+                val t = (value / 255f).coerceIn(0f, 1f)
+                out[index] = (255f * t * t * (3f - 2f * t))
                     .roundToInt().coerceIn(0, 255)
             }
         }
@@ -656,26 +739,35 @@ internal object SamsungDeviceIcons {
     }
 
     /**
-     * Round 425: alpha of only the largest connected
-     * component (8-connected, alpha > 128) of a mask;
-     * every smaller component becomes transparent. In
-     * the Buds Live detailed-solid mask the carved
-     * outline groove isolates the body interior (the
-     * largest component) from the rear-bean crescent
-     * and the stroke's outer anti-aliased fringe ring.
-     * The 128 threshold matters: the manager L/R stroke
-     * is thin, so at 32 the groove's partial-alpha spots
-     * bridged the fringe ring back onto the body.
+     * Round 426: alpha of the solid body plus any
+     * substantial compact component beside it — in
+     * the Buds Live mask that is list_ic_bean's
+     * rear-bean crescent (the nub the owner wants
+     * back on pill and L/R). Everything else drops:
+     * the stroke's outer anti-aliased fringe ring and
+     * its fragments. The crescent is told from the
+     * fringe by geometry, measured on the real glyph
+     * at 192 and 768: crescent area is ~13% of the
+     * body, its bbox ~79% of body width and ~41% of
+     * body height, fill ~0.31; a fringe ring spans
+     * nearly the whole glyph bbox with fill under
+     * 0.1, and fringe fragments are under 0.1% of
+     * the body. Thresholds sit well clear of both.
+     * Components are 8-connected at alpha > 224:
+     * fringe pixels cap at 222 (stroke alpha above
+     * the exterior flood's 32), so at 224 the fringe
+     * cannot bridge through the groove onto the body
+     * as dotted speckles the way it did at 128.
      */
-    private fun largestComponentOnly(
+    private fun substantialComponentsOnly(
         mask: IntArray,
         width: Int,
         height: Int
     ): IntArray {
         val seen = BooleanArray(mask.size)
-        var largest = emptyList<Int>()
+        val components = mutableListOf<List<Int>>()
         for (start in mask.indices) {
-            if (mask[start] <= 128 || seen[start]) continue
+            if (mask[start] <= 224 || seen[start]) continue
             val component = mutableListOf<Int>()
             val queue = ArrayDeque<Int>()
             seen[start] = true
@@ -696,19 +788,56 @@ internal object SamsungDeviceIcons {
                             continue
                         }
                         val next = ny * width + nx
-                        if (!seen[next] && mask[next] > 128) {
+                        if (!seen[next] && mask[next] > 224) {
                             seen[next] = true
                             queue.addLast(next)
                         }
                     }
                 }
             }
-            if (component.size > largest.size) {
-                largest = component
+            components += component
+        }
+        val body = components.maxByOrNull { it.size }
+            ?: return IntArray(mask.size)
+        fun bounds(component: List<Int>): IntArray {
+            var left = width
+            var top = height
+            var right = 0
+            var bottom = 0
+            for (index in component) {
+                val x = index % width
+                val y = index / width
+                if (x < left) left = x
+                if (y < top) top = y
+                if (x + 1 > right) right = x + 1
+                if (y + 1 > bottom) bottom = y + 1
+            }
+            return intArrayOf(left, top, right, bottom)
+        }
+        val bodyBounds = bounds(body)
+        val bodyWidth = bodyBounds[2] - bodyBounds[0]
+        val bodyHeight = bodyBounds[3] - bodyBounds[1]
+        val out = IntArray(mask.size)
+        for (component in components) {
+            val keep = if (component === body) {
+                true
+            } else {
+                val b = bounds(component)
+                val w = b[2] - b[0]
+                val h = b[3] - b[1]
+                val fill = component.size.toFloat() /
+                    maxOf(1, w * h)
+                component.size * 100 >= body.size &&
+                    w * 100 <= bodyWidth * 90 &&
+                    h * 100 <= bodyHeight * 55 &&
+                    fill >= 0.18f
+            }
+            if (keep) {
+                for (index in component) {
+                    out[index] = mask[index]
+                }
             }
         }
-        val out = IntArray(mask.size)
-        for (index in largest) out[index] = mask[index]
         return out
     }
 
@@ -882,7 +1011,8 @@ internal object SamsungDeviceIcons {
         context: Context,
         sourcePackage: String,
         resourceName: String,
-        normalizeAlphaBounds: Boolean = false
+        normalizeAlphaBounds: Boolean = false,
+        renderSizePx: Int = RENDER_SIZE_PX
     ): Bitmap? {
         // Round 80: rounds 77–79 loaded through
         // PackageManager.getResourcesForApplication and silently
@@ -909,8 +1039,8 @@ internal object SamsungDeviceIcons {
                 return null
             }
             val bitmap = Bitmap.createBitmap(
-                RENDER_SIZE_PX,
-                RENDER_SIZE_PX,
+                renderSizePx,
+                renderSizePx,
                 Bitmap.Config.ARGB_8888
             )
             val canvas = Canvas(bitmap)
@@ -927,7 +1057,7 @@ internal object SamsungDeviceIcons {
             val bounds = fittedBounds(
                 drawable.intrinsicWidth,
                 drawable.intrinsicHeight,
-                RENDER_SIZE_PX
+                renderSizePx
             )
             drawable.setBounds(bounds[0], bounds[1], bounds[2], bounds[3])
             drawable.draw(canvas)
@@ -1036,17 +1166,32 @@ internal object SamsungDeviceIcons {
         if (key in partIconMissing) return null
         val appContext = context.applicationContext
         for ((sourcePackage, resourceName) in partIconCandidates(part, model)) {
+            // Round 426: #livepilldetail is the SystemUI
+            // list_ic_bean glyph (rear-bean nub included)
+            // used for L/R; #livedetail is the manager
+            // bean fallback. Both render at 4x and
+            // box-downsample for a jag-free edge.
+            val liveDetail = "#livedetail" in resourceName ||
+                "#livepilldetail" in resourceName
             val loaded = loadBitmap(
                 appContext, sourcePackage,
                 resourceName.removeSuffix("#mirror")
+                    .removeSuffix("#livepilldetail")
                     .removeSuffix("#livedetail")
-                    .removeSuffix("#detail")
+                    .removeSuffix("#detail"),
+                renderSizePx = if (liveDetail) {
+                    RENDER_SIZE_PX * 4
+                } else {
+                    RENDER_SIZE_PX
+                }
             ) ?: continue
             val filled = when {
-                resourceName.endsWith("#livedetail") ->
-                    detailedSolidBitmap(
-                        loaded, liveDetails = true
-                    )
+                liveDetail -> detailedSolidBitmap(
+                    loaded,
+                    liveDetails = true,
+                    pillProfile =
+                        "#livepilldetail" in resourceName
+                )
                 resourceName.endsWith("#detail") ->
                     detailedSolidBitmap(loaded)
                 else -> loaded
@@ -1167,19 +1312,25 @@ internal object SamsungDeviceIcons {
                 SYSTEMUI_BUDS2_SET, genericSet("popcornmgr")
             ) + genericFallback
             GalaxyBudsModel.BUDS_LIVE -> listOf(
-                // Round 421 REA: neobeanmgr widget trio is
-                // the exact bean L/R + Live cradle shape,
-                // outline only. Round 423: #detail fills
-                // the enclosed interior solid and carves
-                // Samsung's own strokes back out, keeping
-                // the L/R sensor marks and the cradle lid
-                // line that plain filling erased. The
-                // exact manager trio stays ahead of the
-                // SystemUI buds2 solid trio and the
-                // generic manager trio fallbacks.
-                // Round 424: L/R also carry the photo's
-                // speaker grille + two holes (#livedetail);
-                // the cradle keeps plain #detail.
+                // Round 426 owner direction: L/R carry
+                // the rear-bean nub like the pill. The
+                // neobeanmgr widget bean has no nub, so
+                // L/R now take SystemUI's exact Live
+                // glyph list_ic_bean (nub included),
+                // mirrored for the left ear; the cradle
+                // still comes from neobeanmgr below.
+                // Round 424 photo details (smaller grille
+                // + two holes) ride along via
+                // #livepilldetail.
+                PartIconSet(
+                    SYSTEMUI_PACKAGE,
+                    "list_ic_bean#livepilldetail#mirror",
+                    "list_ic_bean#livepilldetail",
+                    null
+                ),
+                // Fallback trio: neobeanmgr widget bean
+                // L/R (no nub) + exact Live cradle,
+                // detailed solid (Rounds 423-424).
                 PartIconSet(
                     "com.samsung.accessory.neobeanmgr",
                     "widget_buds_left_white#livedetail",
