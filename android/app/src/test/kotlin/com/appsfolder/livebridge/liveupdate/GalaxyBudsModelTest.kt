@@ -156,8 +156,12 @@ class GalaxyBudsModelTest {
         }
     }
 
-    // Round 414: display order per count, same on home,
-    // Now Bar and simulator; golden two-mode Off/ANC.
+    // Display order per count, same on home, Now Bar
+    // and simulator; golden two-mode Off/ANC. Three
+    // modes are per-model: Buds Pro/Buds2 keep the
+    // legacy ANC/Off/Ambient, Buds2 Pro/FE/Core/Buds3
+    // FE use the OneUI 8 Off/Ambient/ANC layout (REA
+    // card_noise_control_oneui8x).
     @Test fun noiseSliderDisplayOrderPerModeCount() {
         val g = GalaxyBudsNoiseSliderGeometry
         val off = GalaxyBudsNoiseMode.OFF
@@ -168,10 +172,34 @@ class GalaxyBudsModelTest {
             listOf(off, ambient, adaptive, anc),
             g.orderedModes(listOf(anc, adaptive, ambient, off))
         )
+        // Three modes preserve the model's own order.
         assertEquals(
             listOf(anc, off, ambient),
-            g.orderedModes(listOf(ambient, off, anc))
+            g.orderedModes(listOf(anc, off, ambient))
         )
+        assertEquals(
+            listOf(off, ambient, anc),
+            g.orderedModes(listOf(off, ambient, anc))
+        )
+        assertEquals(
+            listOf(anc, off, ambient),
+            GalaxyBudsModel.BUDS_PRO.noiseModes
+        )
+        assertEquals(
+            listOf(anc, off, ambient),
+            GalaxyBudsModel.BUDS2.noiseModes
+        )
+        for (model in listOf(
+            GalaxyBudsModel.BUDS2_PRO,
+            GalaxyBudsModel.BUDS_FE,
+            GalaxyBudsModel.BUDS_CORE,
+            GalaxyBudsModel.BUDS3_FE
+        )) {
+            assertEquals(
+                model.name, listOf(off, ambient, anc),
+                model.noiseModes
+            )
+        }
         assertEquals(listOf(off, anc), g.orderedModes(listOf(anc, off)))
         assertEquals(
             listOf(off, ambient),

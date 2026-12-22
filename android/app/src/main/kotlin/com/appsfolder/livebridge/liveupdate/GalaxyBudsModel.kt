@@ -388,15 +388,14 @@ internal object GalaxyBudsNoiseSliderGeometry {
     }
 
     /**
-     * Round 414: one display order for Galaxy Buds home,
-     * Now Bar and the simulator. Four modes run
-     * Off -> Ambient -> Adaptive -> ANC; three modes run
-     * ANC -> Off -> Ambient (Off is the middle stop:
-     * zenithmgr/pearlmgr ship both
-     * noise_control_activate_off_left and _off_right
-     * lottie assets, so Off is approached from both
-     * sides); the golden two-mode pair stays
-     * Off left, ANC right. Unknown extra modes (a
+     * Display order for Galaxy Buds home, Now Bar and
+     * the simulator. Four modes run
+     * Off -> Ambient -> Adaptive -> ANC and the golden
+     * two-mode pair stays Off left, ANC right. Three
+     * modes are per-model (see ANC_OFF_AMBIENT /
+     * OFF_AMBIENT_ANC below): the caller's list is the
+     * model's own noiseModes in display order, so it is
+     * preserved as given. Unknown extra modes (a
      * reported mode outside the model set) keep their
      * relative order after the canonical stops.
      */
@@ -411,11 +410,8 @@ internal object GalaxyBudsNoiseSliderGeometry {
                 GalaxyBudsNoiseMode.ADAPTIVE,
                 GalaxyBudsNoiseMode.ANC
             )
-            3 -> listOf(
-                GalaxyBudsNoiseMode.ANC,
-                GalaxyBudsNoiseMode.OFF,
-                GalaxyBudsNoiseMode.AMBIENT
-            )
+            // Per-model order, preserved from the model.
+            3 -> distinct
             2 -> listOf(
                 GalaxyBudsNoiseMode.OFF,
                 GalaxyBudsNoiseMode.ANC,
@@ -845,13 +841,27 @@ private const val SPP_LEGACY = "00001102-0000-1000-8000-00805f9b34fd"
 private const val SPP_STANDARD = "00001101-0000-1000-8000-00805f9b34fb"
 private const val SPP_NEW = "2e73a4ad-332d-41fc-90e2-16bef06523f2"
 
-// Round 414 display order (see orderedModes): three
-// modes ANC -> Off -> Ambient, four modes
-// Off -> Ambient -> Adaptive -> ANC.
+// Three-mode display order is per-model. REA of the
+// manager APKs (2026-12-23): every 8.5 manager
+// (berry/zenith/pearl/piano/gemstone) ships two
+// card_noise_control layouts and picks
+// card_noise_control_oneui8x (Off -> Ambient -> ANC)
+// when isSupportOneUIVersion(80000), else the legacy
+// card_noise_control (ANC -> Off -> Ambient).
+// atticmgr (Buds Pro, 6.0) ships only the legacy
+// layout, so Buds Pro stays ANC -> Off -> Ambient;
+// Buds2 keeps that order too (owner-verified).
+// Buds2 Pro / FE / Core / Buds3 FE follow the OneUI 8
+// layout, matching the four-mode order below.
 private val ANC_OFF_AMBIENT = listOf(
     GalaxyBudsNoiseMode.ANC,
     GalaxyBudsNoiseMode.OFF,
     GalaxyBudsNoiseMode.AMBIENT
+)
+private val OFF_AMBIENT_ANC = listOf(
+    GalaxyBudsNoiseMode.OFF,
+    GalaxyBudsNoiseMode.AMBIENT,
+    GalaxyBudsNoiseMode.ANC
 )
 private val OFF_AMBIENT_ADAPTIVE_ANC = listOf(
     GalaxyBudsNoiseMode.OFF,
@@ -880,7 +890,17 @@ internal enum class GalaxyBudsModel(
     val noiseCommand: GalaxyBudsNoiseCommand,
     /** Original Buds: 0xFE/0xEE frames with a type+size header. */
     val legacyFrame: Boolean = false,
-    /** Original Buds never reports a case battery. */
+    /**
+     * Original Buds (2019, SM-R170) never reports a case
+     * battery: fridaymgr REA (2026-12-23) has only
+     * main_battery_left/right + widget gauges L/R, no case
+     * gauge/drawable; the SM-R170 manual shows each earbud
+     * in Galaxy Wearable and the case level only as front
+     * LED bands (<30 / 30-60 / >60). Buds+ is the first
+     * model whose status frame carries a case percent.
+     * Every surface must hide the case row/percent for a
+     * model with this false, never invent one.
+     */
     val reportsCaseBattery: Boolean = true,
     /** Bluetooth-name fragments, matched most-specific model first. */
     val nameFragments: List<String> = emptyList(),
@@ -976,7 +996,7 @@ internal enum class GalaxyBudsModel(
     ),
     BUDS2_PRO(
         displayName = "Galaxy Buds2 Pro",
-        noiseModes = ANC_OFF_AMBIENT,
+        noiseModes = OFF_AMBIENT_ANC,
         sppUuid = SPP_NEW,
         noiseCommand = GalaxyBudsNoiseCommand.MODERN,
         nameFragments = listOf("buds2 pro"),
@@ -988,7 +1008,7 @@ internal enum class GalaxyBudsModel(
     ),
     BUDS_FE(
         displayName = "Galaxy Buds FE",
-        noiseModes = ANC_OFF_AMBIENT,
+        noiseModes = OFF_AMBIENT_ANC,
         sppUuid = SPP_NEW,
         noiseCommand = GalaxyBudsNoiseCommand.MODERN,
         nameFragments = listOf("buds fe"),
@@ -1000,7 +1020,7 @@ internal enum class GalaxyBudsModel(
     ),
     BUDS_CORE(
         displayName = "Galaxy Buds Core",
-        noiseModes = ANC_OFF_AMBIENT,
+        noiseModes = OFF_AMBIENT_ANC,
         sppUuid = SPP_NEW,
         noiseCommand = GalaxyBudsNoiseCommand.MODERN,
         nameFragments = listOf("buds core"),
@@ -1038,7 +1058,7 @@ internal enum class GalaxyBudsModel(
     ),
     BUDS3_FE(
         displayName = "Galaxy Buds3 FE",
-        noiseModes = ANC_OFF_AMBIENT,
+        noiseModes = OFF_AMBIENT_ANC,
         sppUuid = SPP_NEW,
         noiseCommand = GalaxyBudsNoiseCommand.MODERN,
         nameFragments = listOf("buds3 fe"),

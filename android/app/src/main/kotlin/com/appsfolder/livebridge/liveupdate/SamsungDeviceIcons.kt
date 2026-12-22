@@ -142,8 +142,12 @@ internal object SamsungDeviceIcons {
             GalaxyBudsModel.BUDS4, GalaxyBudsModel.BUDS4_PRO ->
                 listOf(
                     "ic_buds",
-                    "list_ic_earbuds_buds4",
-                    "systemui_ic_buds4_solid"
+                    // Solid before outline (2026-12-23
+                    // REA below): list_ic_earbuds_buds4 is
+                    // an outline glyph (coverage 0.35,
+                    // enclosed hole 0.28 of its bbox).
+                    "systemui_ic_buds4_solid",
+                    "list_ic_earbuds_buds4"
                 )
             GalaxyBudsModel.BUDS3_PRO ->
                 listOf("ic_buds", "ic_buds3_pro")
@@ -174,7 +178,11 @@ internal object SamsungDeviceIcons {
             model == GalaxyBudsModel.BUDS3_FE || model == GalaxyBudsModel.BUDS4 ||
             model == GalaxyBudsModel.BUDS4_PRO
         ) {
-            listOf("list_ic_earbuds_stem", "list_ic_earbuds_steam_solid")
+            // Solid first: list_ic_earbuds_stem is the
+            // outline glyph (coverage 0.30, hole 0.27),
+            // list_ic_earbuds_steam_solid the filled one
+            // (0.50, hole 0.08) — 2026-12-23 REA below.
+            listOf("list_ic_earbuds_steam_solid", "list_ic_earbuds_stem")
         } else {
             listOf("list_ic_true_wireless_earbuds")
         }
@@ -323,9 +331,35 @@ internal object SamsungDeviceIcons {
     // instead and generations never mix. The generic
     // manager case is a small outline pill beside solid
     // L/R blobs, which is what read as "not SystemUI".
-    // Buds3 models keep their proven manager trio first
-    // (owner's device) with the SystemUI buds3 trio as
-    // fallback; Buds4 has no SystemUI trio.
+    // 2026-12-23 solid REA (owner: Buds3 and later must
+    // be solid white, not white outline; rasterised every
+    // candidate and measured alpha coverage / enclosed
+    // hole inside its bbox): the manager trios are
+    // outline — ic_battery_left/right_buds3 0.30/0.27,
+    // ic_battery_case_buds3 0.34/0.55,
+    // ic_battery_left/right_buds4 0.38/0.26,
+    // ic_battery_case_buds4 0.47/0.48. The solid trio is
+    // SystemUI soundcraft_ic_buds3_left/right/case_solid
+    // (0.46/0.07, 0.46/0.07, 0.80/0.00; identical assets
+    // on Android 15 and 16), so Buds3/3 Pro/3 FE probe
+    // it first. The same solid assets ship in the Buds3
+    // managers as ic_buds3_main_left/right_solid plus
+    // ic_buds3_mainpair_solid, which despite the name is
+    // the solid case (66x66, stats identical to the
+    // SoundCraft case; jellymgr/paranmgr/gemstonemgr
+    // carry all three, other managers only the case, so
+    // only those three packages are listed). No solid
+    // Buds4 trio exists in SystemUI Android 15/16 (only
+    // the single systemui_ic_buds4_solid, Android 16) or
+    // in budsunitemgr 9.0/9.5 or any other manager on
+    // hand, so Buds4/4 Pro also probe the solid Buds3
+    // trio first — solid per the owner, at the cost of
+    // the straight Buds3 stem and square case instead of
+    // Buds4's slanted stem and wide case — with the
+    // exact outline buds4 trio next. The pair icon needs
+    // no change: ic_buds is already a solid pair
+    // (0.47/0.03), as are ic_buds3_pro/ic_buds3f
+    // (0.50/0.08) behind it.
     // Buds 2019 case: fridaymgr has no case/cradle
     // drawable at all (full drawable table REA). The
     // closest Samsung case is popcornmgr's
@@ -420,6 +454,15 @@ internal object SamsungDeviceIcons {
         "soundcraft_ic_buds3_case_solid"
     )
 
+    // Manager copy of the same solid trio (2026-12-23
+    // REA above); mainpair_solid is the case asset.
+    private fun mainSolidSet(pkg: String) = PartIconSet(
+        "com.samsung.accessory.$pkg",
+        "ic_buds3_main_left_solid",
+        "ic_buds3_main_right_solid",
+        "ic_buds3_mainpair_solid"
+    )
+
     internal fun partIconCandidates(
         part: BudsPart,
         model: GalaxyBudsModel?
@@ -433,6 +476,12 @@ internal object SamsungDeviceIcons {
         val buds3Fallback = listOf(
             buds3Set("jellymgr"), buds3Set("paranmgr"),
             buds3Set("gemstonemgr")
+        )
+        // Solid manager trio, only the packages REA
+        // proved carry all three (2026-12-23 above).
+        val mainSolidFallback = listOf(
+            mainSolidSet("jellymgr"), mainSolidSet("paranmgr"),
+            mainSolidSet("gemstonemgr")
         )
         val sets = when (model) {
             GalaxyBudsModel.BUDS -> listOf(
@@ -468,20 +517,34 @@ internal object SamsungDeviceIcons {
             GalaxyBudsModel.BUDS_CORE -> listOf(
                 SYSTEMUI_BUDS2_SET, genericSet("pianomgr")
             ) + genericFallback
+            // Solid trio first (2026-12-23 REA above):
+            // SystemUI, then the manager copy with the
+            // exact manager first, then the outline
+            // manager trios as last resort.
             GalaxyBudsModel.BUDS3 ->
-                buds3Fallback + listOf(SYSTEMUI_BUDS3_SET, BUDS4_SET)
+                listOf(SYSTEMUI_BUDS3_SET) + mainSolidFallback +
+                    buds3Fallback + listOf(BUDS4_SET)
             GalaxyBudsModel.BUDS3_PRO -> listOf(
+                SYSTEMUI_BUDS3_SET,
+                mainSolidSet("paranmgr"), mainSolidSet("jellymgr"),
+                mainSolidSet("gemstonemgr"),
                 buds3Set("paranmgr"), buds3Set("jellymgr"),
-                SYSTEMUI_BUDS3_SET, BUDS4_SET
+                BUDS4_SET
             )
             // gemstonemgr buds3 trio proven Round 411.
             GalaxyBudsModel.BUDS3_FE -> listOf(
-                buds3Set("gemstonemgr")
-            ) + buds3Fallback + listOf(SYSTEMUI_BUDS3_SET, BUDS4_SET)
+                SYSTEMUI_BUDS3_SET, mainSolidSet("gemstonemgr")
+            ) + mainSolidFallback + buds3Fallback +
+                listOf(BUDS4_SET)
+            // No solid Buds4 trio exists (2026-12-23 REA
+            // above): solid Buds3 trio first, exact
+            // outline buds4 trio next.
             GalaxyBudsModel.BUDS4, GalaxyBudsModel.BUDS4_PRO ->
-                listOf(BUDS4_SET) + buds3Fallback
+                listOf(SYSTEMUI_BUDS3_SET) + mainSolidFallback +
+                    listOf(BUDS4_SET) + buds3Fallback
             GalaxyBudsModel.UNKNOWN, null ->
-                buds3Fallback + listOf(SYSTEMUI_BUDS3_SET, BUDS4_SET)
+                listOf(SYSTEMUI_BUDS3_SET) + mainSolidFallback +
+                    buds3Fallback + listOf(BUDS4_SET)
         }
         val candidates = sets.mapNotNull { set ->
             set.resource(part)?.let { set.sourcePackage to it }

@@ -12,23 +12,116 @@ class SamsungBudsPartIconCandidatesTest {
         model: GalaxyBudsModel
     ) = SamsungDeviceIcons.partIconCandidates(part, model).first()
 
-    @Test fun buds3ProTrioFromParanmgrBuds3Set() {
+    @Test fun buds3ProSolidTrioFirst() {
+        // 2026-12-23 solid REA: manager ic_battery_*_buds3
+        // is outline (hole 0.27/0.55 of bbox); the solid
+        // trio is SystemUI soundcraft_ic_buds3_*_solid
+        // (hole 0.07/0.00), then the same assets in
+        // paranmgr as ic_buds3_main_*_solid (mainpair is
+        // the case), outline trio only after both.
         val model = GalaxyBudsModel.BUDS3_PRO
         assertEquals(
-            "com.samsung.accessory.paranmgr" to
-                "ic_battery_left_buds3",
+            "com.android.systemui" to
+                "soundcraft_ic_buds3_left_solid",
             first(SamsungDeviceIcons.BudsPart.LEFT, model)
         )
         assertEquals(
-            "com.samsung.accessory.paranmgr" to
-                "ic_battery_right_buds3",
+            "com.android.systemui" to
+                "soundcraft_ic_buds3_right_solid",
             first(SamsungDeviceIcons.BudsPart.RIGHT, model)
         )
         assertEquals(
-            "com.samsung.accessory.paranmgr" to
-                "ic_battery_case_buds3",
+            "com.android.systemui" to
+                "soundcraft_ic_buds3_case_solid",
             first(SamsungDeviceIcons.BudsPart.CASE, model)
         )
+        val second = SamsungDeviceIcons.BudsPart.entries.map {
+            SamsungDeviceIcons.partIconCandidates(it, model)[1]
+        }
+        assertEquals(
+            listOf(
+                "com.samsung.accessory.paranmgr" to
+                    "ic_buds3_main_left_solid",
+                "com.samsung.accessory.paranmgr" to
+                    "ic_buds3_main_right_solid",
+                "com.samsung.accessory.paranmgr" to
+                    "ic_buds3_mainpair_solid"
+            ),
+            second
+        )
+        for (part in SamsungDeviceIcons.BudsPart.entries) {
+            val names = SamsungDeviceIcons
+                .partIconCandidates(part, model).map { it.second }
+            assertTrue(
+                part.name,
+                names.indexOfFirst { it.contains("_solid") } <
+                    names.indexOfFirst {
+                        it.startsWith("ic_battery_")
+                    }
+            )
+        }
+    }
+
+    @Test fun stemModelsProbeSolidTrioAtomically() {
+        // Buds3 and later must be solid (owner
+        // 2026-12-23). No solid Buds4 trio exists in
+        // SystemUI A15/16 or budsunitemgr, so Buds4/4 Pro
+        // probe the solid Buds3 trio first too, with the
+        // exact outline buds4 trio after the solid sets.
+        // Every set stays atomic: same candidate index
+        // for L/R/Hộp.
+        for (model in listOf(
+            GalaxyBudsModel.BUDS3, GalaxyBudsModel.BUDS3_PRO,
+            GalaxyBudsModel.BUDS3_FE, GalaxyBudsModel.BUDS4,
+            GalaxyBudsModel.BUDS4_PRO, GalaxyBudsModel.UNKNOWN
+        )) {
+            assertEquals(
+                model.name,
+                "com.android.systemui" to
+                    "soundcraft_ic_buds3_right_solid",
+                first(SamsungDeviceIcons.BudsPart.RIGHT, model)
+            )
+            assertEquals(
+                model.name,
+                "com.android.systemui" to
+                    "soundcraft_ic_buds3_case_solid",
+                first(SamsungDeviceIcons.BudsPart.CASE, model)
+            )
+            val mainSolidIndices =
+                SamsungDeviceIcons.BudsPart.entries.map { part ->
+                    SamsungDeviceIcons
+                        .partIconCandidates(part, model)
+                        .indexOfFirst {
+                            it.second ==
+                                "ic_buds3_main_left_solid" ||
+                                it.second ==
+                                "ic_buds3_main_right_solid" ||
+                                it.second ==
+                                "ic_buds3_mainpair_solid"
+                        }
+                }
+            assertEquals(
+                model.name, 1, mainSolidIndices.distinct().size
+            )
+            assertEquals(model.name, 1, mainSolidIndices.first())
+        }
+        for (model in listOf(
+            GalaxyBudsModel.BUDS4, GalaxyBudsModel.BUDS4_PRO
+        )) {
+            for (part in SamsungDeviceIcons.BudsPart.entries) {
+                val names = SamsungDeviceIcons
+                    .partIconCandidates(part, model)
+                    .map { it.second }
+                assertTrue(
+                    model.name + part.name,
+                    names.indexOfFirst {
+                        it.contains("_solid")
+                    } < names.indexOfFirst {
+                        it.endsWith("_buds4")
+                    }
+                )
+            }
+        }
     }
 
     @Test fun noPartialSetCarrierMixesGenerations() {
@@ -90,18 +183,21 @@ class SamsungBudsPartIconCandidatesTest {
             GalaxyBudsModel.BUDS_CORE to
                 ("com.android.systemui" to
                     "soundcraft_ic_buds2_left_solid"),
+            // Solid trio first from Buds3 on (2026-12-23
+            // REA); no solid Buds4 trio exists, so Buds4
+            // uses the solid Buds3 trio too.
             GalaxyBudsModel.BUDS3 to
-                ("com.samsung.accessory.jellymgr" to
-                    "ic_battery_left_buds3"),
+                ("com.android.systemui" to
+                    "soundcraft_ic_buds3_left_solid"),
             GalaxyBudsModel.BUDS3_FE to
-                ("com.samsung.accessory.gemstonemgr" to
-                    "ic_battery_left_buds3"),
+                ("com.android.systemui" to
+                    "soundcraft_ic_buds3_left_solid"),
             GalaxyBudsModel.BUDS4 to
-                ("com.samsung.accessory.budsunitemgr" to
-                    "ic_battery_left_buds4"),
+                ("com.android.systemui" to
+                    "soundcraft_ic_buds3_left_solid"),
             GalaxyBudsModel.BUDS4_PRO to
-                ("com.samsung.accessory.budsunitemgr" to
-                    "ic_battery_left_buds4")
+                ("com.android.systemui" to
+                    "soundcraft_ic_buds3_left_solid")
         )
         for ((model, candidate) in expected) {
             assertEquals(

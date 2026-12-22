@@ -124,9 +124,9 @@ Mapping now probed in `SamsungDeviceIcons`:
 |---|---|---|---|
 | Buds (2019) | `soundcraft_ic_buds2_pair_solid` | fridaymgr `fd_home_gear_triathlon_left/right`; Hộp: popcornmgr `widget_buds_cradle_white`, then SystemUI `soundcraft_ic_buds2_case_solid` | generic manager trio |
 | Buds+, Live, Pro, Buds2, Buds2 Pro, FE, Core | `soundcraft_ic_buds2_pair_solid` | SystemUI `soundcraft_ic_buds2_left/right/case_solid` | exact manager generic trio, then other generic managers |
-| Buds3, Buds3 Pro, Buds3 FE | `ic_buds` (stem pair) | manager `ic_battery_*_buds3` trio (unchanged, owner-proven) | SystemUI `soundcraft_ic_buds3_*_solid`, then buds4 set |
-| Buds4, Buds4 Pro | `ic_buds` (stem pair) | budsunitemgr `ic_battery_*_buds4` | buds3 manager sets |
-| UNKNOWN | `ic_buds`, then Buds2 pair | buds3 manager sets | SystemUI buds3 trio, buds4 set |
+| Buds3, Buds3 Pro, Buds3 FE | `ic_buds` (stem pair) | SystemUI `soundcraft_ic_buds3_*_solid` (solid, see below) | manager `ic_buds3_main_*_solid`, then outline `ic_battery_*_buds3`, then buds4 set |
+| Buds4, Buds4 Pro | `ic_buds` (stem pair) | SystemUI `soundcraft_ic_buds3_*_solid` (no solid Buds4 trio exists) | manager `ic_buds3_main_*_solid`, then outline budsunitemgr `ic_battery_*_buds4`, then buds3 manager sets |
+| UNKNOWN | `ic_buds`, then Buds2 pair | SystemUI `soundcraft_ic_buds3_*_solid` | manager `ic_buds3_main_*_solid`, buds3 outline sets, buds4 set |
 
 On Android 15 none of the Buds2 trio/pair names exists, so
 bean models fall through whole to the manager generic trio
@@ -151,3 +151,43 @@ Buds2 pair is 38x22dp, so it was compressed to 58% width.
 square canvas, centred; square glyphs are unchanged. This
 also fixes `widget_buds_cradle_white` (168x108) and
 `soundcraft_ic_buds3_left_solid` (54x66).
+
+## Solid vs outline from Buds3 on (2026-12-23 REA)
+
+Owner: Buds3 and later icons must be solid white, not white
+outline. Every candidate drawable was rasterised (vector
+pathData flattened, PNG/webp alpha) and measured: alpha
+coverage and enclosed-hole fraction inside the glyph bbox.
+Outline glyphs have a large enclosed hole; solid glyphs only
+a small detail cutout.
+
+| Drawable | Coverage | Enclosed hole | Verdict |
+|---|---|---|---|
+| manager `ic_battery_left/right_buds3` (= SystemUI `list_ic_earbuds_stem`) | 0.30 | 0.27 | outline |
+| manager `ic_battery_case_buds3` | 0.34 | 0.55 | outline |
+| budsunitemgr `ic_battery_left/right_buds4` | 0.38 | 0.26 | outline |
+| budsunitemgr `ic_battery_case_buds4` | 0.47 | 0.48 | outline |
+| SystemUI `soundcraft_ic_buds3_left/right_solid` (A15 = A16 assets) | 0.46 | 0.07 | solid |
+| SystemUI `soundcraft_ic_buds3_case_solid` | 0.80 | 0.00 | solid |
+| manager `ic_buds3_main_left/right_solid` (jelly/paran/gemstone) | 0.46 | 0.07 | solid, same assets as SoundCraft |
+| manager `ic_buds3_mainpair_solid` | 0.80 | 0.00 | solid **case** despite the name |
+| SystemUI `ic_buds` (pair) | 0.47 | 0.03 | solid pair, unchanged |
+| SystemUI `ic_buds3_pro` / `ic_buds3f` | 0.50 | 0.08 | solid |
+| SystemUI `list_ic_earbuds_steam_solid` / `tw_ic_audio_buds3_solid` / `systemui_ic_buds3_solid` | 0.49-0.50 | 0.08 | solid |
+| SystemUI `list_ic_earbuds_buds4` | 0.35 | 0.28 | outline |
+| SystemUI `systemui_ic_buds4_solid` (A16 only, single left-shape glyph) | 0.42 | 0.01 | solid, no right/case |
+| `widget_ic_buds_white` / `widget_ic_case_white` (jellymgr) | 0.27 / 0.40 | 0.38 / 0.48 | outline |
+
+No solid Buds4 L/R/Hộp trio exists in SystemUI Android 15/16,
+budsunitemgr 9.0/9.5, watchmanager, or any other manager APK
+on hand (full drawable-name search for `buds4.*solid` /
+`main_*_solid`); berry/zenith/pearl managers carry only
+`ic_buds3_mainpair_solid` (case), so they are never listed for
+the main-solid set. Buds4/4 Pro therefore probe the solid
+Buds3 trio first (straight stem, square case) with the exact
+outline buds4 trio next — solid per owner direction, shape
+compromise flagged for device test. Pair/single fallbacks
+likewise probe `*_solid` before the outline stem/buds4
+glyphs. The solid trio PNG/webp assets carry padding (glyph
+42x56 in a 54x66 canvas), so they render slightly smaller in
+the same slot than the outline vectors; no trim applied.

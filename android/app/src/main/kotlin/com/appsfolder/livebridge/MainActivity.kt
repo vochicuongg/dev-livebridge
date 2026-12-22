@@ -366,10 +366,17 @@ class MainActivity : FlutterActivity() {
             "colorName" to device?.budsColorName,
             "batteryLeft" to device?.budsBatteryLeft,
             "batteryRight" to device?.budsBatteryRight,
-            "batteryCase" to device?.budsBatteryCase,
+            // Original Buds never reports case battery;
+            // Dart must never receive a stale case percent.
+            "batteryCase" to if (model?.reportsCaseBattery != false) {
+                device?.budsBatteryCase
+            } else {
+                null
+            },
             "chargingLeft" to (device?.budsChargingLeft ?: false),
             "chargingRight" to (device?.budsChargingRight ?: false),
-            "chargingCase" to (device?.budsChargingCase ?: false),
+            "chargingCase" to ((device?.budsChargingCase ?: false) &&
+                model?.reportsCaseBattery != false),
             // Round 342: same ETA minutes Now Bar shows.
             "etaLeftMinutes" to device?.budsEtaLeftMinutes,
             "etaRightMinutes" to device?.budsEtaRightMinutes,
@@ -381,7 +388,8 @@ class MainActivity : FlutterActivity() {
             "etaLearningCaseDay" to device?.budsEtaLearningCaseDay,
             "connectedLeft" to (device?.budsConnectedLeft ?: false),
             "connectedRight" to (device?.budsConnectedRight ?: false),
-            "connectedCase" to (device?.budsConnectedCase ?: false),
+            "connectedCase" to ((device?.budsConnectedCase ?: false) &&
+                model?.reportsCaseBattery != false),
             "wearingLeft" to (device?.budsWearingLeft ?: false),
             "wearingRight" to (device?.budsWearingRight ?: false),
             "inCaseLeft" to (device?.budsInCaseLeft ?: false),
@@ -1762,8 +1770,13 @@ class MainActivity : FlutterActivity() {
                     // plus the SPP setting; it still needs the
                     // catalog feature, and only an allowed
                     // command may persist a setting.
-                    val resetBattery = device.budsBatteryCase
-                        ?: device.budsBatteryLeft
+                    val resetBattery = (if (
+                        model.reportsCaseBattery
+                    ) {
+                        device.budsBatteryCase
+                    } else {
+                        null
+                    }) ?: device.budsBatteryLeft
                         ?: device.budsBatteryRight ?: 0
                     val allowed = GalaxyBudsCommandPolicy.allows(
                         model, command, value, left, right,

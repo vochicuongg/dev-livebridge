@@ -408,15 +408,20 @@ void main() {
     },
   );
 
-  // Round 414: canonical order + liquid cap per count.
+  // Canonical order + liquid cap per count; three
+  // modes preserve the per-model order from Kotlin.
   test('noise order and liquid cap per mode count', () {
     expect(
       budsNoiseOrderedModes(<String>['ANC', 'ADAPTIVE', 'AMBIENT', 'OFF']),
       <String>['OFF', 'AMBIENT', 'ADAPTIVE', 'ANC'],
     );
     expect(
-      budsNoiseOrderedModes(<String>['AMBIENT', 'OFF', 'ANC']),
+      budsNoiseOrderedModes(<String>['ANC', 'OFF', 'AMBIENT']),
       <String>['ANC', 'OFF', 'AMBIENT'],
+    );
+    expect(
+      budsNoiseOrderedModes(<String>['OFF', 'AMBIENT', 'ANC']),
+      <String>['OFF', 'AMBIENT', 'ANC'],
     );
     expect(
       budsNoiseOrderedModes(<String>['ANC', 'OFF']),
@@ -501,7 +506,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    homeModes = const <String>['AMBIENT', 'OFF', 'ANC'];
+    homeModes = const <String>['ANC', 'OFF', 'AMBIENT'];
     await tester.pumpWidget(app());
     await tester.pump();
     await tester.pump();
@@ -509,6 +514,21 @@ void main() {
     final double offX = tester.getCenter(find.text('Tắt')).dx;
     final double ambientX = tester.getCenter(find.text('Xuyên âm')).dx;
     expect(ancX < offX && offX < ambientX, isTrue);
+  });
+
+  testWidgets('3-mode order Off Ambient ANC', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(800, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    homeModes = const <String>['OFF', 'AMBIENT', 'ANC'];
+    await tester.pumpWidget(app());
+    await tester.pump();
+    await tester.pump();
+    final double offX = tester.getCenter(find.text('Tắt')).dx;
+    final double ambientX = tester.getCenter(find.text('Xuyên âm')).dx;
+    final double ancX = tester.getCenter(find.text('ANC')).dx;
+    expect(offX < ambientX && ambientX < ancX, isTrue);
   });
 
   testWidgets('english labels in english app language', (

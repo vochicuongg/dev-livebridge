@@ -1,6 +1,7 @@
 package com.kakao.taxi.liveupdate
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -52,5 +53,22 @@ class GalaxyBudsSimulatorTest {
             ),
             GalaxyBudsModel.BUDS3.noiseModes
         )
+    }
+
+    @Test
+    fun `only original Buds has no case battery`() {
+        // 2026-12-23 fridaymgr REA + SM-R170 manual: the
+        // 2019 Buds reports L/R only; case level is LED
+        // bands on the case itself. Buds+ onward report a
+        // real case percent, so the simulator/UI hide the
+        // case row for BUDS and only BUDS.
+        assertFalse(GalaxyBudsModel.BUDS.reportsCaseBattery)
+        assertTrue(GalaxyBudsModel.BUDS_PLUS.reportsCaseBattery)
+        for (model in GalaxyBudsSimulator.models) {
+            assertEquals(
+                model != GalaxyBudsModel.BUDS,
+                model.reportsCaseBattery
+            )
+        }
     }
 }

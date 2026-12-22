@@ -42,6 +42,11 @@ class BudsOfficialImage extends StatelessWidget {
     'BUDS|Yellow': 'assets/buds/galaxy-buds-yellow.png.b64',
     'BUDS|Silver': 'assets/buds/galaxy-buds-silver.png.b64',
     'BUDS_PLUS|Black': 'assets/buds/galaxy-buds-plus-black.png.b64',
+    'BUDS_PLUS|White': 'assets/buds/galaxy-buds-plus-white.png.b64',
+    'BUDS_PLUS|Blue': 'assets/buds/galaxy-buds-plus-blue.png.b64',
+    'BUDS_PLUS|Cloud Blue': 'assets/buds/galaxy-buds-plus-blue.png.b64',
+    'BUDS_PLUS|Red': 'assets/buds/galaxy-buds-plus-red.png.b64',
+    'BUDS_PLUS|Pink': 'assets/buds/galaxy-buds-plus-pink.png.b64',
     'BUDS_LIVE|Mystic Black':
         'assets/buds/galaxy-buds-live-mystic-black.png.b64',
     'BUDS_LIVE|Mystic Bronze':
@@ -61,6 +66,8 @@ class BudsOfficialImage extends StatelessWidget {
     'BUDS_PRO|Phantom Silver':
         'assets/buds/galaxy-buds-pro-phantom-silver.png.b64',
     'BUDS_PRO|Phantom Violet':
+    'BUDS_PRO|Phantom White':
+        'assets/buds/galaxy-buds-pro-phantom-white.png.b64',
         'assets/buds/galaxy-buds-pro-phantom-violet.png.b64',
     'BUDS2|Graphite': 'assets/buds/galaxy-buds2-graphite.png.b64',
     'BUDS2|White': 'assets/buds/galaxy-buds2-white.png.b64',

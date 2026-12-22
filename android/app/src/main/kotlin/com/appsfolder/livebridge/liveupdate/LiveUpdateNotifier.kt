@@ -116,7 +116,7 @@ object LiveUpdateNotifier {
     // Round 395: ranking keys place Buds first and phone
     // charging immediately after it; repost once so the
     // surviving capsule carries the new sort key/priority.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 414
+    private const val BUDS_CAPSULE_STYLE_VERSION = 415
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -2864,7 +2864,11 @@ object LiveUpdateNotifier {
         val parts = mutableListOf<String>()
         device.budsBatteryLeft?.let { parts.add("${if (device.budsChargingLeft) "⚡︎ " else ""}L $it%") }
         device.budsBatteryRight?.let { parts.add("${if (device.budsChargingRight) "⚡︎ " else ""}R $it%") }
-        device.budsBatteryCase?.let { parts.add("${if (device.budsChargingCase) "⚡︎ " else ""}${budsCaseLabel(context)} $it%") }
+        // Original Buds never reports case battery: never
+        // render a case percent for it, even from stale data.
+        if (device.budsModel?.reportsCaseBattery != false) {
+            device.budsBatteryCase?.let { parts.add("${if (device.budsChargingCase) "⚡︎ " else ""}${budsCaseLabel(context)} $it%") }
+        }
         device.budsNoiseMode?.let { parts.add(budsNoiseModePillLabel(context, device, it)) }
         return parts.joinToString(" · ").takeIf { it.isNotBlank() }
     }
@@ -2908,10 +2912,17 @@ object LiveUpdateNotifier {
     ): List<BudsTitleSegment> = budsBatteryTitleSegments(
         device.budsBatteryLeft,
         device.budsBatteryRight,
-        device.budsBatteryCase,
+        // No case segment for a model that never reports
+        // case battery (original Buds), stale value or not.
+        if (device.budsModel?.reportsCaseBattery != false) {
+            device.budsBatteryCase
+        } else {
+            null
+        },
         device.budsChargingLeft,
         device.budsChargingRight,
-        device.budsChargingCase,
+        device.budsChargingCase &&
+            device.budsModel?.reportsCaseBattery != false,
         budsCaseLabel(context)
     )
 
@@ -3126,9 +3137,10 @@ object LiveUpdateNotifier {
         } else {
             modes
         }
-        // Round 414: one display order everywhere —
-        // 4: Off/Ambient/Adaptive/ANC, 3: ANC/Off/Ambient,
-        // golden 2: Off left, ANC right.
+        // One display order everywhere — 4:
+        // Off/Ambient/Adaptive/ANC, 3: per-model
+        // (model.noiseModes order), golden 2: Off
+        // left, ANC right.
         return GalaxyBudsNoiseSliderGeometry.orderedModes(all)
     }
 
@@ -3371,7 +3383,16 @@ object LiveUpdateNotifier {
                 R.id.buds_label_case,
                 R.id.buds_bar_case, R.id.buds_bolt_case,
                 R.id.buds_value_case,
-                budsCaseLabel(context), device.budsBatteryCase, device.budsChargingCase,
+                budsCaseLabel(context),
+                // Row hides on null level: original Buds has
+                // no case battery to show, ever.
+                if (device.budsModel?.reportsCaseBattery != false) {
+                    device.budsBatteryCase
+                } else {
+                    null
+                },
+                device.budsChargingCase &&
+                    device.budsModel?.reportsCaseBattery != false,
                 device.budsEtaCaseMinutes, device.budsEtaLearningCaseDay
             )
 

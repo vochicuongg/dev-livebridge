@@ -21,13 +21,15 @@ internal object GalaxyBudsSimulator {
     val colorsByModel: Map<GalaxyBudsModel, List<String>> = mapOf(
         GalaxyBudsModel.BUDS to
             listOf("Black", "White", "Yellow", "Silver"),
-        GalaxyBudsModel.BUDS_PLUS to listOf("Black"),
+        GalaxyBudsModel.BUDS_PLUS to
+            listOf("Black", "White", "Blue", "Red", "Pink"),
         GalaxyBudsModel.BUDS_LIVE to listOf(
             "Mystic Bronze", "Mystic Black", "Mystic White",
             "Mystic Blue", "Mystic Red", "Black Onyx"
         ),
         GalaxyBudsModel.BUDS_PRO to listOf(
-            "Phantom Black", "Phantom Silver", "Phantom Violet"
+            "Phantom Black", "Phantom Silver", "Phantom Violet",
+            "Phantom White"
         ),
         GalaxyBudsModel.BUDS2 to listOf(
             "Graphite", "White", "Lavender", "Olive", "Black Onyx"

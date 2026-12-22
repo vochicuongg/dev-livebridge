@@ -21,16 +21,20 @@ List<double> budsNoiseSliderCenters(double width, int modeCount) {
   return <double>[for (int i = 0; i < modeCount; i++) edgeInset + i * spacing];
 }
 
-/// Round 414: one display order for home, Now Bar and
-/// the simulator. Four modes Off -> Ambient -> Adaptive
-/// -> ANC; three modes ANC -> Off -> Ambient (Off is
-/// the middle stop); golden two modes Off left, ANC
-/// right. Mirrors GalaxyBudsNoiseSliderGeometry.
+/// Display order for home, Now Bar and the simulator.
+/// Four modes Off -> Ambient -> Adaptive -> ANC; golden
+/// two modes Off left, ANC right. Three modes are
+/// per-model: state.noiseModes arrives from Kotlin in
+/// the model's display order (Buds Pro/Buds2
+/// ANC -> Off -> Ambient, Buds2 Pro/FE/Core/Buds3 FE
+/// Off -> Ambient -> ANC), so it is preserved as given.
+/// Mirrors GalaxyBudsNoiseSliderGeometry.
 List<String> budsNoiseOrderedModes(List<String> modes) {
   final List<String> distinct = modes.toSet().toList();
   final List<String> canonical = switch (distinct.length) {
     4 => const <String>['OFF', 'AMBIENT', 'ADAPTIVE', 'ANC'],
-    3 => const <String>['ANC', 'OFF', 'AMBIENT'],
+    // Per-model order, preserved from Kotlin.
+    3 => distinct,
     2 => const <String>['OFF', 'ANC', 'AMBIENT', 'ADAPTIVE'],
     _ => distinct,
   };
@@ -1392,8 +1396,8 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
     // mode count, same geometry as the Now Bar bitmap;
     // edge inset 38dp makes the span just 8dp shorter.
     // Same track, two-line centred labels and cross-fade.
-    // Round 414: canonical order (4 Off/Ambient/
-    // Adaptive/ANC, 3 ANC/Off/Ambient, 2 Off/ANC).
+    // Canonical order (4 Off/Ambient/Adaptive/ANC,
+    // 3 per-model from Kotlin, 2 Off/ANC).
     final List<String> modes = budsNoiseOrderedModes(
       state.noiseModes,
     );

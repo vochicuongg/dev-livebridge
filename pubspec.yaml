@@ -37,9 +37,14 @@ flutter:
     - assets/buds/galaxy-buds-live-mystic-red.png.b64
     - assets/buds/galaxy-buds-live-mystic-white.png.b64
     - assets/buds/galaxy-buds-plus-black.png.b64
+    - assets/buds/galaxy-buds-plus-blue.png.b64
+    - assets/buds/galaxy-buds-plus-pink.png.b64
+    - assets/buds/galaxy-buds-plus-red.png.b64
+    - assets/buds/galaxy-buds-plus-white.png.b64
     - assets/buds/galaxy-buds-pro-phantom-black.png.b64
     - assets/buds/galaxy-buds-pro-phantom-silver.png.b64
     - assets/buds/galaxy-buds-pro-phantom-violet.png.b64
+    - assets/buds/galaxy-buds-pro-phantom-white.png.b64
     - assets/buds/galaxy-buds-silver.png.b64
     - assets/buds/galaxy-buds-white.png.b64
     - assets/buds/galaxy-buds-yellow.png.b64

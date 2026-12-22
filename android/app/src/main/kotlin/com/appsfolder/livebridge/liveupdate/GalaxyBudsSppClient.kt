@@ -2949,24 +2949,35 @@ internal object GalaxyBudsSppClient {
             val parts = (value as? String)?.split("|") ?: return@forEach
             if (parts.size < 6) return@forEach
             runCatching {
+                val persistedModel =
+                    GalaxyBudsModel.valueOf(parts[0])
                 cache[address] = GalaxyBudsSnapshot(
                     address = address,
-                    model = GalaxyBudsModel.valueOf(parts[0]),
+                    model = persistedModel,
                     batteryLeft = parts[1].toIntOrNull(),
                     batteryRight = parts[2].toIntOrNull(),
-                    batteryCase = parts[3].toIntOrNull(),
+                    // A model that never reports case battery
+                    // (original Buds) must not resurrect a
+                    // stale persisted case percent.
+                    batteryCase = if (persistedModel.reportsCaseBattery) {
+                        parts[3].toIntOrNull()
+                    } else {
+                        null
+                    },
                     noiseMode = parts[4].takeIf { it.isNotEmpty() }
                         ?.let { GalaxyBudsNoiseMode.valueOf(it) },
                     readAtElapsedMs = parts[5].toLongOrNull() ?: 0L,
                     chargingLeft = parts.getOrNull(6)?.toBoolean() ?: false,
                     chargingRight = parts.getOrNull(7)?.toBoolean() ?: false,
-                    chargingCase = parts.getOrNull(8)?.toBoolean() ?: false,
+                    chargingCase = persistedModel.reportsCaseBattery &&
+                        (parts.getOrNull(8)?.toBoolean() ?: false),
                     connectedLeft = parts.getOrNull(9)?.toBoolean()
                         ?: (parts[1].toIntOrNull() != null),
                     connectedRight = parts.getOrNull(10)?.toBoolean()
                         ?: (parts[2].toIntOrNull() != null),
-                    connectedCase = parts.getOrNull(11)?.toBoolean()
-                        ?: (parts[3].toIntOrNull() != null),
+                    connectedCase = persistedModel.reportsCaseBattery &&
+                        (parts.getOrNull(11)?.toBoolean()
+                            ?: (parts[3].toIntOrNull() != null)),
                     wearingLeft = parts.getOrNull(12)?.toBoolean() ?: false,
                     wearingRight = parts.getOrNull(13)?.toBoolean() ?: false,
                     inCaseLeft = parts.getOrNull(14)?.toBoolean() ?: false,
@@ -3814,8 +3825,16 @@ internal object GalaxyBudsSppClient {
                     (snapshot.lidClosed && !snapshot.wearingRight)
                 ) null
                 else snapshot.batteryRight?.takeIf { it > 0 }
+            // Original Buds (2019) never reports a case
+            // battery (fridaymgr has no case gauge; manual
+            // SM-R170 shows each earbud only, case level is
+            // the front LED bands). Gate here too so a stale
+            // persisted/mis-identified value can never pose
+            // as a real case percent on any surface.
             val shownCase =
-                if (!liveDetail || snapshot.lidClosed) null
+                if (!liveDetail || snapshot.lidClosed ||
+                    !snapshot.model.reportsCaseBattery
+                ) null
                 else if (!GalaxyBudsChargingPolicy.showsCaseLevel(
                         snapshot.inCaseLeft,
                         snapshot.inCaseRight,
@@ -3829,7 +3848,8 @@ internal object GalaxyBudsSppClient {
             val chargingRight = liveDetail && snapshot.chargingRight &&
                 !(snapshot.lidClosed && !snapshot.wearingRight)
             val chargingCase = liveDetail && snapshot.chargingCase &&
-                !snapshot.lidClosed
+                !snapshot.lidClosed &&
+                snapshot.model.reportsCaseBattery
             // Round 350/352: numeric ETA only after the
             // pair's common 7-day learning clock and 20 clean
             // percent-points in this bucket; before that the
@@ -3956,7 +3976,8 @@ internal object GalaxyBudsSppClient {
                 budsEtaLearningCaseDay = etaCase.second,
                 budsConnectedLeft = liveDetail && snapshot.connectedLeft,
                 budsConnectedRight = liveDetail && snapshot.connectedRight,
-                budsConnectedCase = liveDetail && snapshot.connectedCase,
+                budsConnectedCase = liveDetail && snapshot.connectedCase &&
+                    snapshot.model.reportsCaseBattery,
                 budsWearingLeft = (liveDetail || snapshot.lidClosed) &&
                     snapshot.wearingLeft,
                 budsWearingRight = (liveDetail || snapshot.lidClosed) &&

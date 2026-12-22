@@ -1685,8 +1685,12 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                             cachedSnapshot?.chargingLeft ||
                         GalaxyBudsBleScanner.latestRightCharging !=
                             cachedSnapshot?.chargingRight ||
-                        GalaxyBudsBleScanner.latestCase !=
-                            cachedSnapshot?.batteryCase ||
+                        // Original Buds has no case battery;
+                        // a BLE byte read as "case" must not
+                        // force-refresh it forever.
+                        (device.budsModel?.reportsCaseBattery != false &&
+                            GalaxyBudsBleScanner.latestCase !=
+                            cachedSnapshot?.batteryCase) ||
                         cachedSnapshot?.let {
                             it.batteryLeft == null &&
                                 it.batteryRight == null

@@ -110,7 +110,9 @@ internal data class ConnectedDeviceInfo(
 ) {
     val hasBudsDetail: Boolean
         get() = budsBatteryLeft != null || budsBatteryRight != null ||
-            budsBatteryCase != null || budsNoiseMode != null
+            (budsBatteryCase != null &&
+                budsModel?.reportsCaseBattery != false) ||
+            budsNoiseMode != null
 
     private val normalizedName: String?
         get() = name?.trim()?.lowercase(Locale.ROOT)

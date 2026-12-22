@@ -86,6 +86,44 @@ class SamsungBudsIconCandidatesTest {
         )
     }
 
+    @Test fun solidGlyphBeforeOutlineFallback() {
+        // 2026-12-23 solid REA: ic_buds pair is already
+        // solid (coverage 0.47, hole 0.03); behind it the
+        // solid single glyphs must answer before the
+        // outline list_ic_earbuds_stem (0.30/0.27) and
+        // list_ic_earbuds_buds4 (0.35/0.28).
+        for (model in listOf(
+            GalaxyBudsModel.BUDS3, GalaxyBudsModel.BUDS3_PRO,
+            GalaxyBudsModel.BUDS3_FE
+        )) {
+            val candidates =
+                SamsungDeviceIcons.budsIconCandidates(model)
+            assertTrue(
+                model.name,
+                candidates.indexOf(
+                    "list_ic_earbuds_steam_solid"
+                ) < candidates.indexOf("list_ic_earbuds_stem")
+            )
+        }
+        for (model in listOf(
+            GalaxyBudsModel.BUDS4, GalaxyBudsModel.BUDS4_PRO
+        )) {
+            val candidates =
+                SamsungDeviceIcons.budsIconCandidates(model)
+            assertTrue(
+                model.name,
+                candidates.indexOf("systemui_ic_buds4_solid") <
+                    candidates.indexOf("list_ic_earbuds_buds4")
+            )
+            assertTrue(
+                model.name,
+                candidates.indexOf(
+                    "list_ic_earbuds_steam_solid"
+                ) < candidates.indexOf("list_ic_earbuds_stem")
+            )
+        }
+    }
+
     @Test fun candidatesAreDistinct() {
         for (model in GalaxyBudsModel.entries) {
             val candidates = SamsungDeviceIcons.budsIconCandidates(model)
