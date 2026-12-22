@@ -116,7 +116,7 @@ object LiveUpdateNotifier {
     // Round 395: ranking keys place Buds first and phone
     // charging immediately after it; repost once so the
     // surviving capsule carries the new sort key/priority.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 405
+    private const val BUDS_CAPSULE_STYLE_VERSION = 407
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -201,6 +201,18 @@ object LiveUpdateNotifier {
         fun perm(name: String): Boolean =
             context.checkSelfPermission(name) ==
                 android.content.pm.PackageManager.PERMISSION_GRANTED
+        // Round 407: AOD only draws promoted/media ongoing
+        // activities; log the exact promotable inputs.
+        val promotable = runCatching {
+            Notification::class.java
+                .getMethod("hasPromotableCharacteristics")
+                .invoke(notification) as? Boolean
+        }.getOrNull()
+        val canPostPromoted = runCatching {
+            manager?.javaClass
+                ?.getMethod("canPostPromotedNotifications")
+                ?.invoke(manager) as? Boolean
+        }.getOrNull()
         Log.i(
             TAG,
             "Capsule eligibility $label id=$id " +
@@ -212,7 +224,11 @@ object LiveUpdateNotifier {
                 "primary=${notification.extras.containsKey("android.ongoingActivityNoti.nowbarPrimaryInfo")} " +
                 "btScan=${perm("android.permission.BLUETOOTH_SCAN")} " +
                 "btConnect=${perm("android.permission.BLUETOOTH_CONNECT")} " +
-                "postNotif=${perm("android.permission.POST_NOTIFICATIONS")}"
+                "postNotif=${perm("android.permission.POST_NOTIFICATIONS")} " +
+                "category=${notification.category} " +
+                "template=${notification.extras.getString("android.template")} " +
+                "customView=${notification.contentView != null || notification.bigContentView != null} " +
+                "promotable=$promotable canPostPromoted=$canPostPromoted"
         )
     }
 
@@ -2635,7 +2651,10 @@ object LiveUpdateNotifier {
             .setWhen(rankingWhenMs)
             .setShowWhen(false)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setCategory(Notification.CATEGORY_STATUS)
+            // Round 407: progress category + ProgressStyle below
+            // make the capsule promotable for AOD; STATUS custom
+            // view only reached the lockscreen card.
+            .setCategory(Notification.CATEGORY_PROGRESS)
             .setPriority(
                 if (budsCapsule) {
                     NotificationCompat.PRIORITY_MAX
@@ -2653,9 +2672,14 @@ object LiveUpdateNotifier {
             .setRequestPromotedOngoing(true)
             .setShortCriticalText(chipText)
 
-        if (completedProgress) {
-            builder.setProgress(100, 100, false)
-        }
+        val capsuleProgress = if (completedProgress) {
+            100
+        } else {
+            listOfNotNull(
+                first.budsBatteryLeft, first.budsBatteryRight
+            ).minOrNull() ?: first.batteryLevel ?: 0
+        }.coerceIn(0, 100)
+        builder.setProgress(100, capsuleProgress, false)
         samsungBitmap?.let(builder::setLargeIcon)
         // Round 289: Buds tap opens LiveBridge Galaxy Buds;
         // Watch/other devices keep their existing destination.
@@ -2697,21 +2721,25 @@ object LiveUpdateNotifier {
             // texts — it is the notification content text
             // Samsung draws under the RemoteViews. Clear it;
             // the pill title rides in primaryInfo/chip instead.
-            builder.setContentText("")
-            // Round 202: collapsed pill gets its own view:
-            // title percent + mode, content device name.
-            val collapsedView = buildBudsCollapsedRemoteViews(
-                context, first, title, collapsedText
+            // Round 407: no framework custom RemoteViews.
+            // Android/Samsung AOD promotion rejects
+            // DecoratedCustomViewStyle, so the Buds card only
+            // reached lockscreen. The expanded slider view
+            // still rides in the Samsung chronometerRemoteView
+            // extra for the Now Bar card; the framework style
+            // is promotable ProgressStyle.
+            builder.setStyle(
+                NotificationCompat.ProgressStyle()
+                    .setProgress(capsuleProgress)
             )
-            builder
-                .setCustomContentView(collapsedView)
-                .setCustomBigContentView(expandedView)
-                .setStyle(NotificationCompat.DecoratedCustomViewStyle())
             // Round 225: dummy bridge actions drew blue dot
             // under pill; segment alone, no actions.
             budsActionCount = 0
         } else {
-            builder.setStyle(NotificationCompat.BigTextStyle().bigText(expandedText))
+            builder.setStyle(
+                NotificationCompat.ProgressStyle()
+                    .setProgress(capsuleProgress)
+            )
         }
 
         @Suppress("DEPRECATION")
@@ -4374,7 +4402,11 @@ object LiveUpdateNotifier {
             .setSmallIcon(snapshot.iconRes)
             .setContentTitle(title)
             .setContentText(collapsedText)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(expandedText))
+            .setStyle(
+                NotificationCompat.ProgressStyle()
+                    .setProgress(snapshot.percent.coerceIn(0, 100))
+            )
+            .setProgress(100, snapshot.percent.coerceIn(0, 100), false)
             .setColor(snapshot.color)
             .setOngoing(true)
             .setAutoCancel(false)
@@ -4394,7 +4426,7 @@ object LiveUpdateNotifier {
             )
             .setShowWhen(false)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setCategory(Notification.CATEGORY_STATUS)
+            .setCategory(Notification.CATEGORY_PROGRESS)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setSortKey(NOWBAR_SORT_KEY_CHARGING)
             .setRequestPromotedOngoing(true)

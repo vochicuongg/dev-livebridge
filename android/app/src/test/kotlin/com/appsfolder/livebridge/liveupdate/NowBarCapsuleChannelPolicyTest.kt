@@ -8,11 +8,11 @@ class NowBarCapsuleChannelPolicyTest {
     @Test
     fun capsuleChannelsAreFreshHighImportance() {
         assertEquals(
-            "livebridge_charging_info_v2",
+            "livebridge_charging_info_v3",
             LiveUpdateNotifier.CHARGING_INFO_CHANNEL_ID
         )
         assertEquals(
-            "livebridge_connected_devices_v2",
+            "livebridge_connected_devices_v3",
             LiveUpdateNotifier.CONNECTED_DEVICES_CHANNEL_ID
         )
         assertEquals(
