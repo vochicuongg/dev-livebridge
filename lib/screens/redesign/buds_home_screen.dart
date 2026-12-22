@@ -1078,20 +1078,35 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
                                                     left:
                                                         labelWidthFor(i) / 2 -
                                                         24,
-                                                    child: Container(
+                                                    // Round 429: no
+                                                    // BoxDecoration
+                                                    // circle. The grey
+                                                    // base is a full
+                                                    // rect inside the
+                                                    // same ClipOval as
+                                                    // the blue liquid,
+                                                    // so empty, partial
+                                                    // and full states
+                                                    // share one clip
+                                                    // edge and the
+                                                    // button cannot
+                                                    // shift by a pixel
+                                                    // at the liquid
+                                                    // line.
+                                                    child: SizedBox(
                                                       width: 48,
                                                       height: 48,
-                                                      decoration:
-                                                          const BoxDecoration(
-                                                            shape:
-                                                                BoxShape.circle,
-                                                            color: Color(
-                                                              0xFF3E3E3E,
-                                                            ),
-                                                          ),
                                                       child: ClipOval(
                                                         child: Stack(
                                                           children: <Widget>[
+                                                            Container(
+                                                              width: 48,
+                                                              height: 48,
+                                                              color:
+                                                                  const Color(
+                                                                    0xFF3E3E3E,
+                                                                  ),
+                                                            ),
                                                             Align(
                                                               alignment:
                                                                   Alignment

@@ -134,7 +134,10 @@ object LiveUpdateNotifier {
     // Round 428: larger L/R part icons and single-clock
     // keyframe liquid/train AVDs; repost once so the
     // surviving capsule picks them up.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 428
+    // Round 429: slider circles are vector clip-edge only
+    // (settled layer at rest, AVD while sliding; bitmap
+    // draws none); repost once for the new layer.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 429
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -2102,7 +2105,13 @@ object LiveUpdateNotifier {
             // SystemUI restarted the AVD from zero). The
             // clean repost is not consumed here; settled
             // verification still forces the final frame.
-            if (hostTrain && id in activeIds &&
+            // Round 429: suppression holds even when the
+            // pill is momentarily not in activeIds (swipe,
+            // Samsung drop, stale IPC snapshot): reposting
+            // the same phase restarts the host AVD from
+            // zero. The arrival/settled post restores the
+            // pill within the same switch.
+            if (hostTrain &&
                 lastPostedBudsPendingMode[id] ==
                     GalaxyBudsSppClient.pendingMode(
                         pendingDevice.address,
@@ -2239,12 +2248,18 @@ object LiveUpdateNotifier {
                     )
                     manager.cancel(id)
                 }
-                logCapsuleEligibility(
-                    context,
-                    if (budsCapsule) "buds" else "devices",
-                    id,
-                    notification
-                )
+                // Round 429: eligibility logging (reflection
+                // + channel IPC) stays off the travel/arrival
+                // critical path; it runs on settled and
+                // ordinary posts, where its latency is free.
+                if (!hostTrain) {
+                    logCapsuleEligibility(
+                        context,
+                        if (budsCapsule) "buds" else "devices",
+                        id,
+                        notification
+                    )
+                }
                 manager.notify(id, notification)
                 true
             }.onFailure { error ->
@@ -3505,11 +3520,12 @@ object LiveUpdateNotifier {
                 // limited (AOSP caps notification updates at
                 // ~5/sec and drops the excess, which is why
                 // the 50ms bitmap flipbook stuck). The bitmap
-                // then carries only track/circles/labels.
+                // carries only icons/labels (plus the golden
+                // two-mode track); circles are vector-only
+                // (Round 429 settled layer at rest).
                 // Round 414: three/four-mode sliders run
-                // per-pair host AVDs the same way.
-                // Round 414: every count host-animates; the
-                // bitmap-frame path is only a settled frame.
+                // per-pair host AVDs the same way; every
+                // count host-animates while sliding.
                 val hostTrain = sliding && modes.size in 2..4
                 val arriving = hostTrain &&
                     GalaxyBudsSppClient.pendingArriving(
@@ -3547,16 +3563,24 @@ object LiveUpdateNotifier {
                         } else {
                             0f
                         },
-                        // Round 391: circles are transparent
-                        // in the bitmap; host liquid levels
-                        // underneath drain/fill them while
-                        // icons and labels stay stable above.
-                        hostLiquid = hostTrain,
-                        // Round 414: the 3/4-mode AVD vector
-                        // carries the grey track under the
-                        // bitmap; two modes keep the bitmap
-                        // track exactly as golden.
-                        hostTrack = hostTrain && modes.size > 2
+                        // Round 429: circles are transparent
+                        // in the bitmap in every state, not
+                        // only while sliding. The settled
+                        // vector layer (below) draws them at
+                        // rest and the host liquid AVDs while
+                        // sliding, both grey-inside-clip, so
+                        // press/settle never swaps a resampled
+                        // bitmap circle for a vector one.
+                        // Icons and labels stay stable above;
+                        // thumbPosition still drives their
+                        // selected colour/weight at rest.
+                        hostLiquid = true,
+                        // Round 414/429: the 3/4-mode vectors
+                        // carry the grey track under the
+                        // bitmap at rest (settled layer) as
+                        // while sliding (AVD); two modes keep
+                        // the bitmap track exactly as golden.
+                        hostTrack = modes.size > 2
                     )
                 )
                 // Round 391: each train overlay has a liquid
@@ -3625,17 +3649,17 @@ object LiveUpdateNotifier {
                         } else {
                             R.id.buds_train_arrival_rl_a0
                         }
-                        69.7f -> if (lr) {
+                        73.76f -> if (lr) {
                             R.id.buds_train_arrival_lr_a30
                         } else {
                             R.id.buds_train_arrival_rl_a30
                         }
-                        127.7f -> if (lr) {
+                        135.53f -> if (lr) {
                             R.id.buds_train_arrival_lr_a55
                         } else {
                             R.id.buds_train_arrival_rl_a55
                         }
-                        174.1f -> if (lr) {
+                        177.48f -> if (lr) {
                             R.id.buds_train_arrival_lr_a75
                         } else {
                             R.id.buds_train_arrival_rl_a75
@@ -3705,6 +3729,39 @@ object LiveUpdateNotifier {
                             setProgressBar(slotId, 100, 0, true)
                         }
                     }
+                // Round 429: settled vector layer. At rest
+                // exactly the selected stop's plain-vector
+                // slot shows (grey-inside-clip circles,
+                // selected full blue, 3/4 track); while
+                // sliding none shows, because the liquid/
+                // AVD overlay draws the same clip-edge
+                // circles. Same ProgressBar slot form and
+                // setProgressBar indeterminate call as the
+                // sliding overlays: a plain VectorDrawable
+                // is not Animatable, so SystemUI draws it
+                // static at the slot bounds with no spin or
+                // restart, at the same scale as the AVD.
+                // Only this count's slots are toggled, like
+                // the AVD slots above; every post inflates a
+                // fresh RemoteViews with all slots gone.
+                val activeSettledSlot = if (hostTrain) {
+                    null
+                } else {
+                    GalaxyBudsNoiseAvd.settledSlotId(
+                        modes.size, selectedIndex
+                    )
+                }
+                GalaxyBudsNoiseAvd.settledSlotIds(modes.size)
+                    .forEach { slotId ->
+                        val active = slotId == activeSettledSlot
+                        setViewVisibility(
+                            slotId,
+                            if (active) View.VISIBLE else View.GONE
+                        )
+                        if (active) {
+                            setProgressBar(slotId, 100, 0, true)
+                        }
+                    }
                 segmentIds.forEachIndexed { index, segmentId ->
                     val mode = modes.getOrNull(index)
                     if (mode == null) {
@@ -3749,9 +3806,14 @@ object LiveUpdateNotifier {
 
     /**
      * Draws the restored Galaxy Buds home noise slider as one
-     * bitmap: fixed grey track, endpoint circles with exact
-     * Samsung noise-mode icons (Round 336, person fallback)
-     * and labels below. [thumbPosition] is selection
+     * bitmap: exact Samsung noise-mode icons (Round 336,
+     * person fallback) and labels below, plus the golden
+     * two-mode grey track. Circles are never drawn here
+     * (Round 429: [hostLiquid] is always true from the sole
+     * caller; the vector settled/AVD layer under the bitmap
+     * owns them, and [hostTrack] likewise hands the 3/4-mode
+     * track to that layer in every state). [thumbPosition]
+     * is selection
      * progress in mode-index units; endpoint and label colours
      * cross-fade dark<->blue with it, exactly like home's
      * AnimatedContainer. No sliding thumb; one
@@ -3906,8 +3968,9 @@ object LiveUpdateNotifier {
         paint.strokeWidth = 6f * scale
         paint.strokeCap = Paint.Cap.BUTT
         paint.color = trackColor
-        // Round 414: hostTrack means the AVD vector under
-        // the bitmap already draws the grey track; drawing
+        // Round 414/429: hostTrack means the vector layer
+        // under the bitmap (settled at rest, AVD while
+        // sliding) already draws the grey track; drawing
         // it here too would cover the host train bar.
         if (centers.size > 1 && !hostTrack) {
             val centersDp = centers.map { it / scale }
@@ -3967,8 +4030,11 @@ object LiveUpdateNotifier {
                 canvas.drawLine(left, centerY, right, centerY, paint)
             }
         }
-        // Endpoint circles cross-fading dark<->blue, each
-        // carrying the exact Samsung noise-mode icon
+        // Endpoint icons over the vector circles (the
+        // !hostLiquid circle fill below is unreachable
+        // from the sole caller since Round 429 and stays
+        // only as a defensive fallback), each carrying
+        // the exact Samsung noise-mode icon
         // (Round 336: Off = person + 40% arc, ANC = person
         // + solid arc, Ambient/Adaptive siblings), drawn in
         // a 36dp box so the glyph inside Samsung's

@@ -47,6 +47,34 @@ internal object GalaxyBudsNoiseAvd {
         else -> emptyList()
     }
 
+    /**
+     * Round 429: settled-layer slots, one plain-vector
+     * ProgressBar per mode count and selected index, in
+     * the same slot form as the sliding AVD overlays so
+     * SystemUI rasterizes the circles at the same bounds
+     * and scale at rest as while sliding. The bitmap
+     * never draws circles any more; exactly one settled
+     * slot is visible at rest and none while sliding.
+     */
+    fun settledSlotIds(modeCount: Int): List<Int> = when (modeCount) {
+        2 -> listOf(
+            R.id.buds_settled_m2_0, R.id.buds_settled_m2_1
+        )
+        3 -> listOf(
+            R.id.buds_settled_m3_0, R.id.buds_settled_m3_1,
+            R.id.buds_settled_m3_2
+        )
+        4 -> listOf(
+            R.id.buds_settled_m4_0, R.id.buds_settled_m4_1,
+            R.id.buds_settled_m4_2, R.id.buds_settled_m4_3
+        )
+        else -> emptyList()
+    }
+
+    /** Settled slot for [selectedIndex], or null outside 2-4 modes. */
+    fun settledSlotId(modeCount: Int, selectedIndex: Int): Int? =
+        settledSlotIds(modeCount).getOrNull(selectedIndex)
+
     /** Active slot for a switch, or null outside 3/4 modes. */
     fun slotId(
         modeCount: Int,

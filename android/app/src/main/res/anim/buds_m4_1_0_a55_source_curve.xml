@@ -1,9 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Round 428: C1 monotone-cubic fit of the liquid
-     curve with nonzero cap velocity (3/4 modes keep
-     head speed at tail entry, post-fill starts at
-     cap velocity), so SystemUI interpolates one
-     smooth path at vsync instead of chained 15ms
-     linear segments that climbed in steps. -->
+<!-- Round 429: active-interval-only liquid curve. Dense
+     (<=5ms) Hermite samples with analytic derivatives, so
+     velocity is continuous at the 87% hold, at head
+     contact and into post-fill; the flat 2.5s hold tail
+     lives in the animator keyframes, not in this path
+     (Round 428 fitted the whole animator incl. the tail,
+     collapsing velocity to 0 at the hold). -->
 <pathInterpolator xmlns:android="http://schemas.android.com/apk/res/android"
-    android:pathData="M0.000000,0.000000 C0.001652,0.153777 0.003305,0.334322 0.004957,0.461330 C0.006609,0.588338 0.008262,0.709235 0.009914,0.785863 C0.011566,0.862491 0.013219,0.943804 0.014871,0.963840 C0.016523,0.983876 0.018176,1.000000 0.019828,1.000000 C0.071161,1.000000 0.122494,1.000000 0.173827,1.000000 C0.449218,1.000000 0.724609,1.000000 1.000000,1.000000" />
+    android:pathData="M0.000000,0.000000 C0.033333,0.066109 0.066667,0.129105 0.100000,0.188912
+        C0.133333,0.248720 0.166667,0.305339 0.200000,0.358706
+        C0.233333,0.412074 0.266667,0.462190 0.300000,0.509004
+        C0.333333,0.555819 0.366667,0.599332 0.400000,0.639507
+        C0.433333,0.679681 0.466667,0.716517 0.500000,0.749991
+        C0.533333,0.783465 0.566667,0.813577 0.600000,0.840317
+        C0.633333,0.867056 0.666667,0.890423 0.700000,0.910420
+        C0.733333,0.930418 0.766667,0.947046 0.800000,0.960321
+        C0.833333,0.973597 0.866667,0.983520 0.900000,0.990121
+        C0.933333,0.996722 0.966667,1.000000 1.000000,1.000000" />

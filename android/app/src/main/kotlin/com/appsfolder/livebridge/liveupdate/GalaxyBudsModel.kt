@@ -279,17 +279,20 @@ internal object GalaxyBudsNoiseSliderGeometry {
     // Round 383: Now Bar host bar runs only in the tube
     // between the two 48dp button edges on the 330dp
     // canvas (centres 38/292, radius 24): clip 62..268.
-    // Head starts exactly at the source edge, holds 4dp
-    // before the destination edge, touches it at
-    // translate 206, and the tail reaches that same edge
-    // at translate 335 (206 tube + 129 bar), so no blue
-    // ever lies on either button/icon. The animator XML
-    // mirrors these numbers.
+    // Head starts exactly at the source edge, holds at
+    // translate 196.98 (87% of the 254dp span, less the
+    // 24dp radius), touches the destination edge at
+    // translate 206, and the tail is fully in at
+    // translate 359 (254 span + 129 bar - 24 radius), so
+    // no blue ever lies on either button/icon. Round 429:
+    // these constants now match the animator XML (they
+    // still said 202/335 from the Round 383 geometry,
+    // skewing the arrival-variant prediction by ~2.5%).
     const val NOW_BAR_TRAIN_CLIP_LEFT_DP = 62f
     const val NOW_BAR_TRAIN_CLIP_WIDTH_DP = 206f
-    const val NOW_BAR_TRAIN_HOLD_TRANSLATE_DP = 202f
+    const val NOW_BAR_TRAIN_HOLD_TRANSLATE_DP = 196.98f
     const val NOW_BAR_TRAIN_CONTACT_TRANSLATE_DP = 206f
-    const val NOW_BAR_TRAIN_FINAL_TRANSLATE_DP = 335f
+    const val NOW_BAR_TRAIN_FINAL_TRANSLATE_DP = 359f
 
     // Round 386: the arrival swap is posted this long
     // before the travel drawable reaches its edge hold.
@@ -319,7 +322,7 @@ internal object GalaxyBudsNoiseSliderGeometry {
     // an early swap therefore neither jumps in speed nor
     // finishes before the tail should enter.
     val NOW_BAR_ARRIVAL_STARTS_DP =
-        listOf(0f, 69.7f, 127.7f, 174.1f, 202f)
+        listOf(0f, 73.76f, 135.53f, 177.48f, 196.98f)
 
     fun arrivalDurationMs(startTranslateDp: Float): Long {
         val travelElapsedMs = startTranslateDp
@@ -692,9 +695,22 @@ internal object GalaxyBudsNoiseSliderGeometry {
                 travelDurationMs.coerceAtLeast(1L)
         ) * TRAIN_HOLD_PROGRESS)
             .coerceIn(0f, TRAIN_HOLD_PROGRESS)
-        return listOf(0f, 0.55f, TRAIN_HOLD_PROGRESS)
-            .minByOrNull { kotlin.math.abs(it - predicted) }
-            ?: TRAIN_HOLD_PROGRESS
+        // Round 429: the a55 variant timeline actually
+        // starts at effective progress ~0.599, not its
+        // 0.55 label (its remaining-travel segment is
+        // entered at travel time fraction 0.55/0.87), so
+        // pick the nearest actual start while still
+        // returning the label the AVD slot map keys on.
+        val a55Effective = travelFraction(
+            0.55f / TRAIN_HOLD_PROGRESS
+        ) * TRAIN_HOLD_PROGRESS
+        return listOf(
+            0f to 0f,
+            a55Effective to 0.55f,
+            TRAIN_HOLD_PROGRESS to TRAIN_HOLD_PROGRESS
+        ).minByOrNull {
+            kotlin.math.abs(it.first - predicted)
+        }?.second ?: TRAIN_HOLD_PROGRESS
     }
 }
 

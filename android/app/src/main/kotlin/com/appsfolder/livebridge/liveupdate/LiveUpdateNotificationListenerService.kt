@@ -1547,6 +1547,14 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             // swiped away is missing from the active
             // notifications, so the pill restores itself and
             // only disappears on disconnect or app toggle-off.
+            // Round 429: while a noise switch animates on
+            // Now Bar, the 1s sync / BLE refresh must not
+            // take capsulePostLock or rebuild the capsule
+            // behind the travel/arrival posts; that lock
+            // wait ate the 50ms arrival lead and parked
+            // the bar at the hold. The merge still lands
+            // here, and settled verification reposts the
+            // latest state once the switch completes.
             if (
                 merged.map { it.copy(budsEventAtElapsedMs = 0L) } !=
                     connectedDevices.map {
@@ -1559,11 +1567,14 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                 )
             ) {
                 connectedDevices = merged
-                LiveUpdateNotifier.refreshConnectedDevicesCapsule(
-                    applicationContext,
-                    prefs,
-                    merged
-                )
+                if (!GalaxyBudsSppClient.hasPendingNoiseMode()) {
+                    LiveUpdateNotifier
+                        .refreshConnectedDevicesCapsule(
+                            applicationContext,
+                            prefs,
+                            merged
+                        )
+                }
             }
             // Round 151: keep the Galaxy Buds L/R/case + noise-mode detail
             // fresh. The SPP read is a short background snapshot

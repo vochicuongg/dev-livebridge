@@ -1,11 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Round 428: one objectAnimator clock with a C1
-     path interpolator; cap velocity is continuous
-     into post-fill for 3/4 modes. -->
+<!-- Round 429: keyframe-holder liquid animator like the
+     train: the curve spans only the active 520ms, then
+     the level holds flat to the existing total duration.
+     Endpoints/cap/contact/post-fill match Round 428;
+     early-variant source starts at the effective progress
+     the variant timeline begins at. -->
 <objectAnimator xmlns:android="http://schemas.android.com/apk/res/android"
-    android:duration="3020" android:repeatCount="0"
-    android:propertyName="translateY"
-    android:valueFrom="0.00"
-    android:valueTo="47.78"
-    android:valueType="floatType"
-    android:interpolator="@anim/buds_m3_0_2_travel_source_curve" />
+    android:duration="3020" android:repeatCount="0">
+    <propertyValuesHolder android:propertyName="translateY"
+        android:valueType="floatType">
+        <keyframe android:fraction="0" android:value="0.00" />
+        <keyframe android:fraction="0.172185" android:value="47.78"
+            android:interpolator="@anim/buds_m3_0_2_travel_source_curve" />
+        <keyframe android:fraction="1.000000" android:value="47.78"
+            android:interpolator="@android:anim/linear_interpolator" />
+    </propertyValuesHolder>
+</objectAnimator>

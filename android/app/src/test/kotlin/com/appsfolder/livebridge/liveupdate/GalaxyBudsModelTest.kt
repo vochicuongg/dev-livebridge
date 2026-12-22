@@ -339,6 +339,24 @@ class GalaxyBudsModelTest {
                 .second.toDouble(),
             0.01
         )
+        // Round 429: every count/selected index has a
+        // distinct settled-layer slot; outside 2-4 none.
+        for (count in 2..4) {
+            val settled = GalaxyBudsNoiseAvd.settledSlotIds(count)
+            assertEquals(count, settled.size)
+            assertEquals(count, settled.toSet().size)
+            for (index in 0 until count) {
+                assertEquals(
+                    settled[index],
+                    GalaxyBudsNoiseAvd.settledSlotId(count, index)
+                )
+            }
+            assertNull(
+                GalaxyBudsNoiseAvd.settledSlotId(count, count)
+            )
+        }
+        assertTrue(GalaxyBudsNoiseAvd.settledSlotIds(1).isEmpty())
+        assertTrue(GalaxyBudsNoiseAvd.settledSlotIds(5).isEmpty())
         // Every 3/4 pair/phase has a host AVD slot.
         for (count in 3..4) {
             assertEquals(
@@ -446,12 +464,13 @@ class GalaxyBudsModelTest {
         assertEquals(-91.0, head(292f, 38f, 1f).toDouble(), 0.01)
     }
 
-    // Round 383: Now Bar host bar is clipped to the tube
-    // between button edges (62..268 on the 330dp canvas),
-    // head starts at the source edge, holds 4dp before the
-    // destination edge, touches it at translate 206, and
-    // the 129dp tail ends at that edge at translate 335.
-    // Animator XML mirrors these constants.
+    // Round 383/429: Now Bar host bar is clipped to the
+    // tube between button edges (62..268 on the 330dp
+    // canvas), head starts at the source edge, holds at
+    // translate 196.98, touches the destination edge at
+    // translate 206, and the 129dp tail ends inside the
+    // station at translate 359. Constants mirror the
+    // animator XML exactly (Round 429 sync).
     @Test fun nowBarTrainRunsEdgeToEdgeOnly() {
         val g = GalaxyBudsNoiseSliderGeometry
         assertEquals(62.0, g.NOW_BAR_TRAIN_CLIP_LEFT_DP.toDouble(), 0.001)
@@ -462,13 +481,13 @@ class GalaxyBudsModelTest {
             0.001
         )
         assertEquals(
-            4.0,
+            9.02,
             (g.NOW_BAR_TRAIN_CONTACT_TRANSLATE_DP -
                 g.NOW_BAR_TRAIN_HOLD_TRANSLATE_DP).toDouble(),
             0.001
         )
         assertEquals(
-            g.NOW_BAR_TRAIN_CLIP_WIDTH_DP.toDouble(),
+            230.0,
             (g.NOW_BAR_TRAIN_FINAL_TRANSLATE_DP -
                 g.TRAIN_LENGTH_DP).toDouble(),
             0.001
@@ -786,19 +805,19 @@ class GalaxyBudsModelTest {
         // Posted 470ms after travel: with the 50ms lead
         // the head is predicted at the hold on apply.
         assertEquals(
-            202f,
+            196.98f,
             GalaxyBudsNoiseSliderGeometry
                 .predictedNowBarTranslateDp(1_000L, 1_470L),
             0.01f
         )
         assertEquals(
-            202f,
+            196.98f,
             GalaxyBudsNoiseSliderGeometry
                 .arrivalVariantStartDp(190f),
             0.01f
         )
         assertEquals(
-            127.7f,
+            135.53f,
             GalaxyBudsNoiseSliderGeometry
                 .arrivalVariantStartDp(130f),
             0.01f
@@ -819,14 +838,14 @@ class GalaxyBudsModelTest {
             0.01f
         )
         assertEquals(
-            8L,
+            14L,
             GalaxyBudsNoiseSliderGeometry
-                .liquidContactDurationMs(202f)
+                .liquidContactDurationMs(196.98f)
         )
         assertEquals(
-            252L,
+            246L,
             GalaxyBudsNoiseSliderGeometry
-                .liquidFillDurationMs(202f)
+                .liquidFillDurationMs(196.98f)
         )
         assertEquals(
             780L,

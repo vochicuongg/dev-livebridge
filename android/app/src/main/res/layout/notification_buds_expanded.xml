@@ -1231,6 +1231,104 @@
             android:minHeight="0dp"
             android:visibility="gone" />
 
+        <!-- Round 429: settled slider layer (plain vector,
+             grey-inside-clip circles + selected full
+             blue, +track for 3/4 modes) in the same
+             ProgressBar slot form as the sliding AVD
+             overlays, under the bitmap. Exactly one
+             is visible at rest; none while sliding,
+             so circles keep one vector clip edge in
+             every state and never swap to the bitmap. -->
+        <ProgressBar
+            android:id="@+id/buds_settled_m2_0"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_settled_m2_0"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_settled_m2_1"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_settled_m2_1"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_settled_m3_0"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_settled_m3_0"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_settled_m3_1"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_settled_m3_1"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_settled_m3_2"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_settled_m3_2"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_settled_m4_0"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_settled_m4_0"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_settled_m4_1"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_settled_m4_1"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_settled_m4_2"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_settled_m4_2"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_settled_m4_3"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_settled_m4_3"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
 <ImageView
             android:id="@+id/buds_mode_slider_image"
             android:layout_width="match_parent"
