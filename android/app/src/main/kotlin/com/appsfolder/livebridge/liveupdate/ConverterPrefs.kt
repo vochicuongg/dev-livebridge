@@ -27,6 +27,22 @@ class ConverterPrefs(context: Context) {
                 )
                 .apply()
         }
+        // Round 401: per-device Connected items default OFF;
+        // the user enables each device themselves. The old
+        // scheme stored only disabled keys, so every device
+        // not explicitly switched off was auto-enabled and an
+        // explicit ON cannot be distinguished from that auto
+        // default. Start the enabled set empty once and drop
+        // the old disabled set instead of guessing choices.
+        if (!prefs.contains(KEY_ENABLED_DEVICE_CAPSULE_KEYS)) {
+            prefs.edit()
+                .putStringSet(
+                    KEY_ENABLED_DEVICE_CAPSULE_KEYS,
+                    emptySet()
+                )
+                .remove(KEY_DISABLED_DEVICE_CAPSULE_KEYS)
+                .apply()
+        }
     }
 
     internal fun runtimeSettingsSnapshot(): Map<String, *> = prefs.all
@@ -751,27 +767,32 @@ class ConverterPrefs(context: Context) {
         prefs.edit().putBoolean(KEY_SMART_EXTERNAL_DEVICES_ENABLED, value).apply()
     }
 
-    // Round 157: per-device Now Bar toggles. Stored as the set
-    // of disabled capsule keys (see ConnectedDeviceInfo.capsuleKey)
-    // so a device the owner switched off stays off across
-    // reconnects, while new devices default to shown.
-    fun getDisabledDeviceCapsuleKeys(): Set<String> {
-        return prefs.getStringSet(KEY_DISABLED_DEVICE_CAPSULE_KEYS, emptySet())
+    // Round 401: per-device Now Bar toggles default OFF.
+    // Stored as the set of explicitly enabled capsule keys
+    // (see ConnectedDeviceInfo.capsuleKey): a Connected item
+    // is shown only after the user enables that device, and
+    // that choice persists across reconnects. Monitoring
+    // itself stays continuous while the master external-
+    // devices toggle is on, even for devices still OFF here.
+    fun getEnabledDeviceCapsuleKeys(): Set<String> {
+        return prefs.getStringSet(KEY_ENABLED_DEVICE_CAPSULE_KEYS, emptySet())
             ?: emptySet()
     }
 
     fun isDeviceCapsuleEnabled(capsuleKey: String): Boolean {
-        return capsuleKey !in getDisabledDeviceCapsuleKeys()
+        return capsuleKey in getEnabledDeviceCapsuleKeys()
     }
 
     fun setDeviceCapsuleEnabled(capsuleKey: String, enabled: Boolean) {
-        val disabled = getDisabledDeviceCapsuleKeys().toMutableSet()
+        val enabledKeys = getEnabledDeviceCapsuleKeys().toMutableSet()
         if (enabled) {
-            disabled.remove(capsuleKey)
+            enabledKeys.add(capsuleKey)
         } else {
-            disabled.add(capsuleKey)
+            enabledKeys.remove(capsuleKey)
         }
-        prefs.edit().putStringSet(KEY_DISABLED_DEVICE_CAPSULE_KEYS, disabled).apply()
+        prefs.edit()
+            .putStringSet(KEY_ENABLED_DEVICE_CAPSULE_KEYS, enabledKeys)
+            .apply()
     }
 
     fun getSmartExternalDevicesIgnoreDebugging(): Boolean {
@@ -1663,6 +1684,8 @@ class ConverterPrefs(context: Context) {
             "smart_external_devices_ignore_debugging"
         private const val KEY_DISABLED_DEVICE_CAPSULE_KEYS =
             "disabled_device_capsule_keys"
+        private const val KEY_ENABLED_DEVICE_CAPSULE_KEYS =
+            "enabled_device_capsule_keys"
         private const val KEY_SMART_VPN_ENABLED = "smart_vpn_enabled"
         private const val KEY_SMART_VPN_LOCKSCREEN_ONLY = "smart_vpn_lockscreen_only"
         private const val KEY_SMART_FLASHLIGHT_ENABLED = "smart_flashlight_enabled"

@@ -10,11 +10,13 @@ void main() {
   bool externalEnabled = false;
   bool permissionGranted = false;
   int deviceScans = 0;
+  bool budsConnected = true;
 
   setUp(() {
     externalEnabled = false;
     permissionGranted = false;
     deviceScans = 0;
+    budsConnected = true;
     binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
       call,
     ) async {
@@ -29,7 +31,7 @@ void main() {
           return true;
         case 'getNowBarDevices':
           deviceScans++;
-          if (!permissionGranted) {
+          if (!permissionGranted || !budsConnected) {
             return const <Object?>[];
           }
           return const <Object?>[
@@ -38,7 +40,7 @@ void main() {
               'name': 'Buds3',
               'kind': 'BUDS',
               'batteryLevel': 90,
-              'enabled': true,
+              'enabled': false,
             },
           ];
         case 'getNetworkSpeedMinThresholdBytesPerSecond':
@@ -79,11 +81,34 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      expect(item(tester, 'Buds3').toggleValue, isTrue);
+      // Round 401: Connected items are OFF by default.
+      expect(item(tester, 'Buds3').toggleValue, isFalse);
       expect(deviceScans, greaterThan(1));
 
       // Let the remaining refresh retries finish.
       await tester.pump(const Duration(seconds: 5));
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'Buds connecting later appears in list while master toggle stays on',
+    (tester) async {
+      budsConnected = false;
+      await tester.pumpWidget(
+        const MaterialApp(home: RulesNetworkConnectionsScreen()),
+      );
+      await tester.pumpAndSettle();
+      item(tester, 'External devices').onToggle!(true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(item(tester, 'No connected devices right now'), isNotNull);
+
+      budsConnected = true;
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump();
+      expect(item(tester, 'Buds3').toggleValue, isFalse);
+      await tester.pumpWidget(const SizedBox.shrink());
     },
   );
 }

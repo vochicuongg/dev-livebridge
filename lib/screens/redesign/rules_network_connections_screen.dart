@@ -39,6 +39,8 @@ class _RulesNetworkConnectionsScreenState
   bool _ignoreDebuggingDevices = false;
   List<NowBarDevice> _nowBarDevices = const <NowBarDevice>[];
   int _nowBarDeviceRefreshGeneration = 0;
+  Timer? _nowBarDevicePollTimer;
+  int _nowBarDeviceEmptyScans = 0;
   bool _networkSpeedEnabled = false;
   bool _networkSpeedHideWhenLocked = false;
   bool _savingHideWhenLocked = false;
@@ -58,6 +60,52 @@ class _RulesNetworkConnectionsScreenState
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_loadState());
     });
+  }
+
+  @override
+  void dispose() {
+    _nowBarDevicePollTimer?.cancel();
+    super.dispose();
+  }
+
+  // Round 401: while the master toggle is on, keep watching
+  // connections continuously. A Buds pair that connects
+  // appears in this list right away (still switched OFF
+  // until the user enables it); one that disconnects leaves
+  // after two empty scans, so a transient profile-proxy flap
+  // does not flicker the list.
+  void _syncNowBarDevicePolling() {
+    _nowBarDevicePollTimer?.cancel();
+    _nowBarDevicePollTimer = null;
+    if (!_externalDevicesEnabled) {
+      return;
+    }
+    _nowBarDevicePollTimer = Timer.periodic(
+      const Duration(seconds: 2),
+      (_) => unawaited(_pollNowBarDevices()),
+    );
+  }
+
+  Future<void> _pollNowBarDevices() async {
+    if (!mounted || !_externalDevicesEnabled) {
+      return;
+    }
+    try {
+      final List<NowBarDevice> devices =
+          await LiveBridgePlatform.getNowBarDevices();
+      if (!mounted || !_externalDevicesEnabled) {
+        return;
+      }
+      if (devices.isEmpty && _nowBarDevices.isNotEmpty) {
+        _nowBarDeviceEmptyScans++;
+        if (_nowBarDeviceEmptyScans < 2) {
+          return;
+        }
+      } else {
+        _nowBarDeviceEmptyScans = 0;
+      }
+      setState(() => _nowBarDevices = devices);
+    } catch (_) {}
   }
 
   Future<void> _loadState() async {
@@ -154,6 +202,7 @@ class _RulesNetworkConnectionsScreenState
       if (externalDevicesEnabled) {
         unawaited(_refreshNowBarDevices());
       }
+      _syncNowBarDevicePolling();
     } catch (_) {}
   }
 
@@ -221,6 +270,7 @@ class _RulesNetworkConnectionsScreenState
     if (!value) {
       _nowBarDeviceRefreshGeneration++;
     }
+    _syncNowBarDevicePolling();
     await LiveBridgePlatform.setSmartExternalDevicesEnabled(value);
     if (value) {
       // The connected-devices capsule reads names and connection
@@ -538,10 +588,11 @@ class _RulesNetworkConnectionsScreenState
       ),
     ];
 
-    // Round 157: one switch per connected device, so a crowded
-    // Now Bar (Watch FE + Buds3 + ...) can be trimmed device by
-    // device. The list is what is connected right now; a device
-    // switched off stays off across reconnects.
+    // Round 401: one switch per connected device, OFF by
+    // default; nothing is auto-enabled. The list is what is
+    // connected right now and refreshes continuously while
+    // the master toggle is on; a device the user enables
+    // stays enabled across reconnects.
     final List<LbListItemData> nowBarDeviceItems = <LbListItemData>[
       LbListItemData(
         title: strings.nowBarDevicesTitle,

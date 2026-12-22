@@ -1445,7 +1445,7 @@ class MainActivity : FlutterActivity() {
             }
             "setNowBarDeviceEnabled" -> {
                 val key = call.argument<String>("key")
-                val value = call.argument<Boolean>("value") ?: true
+                val value = call.argument<Boolean>("value") ?: false
                 if (key != null) {
                     prefs.setDeviceCapsuleEnabled(key, value)
                     LiveUpdateNotificationListenerService.requestSnapshotSync()
