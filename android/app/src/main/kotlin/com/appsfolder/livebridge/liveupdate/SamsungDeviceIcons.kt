@@ -556,11 +556,11 @@ internal object SamsungDeviceIcons {
     // Buds4 trio exists in SystemUI Android 15/16 (only
     // the single systemui_ic_buds4_solid, Android 16) or
     // in budsunitemgr 9.0/9.5 or any other manager on
-    // hand, so Buds4/4 Pro also probe the solid Buds3
-    // trio first — solid per the owner, at the cost of
-    // the straight Buds3 stem and square case instead of
-    // Buds4's slanted stem and wide case — with the
-    // exact outline buds4 trio next. The pair icon needs
+    // hand. Round 418 uses that exact solid glyph for
+    // Buds4 L/R; Round 420 puts the solid SoundCraft
+    // case before the exact outline Buds4 case, at the
+    // cost of its square case instead of Buds4's wide
+    // case. The pair icon needs
     // no change: ic_buds is already a solid pair
     // (0.47/0.03), as are ic_buds3_pro/ic_buds3f
     // (0.50/0.08) behind it.
@@ -749,8 +749,14 @@ internal object SamsungDeviceIcons {
                 listOf(BUDS4_SET)
             // Round 418: Buds4 uses its own exact icons:
             // SystemUI solid single glyph for L, its mirror
-            // for R, exact Buds4 case next; solid Buds3
-            // trio remains the fallback set.
+            // for R. Round 420 REA found no exact solid
+            // Buds4 case in SystemUI Android 15/16 or
+            // budsunitemgr 9.0/9.5: ic_battery_case_buds4
+            // and ic_device_t1_case are both outline. Per
+            // the owner, Buds4 and later use a solid case,
+            // so SystemUI's solid SoundCraft case (then the
+            // identical manager mainpair asset) answers
+            // before the exact outline Buds4 trio.
             GalaxyBudsModel.BUDS4, GalaxyBudsModel.BUDS4_PRO ->
                 listOf(
                     PartIconSet(
@@ -759,9 +765,9 @@ internal object SamsungDeviceIcons {
                         "systemui_ic_buds4_solid#mirror",
                         null
                     ),
-                    BUDS4_SET,
                     SYSTEMUI_BUDS3_SET
-                ) + mainSolidFallback + buds3Fallback
+                ) + mainSolidFallback + listOf(BUDS4_SET) +
+                    buds3Fallback
             GalaxyBudsModel.UNKNOWN, null ->
                 listOf(SYSTEMUI_BUDS3_SET) + mainSolidFallback +
                     buds3Fallback + listOf(BUDS4_SET)

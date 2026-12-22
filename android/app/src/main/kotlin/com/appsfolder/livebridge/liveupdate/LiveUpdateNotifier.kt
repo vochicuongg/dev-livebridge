@@ -120,7 +120,9 @@ object LiveUpdateNotifier {
     // SystemUI glyph's aspect instead of being squeezed
     // into each half of the square canvas; repost once so
     // the surviving capsule picks up the corrected icon.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 419
+    // Round 420: Buds4/4 Pro case icon is solid; repost
+    // once so the surviving capsule picks it up.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 420
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does

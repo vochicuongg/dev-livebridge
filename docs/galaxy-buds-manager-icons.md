@@ -125,7 +125,7 @@ Mapping now probed in `SamsungDeviceIcons`:
 | Buds (2019) | `soundcraft_ic_buds2_pair_solid` | fridaymgr `fd_home_gear_triathlon_left/right`; Hộp: popcornmgr `widget_buds_cradle_white`, then SystemUI `soundcraft_ic_buds2_case_solid` | generic manager trio |
 | Buds+, Live, Pro, Buds2, Buds2 Pro, FE, Core | `soundcraft_ic_buds2_pair_solid` | SystemUI `soundcraft_ic_buds2_left/right/case_solid` | exact manager generic trio, then other generic managers |
 | Buds3, Buds3 Pro, Buds3 FE | `ic_buds` (stem pair) | SystemUI `soundcraft_ic_buds3_*_solid` (solid, see below) | manager `ic_buds3_main_*_solid`, then outline `ic_battery_*_buds3`, then buds4 set |
-| Buds4, Buds4 Pro | exact SystemUI `systemui_ic_buds4_solid` composed as mirrored pair (Round 418) | exact SystemUI `systemui_ic_buds4_solid` L + mirror R, exact budsunitemgr `ic_battery_case_buds4` case | outline `list_ic_earbuds_buds4` pair, `ic_buds`; part fallback solid Buds3 trio |
+| Buds4, Buds4 Pro | exact SystemUI `systemui_ic_buds4_solid` composed as mirrored pair (Round 418) | exact SystemUI `systemui_ic_buds4_solid` L + mirror R, solid SystemUI `soundcraft_ic_buds3_case_solid` case (Round 420) | outline `list_ic_earbuds_buds4` pair, `ic_buds`; part fallback manager solid case, then exact outline Buds4 trio |
 | UNKNOWN | `ic_buds`, then Buds2 pair | SystemUI `soundcraft_ic_buds3_*_solid` | manager `ic_buds3_main_*_solid`, buds3 outline sets, buds4 set |
 
 On Android 15 none of the Buds2 trio/pair names exists, so
@@ -204,3 +204,15 @@ it 50% horizontally, owner screenshot 2026-12-23). The glyph is cropped
 to its alpha bounds and both copies are placed with one uniform scale
 in the same 29/30 visual box, centred with an 8px gap, so the pair
 keeps Samsung's proportions at the same visual size as the other pairs.
+
+Round 420: REA of SystemUI Android 15/16 and budsunitemgr
+9.0/9.5 found no exact solid Buds4 case. The only Buds4
+case candidates are outline `ic_battery_case_buds4`
+(coverage 0.47, enclosed hole 0.48) and, in 9.5,
+`ic_device_t1_case` (even-odd outline path). Buds4 and
+later therefore use SystemUI's solid
+`soundcraft_ic_buds3_case_solid` first (coverage 0.80,
+hole 0.00), then the identical manager
+`ic_buds3_mainpair_solid`, with the exact outline Buds4
+case only after both. L/R remain the exact solid SystemUI
+Buds4 glyph and its mirror.

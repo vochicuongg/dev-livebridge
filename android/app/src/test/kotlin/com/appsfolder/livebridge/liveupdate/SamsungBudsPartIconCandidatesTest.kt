@@ -105,7 +105,11 @@ class SamsungBudsPartIconCandidatesTest {
             assertEquals(model.name, 1, mainSolidIndices.first())
         }
         // Round 418: Buds4 exact SystemUI glyph L, mirror
-        // R, exact Buds4 case.
+        // R. Round 420: no exact solid Buds4 case exists
+        // in SystemUI/manager REA, so the solid SystemUI
+        // SoundCraft case answers before the identical
+        // manager mainpair asset and the exact outline
+        // Buds4 case.
         for (model in listOf(
             GalaxyBudsModel.BUDS4, GalaxyBudsModel.BUDS4_PRO
         )) {
@@ -120,11 +124,26 @@ class SamsungBudsPartIconCandidatesTest {
                     "systemui_ic_buds4_solid#mirror",
                 first(SamsungDeviceIcons.BudsPart.RIGHT, model)
             )
+            val caseCandidates = SamsungDeviceIcons
+                .partIconCandidates(
+                    SamsungDeviceIcons.BudsPart.CASE, model
+                )
             assertEquals(
                 model.name,
-                "com.samsung.accessory.budsunitemgr" to
-                    "ic_battery_case_buds4",
-                first(SamsungDeviceIcons.BudsPart.CASE, model)
+                "com.android.systemui" to
+                    "soundcraft_ic_buds3_case_solid",
+                caseCandidates.first()
+            )
+            assertEquals(
+                model.name,
+                "ic_buds3_mainpair_solid",
+                caseCandidates[1].second
+            )
+            assertTrue(
+                model.name,
+                caseCandidates.indexOfFirst {
+                    it.second == "ic_battery_case_buds4"
+                } > 1
             )
         }
     }
