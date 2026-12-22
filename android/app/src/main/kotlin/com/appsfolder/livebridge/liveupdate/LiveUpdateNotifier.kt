@@ -128,7 +128,10 @@ object LiveUpdateNotifier {
     // Round 423: Buds Live pill/L/R/Hộp icons keep
     // Samsung's detail grooves in the solid body;
     // repost once so the surviving capsule picks them up.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 423
+    // Round 424: Buds Live pill/L/R gain the speaker
+    // grille + two holes from the owner's photo; repost
+    // once so the surviving capsule picks them up.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 424
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does

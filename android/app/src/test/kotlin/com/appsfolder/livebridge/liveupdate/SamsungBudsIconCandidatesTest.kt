@@ -68,7 +68,7 @@ class SamsungBudsIconCandidatesTest {
         val candidates = SamsungDeviceIcons.budsIconCandidates(
             GalaxyBudsModel.BUDS_LIVE
         )
-        assertEquals("list_ic_bean#detailpair", candidates.first())
+        assertEquals("list_ic_bean#livedetailpair", candidates.first())
         assertEquals(
             "soundcraft_ic_buds2_pair_solid", candidates[1]
         )
@@ -101,6 +101,59 @@ class SamsungBudsIconCandidatesTest {
         assertEquals(0, detailed[1]) // outline groove
         assertEquals(255, detailed[6]) // solid interior
         assertEquals(0, detailed[12]) // detail mark groove
+    }
+
+    @Test fun budsLivePhotoDetailsCarvedAndMirrored() {
+        // Round 424: speaker grille + two holes from the
+        // owner's Buds Live photo, mapped by alpha-bounds
+        // fractions. Synthetic bean: concave left at
+        // mid-height, convex right, so holes sit right.
+        val width = 60
+        val height = 100
+        fun bean(mirror: Boolean): IntArray {
+            val alpha = IntArray(width * height)
+            fun set(x: Int, y: Int) {
+                alpha[y * width + if (mirror) width - 1 - x else x] =
+                    255
+            }
+            for (x in 5..54) {
+                set(x, 5)
+                set(x, 94)
+            }
+            for (y in 5..94) {
+                set(54, y)
+                set(if (y in 43..57) 12 else 5, y)
+            }
+            for (x in 5..12) {
+                set(x, 43)
+                set(x, 57)
+            }
+            // Separate old interior mark: replaced, not
+            // carved alongside the photo details.
+            set(20, 20)
+            return alpha
+        }
+        val mask = SamsungDeviceIcons.budsLiveDetailedAlphaMask(
+            bean(mirror = false), width, height,
+            pillProfile = false
+        )
+        fun at(mask: IntArray, x: Int, y: Int) =
+            mask[y * width + x]
+        assertEquals(0, at(mask, 41, 26)) // upper hole
+        assertEquals(0, at(mask, 41, 61)) // lower hole
+        assertEquals(0, at(mask, 24, 38)) // grille opening
+        assertTrue(at(mask, 27, 43) > 0) // grille mesh dot
+        assertEquals(255, at(mask, 20, 20)) // old mark filled
+        assertEquals(255, at(mask, 30, 80)) // solid body
+
+        val mirrored =
+            SamsungDeviceIcons.budsLiveDetailedAlphaMask(
+                bean(mirror = true), width, height,
+                pillProfile = false
+            )
+        assertEquals(0, at(mirrored, 18, 26))
+        assertEquals(0, at(mirrored, 18, 61))
+        assertEquals(0, at(mirrored, 35, 38))
     }
 
     @Test fun exactGenerationGlyphKeptAsFallback() {

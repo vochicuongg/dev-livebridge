@@ -8,7 +8,10 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.util.Log
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Runtime loading of Samsung's own device glyphs (round 77,
@@ -127,10 +130,16 @@ internal object SamsungDeviceIcons {
             // Now Bar badge than the Buds3+ stem pair.
             // Normalize by the glyph's alpha bounds instead,
             // preserving aspect and never clipping it.
+            val liveDetailGlyph =
+                resourceName.endsWith("#livedetailpair")
             val pairGlyph = resourceName.endsWith("#pair") ||
-                resourceName.endsWith("#detailpair")
-            val detailGlyph = resourceName.endsWith("#detailpair")
+                resourceName.endsWith("#detailpair") ||
+                liveDetailGlyph
+            val detailGlyph =
+                resourceName.endsWith("#detailpair") ||
+                    liveDetailGlyph
             val glyphName = resourceName
+                .removeSuffix("#livedetailpair")
                 .removeSuffix("#detailpair")
                 .removeSuffix("#pair")
             val single = loadBitmap(
@@ -151,7 +160,18 @@ internal object SamsungDeviceIcons {
                 // solid, then carve Samsung's own stroke
                 // back out as a transparent groove, so the
                 // pair stays solid with its detail legible.
-                tintBitmap(detailedSolidBitmap(single), -1)
+                // Round 424 adds only the speaker grille
+                // and two small holes from the owner's
+                // Buds Live photo, mapped onto Samsung's
+                // bean shape rather than redrawn freely.
+                tintBitmap(
+                    detailedSolidBitmap(
+                        single,
+                        liveDetails = liveDetailGlyph,
+                        pillProfile = true
+                    ),
+                    -1
+                )
             } else {
                 single
             }
@@ -203,7 +223,7 @@ internal object SamsungDeviceIcons {
             GalaxyBudsModel.BUDS_LIVE -> listOf(
                 // Exact bean glyph, detailed solid above;
                 // bean pair remains the fallback.
-                "list_ic_bean#detailpair",
+                "list_ic_bean#livedetailpair",
                 "soundcraft_ic_buds2_pair_solid",
                 "ic_buds2",
                 "systemui_ic_buds2_solid",
@@ -348,13 +368,23 @@ internal object SamsungDeviceIcons {
      * by a plain fill (Buds Live rear-bean arc, L/R
      * sensor marks, cradle lid line).
      */
-    internal fun detailedSolidBitmap(source: Bitmap): Bitmap {
+    internal fun detailedSolidBitmap(
+        source: Bitmap,
+        liveDetails: Boolean = false,
+        pillProfile: Boolean = false
+    ): Bitmap {
         val width = source.width
         val height = source.height
         val pixels = IntArray(width * height)
         source.getPixels(pixels, 0, width, 0, 0, width, height)
         val alpha = IntArray(pixels.size) { pixels[it] ushr 24 }
-        val detailed = detailedAlphaMask(alpha, width, height)
+        val detailed = if (liveDetails) {
+            budsLiveDetailedAlphaMask(
+                alpha, width, height, pillProfile
+            )
+        } else {
+            detailedAlphaMask(alpha, width, height)
+        }
         val out = Bitmap.createBitmap(
             width, height, Bitmap.Config.ARGB_8888
         )
@@ -370,12 +400,238 @@ internal object SamsungDeviceIcons {
     internal fun detailedAlphaMask(
         alpha: IntArray,
         width: Int,
-        height: Int
+        height: Int,
+        largestStrokeOnly: Boolean = false
     ): IntArray {
         val exterior = exteriorMask(alpha, width, height)
-        return IntArray(alpha.size) {
-            if (exterior[it]) 0 else 255 - alpha[it]
+        val stroke = if (largestStrokeOnly) {
+            largestStrokeAlpha(alpha, width, height)
+        } else {
+            alpha
         }
+        return IntArray(alpha.size) {
+            if (exterior[it]) 0 else 255 - stroke[it]
+        }
+    }
+
+    /**
+     * Round 424 Buds Live detail, from the owner's photo
+     * of the real earbud: one tilted speaker grille and
+     * two small holes on the convex side. Positions are
+     * fractions of Samsung's own glyph alpha bounds, so
+     * the bean silhouette and rear arc stay Samsung's;
+     * only those three details are carved into the solid
+     * body. The grille is a transparent tilted oval with
+     * a small restored mesh-dot grid, legible at Now Bar
+     * size without pretending to reproduce every mesh
+     * hole in the photo. Orientation is read from the
+     * glyph itself: at mid-height the convex side reaches
+     * its alpha bound while the concave side is inset, so
+     * the manager L/R glyphs mirror correctly without
+     * assuming which resource is which hand. The pill
+     * profile differs only because list_ic_bean's bounds
+     * include the rear-bean arc above-left of the body.
+     * Existing separate interior marks in the manager
+     * glyphs are not carved (largest stroke only), so
+     * they do not duplicate the photo's holes/grille.
+     */
+    internal fun budsLiveDetailedAlphaMask(
+        alpha: IntArray,
+        width: Int,
+        height: Int,
+        pillProfile: Boolean
+    ): IntArray {
+        val base = detailedAlphaMask(
+            alpha, width, height, largestStrokeOnly = true
+        )
+        var left = width
+        var top = height
+        var right = 0
+        var bottom = 0
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                if (alpha[y * width + x] > 32) {
+                    if (x < left) left = x
+                    if (y < top) top = y
+                    if (x + 1 > right) right = x + 1
+                    if (y + 1 > bottom) bottom = y + 1
+                }
+            }
+        }
+        if (right <= left || bottom <= top) return base
+        val boundsWidth = (right - left).toFloat()
+        val boundsHeight = (bottom - top).toFloat()
+
+        var leftInset = Int.MAX_VALUE
+        var rightInset = Int.MAX_VALUE
+        val midTop = top + (0.43f * boundsHeight).roundToInt()
+        val midBottom = top + (0.57f * boundsHeight).roundToInt()
+        for (y in midTop until midBottom.coerceAtMost(height)) {
+            var rowLeft = -1
+            var rowRight = -1
+            for (x in 0 until width) {
+                if (alpha[y * width + x] > 32) {
+                    if (rowLeft < 0) rowLeft = x
+                    rowRight = x
+                }
+            }
+            if (rowLeft >= 0) {
+                leftInset = minOf(leftInset, rowLeft - left)
+                rightInset = minOf(
+                    rightInset, (right - 1) - rowRight
+                )
+            }
+        }
+        val convexRight = rightInset < leftInset
+
+        val grilleFraction = if (pillProfile) {
+            0.52f to 0.50f
+        } else {
+            0.43f to 0.42f
+        }
+        val holeFractions = if (pillProfile) {
+            listOf(0.74f to 0.35f, 0.74f to 0.67f)
+        } else {
+            listOf(0.72f to 0.23f, 0.72f to 0.62f)
+        }
+        fun mapX(fraction: Float): Float =
+            left + (if (convexRight) fraction else 1f - fraction) *
+                boundsWidth
+        fun mapY(fraction: Float): Float =
+            top + fraction * boundsHeight
+
+        val grilleX = mapX(grilleFraction.first)
+        val grilleY = mapY(grilleFraction.second)
+        val grilleRadiusX = 0.088f * boundsWidth
+        val grilleRadiusY = 0.098f * boundsHeight
+        // Long axis tilted from vertical, top toward the
+        // convex side as in the photo; mirrored with the
+        // glyph so L/R lean the correct way.
+        val tilt = Math.toRadians(
+            if (convexRight) -18.0 else 18.0
+        ).toFloat()
+        val sinTilt = sin(tilt)
+        val cosTilt = cos(tilt)
+        val holeRadius = maxOf(2f, 0.021f * boundsHeight)
+        val holes = holeFractions.map {
+            mapX(it.first) to mapY(it.second)
+        }
+        val meshDots = mutableListOf<Pair<Float, Float>>()
+        for (row in -2..2) {
+            for (col in -1..1) {
+                val along = row * (grilleRadiusY / 2.55f)
+                val across = col * (grilleRadiusX / 1.65f) +
+                    if (row % 2 != 0) grilleRadiusX * 0.18f else 0f
+                val q = (across / grilleRadiusX) *
+                    (across / grilleRadiusX) +
+                    (along / grilleRadiusY) *
+                    (along / grilleRadiusY)
+                if (q <= 0.72f) {
+                    meshDots += (
+                        grilleX + across * cosTilt +
+                            along * sinTilt
+                        ) to (
+                        grilleY - across * sinTilt +
+                            along * cosTilt
+                        )
+                }
+            }
+        }
+        val meshDotRadius = maxOf(1.1f, grilleRadiusX * 0.16f)
+
+        val out = base.copyOf()
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val index = y * width + x
+                if (base[index] <= 0) continue
+                var value = base[index].toFloat()
+                for ((holeX, holeY) in holes) {
+                    val dx = x - holeX
+                    val dy = y - holeY
+                    val distance = sqrt(dx * dx + dy * dy)
+                    val carve = (holeRadius + 0.8f - distance)
+                        .coerceIn(0f, 1f)
+                    value = minOf(value, 255f * (1f - carve))
+                }
+                val dx = x - grilleX
+                val dy = y - grilleY
+                val along = dx * sinTilt + dy * cosTilt
+                val across = dx * cosTilt - dy * sinTilt
+                val q = (across / grilleRadiusX) *
+                    (across / grilleRadiusX) +
+                    (along / grilleRadiusY) *
+                    (along / grilleRadiusY)
+                if (q < 1.44f) {
+                    val edge = (1f - sqrt(q)) *
+                        minOf(grilleRadiusX, grilleRadiusY)
+                    val carve = (edge + 0.8f).coerceIn(0f, 1f)
+                    value = minOf(value, 255f * (1f - carve))
+                    for ((dotX, dotY) in meshDots) {
+                        val dotDx = x - dotX
+                        val dotDy = y - dotY
+                        val distance = sqrt(
+                            dotDx * dotDx + dotDy * dotDy
+                        )
+                        val dot = (meshDotRadius + 0.6f - distance)
+                            .coerceIn(0f, 1f)
+                        value = maxOf(value, 255f * dot)
+                    }
+                }
+                out[index] = value.roundToInt().coerceIn(0, 255)
+            }
+        }
+        return out
+    }
+
+    /**
+     * Alpha of only the largest connected stroke
+     * component (8-connected). Separate interior marks
+     * are dropped so Round 424's photo details replace
+     * them instead of doubling up.
+     */
+    private fun largestStrokeAlpha(
+        alpha: IntArray,
+        width: Int,
+        height: Int
+    ): IntArray {
+        val seen = BooleanArray(alpha.size)
+        var largest = emptyList<Int>()
+        for (start in alpha.indices) {
+            if (alpha[start] <= 32 || seen[start]) continue
+            val component = mutableListOf<Int>()
+            val queue = ArrayDeque<Int>()
+            seen[start] = true
+            queue.addLast(start)
+            while (queue.isNotEmpty()) {
+                val index = queue.removeFirst()
+                component += index
+                val x = index % width
+                val y = index / width
+                for (dy in -1..1) {
+                    for (dx in -1..1) {
+                        if (dx == 0 && dy == 0) continue
+                        val nx = x + dx
+                        val ny = y + dy
+                        if (nx !in 0 until width ||
+                            ny !in 0 until height
+                        ) {
+                            continue
+                        }
+                        val next = ny * width + nx
+                        if (!seen[next] && alpha[next] > 32) {
+                            seen[next] = true
+                            queue.addLast(next)
+                        }
+                    }
+                }
+            }
+            if (component.size > largest.size) {
+                largest = component
+            }
+        }
+        val out = IntArray(alpha.size)
+        for (index in largest) out[index] = alpha[index]
+        return out
     }
 
     internal fun filledAlphaMask(
@@ -705,12 +961,17 @@ internal object SamsungDeviceIcons {
             val loaded = loadBitmap(
                 appContext, sourcePackage,
                 resourceName.removeSuffix("#mirror")
+                    .removeSuffix("#livedetail")
                     .removeSuffix("#detail")
             ) ?: continue
-            val filled = if (resourceName.endsWith("#detail")) {
-                detailedSolidBitmap(loaded)
-            } else {
-                loaded
+            val filled = when {
+                resourceName.endsWith("#livedetail") ->
+                    detailedSolidBitmap(
+                        loaded, liveDetails = true
+                    )
+                resourceName.endsWith("#detail") ->
+                    detailedSolidBitmap(loaded)
+                else -> loaded
             }
             val raw = if (resourceName.endsWith("#mirror")) {
                 mirroredBitmap(filled)
@@ -838,10 +1099,13 @@ internal object SamsungDeviceIcons {
                 // exact manager trio stays ahead of the
                 // SystemUI buds2 solid trio and the
                 // generic manager trio fallbacks.
+                // Round 424: L/R also carry the photo's
+                // speaker grille + two holes (#livedetail);
+                // the cradle keeps plain #detail.
                 PartIconSet(
                     "com.samsung.accessory.neobeanmgr",
-                    "widget_buds_left_white#detail",
-                    "widget_buds_right_white#detail",
+                    "widget_buds_left_white#livedetail",
+                    "widget_buds_right_white#livedetail",
                     "widget_buds_cradle_white#detail"
                 ),
                 SYSTEMUI_BUDS2_SET, genericSet("neobeanmgr")

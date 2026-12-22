@@ -191,7 +191,7 @@ class SamsungBudsPartIconCandidatesTest {
                     "soundcraft_ic_buds2_left_solid"),
             GalaxyBudsModel.BUDS_LIVE to
                 ("com.samsung.accessory.neobeanmgr" to
-                    "widget_buds_left_white#detail"),
+                    "widget_buds_left_white#livedetail"),
             GalaxyBudsModel.BUDS_PRO to
                 ("com.android.systemui" to
                     "soundcraft_ic_buds2_left_solid"),
@@ -237,7 +237,7 @@ class SamsungBudsPartIconCandidatesTest {
         // lid line survive; case icon included.
         assertEquals(
             "com.samsung.accessory.neobeanmgr" to
-                "widget_buds_right_white#detail",
+                "widget_buds_right_white#livedetail",
             first(
                 SamsungDeviceIcons.BudsPart.RIGHT,
                 GalaxyBudsModel.BUDS_LIVE
