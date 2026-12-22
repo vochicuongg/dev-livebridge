@@ -5,7 +5,8 @@ import com.kakao.taxi.R
 /**
  * Round 414: host-AVD overlay slots for 3/4-mode noise
  * sliders, one ProgressBar per ordered pair and phase
- * (travel + arrival variants a0/a55/a87), exactly like
+ * (travel + arrival variants a0/a55/a75/a87;
+ * a75 exists only for four-mode two-step pairs), exactly like
  * the golden two-mode train/liquid overlays: SystemUI
  * starts the AnimatedVectorDrawable itself, so the
  * train and liquid levels interpolate at display vsync
@@ -29,19 +30,22 @@ internal object GalaxyBudsNoiseAvd {
         4 -> listOf(
             R.id.buds_m4_0_1_travel, R.id.buds_m4_0_1_a0, R.id.buds_m4_0_1_a55,
             R.id.buds_m4_0_1_a87, R.id.buds_m4_0_2_travel, R.id.buds_m4_0_2_a0,
-            R.id.buds_m4_0_2_a55, R.id.buds_m4_0_2_a87, R.id.buds_m4_0_3_travel,
+            R.id.buds_m4_0_2_a55, R.id.buds_m4_0_2_a75,
+            R.id.buds_m4_0_2_a87, R.id.buds_m4_0_3_travel,
             R.id.buds_m4_0_3_a0, R.id.buds_m4_0_3_a55, R.id.buds_m4_0_3_a87,
             R.id.buds_m4_1_0_travel, R.id.buds_m4_1_0_a0, R.id.buds_m4_1_0_a55,
             R.id.buds_m4_1_0_a87, R.id.buds_m4_1_2_travel, R.id.buds_m4_1_2_a0,
             R.id.buds_m4_1_2_a55, R.id.buds_m4_1_2_a87, R.id.buds_m4_1_3_travel,
-            R.id.buds_m4_1_3_a0, R.id.buds_m4_1_3_a55, R.id.buds_m4_1_3_a87,
+            R.id.buds_m4_1_3_a0, R.id.buds_m4_1_3_a55, R.id.buds_m4_1_3_a75,
+            R.id.buds_m4_1_3_a87,
             R.id.buds_m4_2_0_travel, R.id.buds_m4_2_0_a0, R.id.buds_m4_2_0_a55,
             R.id.buds_m4_2_0_a87, R.id.buds_m4_2_1_travel, R.id.buds_m4_2_1_a0,
             R.id.buds_m4_2_1_a55, R.id.buds_m4_2_1_a87, R.id.buds_m4_2_3_travel,
             R.id.buds_m4_2_3_a0, R.id.buds_m4_2_3_a55, R.id.buds_m4_2_3_a87,
             R.id.buds_m4_3_0_travel, R.id.buds_m4_3_0_a0, R.id.buds_m4_3_0_a55,
             R.id.buds_m4_3_0_a87, R.id.buds_m4_3_1_travel, R.id.buds_m4_3_1_a0,
-            R.id.buds_m4_3_1_a55, R.id.buds_m4_3_1_a87, R.id.buds_m4_3_2_travel,
+            R.id.buds_m4_3_1_a55, R.id.buds_m4_3_1_a75,
+            R.id.buds_m4_3_1_a87, R.id.buds_m4_3_2_travel,
             R.id.buds_m4_3_2_a0, R.id.buds_m4_3_2_a55, R.id.buds_m4_3_2_a87,
         )
         else -> emptyList()
@@ -88,6 +92,7 @@ internal object GalaxyBudsNoiseAvd {
         } else when (arrivalVariantProgress) {
             0f -> "a0"
             0.55f -> "a55"
+            0.75f -> "a75"
             else -> "a87"
         }
         return slots["$modeCount:$fromIndex>$targetIndex:$phase"]
@@ -125,6 +130,7 @@ internal object GalaxyBudsNoiseAvd {
         "4:0>2:travel" to R.id.buds_m4_0_2_travel,
         "4:0>2:a0" to R.id.buds_m4_0_2_a0,
         "4:0>2:a55" to R.id.buds_m4_0_2_a55,
+        "4:0>2:a75" to R.id.buds_m4_0_2_a75,
         "4:0>2:a87" to R.id.buds_m4_0_2_a87,
         "4:0>3:travel" to R.id.buds_m4_0_3_travel,
         "4:0>3:a0" to R.id.buds_m4_0_3_a0,
@@ -141,10 +147,12 @@ internal object GalaxyBudsNoiseAvd {
         "4:1>3:travel" to R.id.buds_m4_1_3_travel,
         "4:1>3:a0" to R.id.buds_m4_1_3_a0,
         "4:1>3:a55" to R.id.buds_m4_1_3_a55,
+        "4:1>3:a75" to R.id.buds_m4_1_3_a75,
         "4:1>3:a87" to R.id.buds_m4_1_3_a87,
         "4:2>0:travel" to R.id.buds_m4_2_0_travel,
         "4:2>0:a0" to R.id.buds_m4_2_0_a0,
         "4:2>0:a55" to R.id.buds_m4_2_0_a55,
+        "4:2>0:a75" to R.id.buds_m4_2_0_a75,
         "4:2>0:a87" to R.id.buds_m4_2_0_a87,
         "4:2>1:travel" to R.id.buds_m4_2_1_travel,
         "4:2>1:a0" to R.id.buds_m4_2_1_a0,
@@ -161,6 +169,7 @@ internal object GalaxyBudsNoiseAvd {
         "4:3>1:travel" to R.id.buds_m4_3_1_travel,
         "4:3>1:a0" to R.id.buds_m4_3_1_a0,
         "4:3>1:a55" to R.id.buds_m4_3_1_a55,
+        "4:3>1:a75" to R.id.buds_m4_3_1_a75,
         "4:3>1:a87" to R.id.buds_m4_3_1_a87,
         "4:3>2:travel" to R.id.buds_m4_3_2_travel,
         "4:3>2:a0" to R.id.buds_m4_3_2_a0,

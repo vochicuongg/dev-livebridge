@@ -149,6 +149,17 @@ internal object GalaxyBudsNoiseSliderGeometry {
         if (clampedSteps < 2) {
             return noiseTimingFactor(modeCount, steps)
         }
+        // Round 430: four-mode two-step arrival is
+        // decompressed 158 -> 194ms (home's arrival
+        // duration). The Round 428 golden-speed rescale
+        // made it the shortest arrival carrying the
+        // joint-highest end velocity, with head contact
+        // ~2dp before the hold: a visible surge into
+        // the station. 194ms matches the full-span
+        // mean acceleration; travel stays 346ms.
+        if (modeCount == 4 && clampedSteps == 2) {
+            return 194f / ARRIVAL_DURATION_MS
+        }
         val span = 254f * clampedSteps / (modeCount - 1)
         val arrivalDistance = span * (1f - TRAIN_HOLD_PROGRESS) +
             trainLengthDp(span)
@@ -303,6 +314,19 @@ internal object GalaxyBudsNoiseSliderGeometry {
     // the arrival drawable lands as the head reaches the
     // hold and keeps moving at the same total speed.
     const val ARRIVAL_POST_LEAD_MS = 50L
+
+    // Round 430: four-mode two-step jumps (2->4 and
+    // reverse) swap travel->arrival AVD this early,
+    // into the a75 variant, instead of at the hold.
+    // Their head contact lands ~2dp before the hold
+    // and the arrival leg was compressed (now 194ms), so
+    // a swap at the hold restarted the drawable
+    // exactly at station entry and read as a hitch;
+    // swapping 100ms early lets one AVD run
+    // uninterrupted through contact and entry. Home
+    // timing is unchanged (its arrival edge still
+    // fires at the normal lead).
+    const val TWO_STEP_ARRIVAL_POST_LEAD_MS = 100L
 
     // Round 387: after the visible arrival run, every
     // arrival animator holds the final (invisible, tail
@@ -499,15 +523,25 @@ internal object GalaxyBudsNoiseSliderGeometry {
         return minOf(TRAIN_LENGTH_DP, tubeDp * 0.63f)
     }
 
+    // Round 430: flat bar ends tuck 3dp into each
+    // station (the button circle draws over the tuck
+    // in the 3/4-mode vector and home), so head and
+    // tail sit flush against the station edge with
+    // no curved-cap gap. Mirrors the vector clip
+    // paths and Dart budsNoiseSegmentBounds.
+    const val TRAIN_STATION_TUCK_DP = 3f
+
     fun segmentClipLeftDp(
         sourceDp: Float,
         destinationDp: Float
-    ): Float = minOf(sourceDp, destinationDp) + BUTTON_RADIUS_DP
+    ): Float = minOf(sourceDp, destinationDp) +
+        BUTTON_RADIUS_DP - TRAIN_STATION_TUCK_DP
 
     fun segmentClipRightDp(
         sourceDp: Float,
         destinationDp: Float
-    ): Float = maxOf(sourceDp, destinationDp) - BUTTON_RADIUS_DP
+    ): Float = maxOf(sourceDp, destinationDp) -
+        BUTTON_RADIUS_DP + TRAIN_STATION_TUCK_DP
 
     /** Progress where the head first touches destination edge. */
     fun liquidFillStartProgress(spanDp: Float): Float {
@@ -683,13 +717,15 @@ internal object GalaxyBudsNoiseSliderGeometry {
     fun arrivalVariantProgress(
         travelPostedAtElapsedMs: Long?,
         nowElapsedMs: Long,
-        travelDurationMs: Long = TRAVEL_DURATION_MS
+        travelDurationMs: Long = TRAVEL_DURATION_MS,
+        leadMs: Long = ARRIVAL_POST_LEAD_MS,
+        allowA75: Boolean = false
     ): Float {
         if (travelPostedAtElapsedMs == null) {
             return TRAIN_HOLD_PROGRESS
         }
         val elapsedMs = (nowElapsedMs - travelPostedAtElapsedMs +
-            ARRIVAL_POST_LEAD_MS).coerceAtLeast(0L)
+            leadMs).coerceAtLeast(0L)
         val predicted = (travelFraction(
             elapsedMs.toFloat() /
                 travelDurationMs.coerceAtLeast(1L)
@@ -704,11 +740,20 @@ internal object GalaxyBudsNoiseSliderGeometry {
         val a55Effective = travelFraction(
             0.55f / TRAIN_HOLD_PROGRESS
         ) * TRAIN_HOLD_PROGRESS
-        return listOf(
+        // Round 430: a75 (four-mode two-step only)
+        // starts at effective progress ~0.784.
+        val a75Effective = travelFraction(
+            0.75f / TRAIN_HOLD_PROGRESS
+        ) * TRAIN_HOLD_PROGRESS
+        val candidates = mutableListOf(
             0f to 0f,
             a55Effective to 0.55f,
             TRAIN_HOLD_PROGRESS to TRAIN_HOLD_PROGRESS
-        ).minByOrNull {
+        )
+        if (allowA75) {
+            candidates.add(a75Effective to 0.75f)
+        }
+        return candidates.minByOrNull {
             kotlin.math.abs(it.first - predicted)
         }?.second ?: TRAIN_HOLD_PROGRESS
     }

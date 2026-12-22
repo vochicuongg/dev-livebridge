@@ -44,11 +44,17 @@ internal object SamsungDeviceIcons {
     private const val SOURCE_PACKAGE = "com.samsung.android.app.watchmanager"
     private const val RENDER_SIZE_PX = 192
 
-    // Round 427: Buds Live pill pair height cap, in
-    // line with Samsung's designed pair glyphs
-    // (bean pair ~111px, stem pair ~119px tall in the
-    // 192px canvas).
+    // Round 427: standard Buds Live Now Bar pill pair
+    // height cap, 60% of the canvas (about 140x115px),
+    // in line with Samsung's designed pair glyphs.
+    // Round 430 owner direction: the standard pill
+    // stays exactly that size; only the small-size
+    // pill (standby chip) enlarges to the same visual
+    // box as the other small pill icons, the generic
+    // 29/30 pair box (186px wide).
     internal const val LIVE_PILL_MAX_HEIGHT_FRACTION = 0.60f
+    internal const val LIVE_SMALL_PILL_MAX_HEIGHT_FRACTION =
+        29f / 30f
 
     // Round 428: the Buds Live L/R glyph's alpha box is
     // only about 128px tall in the 192px canvas, so in
@@ -131,9 +137,11 @@ internal object SamsungDeviceIcons {
     // canvas (owner screenshot 2026-12-23, Buds2 pill).
     fun budsIconBitmap(
         context: Context,
-        model: GalaxyBudsModel? = null
+        model: GalaxyBudsModel? = null,
+        smallPill: Boolean = false
     ): Bitmap? {
-        val key = model?.name ?: "UNKNOWN"
+        val key = (model?.name ?: "UNKNOWN") +
+            if (smallPill) "|small" else "|standard"
         budsIconCache[key]?.let { return it }
         if (key in budsIconMissing) return null
         val appContext = context.applicationContext
@@ -201,18 +209,19 @@ internal object SamsungDeviceIcons {
                 single
             }
             val bitmap = if (pairGlyph && prepared != null) {
-                // Round 427: the composed Live pair is
-                // 186x156px at the generic 29/30 box,
-                // while Samsung's designed pair glyphs
-                // are about 186x111-119px. Cap only the
-                // Live pair height at 60% of the canvas
-                // (115px) so its visual size matches the
-                // other pill icons; L/R part icons and
-                // Buds4's pair keep their current size.
+                // Round 430: only the small-size pill
+                // fills the 29/30 visual box like the
+                // other small pill icons (186px wide);
+                // the standard Now Bar pill keeps the
+                // Round 427 60% height cap unchanged.
                 mirroredPairBitmap(
                     prepared,
                     maxHeightFraction = if (liveDetailGlyph) {
-                        LIVE_PILL_MAX_HEIGHT_FRACTION
+                        if (smallPill) {
+                            LIVE_SMALL_PILL_MAX_HEIGHT_FRACTION
+                        } else {
+                            LIVE_PILL_MAX_HEIGHT_FRACTION
+                        }
                     } else {
                         29f / 30f
                     }
@@ -541,19 +550,14 @@ internal object SamsungDeviceIcons {
      * Existing separate interior marks in the manager
      * glyphs are not carved (largest stroke only), so
      * they do not duplicate the photo's holes/grille.
-     * Round 425 kept only the largest solid component
-     * to drop the rear-bean nubs and the fringe ring;
-     * Round 426 owner direction reverses the nub half:
-     * the rear-bean crescent (the nub atop each ear)
-     * stays, on the pill pair and on L/R alike, while
-     * the faint anti-aliased fringe ring outside the
-     * stroke (255 - alpha turned the stroke's outer
-     * partial-alpha edge into a spare outline) still
-     * drops. substantialComponentsOnly tells them
-     * apart by geometry: the crescent is a compact
-     * component above the body, the fringe is a thin
-     * ring spanning the whole glyph. Detail placement
-     * below still uses the original glyph bounds.
+     * Round 430 owner direction: Galaxy Buds Live has
+     * no nub, so only the largest solid component (the
+     * bean body) survives; the rear-bean crescent atop
+     * the glyph and the faint anti-aliased fringe ring
+     * outside the stroke both drop, on the pill pair
+     * and on L/R alike. Detail placement below still
+     * uses the original glyph bounds, so the grille
+     * and holes keep their Round 424 positions.
      */
     internal fun budsLiveDetailedAlphaMask(
         alpha: IntArray,
@@ -561,7 +565,7 @@ internal object SamsungDeviceIcons {
         height: Int,
         pillProfile: Boolean
     ): IntArray {
-        val base = substantialComponentsOnly(
+        val base = largestComponentOnly(
             detailedAlphaMask(
                 alpha, width, height,
                 largestStrokeOnly = true
@@ -776,33 +780,25 @@ internal object SamsungDeviceIcons {
     }
 
     /**
-     * Round 426: alpha of the solid body plus any
-     * substantial compact component beside it — in
-     * the Buds Live mask that is list_ic_bean's
-     * rear-bean crescent (the nub the owner wants
-     * back on pill and L/R). Everything else drops:
-     * the stroke's outer anti-aliased fringe ring and
-     * its fragments. The crescent is told from the
-     * fringe by geometry, measured on the real glyph
-     * at 192 and 768: crescent area is ~13% of the
-     * body, its bbox ~79% of body width and ~41% of
-     * body height, fill ~0.31; a fringe ring spans
-     * nearly the whole glyph bbox with fill under
-     * 0.1, and fringe fragments are under 0.1% of
-     * the body. Thresholds sit well clear of both.
+     * Round 430: alpha of only the largest solid
+     * component (the Buds Live bean body). The owner
+     * directed that Buds Live has no nub, so
+     * list_ic_bean's rear-bean crescent drops along
+     * with the stroke's outer anti-aliased fringe
+     * ring and its fragments, on pill and L/R alike.
      * Components are 8-connected at alpha > 224:
      * fringe pixels cap at 222 (stroke alpha above
      * the exterior flood's 32), so at 224 the fringe
      * cannot bridge through the groove onto the body
      * as dotted speckles the way it did at 128.
      */
-    private fun substantialComponentsOnly(
+    private fun largestComponentOnly(
         mask: IntArray,
         width: Int,
         height: Int
     ): IntArray {
         val seen = BooleanArray(mask.size)
-        val components = mutableListOf<List<Int>>()
+        var body = emptyList<Int>()
         for (start in mask.indices) {
             if (mask[start] <= 224 || seen[start]) continue
             val component = mutableListOf<Int>()
@@ -832,48 +828,13 @@ internal object SamsungDeviceIcons {
                     }
                 }
             }
-            components += component
-        }
-        val body = components.maxByOrNull { it.size }
-            ?: return IntArray(mask.size)
-        fun bounds(component: List<Int>): IntArray {
-            var left = width
-            var top = height
-            var right = 0
-            var bottom = 0
-            for (index in component) {
-                val x = index % width
-                val y = index / width
-                if (x < left) left = x
-                if (y < top) top = y
-                if (x + 1 > right) right = x + 1
-                if (y + 1 > bottom) bottom = y + 1
+            if (component.size > body.size) {
+                body = component
             }
-            return intArrayOf(left, top, right, bottom)
         }
-        val bodyBounds = bounds(body)
-        val bodyWidth = bodyBounds[2] - bodyBounds[0]
-        val bodyHeight = bodyBounds[3] - bodyBounds[1]
         val out = IntArray(mask.size)
-        for (component in components) {
-            val keep = if (component === body) {
-                true
-            } else {
-                val b = bounds(component)
-                val w = b[2] - b[0]
-                val h = b[3] - b[1]
-                val fill = component.size.toFloat() /
-                    maxOf(1, w * h)
-                component.size * 100 >= body.size &&
-                    w * 100 <= bodyWidth * 90 &&
-                    h * 100 <= bodyHeight * 55 &&
-                    fill >= 0.18f
-            }
-            if (keep) {
-                for (index in component) {
-                    out[index] = mask[index]
-                }
-            }
+        for (index in body) {
+            out[index] = mask[index]
         }
         return out
     }
@@ -1208,7 +1169,7 @@ internal object SamsungDeviceIcons {
         val appContext = context.applicationContext
         for ((sourcePackage, resourceName) in partIconCandidates(part, model)) {
             // Round 426: #livepilldetail is the SystemUI
-            // list_ic_bean glyph (rear-bean nub included)
+            // list_ic_bean glyph (nub removed Round 430)
             // used for L/R; #livedetail is the manager
             // bean fallback. Both render at 4x and
             // box-downsample for a jag-free edge.
@@ -1369,24 +1330,25 @@ internal object SamsungDeviceIcons {
                 SYSTEMUI_BUDS2_SET, genericSet("popcornmgr")
             ) + genericFallback
             GalaxyBudsModel.BUDS_LIVE -> listOf(
-                // Round 426 owner direction: L/R carry
-                // the rear-bean nub like the pill. The
-                // neobeanmgr widget bean has no nub, so
-                // L/R now take SystemUI's exact Live
-                // glyph list_ic_bean (nub included),
-                // mirrored for the left ear; the cradle
+                // L/R take SystemUI's exact Live glyph
+                // list_ic_bean, mirrored for the right
+                // ear (Round 430: the native glyph is
+                // the left earbud, as in the pill pair;
+                // Round 426 had L/R swapped, and the
+                // rear-bean nub is removed in the mask
+                // because Buds Live has no nub); cradle
                 // still comes from neobeanmgr below.
                 // Round 424 photo details (smaller grille
                 // + two holes) ride along via
                 // #livepilldetail.
                 PartIconSet(
                     SYSTEMUI_PACKAGE,
-                    "list_ic_bean#livepilldetail#mirror",
                     "list_ic_bean#livepilldetail",
+                    "list_ic_bean#livepilldetail#mirror",
                     null
                 ),
                 // Fallback trio: neobeanmgr widget bean
-                // L/R (no nub) + exact Live cradle,
+                // L/R + exact Live cradle,
                 // detailed solid (Rounds 423-424).
                 PartIconSet(
                     "com.samsung.accessory.neobeanmgr",

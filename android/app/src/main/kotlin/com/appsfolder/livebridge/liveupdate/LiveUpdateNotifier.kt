@@ -137,7 +137,10 @@ object LiveUpdateNotifier {
     // Round 429: slider circles are vector clip-edge only
     // (settled layer at rest, AVD while sliding; bitmap
     // draws none); repost once for the new layer.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 429
+    // Round 430: flat train ends tucked into each
+    // station, Buds Live L/R un-swapped and nub
+    // removed; repost once for the new icons/bar.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 430
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -2093,10 +2096,18 @@ object LiveUpdateNotifier {
             // Round 414: 3/4-mode sliders host-animate too.
             val hostTrain = pendingDevice != null &&
                 budsSegmentModes(pendingDevice).size in 2..4
+            // Round 430: the two-step early a75 swap is
+            // an arriving phase for suppression purposes,
+            // even though the home arrival edge has not
+            // fired yet; otherwise the same-phase gate
+            // below would swallow the early post.
             val trainArriving = pendingDevice?.let {
                 GalaxyBudsSppClient.pendingArriving(
                     it.address, it.budsModel
-                )
+                ) || GalaxyBudsSppClient
+                    .pendingNowBarArriving(
+                        it.address, it.budsModel
+                    )
             } ?: false
             // Round 417: suppression also covers forced /
             // clean-repost refreshes landing mid-switch
@@ -2688,6 +2699,19 @@ object LiveUpdateNotifier {
         }
         val icon = samsungBitmap?.let { bitmap -> IconCompat.createWithBitmap(bitmap) }
             ?: IconCompat.createWithResource(context, iconRes)
+        // Round 430: only the small-size pill (standby
+        // chip) gets the enlarged Buds Live pair; the
+        // standard Now Bar pill icon above is unchanged.
+        val smallPillBitmap = if (budsCapsule) {
+            SamsungDeviceIcons.budsIconBitmap(
+                context, first.budsModel, smallPill = true
+            )
+        } else {
+            null
+        }
+        val chipIcon = smallPillBitmap?.let { bitmap ->
+            IconCompat.createWithBitmap(bitmap)
+        } ?: icon
         val rankingWhenMs = System.currentTimeMillis().also { nowMs ->
             if (budsCapsule) lastBudsCapsuleRankingWhenMs = nowMs
         }
@@ -2863,7 +2887,7 @@ object LiveUpdateNotifier {
             nowBarPrimaryText = nowBarPrimary,
             nowBarSecondaryText = nowBarSecondary,
             chipText = chipText,
-            chipIcon = icon,
+            chipIcon = chipIcon,
             nowBarIcon = icon,
             rightIcon = null,
             suppressSourceRemoteViews = true,
@@ -3531,6 +3555,20 @@ object LiveUpdateNotifier {
                     GalaxyBudsSppClient.pendingArriving(
                         device.address, device.budsModel
                     )
+                // Round 430: four-mode two-step Now Bar
+                // early a75 swap (posted before the home
+                // arrival edge); bitmap colours still key
+                // on arriving, so the destination cannot
+                // look blue before head contact.
+                val nowBarArriving = hostTrain &&
+                    GalaxyBudsSppClient.pendingNowBarArriving(
+                        device.address, device.budsModel
+                    )
+                val nowBarArrivalVariant =
+                    GalaxyBudsSppClient
+                        .pendingNowBarArrivalVariant(
+                            device.address, device.budsModel
+                        )
                 // Round 383: host-train bitmap colours are
                 // binary, never progress-lerped. Source stays
                 // blue and destination grey for the whole
@@ -3699,23 +3737,35 @@ object LiveUpdateNotifier {
                         modes.size,
                         fromIndex,
                         targetIndex,
-                        arriving,
-                        GalaxyBudsNoiseSliderGeometry
-                            .arrivalVariantProgress(
-                                lastPostedBudsTrainTravelAtElapsedMs
-                                    .values.maxOrNull(),
-                                SystemClock.elapsedRealtime(),
-                                // Round 417: predicted head
-                                // position uses this pair's
-                                // scaled travel duration.
-                                GalaxyBudsNoiseSliderGeometry
-                                    .noiseTravelDurationMs(
-                                        modes.size,
+                        arriving || nowBarArriving,
+                        // Round 430: sticky a75 variant
+                        // wins; otherwise predict with the
+                        // two-step lead/variant allowed.
+                        nowBarArrivalVariant
+                            ?: GalaxyBudsNoiseSliderGeometry
+                                .arrivalVariantProgress(
+                                    lastPostedBudsTrainTravelAtElapsedMs
+                                        .values.maxOrNull(),
+                                    SystemClock.elapsedRealtime(),
+                                    // Round 417: predicted head
+                                    // position uses this pair's
+                                    // scaled travel duration.
+                                    GalaxyBudsNoiseSliderGeometry
+                                        .noiseTravelDurationMs(
+                                            modes.size,
+                                            kotlin.math.abs(
+                                                targetIndex - fromIndex
+                                            )
+                                        ),
+                                    // Prediction lead stays the
+                                    // apply latency; the early
+                                    // post time itself carries
+                                    // the extra 50ms.
+                                    allowA75 = modes.size == 4 &&
                                         kotlin.math.abs(
                                             targetIndex - fromIndex
-                                        )
-                                    )
-                            )
+                                        ) == 2
+                                )
                     )
                 }
                 GalaxyBudsNoiseAvd.slotIds(modes.size)

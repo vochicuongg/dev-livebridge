@@ -1,16 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Round 429: keyframe-holder liquid animator like the
-     train: the curve spans only the active 745ms, then
-     the level holds flat to the existing total duration.
-     Endpoints/cap/contact/post-fill match Round 428;
-     early-variant source starts at the effective progress
-     the variant timeline begins at. -->
+<!-- Round 430: a0 destination liquid, arrival
+     194ms + post-fill 240ms, then holds. -->
 <objectAnimator xmlns:android="http://schemas.android.com/apk/res/android"
-    android:duration="3245" android:repeatCount="0">
+    android:duration="3281" android:repeatCount="0">
     <propertyValuesHolder android:propertyName="translateY"
         android:valueType="floatType">
         <keyframe android:fraction="0" android:value="48.00" />
-        <keyframe android:fraction="0.229584" android:value="0.00"
+        <keyframe android:fraction="0.238037" android:value="0.00"
             android:interpolator="@anim/buds_m4_1_3_a0_destination_curve" />
         <keyframe android:fraction="1.000000" android:value="0.00"
             android:interpolator="@android:anim/linear_interpolator" />

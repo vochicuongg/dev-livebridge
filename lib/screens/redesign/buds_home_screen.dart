@@ -98,6 +98,8 @@ double budsNoiseTrainLengthForSpan(double span) {
 }
 
 /// Tube between source/destination button edges only.
+/// Round 430: flat bar ends (no rounded caps); home
+/// bounds unchanged, it was already excellent.
 ({double left, double right}) budsNoiseSegmentBounds(
   double sourceX,
   double destinationX,
@@ -1038,6 +1040,9 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
                               // Round 378/380: solid blue, no fade,
                               // one continuous bar; geometry alone
                               // removes it once the tail is in.
+                              // Round 430: flat ends; the old
+                              // 3dp rounded caps left curved
+                              // gaps at the stations.
                               if (bar != null)
                                 Positioned(
                                   top: 21,
@@ -1048,9 +1053,8 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
                                     ),
                                     width: bar.width,
                                     height: 6,
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFF387AFF),
-                                      borderRadius: BorderRadius.circular(3),
+                                    decoration: const BoxDecoration(
+                                      color: Color(0xFF387AFF),
                                     ),
                                   ),
                                 ),

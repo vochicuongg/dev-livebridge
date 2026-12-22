@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Round 414: 3/4-mode host slider under the bitmap (icons/labels
+<!-- Round 430: flat train ends tucked 3dp into each station so head/tail sit flush with no gap. Round 414: 3/4-mode host slider under the bitmap (icons/labels
      stay on top): grey track, train clipped to the travelled tube,
      grey-inside-clip circles (Round 429: one clip edge
      in every state, no arc-path circle), source liquid
@@ -10,9 +10,9 @@
     android:viewportWidth="330" android:viewportHeight="84">
     <path android:fillColor="#3E3E3E" android:pathData="M62,24 h206 v6 h-206 z" />
     <group>
-        <clip-path android:pathData="M146.67,0 h36.67 v84 h-36.67 z" />
+        <clip-path android:pathData="M143.67,0 h42.67 v84 h-42.67 z" />
         <group android:name="train">
-            <path android:fillColor="#387AFF" android:pathData="M126.57,24 h17.1 a3,3 0 0,1 3,3 a3,3 0 0,1 -3,3 h-17.1 a3,3 0 0,1 -3,-3 a3,3 0 0,1 3,-3 z" />
+            <path android:fillColor="#387AFF" android:pathData="M123.57,24 h23.1 v6 h-23.1 z" />
         </group>
     </group>
     <group>

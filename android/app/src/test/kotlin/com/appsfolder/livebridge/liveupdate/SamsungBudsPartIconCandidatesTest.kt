@@ -190,10 +190,11 @@ class SamsungBudsPartIconCandidatesTest {
                 ("com.android.systemui" to
                     "soundcraft_ic_buds2_left_solid"),
             // Round 426: L/R take SystemUI list_ic_bean
-            // (rear-bean nub), mirrored for the left ear.
+            // Round 430: nub removed; native glyph
+            // is the left ear, mirrored for the right.
             GalaxyBudsModel.BUDS_LIVE to
                 ("com.android.systemui" to
-                    "list_ic_bean#livepilldetail#mirror"),
+                    "list_ic_bean#livepilldetail"),
             GalaxyBudsModel.BUDS_PRO to
                 ("com.android.systemui" to
                     "soundcraft_ic_buds2_left_solid"),
@@ -235,11 +236,21 @@ class SamsungBudsPartIconCandidatesTest {
 
     @Test fun budsLiveExactTrioDetailedSolid() {
         // Round 426: SystemUI list_ic_bean L/R first
-        // (nub included), exact neobeanmgr cradle for
-        // Hộp, detailed solid throughout.
+        // (nub removed), exact neobeanmgr cradle for
+        // Hộp, detailed solid throughout. Round 430:
+        // native glyph is L, its mirror is R (the two
+        // were swapped before).
         assertEquals(
             "com.android.systemui" to
                 "list_ic_bean#livepilldetail",
+            first(
+                SamsungDeviceIcons.BudsPart.LEFT,
+                GalaxyBudsModel.BUDS_LIVE
+            )
+        )
+        assertEquals(
+            "com.android.systemui" to
+                "list_ic_bean#livepilldetail#mirror",
             first(
                 SamsungDeviceIcons.BudsPart.RIGHT,
                 GalaxyBudsModel.BUDS_LIVE

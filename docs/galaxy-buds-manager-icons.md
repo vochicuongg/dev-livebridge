@@ -123,7 +123,7 @@ Mapping now probed in `SamsungDeviceIcons`:
 | Model | Pill pair (SystemUI) | L/R/Hộp first | Fallback |
 |---|---|---|---|
 | Buds (2019) | `soundcraft_ic_buds2_pair_solid` | fridaymgr `fd_home_gear_triathlon_left/right`; Hộp: popcornmgr `widget_buds_cradle_white`, then SystemUI `soundcraft_ic_buds2_case_solid` | generic manager trio |
-| Buds Live | SystemUI `list_ic_bean` detailed solid + speaker grille/two holes, mirrored pair (Round 424) | SystemUI `list_ic_bean` detailed solid L (mirror) / R with rear-bean nub + grille/two holes, neobeanmgr `widget_buds_cradle_white` detailed solid Hộp (Round 426) | neobeanmgr widget L/R (no nub), Buds2 pair/trio, then generic manager trio |
+| Buds Live | SystemUI `list_ic_bean` detailed solid + speaker grille/two holes, mirrored pair (Round 424) | SystemUI `list_ic_bean` detailed solid L / R (mirror), nub removed, grille/two holes, neobeanmgr `widget_buds_cradle_white` detailed solid Hộp (Round 426) | neobeanmgr widget L/R (no nub), Buds2 pair/trio, then generic manager trio |
 | Buds+, Pro, Buds2, Buds2 Pro, FE, Core | `soundcraft_ic_buds2_pair_solid` | SystemUI `soundcraft_ic_buds2_left/right/case_solid` | exact manager generic trio, then other generic managers |
 | Buds3, Buds3 Pro, Buds3 FE | `ic_buds` (stem pair) | SystemUI `soundcraft_ic_buds3_*_solid` (solid, see below) | manager `ic_buds3_main_*_solid`, then outline `ic_battery_*_buds3`, then buds4 set |
 | Buds4, Buds4 Pro | exact SystemUI `systemui_ic_buds4_solid` composed as mirrored pair (Round 418) | exact SystemUI `systemui_ic_buds4_solid` L + mirror R, solid SystemUI `soundcraft_ic_buds3_case_solid` case (Round 420) | outline `list_ic_earbuds_buds4` pair, `ic_buds`; part fallback manager solid case, then exact outline Buds4 trio |
@@ -337,3 +337,19 @@ the remaining step-climb. Golden two-mode still eases
 to rest at full. Simulated 3/4-mode switches confirm
 before the arrival-post deadline instead of parking
 130ms at the hold.
+
+Round 430: owner reported the Buds Live L/R icons were
+swapped. The native SystemUI `list_ic_bean` glyph is the
+left earbud (as the pill pair already assumed), so the
+part icons now use it as-is for L and mirrored for R;
+Round 426 had the mirror on L. Pill, case, fallback trio,
+size and grille/holes detail are unchanged.
+Round 430 also removes the rear-bean nub from the
+Buds Live pill pair and L/R icons (owner: Buds Live
+has no nub); only the bean body survives the mask,
+grille and two holes unchanged.
+Round 430 also enlarges only the small-size Buds
+Live pill (standby chip) to the same 186px-wide
+visual box as the other small pill icons; the
+standard Now Bar pill keeps Round 427's 60% height
+cap (about 140x115px) unchanged.

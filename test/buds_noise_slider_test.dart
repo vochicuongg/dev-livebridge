@@ -233,6 +233,22 @@ void main() {
           if (from == to) continue;
           final ({double left, double right}) segment =
               budsNoiseSegmentBounds(centers[from], centers[to]);
+          // Round 430: home segment bounds unchanged
+          // (button edges); only the caps went flat.
+          expect(
+            segment.left,
+            (centers[from] < centers[to]
+                    ? centers[from]
+                    : centers[to]) +
+                24,
+          );
+          expect(
+            segment.right,
+            (centers[from] > centers[to]
+                    ? centers[from]
+                    : centers[to]) -
+                24,
+          );
           for (final double progress in <double>[0, 0.3, 0.87, 0.97, 1]) {
             final BudsNoiseTrainBar? bar = budsNoiseTrainBar(
               headX: budsNoiseTrainHeadX(

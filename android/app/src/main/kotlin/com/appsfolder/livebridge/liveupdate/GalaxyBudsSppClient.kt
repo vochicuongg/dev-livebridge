@@ -3075,6 +3075,16 @@ internal object GalaxyBudsSppClient {
         // owns progress; the travel driver must not write
         // it back toward the 87% hold and make the bar jump.
         @Volatile var arriving: Boolean = false,
+        // Round 430: four-mode two-step Now Bar swaps
+        // to the a75 arrival AVD 100ms before the hold,
+        // before the home arrival edge (arriving) fires
+        // at the normal lead, so home timing is
+        // unchanged and no drawable restart lands at
+        // station entry. The variant is sticky so a
+        // later capsule refresh cannot re-pick a87 and
+        // restart the slot mid-arrival.
+        @Volatile var nowBarArriving: Boolean = false,
+        @Volatile var nowBarArrivalVariant: Float? = null,
         // Round 380: travel velocity at confirmation, so
         // the arrival leg continues at the same speed
         // instead of dropping to zero and stuttering.
@@ -3567,11 +3577,33 @@ internal object GalaxyBudsSppClient {
                             }
                         val travelStartMs = travelPostedAtMs
                             ?: overlay.startedAtElapsedMs
+                        // Round 430: four-mode two-step
+                        // jumps post the Now Bar a75 swap
+                        // 100ms before the hold (only when
+                        // confirmation landed early enough
+                        // to wait for that moment; a late
+                        // confirmation keeps the normal
+                        // hold swap, never jumps back).
+                        val twoStepEarlySwap =
+                            overlay.modeCount == 4 &&
+                                overlay.steps == 2 &&
+                                overlay.startProgress <= 0f &&
+                                travelStartMs + travelTotalMs -
+                                GalaxyBudsNoiseSliderGeometry
+                                    .TWO_STEP_ARRIVAL_POST_LEAD_MS >
+                                SystemClock.elapsedRealtime()
                         val arrivalPostAtMs = travelStartMs +
                             travelTotalMs -
                             GalaxyBudsNoiseSliderGeometry
                                 .ARRIVAL_POST_LEAD_MS
-                        val travelWaitMs = arrivalPostAtMs -
+                        val firstPostAtMs = if (twoStepEarlySwap) {
+                            travelStartMs + travelTotalMs -
+                                GalaxyBudsNoiseSliderGeometry
+                                    .TWO_STEP_ARRIVAL_POST_LEAD_MS
+                        } else {
+                            arrivalPostAtMs
+                        }
+                        val travelWaitMs = firstPostAtMs -
                             SystemClock.elapsedRealtime()
                         Log.i(
                             TAG,
@@ -3579,6 +3611,7 @@ internal object GalaxyBudsSppClient {
                                 "travelPostedAgeMs=" +
                                 "${travelPostedAtMs?.let { SystemClock.elapsedRealtime() - it }} " +
                                 "waitMs=$travelWaitMs " +
+                                "earlySwap=$twoStepEarlySwap " +
                                 "leadMs=${GalaxyBudsNoiseSliderGeometry.ARRIVAL_POST_LEAD_MS}"
                         )
                         if (travelWaitMs > 0L) {
@@ -3590,6 +3623,22 @@ internal object GalaxyBudsSppClient {
                         ) {
                             return@runCatching
                         }
+                        if (twoStepEarlySwap) {
+                            overlay.nowBarArrivalVariant = 0.75f
+                            overlay.nowBarArriving = true
+                            refreshNoiseCapsuleFrameNow(appContext)
+                            val homeWaitMs = arrivalPostAtMs -
+                                SystemClock.elapsedRealtime()
+                            if (homeWaitMs > 0L) {
+                                Thread.sleep(homeWaitMs)
+                            }
+                            if (!isPendingNoiseGeneration(
+                                    address, model, generation
+                                )
+                            ) {
+                                return@runCatching
+                            }
+                        }
                         overlay.arriving = true
                         notifyNoiseOverlayChanged(
                             pendingKey(address, model), address
@@ -3600,7 +3649,13 @@ internal object GalaxyBudsSppClient {
                         // lead window. Queueing behind the
                         // coalesced capsule executor was part
                         // of the parked-at-the-hold delay.
-                        refreshNoiseCapsuleFrameNow(appContext)
+                        // Round 430: the two-step early swap
+                        // already posted its AVD; reposting
+                        // here would restart it at the hold,
+                        // exactly the hitch being removed.
+                        if (!twoStepEarlySwap) {
+                            refreshNoiseCapsuleFrameNow(appContext)
+                        }
                         val startProgress = overlay.progress
                             .coerceIn(0f, 1f)
                         // Round 421: arrival starts at the
@@ -3750,6 +3805,20 @@ internal object GalaxyBudsSppClient {
         address: String,
         model: GalaxyBudsModel? = null
     ): Boolean = pendingOverlay(address, model)?.arriving ?: false
+
+    /** Round 430: Now Bar early a75 swap already posted. */
+    fun pendingNowBarArriving(
+        address: String,
+        model: GalaxyBudsModel? = null
+    ): Boolean =
+        pendingOverlay(address, model)?.nowBarArriving ?: false
+
+    /** Round 430: sticky Now Bar arrival variant, if pinned. */
+    fun pendingNowBarArrivalVariant(
+        address: String,
+        model: GalaxyBudsModel? = null
+    ): Float? =
+        pendingOverlay(address, model)?.nowBarArrivalVariant
 
     fun isPendingNoiseGeneration(
         address: String,

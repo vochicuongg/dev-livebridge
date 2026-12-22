@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Round 430: a75 early-swap liquid curve for four-mode
+     two-step jumps. Dense (<=5ms) Hermite samples with
+     analytic derivatives, like Round 429; the swap lands
+     before head contact so no AVD restart happens at the
+     station entry. -->
+<pathInterpolator xmlns:android="http://schemas.android.com/apk/res/android"
+    android:pathData="M0.000000,0.000000 C0.037037,0.079948 0.074074,0.154638 0.111111,0.224204
+        C0.148148,0.293771 0.185185,0.358214 0.222222,0.417687
+        C0.259259,0.477160 0.296296,0.531662 0.333333,0.581360
+        C0.370370,0.631059 0.407407,0.675955 0.444444,0.716230
+        C0.481481,0.756506 0.518519,0.792162 0.555556,0.823396
+        C0.592593,0.854629 0.629630,0.881441 0.666667,0.904042
+        C0.703704,0.926643 0.740741,0.945033 0.777778,0.959437
+        C0.814815,0.973841 0.851852,0.984259 0.888889,0.990927
+        C0.925926,0.997594 0.962963,1.000000 1.000000,1.000000" />

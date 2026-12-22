@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Round 430: early-swap arrival variant for four-mode
+     two-step jumps (2->4 and reverse); posted 100ms
+     before the hold so the AVD runs uninterrupted
+     through head contact and station entry. -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android" android:drawable="@drawable/buds_m4_1_3_vector">
+    <target android:name="train" android:animation="@animator/buds_m4_1_3_a75_train" />
+    <target android:name="sourceLiquid" android:animation="@animator/buds_m4_1_3_a75_source" />
+    <target android:name="destinationLiquid" android:animation="@animator/buds_m4_1_3_a75_destination" />
+</animated-vector>

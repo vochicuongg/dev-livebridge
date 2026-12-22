@@ -286,9 +286,10 @@ class GalaxyBudsModelTest {
         // Round 428: far jumps at golden two-mode head
         // speed. 3-mode 1<->3 / 4-mode 1<->4 keep
         // 520+260ms above; 4-mode 1<->3 / 2<->4 run
-        // 346+158ms (same average head speed both legs).
+        // 346+158ms; Round 430 decompresses arrival
+        // to 194ms (station-entry surge).
         assertEquals(346L, g.noiseTravelDurationMs(4, 2))
-        assertEquals(158L, g.noiseArrivalDurationMs(4, 2))
+        assertEquals(194L, g.noiseArrivalDurationMs(4, 2))
         assertEquals(520L, g.noiseTravelDurationMs(3, 2))
         // Round 428: 3/4-mode arrival end slope 1 (head
         // speed kept at tail entry) and post-fill starts
@@ -323,6 +324,31 @@ class GalaxyBudsModelTest {
                 1_000L, 1_279L, g.noiseTravelDurationMs(4, 1)
             ),
             0.001f
+        )
+        // Round 430: four-mode two-step early swap
+        // picks a75 at its post moment (travel 346ms,
+        // post at +248ms, apply predicted +298ms);
+        // without a75 allowed the same moment picks
+        // the hold variant.
+        assertEquals(
+            0.75f,
+            g.arrivalVariantProgress(
+                1_000L, 1_248L, g.noiseTravelDurationMs(4, 2),
+                allowA75 = true
+            ),
+            0.001f
+        )
+        assertEquals(
+            0.87f,
+            g.arrivalVariantProgress(
+                1_000L, 1_248L, g.noiseTravelDurationMs(4, 2)
+            ),
+            0.001f
+        )
+        assertEquals(
+            100L,
+            GalaxyBudsNoiseSliderGeometry
+                .TWO_STEP_ARRIVAL_POST_LEAD_MS
         )
         // Head-space liquid: source empties at contact,
         // destination still empty there, cap at progress 1.
@@ -464,8 +490,11 @@ class GalaxyBudsModelTest {
         assertEquals(-91.0, head(292f, 38f, 1f).toDouble(), 0.01)
     }
 
-    // Round 383/429: Now Bar host bar is clipped to the
-    // tube between button edges (62..268 on the 330dp
+    // Round 383/429/430: Now Bar host bar is clipped
+    // to the tube between stations, flat ends tucked
+    // button edges (62..268 on the 330dp; the
+    // golden two-mode clip is not tucked, its liquid
+    // circles sit under the train overlay)
     // canvas), head starts at the source edge, holds at
     // translate 196.98, touches the destination edge at
     // translate 206, and the 129dp tail ends inside the
@@ -571,12 +600,14 @@ class GalaxyBudsModelTest {
                     val clipRight = g.segmentClipRightDp(
                         centers[from], centers[to]
                     )
+                    // Round 430: 3dp tuck into each
+                    // station, flat ends flush.
                     assertEquals(
-                        minOf(centers[from], centers[to]) + 24f,
+                        minOf(centers[from], centers[to]) + 21f,
                         clipLeft
                     )
                     assertEquals(
-                        maxOf(centers[from], centers[to]) - 24f,
+                        maxOf(centers[from], centers[to]) - 21f,
                         clipRight
                     )
                     val head = g.trainHeadDp(

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Round 430: a75 source liquid drains to empty at head
+     contact (41ms), then holds. -->
+<objectAnimator xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="2946" android:repeatCount="0">
+    <propertyValuesHolder android:propertyName="translateY"
+        android:valueType="floatType">
+        <keyframe android:fraction="0" android:value="46.98" />
+        <keyframe android:fraction="0.013917" android:value="48.00"
+            android:interpolator="@anim/buds_m4_3_1_a75_source_curve" />
+        <keyframe android:fraction="1.000000" android:value="48.00"
+            android:interpolator="@android:anim/linear_interpolator" />
+    </propertyValuesHolder>
+</objectAnimator>

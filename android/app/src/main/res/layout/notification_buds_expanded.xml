@@ -822,6 +822,16 @@
             android:visibility="gone" />
 
         <ProgressBar
+            android:id="@+id/buds_m4_0_2_a75"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_0_2_a75"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
             android:id="@+id/buds_m4_0_2_a87"
             style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent"
@@ -982,6 +992,16 @@
             android:visibility="gone" />
 
         <ProgressBar
+            android:id="@+id/buds_m4_1_3_a75"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_1_3_a75"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
             android:id="@+id/buds_m4_1_3_a87"
             style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent"
@@ -1018,6 +1038,16 @@
             android:layout_height="match_parent"
             android:indeterminate="true"
             android:indeterminateDrawable="@drawable/buds_m4_2_0_a55"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_2_0_a75"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_2_0_a75"
             android:minHeight="0dp"
             android:visibility="gone" />
 
@@ -1178,6 +1208,16 @@
             android:layout_height="match_parent"
             android:indeterminate="true"
             android:indeterminateDrawable="@drawable/buds_m4_3_1_a55"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_3_1_a75"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_3_1_a75"
             android:minHeight="0dp"
             android:visibility="gone" />
 

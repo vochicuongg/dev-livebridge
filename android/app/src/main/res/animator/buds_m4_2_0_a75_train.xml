@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Round 430: a75 train leg, arrival decompressed
+     158 -> 194ms, then the 2.5s final hold. -->
+<objectAnimator xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="2742" android:repeatCount="0">
+    <propertyValuesHolder android:propertyName="translateX"
+        android:valueType="floatType">
+        <keyframe android:fraction="0" android:value="-111.11" />
+        <keyframe android:fraction="0.017505" android:value="-123.32" android:interpolator="@anim/buds_noise_travel_a75" />
+        <keyframe android:fraction="0.088257" android:value="-221.77" android:interpolator="@anim/buds_noise_arrival_m4_s2" />
+        <keyframe android:fraction="1.000000" android:value="-221.77" android:interpolator="@android:anim/linear_interpolator" />
+    </propertyValuesHolder>
+</objectAnimator>
