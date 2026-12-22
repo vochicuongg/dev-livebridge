@@ -789,7 +789,7 @@ class ConverterPrefs(context: Context) {
     // list, every entry of that pair must pass the capsule
     // filter, or the pill is silently dropped while SPP is
     // live. Default stays OFF: no stored key, no pill.
-    fun isDeviceCapsuleEnabled(
+    internal fun isDeviceCapsuleEnabled(
         device: ConnectedDeviceInfo
     ): Boolean {
         val enabledKeys = getEnabledDeviceCapsuleKeys()
