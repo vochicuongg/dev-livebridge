@@ -47,6 +47,27 @@ class BudsNoiseTrainBar {
 /// GalaxyBudsNoiseSliderGeometry.TRAIN_LENGTH_DP.
 const double budsNoiseTrainLength = 129;
 
+/// Round 412: scale the train to the travelled span.
+/// Three/four-mode stops are close together, so the
+/// fixed two-mode 129dp bar stretched across neighbouring
+/// unselected buttons. The golden two-mode span still
+/// gets the full 129dp.
+double budsNoiseTrainLengthForSpan(double span) {
+  final double tube = (span.abs() - 48).clamp(0, double.infinity).toDouble();
+  final double scaled = tube * 0.63;
+  return scaled < budsNoiseTrainLength ? scaled : budsNoiseTrainLength;
+}
+
+/// Tube between source/destination button edges only.
+({double left, double right}) budsNoiseSegmentBounds(
+  double sourceX,
+  double destinationX,
+) {
+  final double low = sourceX < destinationX ? sourceX : destinationX;
+  final double high = sourceX < destinationX ? destinationX : sourceX;
+  return (left: low + 24, right: high - 24);
+}
+
 /// Head-front x for [progress] 0..1. Travel eases to the
 /// 87% confirmation hold exactly as before; the arrival
 /// leg (0.87..1) carries the head front one full bar
@@ -63,7 +84,9 @@ double budsNoiseTrainHeadX({
   final double arrival = p <= 0.87 ? 0 : (p - 0.87) / 0.13;
   return sourceX +
       (destinationX - sourceX) * p +
-      direction * budsNoiseTrainLength * arrival;
+      direction *
+          budsNoiseTrainLengthForSpan(destinationX - sourceX) *
+          arrival;
 }
 
 /// The single solid bar behind [headX], clipped to the
@@ -74,10 +97,12 @@ BudsNoiseTrainBar? budsNoiseTrainBar({
   required int direction,
   required double trackLeft,
   required double trackRight,
+  double? trainLength,
 }) {
   if (direction == 0 || trackRight <= trackLeft) return null;
-  final double rawLeft = direction > 0 ? headX - budsNoiseTrainLength : headX;
-  final double rawRight = rawLeft + budsNoiseTrainLength;
+  final double length = trainLength ?? budsNoiseTrainLength;
+  final double rawLeft = direction > 0 ? headX - length : headX;
+  final double rawRight = rawLeft + length;
   final double left = rawLeft.clamp(trackLeft, trackRight).toDouble();
   final double right = rawRight.clamp(trackLeft, trackRight).toDouble();
   if (right <= left) return null;
@@ -104,7 +129,8 @@ Duration budsNoiseTravelDuration(double span) {
 }
 
 Duration budsNoiseArrivalDuration(double span) {
-  final double headDistance = span * 0.13 + budsNoiseTrainLength;
+  final double headDistance =
+      span * 0.13 + budsNoiseTrainLengthForSpan(span);
   final int ms = (headDistance * 260 / 133).round().clamp(120, 700);
   return Duration(milliseconds: ms);
 }
@@ -124,7 +150,7 @@ double budsNoiseLiquidFillStart({double span = 256}) {
   return 0.87 +
       0.13 *
           (touchDistance - holdDistance) /
-          (span * 0.13 + budsNoiseTrainLength);
+          (span * 0.13 + budsNoiseTrainLengthForSpan(span));
 }
 
 ({double source, double destination}) budsNoiseLiquidFractions(
@@ -315,8 +341,9 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
   }
 
   double _currentLiquidFraction(int index) {
+    final int steps = (_liquidTargetIndex - _liquidFromIndex).abs();
     final double span = widget.modes.length > 1
-        ? 256 / (widget.modes.length - 1)
+        ? 256 / (widget.modes.length - 1) * (steps == 0 ? 1 : steps)
         : 256;
     final ({double source, double destination}) fractions =
         budsNoiseLiquidFractions(_liquidProgress(), span: span);
@@ -367,7 +394,8 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
           (_controller.value - from).abs()) {
         _controller.value = nativePosition;
       }
-      final double span = 256 / (widget.modes.length - 1);
+      final double span =
+          256 / (widget.modes.length - 1) * (target - from).abs();
       if (arriving) {
         // Real confirmation has landed. Enter the station
         // at the Now Bar arrival speed (linear); remaining
@@ -413,7 +441,9 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
     }
     // Confirmation/revert settle: same linear Now Bar
     // arrival speed, scaled by distance still to travel.
-    final double span = 256 / (widget.modes.length - 1);
+    final double span =
+        256 / (widget.modes.length - 1) *
+        (confirmed - _liquidFromIndex).abs().clamp(1, 3);
     final int fullMs = budsNoiseArrivalDuration(span).inMilliseconds;
     final int ms = (fullMs * (remaining / 0.13)).round().clamp(120, fullMs + 80);
     _animateTo(
@@ -489,31 +519,49 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
                               : position > targetIndex
                               ? -1
                               : (targetIndex > 0 ? 1 : -1);
+                          // Round 412: at rest there is no train
+                          // at all. The old settled branch
+                          // invented an adjacent source and
+                          // clipped to the whole track, so a
+                          // selected middle stop (ANC in a
+                          // 4-mode slider) kept a blue bar
+                          // running through Adaptive/Ambient.
+                          final bool settling =
+                              !sliding &&
+                              (position - targetIndex).abs() > 0.001;
                           final double progress = sliding
                               ? ((position - fromIndex) /
                                         (targetIndex - fromIndex))
                                     .clamp(0, 1)
                                     .toDouble()
-                              : (1 - (targetIndex - position).abs())
-                                    .clamp(0.87, 1)
-                                    .toDouble();
-                          final double spacing =
-                              (centers.last - centers.first) /
-                              (modes.length - 1);
-                          final double sourceX = sliding
-                              ? centers[fromIndex]
-                              : centers[targetIndex] - direction * spacing;
+                              : _liquidProgress().clamp(0.87, 1).toDouble();
+                          final int barFromIndex = sliding
+                              ? fromIndex
+                              : _liquidFromIndex;
+                          final double sourceX = centers[barFromIndex];
                           final double headX = budsNoiseTrainHeadX(
                             sourceX: sourceX,
                             destinationX: centers[targetIndex],
                             progress: progress,
                           );
-                          final BudsNoiseTrainBar? bar = budsNoiseTrainBar(
-                            headX: headX,
-                            direction: direction,
-                            trackLeft: centers.first,
-                            trackRight: centers.last,
-                          );
+                          final ({double left, double right}) segment =
+                              budsNoiseSegmentBounds(
+                                sourceX,
+                                centers[targetIndex],
+                              );
+                          final BudsNoiseTrainBar? bar =
+                              (sliding || settling) &&
+                                  barFromIndex != targetIndex
+                              ? budsNoiseTrainBar(
+                                  headX: headX,
+                                  direction: direction,
+                                  trackLeft: segment.left,
+                                  trackRight: segment.right,
+                                  trainLength: budsNoiseTrainLengthForSpan(
+                                    centers[targetIndex] - sourceX,
+                                  ),
+                                )
+                              : null;
                           return Stack(
                             clipBehavior: Clip.none,
                             children: <Widget>[

@@ -197,6 +197,59 @@ void main() {
     }
   });
 
+  // Round 412: 3/4-mode train is scaled and clipped to
+  // the travelled segment; it never crosses unselected
+  // stops and leaves nothing at progress 1.
+  test('multi-mode train stays inside travelled segment', () {
+    for (final int count in <int>[3, 4]) {
+      final List<double> centers = budsNoiseSliderCenters(330, count);
+      for (int from = 0; from < count; from++) {
+        for (int to = 0; to < count; to++) {
+          if (from == to) continue;
+          final ({double left, double right}) segment =
+              budsNoiseSegmentBounds(centers[from], centers[to]);
+          for (final double progress in <double>[0, 0.3, 0.87, 0.97, 1]) {
+            final BudsNoiseTrainBar? bar = budsNoiseTrainBar(
+              headX: budsNoiseTrainHeadX(
+                sourceX: centers[from],
+                destinationX: centers[to],
+                progress: progress,
+              ),
+              direction: (to - from).sign,
+              trackLeft: segment.left,
+              trackRight: segment.right,
+              trainLength: budsNoiseTrainLengthForSpan(
+                centers[to] - centers[from],
+              ),
+            );
+            if (progress == 1) {
+              expect(bar, isNull, reason: '$count $from>$to settled');
+            } else if (bar != null) {
+              expect(bar.left, greaterThanOrEqualTo(segment.left));
+              expect(
+                bar.left + bar.width,
+                lessThanOrEqualTo(segment.right),
+              );
+            }
+          }
+        }
+      }
+    }
+    // Golden two-mode length unchanged; adjacent 4-mode
+    // train is far shorter than the old fixed 129dp.
+    expect(budsNoiseTrainLengthForSpan(256), budsNoiseTrainLength);
+    expect(budsNoiseTrainLengthForSpan(85.333), lessThan(30));
+    // Liquid: destination empty before contact on a
+    // short 4-mode segment too.
+    final double fillStart = budsNoiseLiquidFillStart(span: 85.333);
+    expect(budsNoiseLiquidFractions(0.5, span: 85.333).destination, 0);
+    expect(
+      budsNoiseLiquidFractions(fillStart, span: 85.333).source,
+      closeTo(0, 0.001),
+    );
+    expect(budsNoiseLiquidFractions(1, span: 85.333).destination, 1);
+  });
+
   test('home speed matches Now Bar linear bar velocity', () {
     // Home span 256dp: travel head 222.72dp at
     // 202dp/520ms; arrival head 162.28dp at 133dp/260ms.

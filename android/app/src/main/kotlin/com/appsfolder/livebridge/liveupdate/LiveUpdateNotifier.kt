@@ -116,7 +116,7 @@ object LiveUpdateNotifier {
     // Round 395: ranking keys place Buds first and phone
     // charging immediately after it; repost once so the
     // surviving capsule carries the new sort key/priority.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 410
+    private const val BUDS_CAPSULE_STYLE_VERSION = 412
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -3754,18 +3754,23 @@ object LiveUpdateNotifier {
                 return (1f - kotlin.math.abs(clamped - index))
                     .coerceIn(0f, 1f)
             }
+            // Round 412: bitmap-frame sliders use the
+            // same liquid levels as Galaxy Buds home and
+            // the golden two-mode Now Bar: source drains
+            // top-down until head contact, destination
+            // stays empty before contact, then fills
+            // bottom-up while the tail enters.
+            val fractions = GalaxyBudsNoiseSliderGeometry
+                .liquidFractions(
+                    trainProgress,
+                    kotlin.math.abs(
+                        centers[trainTargetIndex] -
+                            centers[trainFromIndex]
+                    ) / scale
+                )
             return when (index) {
-                trainTargetIndex ->
-                    GalaxyBudsNoiseSliderGeometry
-                        .destinationBlueFraction(
-                            trainProgress,
-                            kotlin.math.abs(
-                                centers[trainTargetIndex] -
-                                    centers[trainFromIndex]
-                            ) / scale
-                        )
-                trainFromIndex ->
-                    (1f - trainProgress / 0.15f).coerceIn(0f, 1f)
+                trainTargetIndex -> fractions.second
+                trainFromIndex -> fractions.first
                 else -> 0f
             }
         }
@@ -3806,16 +3811,32 @@ object LiveUpdateNotifier {
                 centers[trainTargetIndex] / scale,
                 trainProgress
             ) * scale
+            // Round 412: scaled train, clipped to the
+            // tube between source/destination edges so
+            // it can never cross an unselected stop.
             val length = GalaxyBudsNoiseSliderGeometry
-                .TRAIN_LENGTH_DP * scale
+                .trainLengthDp(
+                    (centers[trainTargetIndex] -
+                        centers[trainFromIndex]) / scale
+                ) * scale
             val rawLeft = if (trainDirection > 0) {
                 headX - length
             } else {
                 headX
             }
             val rawRight = rawLeft + length
-            val left = rawLeft.coerceIn(centers.first(), centers.last())
-            val right = rawRight.coerceIn(centers.first(), centers.last())
+            val clipLeft = GalaxyBudsNoiseSliderGeometry
+                .segmentClipLeftDp(
+                    centers[trainFromIndex] / scale,
+                    centers[trainTargetIndex] / scale
+                ) * scale
+            val clipRight = GalaxyBudsNoiseSliderGeometry
+                .segmentClipRightDp(
+                    centers[trainFromIndex] / scale,
+                    centers[trainTargetIndex] / scale
+                ) * scale
+            val left = rawLeft.coerceIn(clipLeft, clipRight)
+            val right = rawRight.coerceIn(clipLeft, clipRight)
             if (right > left) {
                 paint.color = blue
                 canvas.drawLine(left, centerY, right, centerY, paint)
@@ -3833,10 +3854,31 @@ object LiveUpdateNotifier {
             val weight = selectionWeight(index)
             if (!hostLiquid) {
                 paint.style = Paint.Style.FILL
-                paint.color = lerpColor(circleColor, blue, weight)
+                paint.color = circleColor
                 canvas.drawCircle(
                     centers[index], centerY, radius, paint
                 )
+                if (weight > 0f) {
+                    // Liquid level: blue rises from the
+                    // bottom of the circle, clipped to it.
+                    val save = canvas.save()
+                    val clip = Path().apply {
+                        addCircle(
+                            centers[index], centerY, radius,
+                            Path.Direction.CW
+                        )
+                    }
+                    canvas.clipPath(clip)
+                    paint.color = blue
+                    canvas.drawRect(
+                        centers[index] - radius,
+                        centerY + radius - 2f * radius * weight,
+                        centers[index] + radius,
+                        centerY + radius,
+                        paint
+                    )
+                    canvas.restoreToCount(save)
+                }
             }
             val icon = SamsungDeviceIcons.budsNoiseIconBitmap(
                 context, mode, 0xFFFFFFFF.toInt()

@@ -252,15 +252,81 @@ internal object GalaxyBudsNoiseSliderGeometry {
         spanDp: Float
     ): Float {
         val p = progress.coerceIn(0f, 1f)
+        val length = trainLengthDp(spanDp)
         val arrival = if (p <= TRAIN_HOLD_PROGRESS) {
             0f
         } else {
             (p - TRAIN_HOLD_PROGRESS) / (1f - TRAIN_HOLD_PROGRESS)
         }
-        val headDistance = spanDp * p + TRAIN_LENGTH_DP * arrival
-        val contactDistance = spanDp - 24f
+        val headDistance = spanDp * p + length * arrival
+        val contactDistance = spanDp - BUTTON_RADIUS_DP
         return ((headDistance - contactDistance) /
-            (TRAIN_LENGTH_DP + 24f)).coerceIn(0f, 1f)
+            (length + BUTTON_RADIUS_DP)).coerceIn(0f, 1f)
+    }
+
+    // Round 412: three/four-mode stops are much closer
+    // than the two-mode span. A fixed 129dp bar therefore
+    // stretched across neighbouring, unselected stops.
+    // Scale the train to the travelled span (the golden
+    // two-mode 254/256dp span still gets the full 129dp)
+    // and clip it to the tube between the source and
+    // destination button edges only.
+    fun trainLengthDp(spanDp: Float): Float {
+        val tubeDp = (kotlin.math.abs(spanDp) -
+            2f * BUTTON_RADIUS_DP).coerceAtLeast(0f)
+        return minOf(TRAIN_LENGTH_DP, tubeDp * 0.63f)
+    }
+
+    fun segmentClipLeftDp(
+        sourceDp: Float,
+        destinationDp: Float
+    ): Float = minOf(sourceDp, destinationDp) + BUTTON_RADIUS_DP
+
+    fun segmentClipRightDp(
+        sourceDp: Float,
+        destinationDp: Float
+    ): Float = maxOf(sourceDp, destinationDp) - BUTTON_RADIUS_DP
+
+    /** Progress where the head first touches destination edge. */
+    fun liquidFillStartProgress(spanDp: Float): Float {
+        val span = kotlin.math.abs(spanDp)
+        val touchDistance = span - BUTTON_RADIUS_DP
+        if (touchDistance <= 0f) return 0f
+        val holdDistance = span * TRAIN_HOLD_PROGRESS
+        if (touchDistance <= holdDistance) {
+            return touchDistance / span
+        }
+        return TRAIN_HOLD_PROGRESS +
+            (1f - TRAIN_HOLD_PROGRESS) *
+            (touchDistance - holdDistance) /
+            (span * (1f - TRAIN_HOLD_PROGRESS) +
+                trainLengthDp(span))
+    }
+
+    /**
+     * Liquid levels for bitmap-frame (3/4-mode) sliders,
+     * mirroring Galaxy Buds home: source drains top-down
+     * until head contact, destination is empty before
+     * contact and fills bottom-up while the tail enters.
+     */
+    fun liquidFractions(
+        progress: Float,
+        spanDp: Float
+    ): Pair<Float, Float> {
+        val p = progress.coerceIn(0f, 1f)
+        val fillStart = liquidFillStartProgress(spanDp)
+        val source = if (fillStart <= 0f) {
+            0f
+        } else {
+            (1f - p / fillStart).coerceIn(0f, 1f)
+        }
+        val destination = if (p <= fillStart) {
+            0f
+        } else {
+            ((p - fillStart) / (1f - fillStart))
+                .coerceIn(0f, 1f)
+        }
+        return source to destination
     }
 
     /**
@@ -288,7 +354,8 @@ internal object GalaxyBudsNoiseSliderGeometry {
             (p - TRAIN_HOLD_PROGRESS) / (1f - TRAIN_HOLD_PROGRESS)
         }
         return sourceDp + (destinationDp - sourceDp) * p +
-            direction * TRAIN_LENGTH_DP * arrival
+            direction * trainLengthDp(destinationDp - sourceDp) *
+            arrival
     }
 
     // Round 392: grey track bounds are the outer button

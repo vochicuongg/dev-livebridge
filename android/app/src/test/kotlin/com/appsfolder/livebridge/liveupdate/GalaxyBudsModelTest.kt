@@ -339,6 +339,58 @@ class GalaxyBudsModelTest {
         assertEquals(1.0, fraction(1f).toDouble(), 0.001)
     }
 
+    // Round 412: 3/4-mode train scaled + segment-clipped,
+    // liquid destination empty before contact, nothing
+    // left at progress 1; two-mode golden length intact.
+    @Test fun multiModeTrainStaysInsideSegment() {
+        val g = GalaxyBudsNoiseSliderGeometry
+        assertEquals(129.0, g.trainLengthDp(254f).toDouble(), 0.001)
+        assertTrue(g.trainLengthDp(84.667f) < 30f)
+        for (count in 3..4) {
+            val centers = g.centersDp(330f, count)
+            for (from in centers.indices) {
+                for (to in centers.indices) {
+                    if (from == to) continue
+                    val clipLeft = g.segmentClipLeftDp(
+                        centers[from], centers[to]
+                    )
+                    val clipRight = g.segmentClipRightDp(
+                        centers[from], centers[to]
+                    )
+                    assertEquals(
+                        minOf(centers[from], centers[to]) + 24f,
+                        clipLeft
+                    )
+                    assertEquals(
+                        maxOf(centers[from], centers[to]) - 24f,
+                        clipRight
+                    )
+                    val head = g.trainHeadDp(
+                        centers[from], centers[to], 1f
+                    )
+                    val length = g.trainLengthDp(
+                        centers[to] - centers[from]
+                    )
+                    val rawLeft = if (to > from) head - length else head
+                    val left = rawLeft.coerceIn(clipLeft, clipRight)
+                    val right = (rawLeft + length)
+                        .coerceIn(clipLeft, clipRight)
+                    assertTrue(right <= left)
+                }
+            }
+        }
+        val span = 84.667f
+        assertEquals(
+            0.0, g.liquidFractions(0.5f, span).second.toDouble(), 0.001
+        )
+        assertEquals(
+            1.0, g.liquidFractions(1f, span).second.toDouble(), 0.001
+        )
+        assertEquals(
+            0.0, g.liquidFractions(1f, span).first.toDouble(), 0.001
+        )
+    }
+
     // Round 319 switch matrix, both surfaces share this policy:
     // Now Bar Tắt->ANC, home ANC->Tắt, Now Bar ANC->Tắt and
     // home Tắt->ANC all run the same pending/guard arbitration.
