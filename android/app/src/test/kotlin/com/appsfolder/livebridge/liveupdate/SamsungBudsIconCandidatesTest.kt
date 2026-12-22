@@ -325,6 +325,31 @@ class SamsungBudsIconCandidatesTest {
         assertEquals(186, tall[3] - tall[1])
         assertTrue(tall[6] - tall[0] < 186)
 
+        // Round 427: Buds Live's tall bean glyph
+        // (alpha 73x128) would compose to 186x156 at
+        // the generic box, much taller than Samsung's
+        // designed pair glyphs (~111-119px). The Live
+        // height cap brings it to about 140x115,
+        // centred, aspect preserved.
+        val live = SamsungDeviceIcons.mirroredPairBounds(
+            alphaWidth = 73,
+            alphaHeight = 128,
+            canvasSize = 192,
+            maxHeightFraction =
+                SamsungDeviceIcons.LIVE_PILL_MAX_HEIGHT_FRACTION
+        )
+        assertEquals(115, live[3] - live[1])
+        assertEquals(140, live[6] - live[0])
+        assertEquals(26, live[0])
+        assertEquals(38, live[1])
+        assertEquals(8, live[4] - live[2])
+        assertTrue(
+            kotlin.math.abs(
+                (live[2] - live[0]).toFloat() /
+                    (live[3] - live[1]) - 73f / 128f
+            ) < 0.01f
+        )
+
         // Empty alpha falls back to the two halves.
         assertEquals(
             listOf(0, 0, 96, 192, 96, 0, 192, 192),

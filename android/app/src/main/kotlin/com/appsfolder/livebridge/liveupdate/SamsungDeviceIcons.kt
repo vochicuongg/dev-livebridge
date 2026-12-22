@@ -44,6 +44,12 @@ internal object SamsungDeviceIcons {
     private const val SOURCE_PACKAGE = "com.samsung.android.app.watchmanager"
     private const val RENDER_SIZE_PX = 192
 
+    // Round 427: Buds Live pill pair height cap, in
+    // line with Samsung's designed pair glyphs
+    // (bean pair ~111px, stem pair ~119px tall in the
+    // 192px canvas).
+    internal const val LIVE_PILL_MAX_HEIGHT_FRACTION = 0.60f
+
     private val RESOURCE_NAMES = mapOf(
         ConnectedDeviceKind.WATCH to "ic_watch",
         ConnectedDeviceKind.BUDS to "ic_buds",
@@ -186,7 +192,22 @@ internal object SamsungDeviceIcons {
                 single
             }
             val bitmap = if (pairGlyph && prepared != null) {
-                mirroredPairBitmap(prepared)
+                // Round 427: the composed Live pair is
+                // 186x156px at the generic 29/30 box,
+                // while Samsung's designed pair glyphs
+                // are about 186x111-119px. Cap only the
+                // Live pair height at 60% of the canvas
+                // (115px) so its visual size matches the
+                // other pill icons; L/R part icons and
+                // Buds4's pair keep their current size.
+                mirroredPairBitmap(
+                    prepared,
+                    maxHeightFraction = if (liveDetailGlyph) {
+                        LIVE_PILL_MAX_HEIGHT_FRACTION
+                    } else {
+                        29f / 30f
+                    }
+                )
             } else {
                 prepared
             }
@@ -305,7 +326,10 @@ internal object SamsungDeviceIcons {
      * No glyph is redrawn; Samsung's own bitmap is only
      * cropped, mirrored and placed.
      */
-    internal fun mirroredPairBitmap(single: Bitmap): Bitmap {
+    internal fun mirroredPairBitmap(
+        single: Bitmap,
+        maxHeightFraction: Float = 29f / 30f
+    ): Bitmap {
         val alpha = alphaBounds(single) ?: return single
         val pair = Bitmap.createBitmap(
             RENDER_SIZE_PX, RENDER_SIZE_PX,
@@ -319,7 +343,8 @@ internal object SamsungDeviceIcons {
         val dest = mirroredPairBounds(
             alpha[2] - alpha[0],
             alpha[3] - alpha[1],
-            RENDER_SIZE_PX
+            RENDER_SIZE_PX,
+            maxHeightFraction = maxHeightFraction
         )
         val leftDest = android.graphics.Rect(
             dest[0], dest[1], dest[2], dest[3]
@@ -339,13 +364,16 @@ internal object SamsungDeviceIcons {
      * alpha box's exact aspect (within rounding); the
      * pair's larger side occupies 29/30 of the canvas,
      * matching the other pair icons' visual size.
+     * [maxHeightFraction] can cap the pair height below
+     * that box (Round 427 Buds Live pill).
      */
     internal fun mirroredPairBounds(
         alphaWidth: Int,
         alphaHeight: Int,
         canvasSize: Int,
         targetFraction: Float = 29f / 30f,
-        gapPx: Int = 8
+        gapPx: Int = 8,
+        maxHeightFraction: Float = targetFraction
     ): IntArray {
         if (alphaWidth <= 0 || alphaHeight <= 0) {
             return intArrayOf(
@@ -356,7 +384,7 @@ internal object SamsungDeviceIcons {
         val target = canvasSize * targetFraction
         val scale = minOf(
             (target - gapPx) / (2f * alphaWidth),
-            target / alphaHeight
+            canvasSize * maxHeightFraction / alphaHeight
         )
         val destWidth = maxOf(1, (alphaWidth * scale).roundToInt())
         val destHeight = maxOf(1, (alphaHeight * scale).roundToInt())

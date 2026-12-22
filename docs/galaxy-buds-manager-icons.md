@@ -287,3 +287,13 @@ mask gets a smoothstep S-curve instead of Round 425's
 clipped linear ramp, then box-downsamples (area
 average) back to 192. The speaker grille shrinks to
 0.066/0.074 of glyph bounds (was 0.088/0.098).
+
+
+Round 427: owner called the small-size Buds Live pill pair
+quite large beside the other pill icons. Measured in the
+192px canvas, the composed Live pair was 186x156px, while
+Samsung's designed pair glyphs are about 186x111px (bean
+pair, alpha-normalized) and 192x119px (stem pair). Only the
+Live pill pair now caps its height at 60% of the canvas
+(115px, pair about 140x115px, centred, aspect preserved);
+L/R part icons and the Buds4 mirrored pair are unchanged.
