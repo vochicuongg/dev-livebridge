@@ -70,6 +70,9 @@ void main() {
         const MaterialApp(home: RulesNetworkConnectionsScreen()),
       );
       await tester.pumpAndSettle();
+      // Round 399: external devices start OFF; the user turns
+      // the toggle on themselves.
+      expect(item(tester, 'External devices').toggleValue, isFalse);
       expect(item(tester, 'No connected devices right now'), isNotNull);
 
       item(tester, 'External devices').onToggle!(true);

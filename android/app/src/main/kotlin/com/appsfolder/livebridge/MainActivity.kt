@@ -1415,7 +1415,7 @@ class MainActivity : FlutterActivity() {
 
             "getSmartExternalDevicesEnabled" -> res.success(prefs.getSmartExternalDevicesEnabled())
             "setSmartExternalDevicesEnabled" -> {
-                prefs.setSmartExternalDevicesEnabled(call.argument<Boolean>("value") ?: true)
+                prefs.setSmartExternalDevicesEnabled(call.argument<Boolean>("value") ?: false)
                 // Round 397: turning external devices on must
                 // start the device scan/capsule sync at once
                 // (fresh install: nothing has scanned yet),

@@ -8,6 +8,27 @@ import java.util.Locale
 class ConverterPrefs(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    init {
+        // Round 399: external devices must be OFF on a fresh
+        // install / after a data clear until the user turns the
+        // toggle on. The old default was ON, so an existing
+        // install that never stored the key was effectively ON;
+        // persist that effective state instead of silently
+        // turning the feature off on upgrade. A stored value
+        // (explicit user choice) is never touched. Deciding at
+        // first construction matters: every write to this prefs
+        // file goes through this class, so an empty file here
+        // really is a fresh install.
+        if (!prefs.contains(KEY_SMART_EXTERNAL_DEVICES_ENABLED)) {
+            prefs.edit()
+                .putBoolean(
+                    KEY_SMART_EXTERNAL_DEVICES_ENABLED,
+                    externalDevicesDefaultForMissingKey(prefs.all.isNotEmpty())
+                )
+                .apply()
+        }
+    }
+
     internal fun runtimeSettingsSnapshot(): Map<String, *> = prefs.all
 
     fun getDictionaryWordAdditionsRaw(): String = prefs.getString("dictionary_word_additions", "{}") ?: "{}"
@@ -720,7 +741,10 @@ class ConverterPrefs(context: Context) {
     }
 
     fun getSmartExternalDevicesEnabled(): Boolean {
-        return prefs.getBoolean(KEY_SMART_EXTERNAL_DEVICES_ENABLED, true)
+        // Default OFF (Round 399): the user turns external
+        // devices on themselves. Existing installs keep their
+        // previous effective state via the init migration.
+        return prefs.getBoolean(KEY_SMART_EXTERNAL_DEVICES_ENABLED, false)
     }
 
     fun setSmartExternalDevicesEnabled(value: Boolean) {
@@ -1546,6 +1570,14 @@ class ConverterPrefs(context: Context) {
     }
 
     companion object {
+        // Round 399: missing external-devices key means OFF for
+        // a fresh install (empty prefs) and keeps the old
+        // effective ON for an existing install (prefs already
+        // hold other settings from before the default changed).
+        internal fun externalDevicesDefaultForMissingKey(
+            hasExistingPrefs: Boolean
+        ): Boolean = hasExistingPrefs
+
         private const val PREFS_NAME = "live_bridge_prefs"
         private const val KEY_PACKAGE_RULES = "package_rules"
         private const val KEY_PACKAGE_MODE = "package_mode"

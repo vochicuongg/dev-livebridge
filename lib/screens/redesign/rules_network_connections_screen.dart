@@ -33,7 +33,9 @@ class _RulesNetworkConnectionsScreenState
 
   bool _vpnEnabled = true;
   bool _vpnLockscreenOnly = false;
-  bool _externalDevicesEnabled = true;
+  // Default OFF until the user turns it on (Round 399); the
+  // stored value replaces this as soon as state loads.
+  bool _externalDevicesEnabled = false;
   bool _ignoreDebuggingDevices = false;
   List<NowBarDevice> _nowBarDevices = const <NowBarDevice>[];
   int _nowBarDeviceRefreshGeneration = 0;
