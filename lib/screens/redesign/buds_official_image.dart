@@ -66,9 +66,9 @@ class BudsOfficialImage extends StatelessWidget {
     'BUDS_PRO|Phantom Silver':
         'assets/buds/galaxy-buds-pro-phantom-silver.png.b64',
     'BUDS_PRO|Phantom Violet':
+        'assets/buds/galaxy-buds-pro-phantom-violet.png.b64',
     'BUDS_PRO|Phantom White':
         'assets/buds/galaxy-buds-pro-phantom-white.png.b64',
-        'assets/buds/galaxy-buds-pro-phantom-violet.png.b64',
     'BUDS2|Graphite': 'assets/buds/galaxy-buds2-graphite.png.b64',
     'BUDS2|White': 'assets/buds/galaxy-buds2-white.png.b64',
     'BUDS2|Lavender': 'assets/buds/galaxy-buds2-lavender.png.b64',
