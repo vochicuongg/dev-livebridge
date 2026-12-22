@@ -119,7 +119,27 @@ internal object SamsungDeviceIcons {
         if (key in budsIconMissing) return null
         val appContext = context.applicationContext
         for (resourceName in budsIconCandidates(model)) {
-            val bitmap = loadBitmap(appContext, SYSTEMUI_PACKAGE, resourceName)
+            // Round 418: the bean pair glyph carries large
+            // transparent padding inside its 38x22 viewport,
+            // so fitting the viewport made Buds (2019) and
+            // the other bean models look much smaller in the
+            // Now Bar badge than the Buds3+ stem pair.
+            // Normalize by the glyph's alpha bounds instead,
+            // preserving aspect and never clipping it.
+            val pairGlyph = resourceName.endsWith("#pair")
+            val glyphName = resourceName.removeSuffix("#pair")
+            val single = loadBitmap(
+                appContext,
+                SYSTEMUI_PACKAGE,
+                glyphName,
+                normalizeAlphaBounds =
+                    glyphName in BEAN_BUDS_ICON_NAMES
+            )
+            val bitmap = if (pairGlyph && single != null) {
+                mirroredPairBitmap(single)
+            } else {
+                single
+            }
             if (bitmap != null) {
                 Log.i(
                     TAG,
@@ -141,13 +161,14 @@ internal object SamsungDeviceIcons {
         val exact = when (model) {
             GalaxyBudsModel.BUDS4, GalaxyBudsModel.BUDS4_PRO ->
                 listOf(
-                    "ic_buds",
-                    // Solid before outline (2026-12-23
-                    // REA below): list_ic_earbuds_buds4 is
-                    // an outline glyph (coverage 0.35,
-                    // enclosed hole 0.28 of its bbox).
-                    "systemui_ic_buds4_solid",
-                    "list_ic_earbuds_buds4"
+                    // Round 418: Buds4 uses its own exact
+                    // SystemUI glyph. SystemUI ships it as a
+                    // single earbud, so the pair is composed
+                    // from that glyph plus its mirror (pair
+                    // rule), solid before outline.
+                    "systemui_ic_buds4_solid#pair",
+                    "list_ic_earbuds_buds4#pair",
+                    "ic_buds"
                 )
             GalaxyBudsModel.BUDS3_PRO ->
                 listOf("ic_buds", "ic_buds3_pro")
@@ -209,6 +230,131 @@ internal object SamsungDeviceIcons {
      * canvas. Unknown intrinsic size (<= 0) fills the
      * canvas, as before.
      */
+    /**
+     * Two-earbud pair composed from one exact SystemUI
+     * single-earbud glyph and its mirror image, alpha-
+     * normalized to the same visual size as other pairs.
+     * No glyph is redrawn; Samsung's own bitmap is only
+     * mirrored and placed.
+     */
+    internal fun mirroredPairBitmap(single: Bitmap): Bitmap {
+        val pair = Bitmap.createBitmap(
+            RENDER_SIZE_PX, RENDER_SIZE_PX,
+            Bitmap.Config.ARGB_8888
+        )
+        val canvas = Canvas(pair)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        val half = RENDER_SIZE_PX / 2
+        canvas.drawBitmap(
+            single, null,
+            android.graphics.Rect(0, 0, half, RENDER_SIZE_PX),
+            paint
+        )
+        canvas.save()
+        canvas.scale(-1f, 1f, RENDER_SIZE_PX / 2f, 0f)
+        canvas.drawBitmap(
+            single, null,
+            android.graphics.Rect(0, 0, half, RENDER_SIZE_PX),
+            paint
+        )
+        canvas.restore()
+        return alphaNormalizedBitmap(pair)
+    }
+
+    internal fun mirroredBitmap(source: Bitmap): Bitmap {
+        val mirrored = Bitmap.createBitmap(
+            source.width, source.height,
+            Bitmap.Config.ARGB_8888
+        )
+        val canvas = Canvas(mirrored)
+        canvas.scale(-1f, 1f, source.width / 2f, 0f)
+        canvas.drawBitmap(source, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
+        return mirrored
+    }
+
+    private fun alphaNormalizedBitmap(bitmap: Bitmap): Bitmap {
+        val pixels = IntArray(RENDER_SIZE_PX * RENDER_SIZE_PX)
+        bitmap.getPixels(
+            pixels, 0, RENDER_SIZE_PX,
+            0, 0, RENDER_SIZE_PX, RENDER_SIZE_PX
+        )
+        var alphaLeft = RENDER_SIZE_PX
+        var alphaTop = RENDER_SIZE_PX
+        var alphaRight = 0
+        var alphaBottom = 0
+        for (y in 0 until RENDER_SIZE_PX) {
+            for (x in 0 until RENDER_SIZE_PX) {
+                if (pixels[y * RENDER_SIZE_PX + x] ushr 24 != 0) {
+                    if (x < alphaLeft) alphaLeft = x
+                    if (y < alphaTop) alphaTop = y
+                    if (x + 1 > alphaRight) alphaRight = x + 1
+                    if (y + 1 > alphaBottom) alphaBottom = y + 1
+                }
+            }
+        }
+        if (alphaRight <= alphaLeft || alphaBottom <= alphaTop) {
+            return bitmap
+        }
+        val normalized = Bitmap.createBitmap(
+            RENDER_SIZE_PX, RENDER_SIZE_PX,
+            Bitmap.Config.ARGB_8888
+        )
+        val dest = alphaNormalizedBounds(
+            alphaLeft, alphaTop, alphaRight, alphaBottom,
+            RENDER_SIZE_PX
+        )
+        Canvas(normalized).drawBitmap(
+            bitmap, null,
+            android.graphics.Rect(dest[0], dest[1], dest[2], dest[3]),
+            Paint(Paint.FILTER_BITMAP_FLAG)
+        )
+        return normalized
+    }
+
+    // Only the pair glyph is alpha-normalized: REA
+    // measured its alpha box at 29x17.3dp inside the
+    // 38x22 viewport, while Buds3+ ic_buds glyph is
+    // 30x18.65dp in 30x30. Target 29/30 renders the
+    // pair at Samsung's designed scale (186px wide in
+    // the 192 canvas, small safe margin). Single-earbud
+    // fallbacks are not normalized here; the same
+    // target would overshoot them.
+    private val BEAN_BUDS_ICON_NAMES = setOf(
+        "soundcraft_ic_buds2_pair_solid"
+    )
+
+    /**
+     * Destination rect that scales an alpha bounding box
+     * so its larger side occupies [targetFraction] of the
+     * square canvas, centred and aspect-preserving. The
+     * returned rect is for drawing the whole source bitmap
+     * (including its transparent padding), so it may extend
+     * beyond the canvas; only padding is cropped.
+     */
+    internal fun alphaNormalizedBounds(
+        alphaLeft: Int,
+        alphaTop: Int,
+        alphaRight: Int,
+        alphaBottom: Int,
+        canvasSize: Int,
+        targetFraction: Float = 29f / 30f
+    ): IntArray {
+        val alphaWidth = alphaRight - alphaLeft
+        val alphaHeight = alphaBottom - alphaTop
+        if (alphaWidth <= 0 || alphaHeight <= 0) {
+            return intArrayOf(0, 0, canvasSize, canvasSize)
+        }
+        val scale = canvasSize * targetFraction /
+            maxOf(alphaWidth, alphaHeight)
+        val width = maxOf(1, (canvasSize * scale).toInt())
+        val height = maxOf(1, (canvasSize * scale).toInt())
+        val left = ((canvasSize - alphaWidth * scale) / 2f -
+            alphaLeft * scale).toInt()
+        val top = ((canvasSize - alphaHeight * scale) / 2f -
+            alphaTop * scale).toInt()
+        return intArrayOf(left, top, left + width, top + height)
+    }
+
     internal fun fittedBounds(
         intrinsicWidth: Int,
         intrinsicHeight: Int,
@@ -236,7 +382,8 @@ internal object SamsungDeviceIcons {
     private fun loadBitmap(
         context: Context,
         sourcePackage: String,
-        resourceName: String
+        resourceName: String,
+        normalizeAlphaBounds: Boolean = false
     ): Bitmap? {
         // Round 80: rounds 77–79 loaded through
         // PackageManager.getResourcesForApplication and silently
@@ -285,7 +432,11 @@ internal object SamsungDeviceIcons {
             )
             drawable.setBounds(bounds[0], bounds[1], bounds[2], bounds[3])
             drawable.draw(canvas)
-            bitmap
+            if (normalizeAlphaBounds) {
+                alphaNormalizedBitmap(bitmap)
+            } else {
+                bitmap
+            }
         } catch (error: Exception) {
             null
         }
@@ -386,8 +537,15 @@ internal object SamsungDeviceIcons {
         if (key in partIconMissing) return null
         val appContext = context.applicationContext
         for ((sourcePackage, resourceName) in partIconCandidates(part, model)) {
-            val raw = loadBitmap(appContext, sourcePackage, resourceName)
-                ?: continue
+            val loaded = loadBitmap(
+                appContext, sourcePackage,
+                resourceName.removeSuffix("#mirror")
+            ) ?: continue
+            val raw = if (resourceName.endsWith("#mirror")) {
+                mirroredBitmap(loaded)
+            } else {
+                loaded
+            }
             val tinted = scaledForRemoteViews(tintBitmap(raw, tintColor))
             Log.i(
                 TAG,
@@ -536,12 +694,21 @@ internal object SamsungDeviceIcons {
                 SYSTEMUI_BUDS3_SET, mainSolidSet("gemstonemgr")
             ) + mainSolidFallback + buds3Fallback +
                 listOf(BUDS4_SET)
-            // No solid Buds4 trio exists (2026-12-23 REA
-            // above): solid Buds3 trio first, exact
-            // outline buds4 trio next.
+            // Round 418: Buds4 uses its own exact icons:
+            // SystemUI solid single glyph for L, its mirror
+            // for R, exact Buds4 case next; solid Buds3
+            // trio remains the fallback set.
             GalaxyBudsModel.BUDS4, GalaxyBudsModel.BUDS4_PRO ->
-                listOf(SYSTEMUI_BUDS3_SET) + mainSolidFallback +
-                    listOf(BUDS4_SET) + buds3Fallback
+                listOf(
+                    PartIconSet(
+                        SYSTEMUI_PACKAGE,
+                        "systemui_ic_buds4_solid",
+                        "systemui_ic_buds4_solid#mirror",
+                        null
+                    ),
+                    BUDS4_SET,
+                    SYSTEMUI_BUDS3_SET
+                ) + mainSolidFallback + buds3Fallback
             GalaxyBudsModel.UNKNOWN, null ->
                 listOf(SYSTEMUI_BUDS3_SET) + mainSolidFallback +
                     buds3Fallback + listOf(BUDS4_SET)

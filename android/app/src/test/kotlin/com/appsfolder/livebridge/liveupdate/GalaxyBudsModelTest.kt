@@ -258,6 +258,20 @@ class GalaxyBudsModelTest {
         assertEquals(
             0f, g.arrivalVariantProgress(1_000L, 1_000L), 0.001f
         )
+        // Round 418: continuous Hermite fill, monotonic
+        // and eased at contact instead of linear steps.
+        for (modeCount in 2..4) {
+            var previous = 0f
+            for (i in 0..20) {
+                val value = g.smoothDestinationLiquid(
+                    i / 20f, modeCount
+                )
+                assertTrue(value >= previous)
+                previous = value
+            }
+            assertEquals(1f, previous, 0.001f)
+        }
+        assertTrue(g.smoothDestinationLiquid(0.25f, 4) < 0.25f)
         // Round 417: travel/arrival scale by travelled
         // steps on every surface; golden/full span keeps
         // 520+260ms, adjacent hops are snappier.

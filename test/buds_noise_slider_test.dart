@@ -316,6 +316,26 @@ void main() {
     );
     expect(budsNoiseLiquidFractions(1).source, 0);
     expect(budsNoiseLiquidFractions(1).destination, 1);
+    // Round 418: one continuous curve through the cap:
+    // monotonic, no linear-leg velocity step at cap/full.
+    for (final int modeCount in <int>[2, 3, 4]) {
+      double previous = 0;
+      for (int i = 0; i <= 20; i++) {
+        final double value =
+            budsNoiseSmoothDestinationLiquid(i / 20, modeCount);
+        expect(value, greaterThanOrEqualTo(previous));
+        previous = value;
+      }
+      expect(previous, 1);
+      expect(budsNoiseLiquidPostFillFraction(0, modeCount), 0);
+      expect(budsNoiseLiquidPostFillFraction(1, modeCount), 1);
+    }
+    // Midpoint is eased, not the old linear 0.5.
+    expect(budsNoiseSmoothDestinationLiquid(0.5, 2), 0.5);
+    expect(
+      budsNoiseSmoothDestinationLiquid(0.25, 4),
+      lessThan(0.25),
+    );
   });
 
   testWidgets(
@@ -456,6 +476,26 @@ void main() {
       closeTo(1 / 3, 0.001),
     );
     expect(budsNoiseLiquidFractions(1).destination, 1);
+    // Round 418: one continuous curve through the cap:
+    // monotonic, no linear-leg velocity step at cap/full.
+    for (final int modeCount in <int>[2, 3, 4]) {
+      double previous = 0;
+      for (int i = 0; i <= 20; i++) {
+        final double value =
+            budsNoiseSmoothDestinationLiquid(i / 20, modeCount);
+        expect(value, greaterThanOrEqualTo(previous));
+        previous = value;
+      }
+      expect(previous, 1);
+      expect(budsNoiseLiquidPostFillFraction(0, modeCount), 0);
+      expect(budsNoiseLiquidPostFillFraction(1, modeCount), 1);
+    }
+    // Midpoint is eased, not the old linear 0.5.
+    expect(budsNoiseSmoothDestinationLiquid(0.5, 2), 0.5);
+    expect(
+      budsNoiseSmoothDestinationLiquid(0.25, 4),
+      lessThan(0.25),
+    );
   });
 
   test('noise labels follow app language', () {

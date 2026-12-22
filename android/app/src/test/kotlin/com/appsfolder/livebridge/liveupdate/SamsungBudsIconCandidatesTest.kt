@@ -24,8 +24,6 @@ class SamsungBudsIconCandidatesTest {
         for (model in listOf(
             GalaxyBudsModel.BUDS3_PRO,
             GalaxyBudsModel.BUDS3_FE,
-            GalaxyBudsModel.BUDS4,
-            GalaxyBudsModel.BUDS4_PRO,
             GalaxyBudsModel.UNKNOWN
         )) {
             assertEquals(
@@ -74,7 +72,7 @@ class SamsungBudsIconCandidatesTest {
             )
         )
         assertTrue(
-            "list_ic_earbuds_buds4" in
+            "list_ic_earbuds_buds4#pair" in
                 SamsungDeviceIcons.budsIconCandidates(
                     GalaxyBudsModel.BUDS4_PRO
                 )
@@ -112,14 +110,26 @@ class SamsungBudsIconCandidatesTest {
                 SamsungDeviceIcons.budsIconCandidates(model)
             assertTrue(
                 model.name,
-                candidates.indexOf("systemui_ic_buds4_solid") <
-                    candidates.indexOf("list_ic_earbuds_buds4")
+                candidates.indexOf("systemui_ic_buds4_solid#pair") <
+                    candidates.indexOf("list_ic_earbuds_buds4#pair")
             )
             assertTrue(
                 model.name,
                 candidates.indexOf(
                     "list_ic_earbuds_steam_solid"
                 ) < candidates.indexOf("list_ic_earbuds_stem")
+            )
+        }
+    }
+
+    @Test fun buds4UsesExactSystemUiGlyphAsPair() {
+        for (model in listOf(
+            GalaxyBudsModel.BUDS4, GalaxyBudsModel.BUDS4_PRO
+        )) {
+            assertEquals(
+                model.name,
+                "systemui_ic_buds4_solid#pair",
+                SamsungDeviceIcons.budsIconCandidates(model).first()
             )
         }
     }

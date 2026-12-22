@@ -298,9 +298,37 @@ internal object GalaxyBudsNoiseSliderGeometry {
         }
         val headDistance = spanDp * p + length * arrival
         val contactDistance = spanDp - BUTTON_RADIUS_DP
-        return ((headDistance - contactDistance) /
-            (length + BUTTON_RADIUS_DP)).coerceIn(0f, 1f) *
+        val raw = ((headDistance - contactDistance) /
+            (length + BUTTON_RADIUS_DP)).coerceIn(0f, 1f)
+        return smoothDestinationLiquid(raw, modeCount) *
             liquidCapFraction(modeCount)
+    }
+
+    /**
+     * Round 418: destination fill as one continuous
+     * Hermite curve instead of linear segments. The old
+     * level rose at one speed to the 1/3 / 1/2 cap, then
+     * jumped to the faster post-fill speed, which read as
+     * steps entering the station. Zero slope at head
+     * contact and an end slope matched to the post-fill
+     * leg (see Dart budsNoiseLiquidPostFillFraction and
+     * the generated Now Bar destination AVDs) keep one
+     * velocity through the cap. Two modes end at full,
+     * so their end slope is zero.
+     */
+    fun smoothDestinationLiquid(
+        raw: Float,
+        modeCount: Int = 2
+    ): Float {
+        val x = raw.coerceIn(0f, 1f)
+        val endSlope = when (modeCount) {
+            3 -> 1.35f
+            4 -> 1.05f
+            else -> 0f
+        }
+        val x2 = x * x
+        return ((3f - endSlope) * x2 +
+            (endSlope - 2f) * x2 * x).coerceIn(0f, 1f)
     }
 
     // Round 412: three/four-mode stops are much closer

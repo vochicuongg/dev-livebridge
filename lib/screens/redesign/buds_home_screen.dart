@@ -223,12 +223,55 @@ double budsNoiseLiquidFillStart({double span = 256}) {
   final double source = contactDistance <= 0
       ? 0
       : (1 - headDistance / contactDistance).clamp(0, 1).toDouble();
+  final double rawDestination = ((headDistance - contactDistance) /
+          (train + 24))
+      .clamp(0, 1)
+      .toDouble();
   final double destination =
-      ((headDistance - contactDistance) / (train + 24))
-              .clamp(0, 1)
-              .toDouble() *
-          budsNoiseLiquidCap(modeCount);
+      budsNoiseSmoothDestinationLiquid(rawDestination, modeCount) *
+      budsNoiseLiquidCap(modeCount);
   return (source: source, destination: destination);
+}
+
+/// Round 418: destination fill as one continuous
+/// Hermite curve. Linear-to-cap then linear post-fill
+/// changed speed abruptly at the cap and read as steps
+/// entering the station. Zero slope at head contact;
+/// end slope matched to the post-fill leg below so
+/// velocity is continuous through the 1/3 / 1/2 cap.
+/// Two modes end at full, so end slope is zero.
+/// Mirrors GalaxyBudsNoiseSliderGeometry.
+/// smoothDestinationLiquid.
+double budsNoiseSmoothDestinationLiquid(double raw, int modeCount) {
+  final double x = raw.clamp(0, 1).toDouble();
+  final double endSlope = switch (modeCount) {
+    3 => 1.35,
+    4 => 1.05,
+    _ => 0.0,
+  };
+  final double x2 = x * x;
+  return ((3 - endSlope) * x2 + (endSlope - 2) * x2 * x)
+      .clamp(0, 1)
+      .toDouble();
+}
+
+/// Round 418: post-fill leg of the same curve: Hermite
+/// from the cap to full with the start slope that
+/// matches the arrival leg's end velocity, easing to
+/// rest at full instead of linear-then-stop.
+double budsNoiseLiquidPostFillFraction(double raw, int modeCount) {
+  final double x = raw.clamp(0, 1).toDouble();
+  final double startSlope = switch (modeCount) {
+    3 => 0.65,
+    4 => 0.96,
+    _ => 0.0,
+  };
+  final double x2 = x * x;
+  return (startSlope * x +
+          (3 - 2 * startSlope) * x2 +
+          (startSlope - 2) * x2 * x)
+      .clamp(0, 1)
+      .toDouble();
 }
 
 /// Round 342: compact battery ETA, mirroring native
@@ -456,7 +499,12 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
           (1 - _liquidStartTarget) * fractions.destination;
       // Post-fill: capped level -> full after tail entry.
       if (index == _postFillIndex && _postFill.value > 0) {
-        return capped + (1 - capped) * _postFill.value;
+        return capped +
+            (1 - capped) *
+                budsNoiseLiquidPostFillFraction(
+                  _postFill.value,
+                  widget.modes.length,
+                );
       }
       return capped;
     }

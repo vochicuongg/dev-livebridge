@@ -1,20 +1,87 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Round 391: liquid level, host-run; final hold stops
-     ProgressBar replay before settled cleanup. -->
+<!-- Round 418: liquid level, host-run; final hold stops
+     ProgressBar replay before settled cleanup. Destination level is sampled from one monotone-cubic
+     curve through contact/cap/full, so velocity is continuous
+     through the cap instead of stepping between linear legs. -->
 <set xmlns:android="http://schemas.android.com/apk/res/android"
     android:ordering="sequentially">
-    <objectAnimator android:propertyName="translateY"
-        android:valueType="floatType"
+    <objectAnimator android:propertyName="translateY" android:valueType="floatType"
         android:valueFrom="48.00" android:valueTo="48.00"
         android:duration="170" android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />
-    <objectAnimator android:propertyName="translateY"
-        android:valueType="floatType"
-        android:valueFrom="48.00" android:valueTo="0.00"
-        android:duration="281" android:repeatCount="0"
+    <objectAnimator android:propertyName="translateY" android:valueType="floatType"
+        android:valueFrom="48.00" android:valueTo="47.71"
+        android:duration="16" android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />
-    <objectAnimator android:propertyName="translateY"
-        android:valueType="floatType"
+    <objectAnimator android:propertyName="translateY" android:valueType="floatType"
+        android:valueFrom="47.71" android:valueTo="46.88"
+        android:duration="15" android:repeatCount="0"
+        android:interpolator="@android:anim/linear_interpolator" />
+    <objectAnimator android:propertyName="translateY" android:valueType="floatType"
+        android:valueFrom="46.88" android:valueTo="45.56"
+        android:duration="16" android:repeatCount="0"
+        android:interpolator="@android:anim/linear_interpolator" />
+    <objectAnimator android:propertyName="translateY" android:valueType="floatType"
+        android:valueFrom="45.56" android:valueTo="43.79"
+        android:duration="15" android:repeatCount="0"
+        android:interpolator="@android:anim/linear_interpolator" />
+    <objectAnimator android:propertyName="translateY" android:valueType="floatType"
+        android:valueFrom="43.79" android:valueTo="41.62"
+        android:duration="16" android:repeatCount="0"
+        android:interpolator="@android:anim/linear_interpolator" />
+    <objectAnimator android:propertyName="translateY" android:valueType="floatType"
+        android:valueFrom="41.62" android:valueTo="39.11"
+        android:duration="16" android:repeatCount="0"
+        android:interpolator="@android:anim/linear_interpolator" />
+    <objectAnimator android:propertyName="translateY" android:valueType="floatType"
+        android:valueFrom="39.11" android:valueTo="36.30"
+        android:duration="15" android:repeatCount="0"
+        android:interpolator="@android:anim/linear_interpolator" />
+    <objectAnimator android:propertyName="translateY" android:valueType="floatType"
+        android:valueFrom="36.30" android:valueTo="33.25"
+        android:duration="16" android:repeatCount="0"
+        android:interpolator="@android:anim/linear_interpolator" />
+    <objectAnimator android:propertyName="translateY" android:valueType="floatType"
+        android:valueFrom="33.25" android:valueTo="30.00"
+        android:duration="15" android:repeatCount="0"
+        android:interpolator="@android:anim/linear_interpolator" />
+    <objectAnimator android:propertyName="translateY" android:valueType="floatType"
+        android:valueFrom="30.00" android:valueTo="26.60"
+        android:duration="16" android:repeatCount="0"
+        android:interpolator="@android:anim/linear_interpolator" />
+    <objectAnimator android:propertyName="translateY" android:valueType="floatType"
+        android:valueFrom="26.60" android:valueTo="23.10"
+        android:duration="16" android:repeatCount="0"
+        android:interpolator="@android:anim/linear_interpolator" />
+    <objectAnimator android:propertyName="translateY" android:valueType="floatType"
+        android:valueFrom="23.10" android:valueTo="19.56"
+        android:duration="15" android:repeatCount="0"
+        android:interpolator="@android:anim/linear_interpolator" />
+    <objectAnimator android:propertyName="translateY" android:valueType="floatType"
+        android:valueFrom="19.56" android:valueTo="16.01"
+        android:duration="16" android:repeatCount="0"
+        android:interpolator="@android:anim/linear_interpolator" />
+    <objectAnimator android:propertyName="translateY" android:valueType="floatType"
+        android:valueFrom="16.01" android:valueTo="12.51"
+        android:duration="16" android:repeatCount="0"
+        android:interpolator="@android:anim/linear_interpolator" />
+    <objectAnimator android:propertyName="translateY" android:valueType="floatType"
+        android:valueFrom="12.51" android:valueTo="9.11"
+        android:duration="15" android:repeatCount="0"
+        android:interpolator="@android:anim/linear_interpolator" />
+    <objectAnimator android:propertyName="translateY" android:valueType="floatType"
+        android:valueFrom="9.11" android:valueTo="5.86"
+        android:duration="16" android:repeatCount="0"
+        android:interpolator="@android:anim/linear_interpolator" />
+    <objectAnimator android:propertyName="translateY" android:valueType="floatType"
+        android:valueFrom="5.86" android:valueTo="2.81"
+        android:duration="15" android:repeatCount="0"
+        android:interpolator="@android:anim/linear_interpolator" />
+    <objectAnimator android:propertyName="translateY" android:valueType="floatType"
+        android:valueFrom="2.81" android:valueTo="0.00"
+        android:duration="16" android:repeatCount="0"
+        android:interpolator="@android:anim/linear_interpolator" />
+    <objectAnimator android:propertyName="translateY" android:valueType="floatType"
         android:valueFrom="0.00" android:valueTo="0.00"
         android:duration="2500" android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />

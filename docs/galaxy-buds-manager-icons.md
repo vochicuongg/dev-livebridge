@@ -125,7 +125,7 @@ Mapping now probed in `SamsungDeviceIcons`:
 | Buds (2019) | `soundcraft_ic_buds2_pair_solid` | fridaymgr `fd_home_gear_triathlon_left/right`; Hộp: popcornmgr `widget_buds_cradle_white`, then SystemUI `soundcraft_ic_buds2_case_solid` | generic manager trio |
 | Buds+, Live, Pro, Buds2, Buds2 Pro, FE, Core | `soundcraft_ic_buds2_pair_solid` | SystemUI `soundcraft_ic_buds2_left/right/case_solid` | exact manager generic trio, then other generic managers |
 | Buds3, Buds3 Pro, Buds3 FE | `ic_buds` (stem pair) | SystemUI `soundcraft_ic_buds3_*_solid` (solid, see below) | manager `ic_buds3_main_*_solid`, then outline `ic_battery_*_buds3`, then buds4 set |
-| Buds4, Buds4 Pro | `ic_buds` (stem pair) | SystemUI `soundcraft_ic_buds3_*_solid` (no solid Buds4 trio exists) | manager `ic_buds3_main_*_solid`, then outline budsunitemgr `ic_battery_*_buds4`, then buds3 manager sets |
+| Buds4, Buds4 Pro | exact SystemUI `systemui_ic_buds4_solid` composed as mirrored pair (Round 418) | exact SystemUI `systemui_ic_buds4_solid` L + mirror R, exact budsunitemgr `ic_battery_case_buds4` case | outline `list_ic_earbuds_buds4` pair, `ic_buds`; part fallback solid Buds3 trio |
 | UNKNOWN | `ic_buds`, then Buds2 pair | SystemUI `soundcraft_ic_buds3_*_solid` | manager `ic_buds3_main_*_solid`, buds3 outline sets, buds4 set |
 
 On Android 15 none of the Buds2 trio/pair names exists, so
@@ -191,3 +191,9 @@ likewise probe `*_solid` before the outline stem/buds4
 glyphs. The solid trio PNG/webp assets carry padding (glyph
 42x56 in a 54x66 canvas), so they render slightly smaller in
 the same slot than the outline vectors; no trim applied.
+
+Round 418: bean pair/single glyphs are alpha-normalized to 29/30 of the
+192px canvas (aspect preserved, only transparent padding cropped) so
+Galaxy Buds (2019) and the other bean models match the Buds3+ pair
+visual size in the Now Bar badge. Buds4/4 Pro use their exact SystemUI
+glyph as above.

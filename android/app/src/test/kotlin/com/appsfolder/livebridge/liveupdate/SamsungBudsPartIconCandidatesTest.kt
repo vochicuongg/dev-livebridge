@@ -72,8 +72,7 @@ class SamsungBudsPartIconCandidatesTest {
         // for L/R/Hộp.
         for (model in listOf(
             GalaxyBudsModel.BUDS3, GalaxyBudsModel.BUDS3_PRO,
-            GalaxyBudsModel.BUDS3_FE, GalaxyBudsModel.BUDS4,
-            GalaxyBudsModel.BUDS4_PRO, GalaxyBudsModel.UNKNOWN
+            GalaxyBudsModel.BUDS3_FE, GalaxyBudsModel.UNKNOWN
         )) {
             assertEquals(
                 model.name,
@@ -105,22 +104,28 @@ class SamsungBudsPartIconCandidatesTest {
             )
             assertEquals(model.name, 1, mainSolidIndices.first())
         }
+        // Round 418: Buds4 exact SystemUI glyph L, mirror
+        // R, exact Buds4 case.
         for (model in listOf(
             GalaxyBudsModel.BUDS4, GalaxyBudsModel.BUDS4_PRO
         )) {
-            for (part in SamsungDeviceIcons.BudsPart.entries) {
-                val names = SamsungDeviceIcons
-                    .partIconCandidates(part, model)
-                    .map { it.second }
-                assertTrue(
-                    model.name + part.name,
-                    names.indexOfFirst {
-                        it.contains("_solid")
-                    } < names.indexOfFirst {
-                        it.endsWith("_buds4")
-                    }
-                )
-            }
+            assertEquals(
+                model.name,
+                "com.android.systemui" to "systemui_ic_buds4_solid",
+                first(SamsungDeviceIcons.BudsPart.LEFT, model)
+            )
+            assertEquals(
+                model.name,
+                "com.android.systemui" to
+                    "systemui_ic_buds4_solid#mirror",
+                first(SamsungDeviceIcons.BudsPart.RIGHT, model)
+            )
+            assertEquals(
+                model.name,
+                "com.samsung.accessory.budsunitemgr" to
+                    "ic_battery_case_buds4",
+                first(SamsungDeviceIcons.BudsPart.CASE, model)
+            )
         }
     }
 
@@ -194,10 +199,10 @@ class SamsungBudsPartIconCandidatesTest {
                     "soundcraft_ic_buds3_left_solid"),
             GalaxyBudsModel.BUDS4 to
                 ("com.android.systemui" to
-                    "soundcraft_ic_buds3_left_solid"),
+                    "systemui_ic_buds4_solid"),
             GalaxyBudsModel.BUDS4_PRO to
                 ("com.android.systemui" to
-                    "soundcraft_ic_buds3_left_solid")
+                    "systemui_ic_buds4_solid")
         )
         for ((model, candidate) in expected) {
             assertEquals(
@@ -288,6 +293,27 @@ class SamsungBudsPartIconCandidatesTest {
         assertEquals(
             listOf(0, 0, 192, 192),
             SamsungDeviceIcons.fittedBounds(-1, -1, 192).toList()
+        )
+    }
+
+    @Test fun alphaNormalizedBoundsEnlargesPaddedBeanPair() {
+        // Real pair alpha box approx (23,53)-(170,140)
+        // in 192: target 29/30 gives glyph about 186px
+        // wide like Buds3+ ic_buds, aspect preserved,
+        // whole-bitmap dest may exceed canvas only in
+        // transparent padding.
+        val bounds = SamsungDeviceIcons.alphaNormalizedBounds(
+            23, 53, 170, 140, 192
+        )
+        assertEquals(185, (170 - 23) * (bounds[2] - bounds[0]) / 192)
+        assertEquals(bounds[2] - bounds[0], bounds[3] - bounds[1])
+        assertTrue(bounds[0] < 0)
+        // Empty alpha falls back to the full canvas.
+        assertEquals(
+            listOf(0, 0, 192, 192),
+            SamsungDeviceIcons.alphaNormalizedBounds(
+                10, 10, 10, 10, 192
+            ).toList()
         )
     }
 
