@@ -116,7 +116,7 @@ object LiveUpdateNotifier {
     // Round 395: ranking keys place Buds first and phone
     // charging immediately after it; repost once so the
     // surviving capsule carries the new sort key/priority.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 395
+    private const val BUDS_CAPSULE_STYLE_VERSION = 403
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -162,6 +162,19 @@ object LiveUpdateNotifier {
     )
     internal fun alertsChannelImportance(): Int =
         NotificationManager.IMPORTANCE_DEFAULT
+
+    // Round 403: Buds + charging reached the shade but Samsung
+    // stopped drawing their Now Bar pills. A channel whose
+    // importance was lowered (user/system) cannot be raised by
+    // the app, and a low-importance ongoing notification is not
+    // Now Bar eligible. Move both capsule channels to fresh v2
+    // ids created IMPORTANCE_HIGH, like the Alerts v4 move.
+    internal const val CHARGING_INFO_CHANNEL_ID =
+        "livebridge_charging_info_v2"
+    internal const val CONNECTED_DEVICES_CHANNEL_ID =
+        "livebridge_connected_devices_v2"
+    internal fun capsuleChannelImportance(): Int =
+        NotificationManager.IMPORTANCE_HIGH
 
     @Volatile
     private var lastBudsCapsuleRankingWhenMs: Long = 0L
@@ -580,6 +593,7 @@ object LiveUpdateNotifier {
     private var chargingInfoTickScheduled = false
     private var chargingInfoTickGeneration = 0L
     private var chargingInfoVisible = false
+    private var chargingInfoCleanReposted = false
     // Round 98: the low-battery capsule no longer mirrors the
     // system notification's text (that text only moved when the
     // system re-posted, so the capsule looked frozen between
@@ -1226,7 +1240,7 @@ object LiveUpdateNotifier {
             if (channel == MirrorNotificationChannel.ALERTS) {
                 alertsChannelImportance()
             } else {
-                NotificationManager.IMPORTANCE_HIGH
+                capsuleChannelImportance()
             }
         ).apply {
             description = channelText.description
@@ -1585,6 +1599,15 @@ object LiveUpdateNotifier {
         ensureChannel(context)
         val notification = buildChargingInfoNotification(context, snapshot)
         val posted = runCatching {
+            // Round 403: first post per process cancels any
+            // surviving charging notification and reposts, so
+            // Samsung rebuilds a pill it stopped drawing.
+            if (!chargingInfoCleanReposted) {
+                NotificationManagerCompat.from(context)
+                    .cancel(CHARGING_INFO_ID)
+                chargingInfoCleanReposted = true
+                Log.i(TAG, "Charging capsule clean repost")
+            }
             NotificationManagerCompat.from(context).notify(CHARGING_INFO_ID, notification)
             synchronized(stateLock) {
                 chargingInfoDelayScheduled = false
@@ -2723,7 +2746,11 @@ object LiveUpdateNotifier {
                 .setSmallIcon(Icon.createWithBitmap(samsungBitmap))
                 .build()
             Log.i(TAG, "Devices capsule: small icon type after swap: ${rebuilt.smallIcon?.type}")
-            return rebuilt
+            // Round 403: recoverBuilder does not carry Samsung's
+            // semFlags, so eligibility must be re-marked on the
+            // rebuilt notification or the pill is dropped while
+            // the shade card remains.
+            return SamsungOneUi7NowBarCompat.markEligible(rebuilt)
         }
         return notification
     }
@@ -13802,8 +13829,8 @@ object LiveUpdateNotifier {
         NETWORK_CONNECTIONS("livebridge_network_connections"),
         MISCELLANEOUS("livebridge_miscellaneous_conversions"),
         NOTIFICATION_CAPSULE("livebridge_notification_capsule"),
-        CHARGING_INFO("livebridge_charging_info"),
-        CONNECTED_DEVICES("livebridge_connected_devices"),
+        CHARGING_INFO("livebridge_charging_info_v2"),
+        CONNECTED_DEVICES("livebridge_connected_devices_v2"),
         ALERTS("livebridge_alerts_v4"),
         BYPASS("livebridge_bypass_applications");
 
