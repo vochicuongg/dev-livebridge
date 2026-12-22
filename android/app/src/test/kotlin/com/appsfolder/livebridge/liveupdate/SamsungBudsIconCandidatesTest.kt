@@ -34,14 +34,30 @@ class SamsungBudsIconCandidatesTest {
                 SamsungDeviceIcons.budsIconCandidates(model).first()
             )
         }
+        // Bean generation: the Buds2 pair, never the stem
+        // pair ic_buds (2026-12-23 REA; ic_buds first for
+        // Buds/+/Live/Pro/FE/Core showed stem earbuds).
         for (model in listOf(
+            GalaxyBudsModel.BUDS,
+            GalaxyBudsModel.BUDS_PLUS,
+            GalaxyBudsModel.BUDS_LIVE,
+            GalaxyBudsModel.BUDS_PRO,
             GalaxyBudsModel.BUDS2,
-            GalaxyBudsModel.BUDS2_PRO
+            GalaxyBudsModel.BUDS2_PRO,
+            GalaxyBudsModel.BUDS_FE,
+            GalaxyBudsModel.BUDS_CORE
         )) {
             assertEquals(
                 model.name,
                 "soundcraft_ic_buds2_pair_solid",
                 SamsungDeviceIcons.budsIconCandidates(model).first()
+            )
+            val candidates =
+                SamsungDeviceIcons.budsIconCandidates(model)
+            assertTrue(
+                model.name,
+                candidates.indexOf("ic_buds2") <
+                    candidates.indexOf("ic_buds")
             )
         }
     }

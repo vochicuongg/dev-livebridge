@@ -375,6 +375,41 @@ class AppStrings {
       vi: 'Làm mới',
   );
 
+  // Round 414: Galaxy Buds noise-slider labels in the
+  // app language (mirrors the Now Bar label table).
+  String get budsNoiseControlTitle => tr(
+    en: 'Noise control', es: 'Control de ruido',
+    de: 'Geräuschsteuerung', ru: 'Управление шумом',
+    tr: 'Gürültü kontrolü', ptBr: 'Controle de ruído',
+    zhHans: '噪声控制', zhHant: '噪音控制', ko: '소음 제어',
+    vi: 'Kiểm soát tiếng ồn',
+  );
+  String get budsNoiseOff => tr(
+    en: 'Off', es: 'Desactivado', de: 'Aus', ru: 'Выкл',
+    tr: 'Kapalı', ptBr: 'Desligado', zhHans: '关闭',
+    zhHant: '關閉', ko: '끄기', vi: 'Tắt',
+  );
+  String get budsNoiseAmbient => tr(
+    en: 'Ambient', es: 'Ambiente', de: 'Umgebung',
+    ru: 'Прозрачн.', tr: 'Ortam', ptBr: 'Ambiente',
+    zhHans: '环境音', zhHant: '環境音', ko: '주변 소리',
+    vi: 'Xuyên âm',
+  );
+  String get budsNoiseAdaptive => tr(
+    en: 'Adaptive', es: 'Adaptativo', de: 'Adaptiv',
+    ru: 'Адаптив.', tr: 'Uyarlanabilir', ptBr: 'Adaptativo',
+    zhHans: '自适应', zhHant: '自適應', ko: '적응형',
+    vi: 'Thích ứng',
+  );
+  String get budsNoiseAncLong => tr(
+    en: 'Active noise\ncancelling',
+    es: 'Cancelación\nde ruido',
+    de: 'Aktive Geräusch-\nunterdrückung',
+    ru: 'ANC', tr: 'ANC', ptBr: 'ANC', zhHans: 'ANC',
+    zhHant: 'ANC', ko: 'ANC',
+    vi: 'Loại bỏ tiếng\nồn chủ động',
+  );
+
   static AppStrings of(BuildContext context) {
     return AppStrings(locale: Localizations.localeOf(context));
   }

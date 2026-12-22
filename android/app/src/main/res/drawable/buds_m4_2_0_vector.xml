@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Round 414: 3/4-mode host slider under the bitmap (icons/labels
+     stay on top): grey track, train clipped to the travelled tube,
+     grey circles, source liquid drains, destination liquid fills
+     from head contact to 50% at tail entry, then post-fills. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="330dp" android:height="84dp"
+    android:viewportWidth="330" android:viewportHeight="84">
+    <path android:fillColor="#3E3E3E" android:pathData="M62,24 h206 v6 h-206 z" />
+    <group>
+        <clip-path android:pathData="M62,0 h121.33 v84 h-121.33 z" />
+        <group android:name="train">
+            <path android:fillColor="#387AFF" android:pathData="M186.33,24 h70.44 a3,3 0 0,1 3,3 a3,3 0 0,1 -3,3 h-70.44 a3,3 0 0,1 -3,-3 a3,3 0 0,1 3,-3 z" />
+        </group>
+    </group>
+    <path android:fillColor="#3E3E3E" android:pathData="M14,27 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0" />
+    <path android:fillColor="#3E3E3E" android:pathData="M98.67,27 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0" />
+    <path android:fillColor="#3E3E3E" android:pathData="M183.33,27 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0" />
+    <path android:fillColor="#3E3E3E" android:pathData="M268,27 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0" />
+    <group>
+        <clip-path android:pathData="M183.33,27 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0" />
+        <group android:name="sourceLiquid">
+            <path android:fillColor="#387AFF" android:pathData="M183.33,3 h48 v48 h-48 z" />
+        </group>
+    </group>
+    <group>
+        <clip-path android:pathData="M14,27 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0" />
+        <group android:name="destinationLiquid">
+            <path android:fillColor="#387AFF" android:pathData="M14,3 h48 v48 h-48 z" />
+        </group>
+    </group>
+</vector>

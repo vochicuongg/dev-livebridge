@@ -156,12 +156,98 @@ class GalaxyBudsModelTest {
         }
     }
 
-    @Test fun everyKnownModelEndsItsSegmentWithOff() {
+    // Round 414: display order per count, same on home,
+    // Now Bar and simulator; golden two-mode Off/ANC.
+    @Test fun noiseSliderDisplayOrderPerModeCount() {
+        val g = GalaxyBudsNoiseSliderGeometry
+        val off = GalaxyBudsNoiseMode.OFF
+        val anc = GalaxyBudsNoiseMode.ANC
+        val ambient = GalaxyBudsNoiseMode.AMBIENT
+        val adaptive = GalaxyBudsNoiseMode.ADAPTIVE
+        assertEquals(
+            listOf(off, ambient, adaptive, anc),
+            g.orderedModes(listOf(anc, adaptive, ambient, off))
+        )
+        assertEquals(
+            listOf(anc, off, ambient),
+            g.orderedModes(listOf(ambient, off, anc))
+        )
+        assertEquals(listOf(off, anc), g.orderedModes(listOf(anc, off)))
+        assertEquals(
+            listOf(off, ambient),
+            g.orderedModes(listOf(ambient, off))
+        )
         for (model in GalaxyBudsModel.entries) {
             if (model == GalaxyBudsModel.UNKNOWN) continue
-            assertEquals(model.name, GalaxyBudsNoiseMode.OFF, model.noiseModes.last())
+            assertEquals(
+                model.name, model.noiseModes,
+                g.orderedModes(model.noiseModes)
+            )
             assertTrue(model.name, model.noiseModes.size in 2..4)
             assertEquals(model.name, model.noiseModes.size, model.noiseModes.toSet().size)
+        }
+    }
+
+    // Round 414: liquid cap at tail entry (4: 1/2, 3: 1/3,
+    // 2: full), fill only after head contact; arrival
+    // variant by predicted host-bar position.
+    @Test fun liquidCapAndArrivalVariantPerModeCount() {
+        val g = GalaxyBudsNoiseSliderGeometry
+        assertEquals(1.0, g.liquidCapFraction(2).toDouble(), 0.001)
+        assertEquals(1.0 / 3, g.liquidCapFraction(3).toDouble(), 0.001)
+        assertEquals(0.5, g.liquidCapFraction(4).toDouble(), 0.001)
+        // Adjacent 4-mode span: empty before contact,
+        // half at progress 1 (post-fill completes it).
+        assertEquals(
+            0.0,
+            g.liquidFractions(0.5f, 84.667f, 4).second.toDouble(),
+            0.001
+        )
+        assertEquals(
+            0.5,
+            g.liquidFractions(1f, 84.667f, 4).second.toDouble(),
+            0.001
+        )
+        assertEquals(
+            1.0 / 3,
+            g.liquidFractions(1f, 127f, 3).second.toDouble(),
+            0.001
+        )
+        assertEquals(
+            1.0,
+            g.liquidFractions(1f, 254f, 2).second.toDouble(),
+            0.001
+        )
+        assertEquals(
+            0.87f, g.arrivalVariantProgress(null, 5_000L), 0.001f
+        )
+        assertEquals(
+            0.87f, g.arrivalVariantProgress(1_000L, 1_470L), 0.001f
+        )
+        assertEquals(
+            0.55f, g.arrivalVariantProgress(1_000L, 1_280L), 0.001f
+        )
+        assertEquals(
+            0f, g.arrivalVariantProgress(1_000L, 1_000L), 0.001f
+        )
+        // Every 3/4 pair/phase has a host AVD slot.
+        for (count in 3..4) {
+            assertEquals(
+                count * (count - 1) * 4,
+                GalaxyBudsNoiseAvd.slotIds(count).size
+            )
+            for (from in 0 until count) {
+                for (to in 0 until count) {
+                    if (from == to) continue
+                    for (arriving in listOf(false, true)) {
+                        assertTrue(
+                            GalaxyBudsNoiseAvd.slotId(
+                                count, from, to, arriving, 0.87f
+                            ) != null
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -547,6 +633,21 @@ class GalaxyBudsModelTest {
             GalaxyBudsCapsulePostPolicy
                 .needsSettledVerification(4)
         )
+        // Round 414: 3/4 modes host-animate too, so the
+        // settled cleanup delay/hold match two modes.
+        for (count in 3..4) {
+            assertEquals(
+                1_000L,
+                GalaxyBudsCapsulePostPolicy
+                    .settledVerificationDelayMs(count)
+            )
+            assertTrue(
+                GalaxyBudsCapsulePostPolicy
+                    .shouldHoldHostTrainSettled(
+                        count, 1_000L, 1_780L, false
+                    )
+            )
+        }
         // Round 386: arrival post lead + variant by
         // predicted real head position; variant durations
         // keep one constant 780ms total run.

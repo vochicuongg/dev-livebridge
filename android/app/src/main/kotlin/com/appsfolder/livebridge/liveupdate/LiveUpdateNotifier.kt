@@ -116,7 +116,7 @@ object LiveUpdateNotifier {
     // Round 395: ranking keys place Buds first and phone
     // charging immediately after it; repost once so the
     // surviving capsule carries the new sort key/priority.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 412
+    private const val BUDS_CAPSULE_STYLE_VERSION = 414
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -2054,8 +2054,9 @@ object LiveUpdateNotifier {
                     it.address, it.budsModel
                 ) != null
             }
+            // Round 414: 3/4-mode sliders host-animate too.
             val hostTrain = pendingDevice != null &&
-                budsSegmentModes(pendingDevice).size == 2
+                budsSegmentModes(pendingDevice).size in 2..4
             val trainArriving = pendingDevice?.let {
                 GalaxyBudsSppClient.pendingArriving(
                     it.address, it.budsModel
@@ -3125,16 +3126,10 @@ object LiveUpdateNotifier {
         } else {
             modes
         }
-        // Round 168 (owner request): Samsung's default order —
-        // Tắt on the left, then ANC, ambient, adaptive.
-        return all.sortedBy {
-            when (it) {
-                GalaxyBudsNoiseMode.OFF -> 0
-                GalaxyBudsNoiseMode.ANC -> 1
-                GalaxyBudsNoiseMode.AMBIENT -> 2
-                GalaxyBudsNoiseMode.ADAPTIVE -> 3
-            }
-        }
+        // Round 414: one display order everywhere —
+        // 4: Off/Ambient/Adaptive/ANC, 3: ANC/Off/Ambient,
+        // golden 2: Off left, ANC right.
+        return GalaxyBudsNoiseSliderGeometry.orderedModes(all)
     }
 
     private fun budsNoiseModePendingIntent(
@@ -3446,9 +3441,11 @@ object LiveUpdateNotifier {
                 // ~5/sec and drops the excess, which is why
                 // the 50ms bitmap flipbook stuck). The bitmap
                 // then carries only track/circles/labels.
-                // Three/four-mode sliders keep bitmap frames
-                // at the rate-safe cadence.
-                val hostTrain = sliding && modes.size == 2
+                // Round 414: three/four-mode sliders run
+                // per-pair host AVDs the same way.
+                // Round 414: every count host-animates; the
+                // bitmap-frame path is only a settled frame.
+                val hostTrain = sliding && modes.size in 2..4
                 val arriving = hostTrain &&
                     GalaxyBudsSppClient.pendingArriving(
                         device.address, device.budsModel
@@ -3489,7 +3486,12 @@ object LiveUpdateNotifier {
                         // in the bitmap; host liquid levels
                         // underneath drain/fill them while
                         // icons and labels stay stable above.
-                        hostLiquid = hostTrain
+                        hostLiquid = hostTrain,
+                        // Round 414: the 3/4-mode AVD vector
+                        // carries the grey track under the
+                        // bitmap; two modes keep the bitmap
+                        // track exactly as golden.
+                        hostTrack = hostTrain && modes.size > 2
                     )
                 )
                 // Round 391: each train overlay has a liquid
@@ -3522,7 +3524,11 @@ object LiveUpdateNotifier {
                     R.id.buds_train_arrival_rl_a87 to
                         R.id.buds_liquid_arrival_rl_a87
                 )
-                val activeTrainOverlay = if (!hostTrain) {
+                // Round 414: golden overlays are two-mode
+                // only; 3/4 modes use GalaxyBudsNoiseAvd.
+                val activeTrainOverlay = if (!hostTrain ||
+                    modes.size != 2
+                ) {
                     null
                 } else if (!arriving) {
                     if (targetIndex > fromIndex) {
@@ -3591,6 +3597,39 @@ object LiveUpdateNotifier {
                         setProgressBar(liquidId, 100, 0, true)
                     }
                 }
+                // Round 414: 3/4-mode combined train+liquid
+                // AVD slot for this ordered pair/phase. Only
+                // this count's slots are toggled, so the
+                // RemoteViews action list stays bounded.
+                val activeAvdSlot = if (!hostTrain ||
+                    modes.size == 2
+                ) {
+                    null
+                } else {
+                    GalaxyBudsNoiseAvd.slotId(
+                        modes.size,
+                        fromIndex,
+                        targetIndex,
+                        arriving,
+                        GalaxyBudsNoiseSliderGeometry
+                            .arrivalVariantProgress(
+                                lastPostedBudsTrainTravelAtElapsedMs
+                                    .values.maxOrNull(),
+                                SystemClock.elapsedRealtime()
+                            )
+                    )
+                }
+                GalaxyBudsNoiseAvd.slotIds(modes.size)
+                    .forEach { slotId ->
+                        val active = slotId == activeAvdSlot
+                        setViewVisibility(
+                            slotId,
+                            if (active) View.VISIBLE else View.GONE
+                        )
+                        if (active) {
+                            setProgressBar(slotId, 100, 0, true)
+                        }
+                    }
                 segmentIds.forEachIndexed { index, segmentId ->
                     val mode = modes.getOrNull(index)
                     if (mode == null) {
@@ -3621,9 +3660,12 @@ object LiveUpdateNotifier {
         mode: GalaxyBudsNoiseMode,
         modeCount: Int
     ): List<String> = if (mode == GalaxyBudsNoiseMode.ANC && modeCount == 2) {
-        when (appLocale(context)) {
-            AppLocale.VI -> listOf("Loại bỏ tiếng", "ồn chủ động")
-            AppLocale.EN -> listOf("Active noise", "cancelling")
+        // Round 414: full ANC wording in the app language.
+        when (budsNoiseLanguage(context)) {
+            "vi" -> listOf("Loại bỏ tiếng", "ồn chủ động")
+            "en" -> listOf("Active noise", "cancelling")
+            "es" -> listOf("Cancelación", "de ruido")
+            "de" -> listOf("Aktive Geräusch-", "unterdrückung")
             else -> listOf("ANC")
         }
     } else {
@@ -3650,7 +3692,8 @@ object LiveUpdateNotifier {
         trainFromIndex: Int = -1,
         trainTargetIndex: Int = -1,
         trainProgress: Float = 0f,
-        hostLiquid: Boolean = false
+        hostLiquid: Boolean = false,
+        hostTrack: Boolean = false
     ): Bitmap {
         // Round 318/329/336: Galaxy Buds home slider with
         // 48dp circles, exact Samsung noise-mode icons, 6dp
@@ -3677,8 +3720,11 @@ object LiveUpdateNotifier {
             trainTargetIndex,
             (trainProgress * 1000f).toInt(),
             hostLiquid,
+            hostTrack,
             scale,
-            appLocale(context)
+            // Round 414: labels follow the app language
+            // (incl. es/de), so the cache key must too.
+            budsNoiseLanguage(context)
         ).joinToString("|")
         budsNoiseSliderBitmapCache[cacheKey]?.let { return it }
         val width = (330 * scale).toInt()
@@ -3766,7 +3812,8 @@ object LiveUpdateNotifier {
                     kotlin.math.abs(
                         centers[trainTargetIndex] -
                             centers[trainFromIndex]
-                    ) / scale
+                    ) / scale,
+                    modes.size
                 )
             return when (index) {
                 trainTargetIndex -> fractions.second
@@ -3784,7 +3831,10 @@ object LiveUpdateNotifier {
         paint.strokeWidth = 6f * scale
         paint.strokeCap = Paint.Cap.BUTT
         paint.color = trackColor
-        if (centers.size > 1) {
+        // Round 414: hostTrack means the AVD vector under
+        // the bitmap already draws the grey track; drawing
+        // it here too would cover the host train bar.
+        if (centers.size > 1 && !hostTrack) {
             val centersDp = centers.map { it / scale }
             val trackLeft = GalaxyBudsNoiseSliderGeometry
                 .trackLeftDp(centersDp) * scale
@@ -3987,16 +4037,53 @@ object LiveUpdateNotifier {
         AppLocale.EN -> "Case"
     }
 
-    private fun budsAncOffText(context: Context): String = when (appLocale(context)) {
-        AppLocale.VI -> "Tắt"
-        AppLocale.RU -> "Выкл"
-        AppLocale.TR -> "Kapalı"
-        AppLocale.PT_BR -> "Desligado"
-        AppLocale.ZH_HANS -> "关闭"
-        AppLocale.ZH_HANT -> "關閉"
-        AppLocale.KO -> "끄기"
-        AppLocale.EN -> "Off"
+    /**
+     * Round 414: noise-slider labels follow the app
+     * language, including Spanish/German which the
+     * capsule AppLocale enum does not carry (it falls
+     * back to English there). Returns a short language
+     * key: the stored app language tag when set, else
+     * the system locale.
+     */
+    private fun budsNoiseLanguage(context: Context): String {
+        val tag = ConverterPrefs(context).getAppLanguageTag()
+            .trim().replace('_', '-').lowercase(Locale.ROOT)
+        val raw = if (tag.isNotBlank() && tag != "system") {
+            tag
+        } else {
+            currentLocale(context)?.toLanguageTag()
+                ?.lowercase(Locale.ROOT).orEmpty()
+        }
+        return when {
+            raw.startsWith("vi") -> "vi"
+            raw.startsWith("es") -> "es"
+            raw.startsWith("de") -> "de"
+            raw.startsWith("ru") -> "ru"
+            raw.startsWith("tr") -> "tr"
+            raw.startsWith("pt") -> "pt"
+            raw.startsWith("zh") &&
+                (raw.contains("hant") || raw.contains("-tw") ||
+                    raw.contains("-hk") || raw.contains("-mo")) ->
+                "zh-hant"
+            raw.startsWith("zh") -> "zh"
+            raw.startsWith("ko") -> "ko"
+            else -> "en"
+        }
     }
+
+    private fun budsAncOffText(context: Context): String =
+        when (budsNoiseLanguage(context)) {
+            "vi" -> "Tắt"
+            "es" -> "Desactivado"
+            "de" -> "Aus"
+            "ru" -> "Выкл"
+            "tr" -> "Kapalı"
+            "pt" -> "Desligado"
+            "zh" -> "关闭"
+            "zh-hant" -> "關閉"
+            "ko" -> "끄기"
+            else -> "Off"
+        }
 
     private fun budsNoiseModeLabel(
         context: Context,
@@ -4004,26 +4091,32 @@ object LiveUpdateNotifier {
     ): String = when (mode) {
         GalaxyBudsNoiseMode.ANC -> "ANC"
         GalaxyBudsNoiseMode.OFF -> budsAncOffText(context)
-        GalaxyBudsNoiseMode.AMBIENT -> when (appLocale(context)) {
-            AppLocale.VI -> "Xuyên âm"
-            AppLocale.RU -> "Прозрачн."
-            AppLocale.TR -> "Ortam"
-            AppLocale.PT_BR -> "Ambiente"
-            AppLocale.ZH_HANS -> "环境音"
-            AppLocale.ZH_HANT -> "環境音"
-            AppLocale.KO -> "주변 소리"
-            AppLocale.EN -> "Ambient"
-        }
-        GalaxyBudsNoiseMode.ADAPTIVE -> when (appLocale(context)) {
-            AppLocale.VI -> "Thích ứng"
-            AppLocale.RU -> "Адаптив."
-            AppLocale.TR -> "Uyarlanabilir"
-            AppLocale.PT_BR -> "Adaptativo"
-            AppLocale.ZH_HANS -> "自适应"
-            AppLocale.ZH_HANT -> "自適應"
-            AppLocale.KO -> "적응형"
-            AppLocale.EN -> "Adaptive"
-        }
+        GalaxyBudsNoiseMode.AMBIENT ->
+            when (budsNoiseLanguage(context)) {
+                "vi" -> "Xuyên âm"
+                "es" -> "Ambiente"
+                "de" -> "Umgebung"
+                "ru" -> "Прозрачн."
+                "tr" -> "Ortam"
+                "pt" -> "Ambiente"
+                "zh" -> "环境音"
+                "zh-hant" -> "環境音"
+                "ko" -> "주변 소리"
+                else -> "Ambient"
+            }
+        GalaxyBudsNoiseMode.ADAPTIVE ->
+            when (budsNoiseLanguage(context)) {
+                "vi" -> "Thích ứng"
+                "es" -> "Adaptativo"
+                "de" -> "Adaptiv"
+                "ru" -> "Адаптив."
+                "tr" -> "Uyarlanabilir"
+                "pt" -> "Adaptativo"
+                "zh" -> "自适应"
+                "zh-hant" -> "自適應"
+                "ko" -> "적응형"
+                else -> "Adaptive"
+            }
     }
 
     /**

@@ -72,6 +72,11 @@ internal object GalaxyBudsSimulator {
         noiseMode = GalaxyBudsNoiseMode.entries.firstOrNull {
             it.name == p.getString("noiseMode", null)
         }?.takeIf { it in model.noiseModes }
+            // Round 414: noiseModes is display order now;
+            // keep ANC as the simulator default mode.
+            ?: model.noiseModes.firstOrNull {
+                it == GalaxyBudsNoiseMode.ANC
+            }
             ?: model.noiseModes.firstOrNull()
             ?: GalaxyBudsNoiseMode.OFF
     }
@@ -92,7 +97,9 @@ internal object GalaxyBudsSimulator {
             ?: colorName.takeIf { it in colors }
             ?: colors.first()
         if (noiseMode !in model.noiseModes) {
-            noiseMode = model.noiseModes.firstOrNull()
+            noiseMode = model.noiseModes.firstOrNull {
+                it == GalaxyBudsNoiseMode.ANC
+            } ?: model.noiseModes.firstOrNull()
                 ?: GalaxyBudsNoiseMode.OFF
         }
         prefs(context).edit()

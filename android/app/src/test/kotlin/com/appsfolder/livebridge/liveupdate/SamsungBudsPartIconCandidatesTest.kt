@@ -70,26 +70,26 @@ class SamsungBudsPartIconCandidatesTest {
                 ("com.samsung.accessory.fridaymgr" to
                     "fd_home_gear_triathlon_left"),
             GalaxyBudsModel.BUDS_PLUS to
-                ("com.samsung.accessory.popcornmgr" to
-                    "ic_battery_left"),
+                ("com.android.systemui" to
+                    "soundcraft_ic_buds2_left_solid"),
             GalaxyBudsModel.BUDS_LIVE to
-                ("com.samsung.accessory.neobeanmgr" to
-                    "ic_battery_left"),
+                ("com.android.systemui" to
+                    "soundcraft_ic_buds2_left_solid"),
             GalaxyBudsModel.BUDS_PRO to
-                ("com.samsung.accessory.atticmgr" to
-                    "ic_battery_left"),
+                ("com.android.systemui" to
+                    "soundcraft_ic_buds2_left_solid"),
             GalaxyBudsModel.BUDS2 to
-                ("com.samsung.accessory.berrymgr" to
-                    "ic_battery_left"),
+                ("com.android.systemui" to
+                    "soundcraft_ic_buds2_left_solid"),
             GalaxyBudsModel.BUDS2_PRO to
-                ("com.samsung.accessory.zenithmgr" to
-                    "ic_battery_left"),
+                ("com.android.systemui" to
+                    "soundcraft_ic_buds2_left_solid"),
             GalaxyBudsModel.BUDS_FE to
-                ("com.samsung.accessory.pearlmgr" to
-                    "ic_battery_left"),
+                ("com.android.systemui" to
+                    "soundcraft_ic_buds2_left_solid"),
             GalaxyBudsModel.BUDS_CORE to
-                ("com.samsung.accessory.pianomgr" to
-                    "ic_battery_left"),
+                ("com.android.systemui" to
+                    "soundcraft_ic_buds2_left_solid"),
             GalaxyBudsModel.BUDS3 to
                 ("com.samsung.accessory.jellymgr" to
                     "ic_battery_left_buds3"),
@@ -109,6 +109,90 @@ class SamsungBudsPartIconCandidatesTest {
                 first(SamsungDeviceIcons.BudsPart.LEFT, model)
             )
         }
+    }
+
+    @Test fun beanModelsProbeSystemUiTrioAtomically() {
+        // 2026-12-23 REA: SystemUI Android 16 soundcraft
+        // buds2 trio is the bean generation's L/R/Hộp set;
+        // Android 15 has none of the three names, so the
+        // manager generic trio (next candidate, same index
+        // for every part) answers whole.
+        for (model in listOf(
+            GalaxyBudsModel.BUDS_PLUS, GalaxyBudsModel.BUDS_LIVE,
+            GalaxyBudsModel.BUDS_PRO, GalaxyBudsModel.BUDS2,
+            GalaxyBudsModel.BUDS2_PRO, GalaxyBudsModel.BUDS_FE,
+            GalaxyBudsModel.BUDS_CORE
+        )) {
+            assertEquals(
+                model.name,
+                "com.android.systemui" to
+                    "soundcraft_ic_buds2_right_solid",
+                first(SamsungDeviceIcons.BudsPart.RIGHT, model)
+            )
+            assertEquals(
+                model.name,
+                "com.android.systemui" to
+                    "soundcraft_ic_buds2_case_solid",
+                first(SamsungDeviceIcons.BudsPart.CASE, model)
+            )
+            val secondIndices =
+                SamsungDeviceIcons.BudsPart.entries.map { part ->
+                    SamsungDeviceIcons
+                        .partIconCandidates(part, model)[1].second
+                }
+            assertEquals(
+                model.name,
+                listOf(
+                    "ic_battery_left", "ic_battery_right",
+                    "ic_battery_case"
+                ),
+                secondIndices
+            )
+        }
+    }
+
+    @Test fun buds2019CaseFromPopcornCradleThenSystemUi() {
+        // fridaymgr has no case drawable (2026-12-23 REA);
+        // Buds+ pill cradle first, SystemUI buds2 case
+        // second, generic manager case after.
+        val candidates = SamsungDeviceIcons.partIconCandidates(
+            SamsungDeviceIcons.BudsPart.CASE, GalaxyBudsModel.BUDS
+        )
+        assertEquals(
+            "com.samsung.accessory.popcornmgr" to
+                "widget_buds_cradle_white",
+            candidates[0]
+        )
+        assertEquals(
+            "com.android.systemui" to
+                "soundcraft_ic_buds2_case_solid",
+            candidates[1]
+        )
+        assertEquals("ic_battery_case", candidates[2].second)
+    }
+
+    @Test fun fittedBoundsKeepsAspect() {
+        // Buds2 pair 38x22 in a 192 canvas: full width,
+        // height scaled by 22/38, centred vertically;
+        // never squeezed to the square.
+        assertEquals(
+            listOf(0, 40, 192, 151),
+            SamsungDeviceIcons.fittedBounds(38, 22, 192).toList()
+        )
+        // Tall glyph (buds3 left 54x66) fits by height.
+        assertEquals(
+            listOf(17, 0, 174, 192),
+            SamsungDeviceIcons.fittedBounds(54, 66, 192).toList()
+        )
+        // Square and unknown intrinsic sizes fill the canvas.
+        assertEquals(
+            listOf(0, 0, 192, 192),
+            SamsungDeviceIcons.fittedBounds(60, 60, 192).toList()
+        )
+        assertEquals(
+            listOf(0, 0, 192, 192),
+            SamsungDeviceIcons.fittedBounds(-1, -1, 192).toList()
+        )
     }
 
     @Test fun candidatesDistinctAndNonEmpty() {

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../l10n/app_strings.dart';
 import '../../platform/livebridge_platform.dart';
 import 'buds_eq_screen.dart';
 import 'buds_feature_screens.dart';
@@ -19,6 +20,40 @@ List<double> budsNoiseSliderCenters(double width, int modeCount) {
   final double spacing = (width - 2 * edgeInset) / (modeCount - 1);
   return <double>[for (int i = 0; i < modeCount; i++) edgeInset + i * spacing];
 }
+
+/// Round 414: one display order for home, Now Bar and
+/// the simulator. Four modes Off -> Ambient -> Adaptive
+/// -> ANC; three modes ANC -> Off -> Ambient (Off is
+/// the middle stop); golden two modes Off left, ANC
+/// right. Mirrors GalaxyBudsNoiseSliderGeometry.
+List<String> budsNoiseOrderedModes(List<String> modes) {
+  final List<String> distinct = modes.toSet().toList();
+  final List<String> canonical = switch (distinct.length) {
+    4 => const <String>['OFF', 'AMBIENT', 'ADAPTIVE', 'ANC'],
+    3 => const <String>['ANC', 'OFF', 'AMBIENT'],
+    2 => const <String>['OFF', 'ANC', 'AMBIENT', 'ADAPTIVE'],
+    _ => distinct,
+  };
+  return <String>[
+    ...canonical.where(distinct.contains),
+    ...distinct.where((String m) => !canonical.contains(m)),
+  ];
+}
+
+/// Round 414: destination liquid level when the train
+/// tail has fully entered the station. Four-mode
+/// buttons are half blue, three-mode about a third,
+/// then post-fill completes to full. Two modes are
+/// full at tail entry (golden).
+double budsNoiseLiquidCap(int modeCount) => switch (modeCount) {
+  4 => 0.5,
+  3 => 1 / 3,
+  _ => 1.0,
+};
+
+const Duration budsNoiseLiquidPostFillDuration = Duration(
+  milliseconds: 240,
+);
 
 /// Round 392: grey track bounds are the outer button
 /// edges (radius 24dp), matching the Now Bar bitmap, so
@@ -156,15 +191,19 @@ double budsNoiseLiquidFillStart({double span = 256}) {
 ({double source, double destination}) budsNoiseLiquidFractions(
   double progress, {
   double span = 256,
+  int modeCount = 2,
 }) {
   final double p = progress.clamp(0, 1).toDouble();
   final double fillStart = budsNoiseLiquidFillStart(span: span);
   final double source = fillStart <= 0
       ? 0
       : (1 - p / fillStart).clamp(0, 1).toDouble();
+  // Fill starts at head contact, rises with the tail
+  // entering, capped per mode count at progress 1.
   final double destination = p <= fillStart
       ? 0
-      : ((p - fillStart) / (1 - fillStart)).clamp(0, 1).toDouble();
+      : ((p - fillStart) / (1 - fillStart)).clamp(0, 1).toDouble() *
+            budsNoiseLiquidCap(modeCount);
   return (source: source, destination: destination);
 }
 
@@ -275,8 +314,14 @@ class _BudsNoiseSlider extends StatefulWidget {
 }
 
 class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _controller;
+  // Round 414: post-fill leg. At tail entry a 3/4-mode
+  // destination is only 1/3 / 1/2 blue; this controller
+  // raises it to full over 240ms, mirroring the Now Bar
+  // AVD destination animator.
+  late final AnimationController _postFill;
+  int _postFillIndex = -1;
   String? _phaseKey;
   final Map<String, Widget> _stableIcons = <String, Widget>{};
 
@@ -307,6 +352,15 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
     );
     _liquidFromIndex = confirmed;
     _liquidTargetIndex = confirmed;
+    _postFill = AnimationController(
+      vsync: this,
+      duration: budsNoiseLiquidPostFillDuration,
+    );
+    _controller.addStatusListener((AnimationStatus status) {
+      if (status == AnimationStatus.completed) {
+        _maybeStartPostFill();
+      }
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _syncAnimation();
     });
@@ -321,7 +375,22 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
   @override
   void dispose() {
     _controller.dispose();
+    _postFill.dispose();
     super.dispose();
+  }
+
+  void _maybeStartPostFill() {
+    if (!mounted || widget.pendingMode != null) return;
+    if (budsNoiseLiquidCap(widget.modes.length) >= 1) return;
+    final int target = _liquidTargetIndex;
+    if (_liquidFromIndex == target) return;
+    if ((_controller.value - target).abs() > 0.001) return;
+    if (_postFillIndex == target &&
+        (_postFill.isAnimating || _postFill.value >= 1)) {
+      return;
+    }
+    _postFillIndex = target;
+    _postFill.forward(from: 0);
   }
 
   void _animateTo(double target, Duration duration, Curve curve) {
@@ -346,10 +415,20 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
         ? 256 / (widget.modes.length - 1) * (steps == 0 ? 1 : steps)
         : 256;
     final ({double source, double destination}) fractions =
-        budsNoiseLiquidFractions(_liquidProgress(), span: span);
+        budsNoiseLiquidFractions(
+          _liquidProgress(),
+          span: span,
+          modeCount: widget.modes.length,
+        );
     if (index == _liquidTargetIndex) {
-      return _liquidStartTarget +
+      final double capped =
+          _liquidStartTarget +
           (1 - _liquidStartTarget) * fractions.destination;
+      // Post-fill: capped level -> full after tail entry.
+      if (index == _postFillIndex && _postFill.value > 0) {
+        return capped + (1 - capped) * _postFill.value;
+      }
+      return capped;
     }
     if (index == _liquidFromIndex) {
       return _liquidStartFrom * fractions.source;
@@ -365,6 +444,9 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
     }
     final double startFrom = _currentLiquidFraction(from);
     final double startTarget = _currentLiquidFraction(target);
+    _postFill.stop();
+    _postFill.value = 0;
+    _postFillIndex = -1;
     _liquidFromIndex = from;
     _liquidTargetIndex = target;
     _liquidStartFrom = startFrom;
@@ -437,6 +519,7 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
     final double remaining = (confirmed - _controller.value).abs();
     if (remaining < 0.0001) {
       _controller.value = confirmed.toDouble();
+      _maybeStartPostFill();
       return;
     }
     // Confirmation/revert settle: same linear Now Bar
@@ -457,7 +540,7 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
   Widget build(BuildContext context) {
     final List<String> modes = widget.modes;
     return Semantics(
-      label: 'Kiểm soát tiếng ồn',
+      label: AppStrings.of(context).budsNoiseControlTitle,
       child: _Card(
         child: Padding(
           padding: const EdgeInsets.only(top: 8, bottom: 2),
@@ -506,7 +589,10 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
                   children: <Widget>[
                     RepaintBoundary(
                       child: AnimatedBuilder(
-                        animation: _controller,
+                        animation: Listenable.merge(<Listenable>[
+                          _controller,
+                          _postFill,
+                        ]),
                         builder: (BuildContext context, Widget? child) {
                           final double position = _controller.value;
                           final bool sliding =
@@ -869,12 +955,17 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
     }
   }
 
-  static String _noiseLabel(String mode) => switch (mode) {
-    'ANC' => 'ANC',
-    'AMBIENT' => 'Ambient',
-    'ADAPTIVE' => 'Adaptive',
-    _ => 'Tắt',
-  };
+  // Round 414: labels follow the app language, same
+  // table as the Now Bar bitmap.
+  String _noiseLabel(String mode) {
+    final AppStrings strings = AppStrings.of(context);
+    return switch (mode) {
+      'ANC' => 'ANC',
+      'AMBIENT' => strings.budsNoiseAmbient,
+      'ADAPTIVE' => strings.budsNoiseAdaptive,
+      _ => strings.budsNoiseOff,
+    };
+  }
 
   Future<void> _showSimulatorSheet() async {
     BudsHomeState? current = _state;
@@ -1301,16 +1392,17 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
     // mode count, same geometry as the Now Bar bitmap;
     // edge inset 38dp makes the span just 8dp shorter.
     // Same track, two-line centred labels and cross-fade.
-    final List<String> modes = <String>[
-      if (state.noiseModes.contains('OFF')) 'OFF',
-      ...state.noiseModes.where((String m) => m != 'OFF'),
-    ];
+    // Round 414: canonical order (4 Off/Ambient/
+    // Adaptive/ANC, 3 ANC/Off/Ambient, 2 Off/ANC).
+    final List<String> modes = budsNoiseOrderedModes(
+      state.noiseModes,
+    );
     if (modes.length < 2 || modes.length > 4) {
       return const SizedBox.shrink();
     }
     String labelFor(String mode) {
       if (modes.length == 2 && mode == 'ANC') {
-        return 'Loại bỏ tiếng\nồn chủ động';
+        return AppStrings.of(context).budsNoiseAncLong;
       }
       return _noiseLabel(mode);
     }

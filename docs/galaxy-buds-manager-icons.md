@@ -81,3 +81,73 @@ detect activities ship in every manager; model gating is
 obfuscated), so no feature is proven or disproven by their
 presence and the Round 353/354 catalog
 (`docs/galaxy-buds-feature-matrix.md`) is unchanged.
+
+## SystemUI L/R/Hộp and pill pair (2026-12-23 REA)
+
+REA targets: `systemui-pa3q-android15.apk` (One UI 7) and
+`systemui-pa3q-android16.apk` (One UI 8), resources.arsc
+drawable table + dex const/field refs + jadx on the deciding
+methods, plus the manager APKs above. Runtime lookup only;
+no asset copied, nothing hand-drawn.
+
+SystemUI has no `ic_battery_*` part icon. Its own L/R/Hộp
+sets are the SoundCraft trios:
+
+| Set | Names | Android 15 | Android 16 |
+|---|---|---|---|
+| Buds2 trio | `soundcraft_ic_buds2_left/right/case_solid` (21x22, 21x22, 22x22dp vectors) | absent | present |
+| Buds2 pair | `soundcraft_ic_buds2_pair_solid` (38x22dp vector) | absent | present |
+| Buds3 trio | `soundcraft_ic_buds3_left/right/case_solid` (54x66, 54x66, 66x66px webp) | present, set by the SoundCraft battery layout as L/R/Hộp icons | present |
+
+How SystemUI maps models to generations (jadx):
+`ManufacturerData.getDeviceIcon` category 21 (earbuds):
+iconIndex 3 = stem if `isBuds3Device()` else
+`list_ic_true_wireless_earbuds`, 4 =
+`list_ic_true_wireless_earbuds`, 5 = `list_ic_earbuds_stem`,
+6 = `list_ic_earbuds_buds4`.
+`CachedBluetoothDevice.getIconDrawableForSolid` mirrors it:
+index 3/4 = `systemui_ic_buds2_solid`, 5 =
+`systemui_ic_buds3_solid`, 6 = `systemui_ic_buds4_solid`.
+SoundCraft volume iconType 4 = `soundcraft_ic_buds2_left_solid`
+(Android 16; `ic_buds2` on Android 15), 5 = `ic_buds3_pro`.
+`MediaBluetoothHelper.getBudsIconDrawable`: semIconIndex
+5379/5380 = `ic_buds2_left`, 5381 = `ic_buds3_left`.
+So SystemUI has generation icons, not per-model icons: the
+whole bean line (Buds/+/Live/Pro/Buds2/Buds2 Pro/FE/Core)
+is the Buds2 family. `list_ic_bean` (Live bean shape) and
+`ic_buds2`/`ic_buds3_pro`/`ic_buds3f` are single-earbud
+glyphs; `ic_buds` is the two-earbud STEM pair.
+
+Mapping now probed in `SamsungDeviceIcons`:
+
+| Model | Pill pair (SystemUI) | L/R/Hộp first | Fallback |
+|---|---|---|---|
+| Buds (2019) | `soundcraft_ic_buds2_pair_solid` | fridaymgr `fd_home_gear_triathlon_left/right`; Hộp: popcornmgr `widget_buds_cradle_white`, then SystemUI `soundcraft_ic_buds2_case_solid` | generic manager trio |
+| Buds+, Live, Pro, Buds2, Buds2 Pro, FE, Core | `soundcraft_ic_buds2_pair_solid` | SystemUI `soundcraft_ic_buds2_left/right/case_solid` | exact manager generic trio, then other generic managers |
+| Buds3, Buds3 Pro, Buds3 FE | `ic_buds` (stem pair) | manager `ic_battery_*_buds3` trio (unchanged, owner-proven) | SystemUI `soundcraft_ic_buds3_*_solid`, then buds4 set |
+| Buds4, Buds4 Pro | `ic_buds` (stem pair) | budsunitemgr `ic_battery_*_buds4` | buds3 manager sets |
+| UNKNOWN | `ic_buds`, then Buds2 pair | buds3 manager sets | SystemUI buds3 trio, buds4 set |
+
+On Android 15 none of the Buds2 trio/pair names exists, so
+bean models fall through whole to the manager generic trio
+(L/R/Hộp never mix generations) and the pill falls to the
+single bean glyphs (`ic_buds2`, `systemui_ic_buds2_solid`
+absent there, `list_ic_true_wireless_earbuds`,
+`tw_ic_audio_buds_solid`) before the stem pair.
+
+Buds (2019) case: fridaymgr's full drawable table has no
+case/cradle drawable. The closest Samsung case is
+popcornmgr `widget_buds_cradle_white` (Buds+ wide pill
+case, 168x108px, outline like fridaymgr's L/R; neobeanmgr/
+atticmgr cradles are the square Live/Pro case, 135x108px),
+then SystemUI's Buds2 case, then the generic manager case
+(small outline pill, the style mismatch beside solid L/R).
+
+Aspect bug (owner screenshot 2026-12-23, Buds2 pill pair
+squeezed narrow in the blue square): `loadBitmap` stretched
+every drawable's bounds to the full 192x192 canvas. The
+Buds2 pair is 38x22dp, so it was compressed to 58% width.
+`fittedBounds` now fits the intrinsic aspect inside the
+square canvas, centred; square glyphs are unchanged. This
+also fixes `widget_buds_cradle_white` (168x108) and
+`soundcraft_ic_buds3_left_solid` (54x66).

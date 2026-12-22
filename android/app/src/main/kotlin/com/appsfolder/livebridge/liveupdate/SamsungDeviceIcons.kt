@@ -95,6 +95,21 @@ internal object SamsungDeviceIcons {
     // then Samsung's generic stem/true-wireless glyph, then
     // the older candidate names. Runtime lookup only; nothing
     // is copied or hand-drawn.
+    // 2026-12-23 REA (SystemUI pa3q Android 15/16 + manager
+    // APKs): ic_buds is the STEM pair, so probing it first
+    // for bean models (Buds/+/Live/Pro/FE/Core) showed the
+    // wrong shape; SystemUI's bean generation is the Buds2
+    // family (ManufacturerData category 21 iconIndex 4 =
+    // list_ic_true_wireless_earbuds, solid =
+    // systemui_ic_buds2_solid; SoundCraft volume iconType 4
+    // = soundcraft_ic_buds2_left_solid on Android 16,
+    // ic_buds2 on Android 15). Bean models therefore probe
+    // the Buds2 pair first. Android 15 SystemUI ships no
+    // bean pair at all, so there the single bean glyphs
+    // answer before the stem pair. The pair drawable is
+    // 38x22dp: loadBitmap must keep its aspect (see
+    // fittedBounds), never squeeze it into the square
+    // canvas (owner screenshot 2026-12-23, Buds2 pill).
     fun budsIconBitmap(
         context: Context,
         model: GalaxyBudsModel? = null
@@ -140,17 +155,19 @@ internal object SamsungDeviceIcons {
                     "systemui_ic_buds3_solid",
                     "tw_ic_audio_buds3_solid"
                 )
-            GalaxyBudsModel.BUDS2, GalaxyBudsModel.BUDS2_PRO ->
+            GalaxyBudsModel.BUDS, GalaxyBudsModel.BUDS_PLUS,
+            GalaxyBudsModel.BUDS_LIVE, GalaxyBudsModel.BUDS_PRO,
+            GalaxyBudsModel.BUDS2, GalaxyBudsModel.BUDS2_PRO,
+            GalaxyBudsModel.BUDS_FE, GalaxyBudsModel.BUDS_CORE ->
                 listOf(
                     "soundcraft_ic_buds2_pair_solid",
                     "ic_buds2",
-                    "systemui_ic_buds2_solid"
+                    "systemui_ic_buds2_solid",
+                    "list_ic_true_wireless_earbuds",
+                    "tw_ic_audio_buds_solid"
                 )
-            GalaxyBudsModel.BUDS, GalaxyBudsModel.BUDS_PLUS,
-            GalaxyBudsModel.BUDS_LIVE, GalaxyBudsModel.BUDS_PRO,
-            GalaxyBudsModel.BUDS_FE, GalaxyBudsModel.BUDS_CORE ->
-                listOf("ic_buds", "list_ic_true_wireless_earbuds")
-            GalaxyBudsModel.UNKNOWN, null -> listOf("ic_buds")
+            GalaxyBudsModel.UNKNOWN, null ->
+                listOf("ic_buds", "soundcraft_ic_buds2_pair_solid")
         }
         val stem = if (
             model == GalaxyBudsModel.BUDS3 || model == GalaxyBudsModel.BUDS3_PRO ||
@@ -176,6 +193,31 @@ internal object SamsungDeviceIcons {
         }
         bitmapCache[kind] = bitmap
         return bitmap
+    }
+
+    /**
+     * Largest centred [left, top, right, bottom] rect with
+     * the drawable's intrinsic aspect inside a square
+     * canvas. Unknown intrinsic size (<= 0) fills the
+     * canvas, as before.
+     */
+    internal fun fittedBounds(
+        intrinsicWidth: Int,
+        intrinsicHeight: Int,
+        canvasSize: Int
+    ): IntArray {
+        if (intrinsicWidth <= 0 || intrinsicHeight <= 0) {
+            return intArrayOf(0, 0, canvasSize, canvasSize)
+        }
+        val scale = minOf(
+            canvasSize.toFloat() / intrinsicWidth,
+            canvasSize.toFloat() / intrinsicHeight
+        )
+        val width = maxOf(1, (intrinsicWidth * scale).toInt())
+        val height = maxOf(1, (intrinsicHeight * scale).toInt())
+        val left = (canvasSize - width) / 2
+        val top = (canvasSize - height) / 2
+        return intArrayOf(left, top, left + width, top + height)
     }
 
     private fun loadBitmap(context: Context, kind: ConnectedDeviceKind): Bitmap? {
@@ -218,7 +260,22 @@ internal object SamsungDeviceIcons {
                 Bitmap.Config.ARGB_8888
             )
             val canvas = Canvas(bitmap)
-            drawable.setBounds(0, 0, RENDER_SIZE_PX, RENDER_SIZE_PX)
+            // 2026-12-23: fit the drawable's own aspect
+            // inside the square canvas, centred, instead
+            // of stretching its bounds to the full square.
+            // Non-square Samsung glyphs were squeezed:
+            // soundcraft_ic_buds2_pair_solid is 38x22dp
+            // (owner's Buds2 pill pair came out narrow),
+            // widget_buds_cradle_white is 168x108px and
+            // soundcraft_ic_buds3_left_solid is 54x66px.
+            // The canvas stays square for the chip slot;
+            // only the glyph keeps its true proportions.
+            val bounds = fittedBounds(
+                drawable.intrinsicWidth,
+                drawable.intrinsicHeight,
+                RENDER_SIZE_PX
+            )
+            drawable.setBounds(bounds[0], bounds[1], bounds[2], bounds[3])
             drawable.draw(canvas)
             bitmap
         } catch (error: Exception) {
@@ -250,7 +307,32 @@ internal object SamsungDeviceIcons {
     // inference exactly; atticmgr 6.0.26031351 re-checked
     // 2026-12-22 as still the latest Buds Pro Manager.
     // SystemUI ships no ic_battery_* part icon (REA of
-    // Android 15/16 tables), so it is not probed here.
+    // Android 15/16 tables).
+    // 2026-12-23 REA: SystemUI's own L/R/Hộp sets are the
+    // SoundCraft trios. Android 16 carries
+    // soundcraft_ic_buds2_left/right/case_solid (21x22,
+    // 21x22, 22x22dp vectors) and
+    // soundcraft_ic_buds3_left/right/case_solid (54x66,
+    // 54x66, 66x66px webp); Android 15 carries only the
+    // buds3 trio, which its SoundCraft battery layout
+    // sets as the L/R/Hộp icons. SystemUI maps the whole
+    // bean generation to the Buds2 family (see pill note
+    // above), so bean models probe the SystemUI buds2
+    // trio first; on Android 15 none of the three names
+    // exists, so the whole manager generic trio answers
+    // instead and generations never mix. The generic
+    // manager case is a small outline pill beside solid
+    // L/R blobs, which is what read as "not SystemUI".
+    // Buds3 models keep their proven manager trio first
+    // (owner's device) with the SystemUI buds3 trio as
+    // fallback; Buds4 has no SystemUI trio.
+    // Buds 2019 case: fridaymgr has no case/cradle
+    // drawable at all (full drawable table REA). The
+    // closest Samsung case is popcornmgr's
+    // widget_buds_cradle_white (Buds+ wide pill case,
+    // 168x108px, outline like fridaymgr's L/R), then
+    // SystemUI's soundcraft buds2 case, then the generic
+    // manager case.
     // Nothing is copied into this app; the glyph is loaded
     // from Samsung's package and tinted to the card text
     // colour (single-colour mask).
@@ -323,6 +405,21 @@ internal object SamsungDeviceIcons {
         "ic_battery_case_buds4"
     )
 
+    // SystemUI SoundCraft trios (2026-12-23 REA above).
+    private val SYSTEMUI_BUDS2_SET = PartIconSet(
+        SYSTEMUI_PACKAGE,
+        "soundcraft_ic_buds2_left_solid",
+        "soundcraft_ic_buds2_right_solid",
+        "soundcraft_ic_buds2_case_solid"
+    )
+
+    private val SYSTEMUI_BUDS3_SET = PartIconSet(
+        SYSTEMUI_PACKAGE,
+        "soundcraft_ic_buds3_left_solid",
+        "soundcraft_ic_buds3_right_solid",
+        "soundcraft_ic_buds3_case_solid"
+    )
+
     internal fun partIconCandidates(
         part: BudsPart,
         model: GalaxyBudsModel?
@@ -343,42 +440,67 @@ internal object SamsungDeviceIcons {
                     "com.samsung.accessory.fridaymgr",
                     "fd_home_gear_triathlon_left",
                     "fd_home_gear_triathlon_right",
+                    // No fridaymgr case exists; the case
+                    // candidates are prepended below.
                     null
-                )
+                ),
+                SYSTEMUI_BUDS2_SET
             ) + genericFallback
-            GalaxyBudsModel.BUDS_PLUS ->
-                listOf(genericSet("popcornmgr")) + genericFallback
-            GalaxyBudsModel.BUDS_LIVE ->
-                listOf(genericSet("neobeanmgr")) + genericFallback
-            GalaxyBudsModel.BUDS_PRO ->
-                listOf(genericSet("atticmgr")) + genericFallback
-            GalaxyBudsModel.BUDS2 ->
-                listOf(genericSet("berrymgr")) + genericFallback
-            GalaxyBudsModel.BUDS2_PRO ->
-                listOf(genericSet("zenithmgr")) + genericFallback
-            GalaxyBudsModel.BUDS_FE ->
-                listOf(genericSet("pearlmgr")) + genericFallback
+            GalaxyBudsModel.BUDS_PLUS -> listOf(
+                SYSTEMUI_BUDS2_SET, genericSet("popcornmgr")
+            ) + genericFallback
+            GalaxyBudsModel.BUDS_LIVE -> listOf(
+                SYSTEMUI_BUDS2_SET, genericSet("neobeanmgr")
+            ) + genericFallback
+            GalaxyBudsModel.BUDS_PRO -> listOf(
+                SYSTEMUI_BUDS2_SET, genericSet("atticmgr")
+            ) + genericFallback
+            GalaxyBudsModel.BUDS2 -> listOf(
+                SYSTEMUI_BUDS2_SET, genericSet("berrymgr")
+            ) + genericFallback
+            GalaxyBudsModel.BUDS2_PRO -> listOf(
+                SYSTEMUI_BUDS2_SET, genericSet("zenithmgr")
+            ) + genericFallback
+            GalaxyBudsModel.BUDS_FE -> listOf(
+                SYSTEMUI_BUDS2_SET, genericSet("pearlmgr")
+            ) + genericFallback
             // pianomgr generic trio proven Round 411.
-            GalaxyBudsModel.BUDS_CORE ->
-                listOf(genericSet("pianomgr")) + genericFallback
+            GalaxyBudsModel.BUDS_CORE -> listOf(
+                SYSTEMUI_BUDS2_SET, genericSet("pianomgr")
+            ) + genericFallback
             GalaxyBudsModel.BUDS3 ->
-                buds3Fallback + listOf(BUDS4_SET)
+                buds3Fallback + listOf(SYSTEMUI_BUDS3_SET, BUDS4_SET)
             GalaxyBudsModel.BUDS3_PRO -> listOf(
                 buds3Set("paranmgr"), buds3Set("jellymgr"),
-                BUDS4_SET
+                SYSTEMUI_BUDS3_SET, BUDS4_SET
             )
             // gemstonemgr buds3 trio proven Round 411.
             GalaxyBudsModel.BUDS3_FE -> listOf(
                 buds3Set("gemstonemgr")
-            ) + buds3Fallback + listOf(BUDS4_SET)
+            ) + buds3Fallback + listOf(SYSTEMUI_BUDS3_SET, BUDS4_SET)
             GalaxyBudsModel.BUDS4, GalaxyBudsModel.BUDS4_PRO ->
                 listOf(BUDS4_SET) + buds3Fallback
             GalaxyBudsModel.UNKNOWN, null ->
-                buds3Fallback + listOf(BUDS4_SET)
+                buds3Fallback + listOf(SYSTEMUI_BUDS3_SET, BUDS4_SET)
         }
-        return sets.mapNotNull { set ->
+        val candidates = sets.mapNotNull { set ->
             set.resource(part)?.let { set.sourcePackage to it }
-        }.distinct()
+        }
+        // Buds 2019 case (2026-12-23 REA above): fridaymgr
+        // has no case drawable, so probe the Buds+ pill
+        // cradle first, then the SystemUI buds2 case and
+        // generic manager cases already in the list.
+        val withBudsCase = if (
+            model == GalaxyBudsModel.BUDS && part == BudsPart.CASE
+        ) {
+            listOf(
+                "com.samsung.accessory.popcornmgr" to
+                    "widget_buds_cradle_white"
+            ) + candidates
+        } else {
+            candidates
+        }
+        return withBudsCase.distinct()
     }
 
     // Round 336 (owner request): exact Samsung noise-mode

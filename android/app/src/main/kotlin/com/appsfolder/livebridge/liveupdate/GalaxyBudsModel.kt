@@ -249,7 +249,8 @@ internal object GalaxyBudsNoiseSliderGeometry {
      */
     fun destinationBlueFraction(
         progress: Float,
-        spanDp: Float
+        spanDp: Float,
+        modeCount: Int = 2
     ): Float {
         val p = progress.coerceIn(0f, 1f)
         val length = trainLengthDp(spanDp)
@@ -261,7 +262,8 @@ internal object GalaxyBudsNoiseSliderGeometry {
         val headDistance = spanDp * p + length * arrival
         val contactDistance = spanDp - BUTTON_RADIUS_DP
         return ((headDistance - contactDistance) /
-            (length + BUTTON_RADIUS_DP)).coerceIn(0f, 1f)
+            (length + BUTTON_RADIUS_DP)).coerceIn(0f, 1f) *
+            liquidCapFraction(modeCount)
     }
 
     // Round 412: three/four-mode stops are much closer
@@ -311,7 +313,8 @@ internal object GalaxyBudsNoiseSliderGeometry {
      */
     fun liquidFractions(
         progress: Float,
-        spanDp: Float
+        spanDp: Float,
+        modeCount: Int = 2
     ): Pair<Float, Float> {
         val p = progress.coerceIn(0f, 1f)
         val fillStart = liquidFillStartProgress(spanDp)
@@ -320,11 +323,16 @@ internal object GalaxyBudsNoiseSliderGeometry {
         } else {
             (1f - p / fillStart).coerceIn(0f, 1f)
         }
+        // Round 414: fill starts at head contact and
+        // rises with the tail entering, but only to the
+        // mode-count cap at progress 1; the post-fill
+        // leg (home controller / Now Bar AVD) completes
+        // it to full. Two modes cap at 1 (golden).
         val destination = if (p <= fillStart) {
             0f
         } else {
             ((p - fillStart) / (1f - fillStart))
-                .coerceIn(0f, 1f)
+                .coerceIn(0f, 1f) * liquidCapFraction(modeCount)
         }
         return source to destination
     }
@@ -378,6 +386,89 @@ internal object GalaxyBudsNoiseSliderGeometry {
         val spacing = (widthDp - 2f * edgeInset) / (modeCount - 1)
         return List(modeCount) { index -> edgeInset + index * spacing }
     }
+
+    /**
+     * Round 414: one display order for Galaxy Buds home,
+     * Now Bar and the simulator. Four modes run
+     * Off -> Ambient -> Adaptive -> ANC; three modes run
+     * ANC -> Off -> Ambient (Off is the middle stop:
+     * zenithmgr/pearlmgr ship both
+     * noise_control_activate_off_left and _off_right
+     * lottie assets, so Off is approached from both
+     * sides); the golden two-mode pair stays
+     * Off left, ANC right. Unknown extra modes (a
+     * reported mode outside the model set) keep their
+     * relative order after the canonical stops.
+     */
+    fun orderedModes(
+        modes: List<GalaxyBudsNoiseMode>
+    ): List<GalaxyBudsNoiseMode> {
+        val distinct = modes.distinct()
+        val canonical = when (distinct.size) {
+            4 -> listOf(
+                GalaxyBudsNoiseMode.OFF,
+                GalaxyBudsNoiseMode.AMBIENT,
+                GalaxyBudsNoiseMode.ADAPTIVE,
+                GalaxyBudsNoiseMode.ANC
+            )
+            3 -> listOf(
+                GalaxyBudsNoiseMode.ANC,
+                GalaxyBudsNoiseMode.OFF,
+                GalaxyBudsNoiseMode.AMBIENT
+            )
+            2 -> listOf(
+                GalaxyBudsNoiseMode.OFF,
+                GalaxyBudsNoiseMode.ANC,
+                GalaxyBudsNoiseMode.AMBIENT,
+                GalaxyBudsNoiseMode.ADAPTIVE
+            )
+            else -> distinct
+        }
+        return canonical.filter { it in distinct } +
+            distinct.filter { it !in canonical }
+    }
+
+    /**
+     * Round 414: destination liquid level at the moment
+     * the train tail has fully entered the station
+     * (progress 1). Four-mode buttons are half blue,
+     * three-mode buttons about a third blue, then the
+     * level keeps rising to full over
+     * [LIQUID_POST_FILL_MS]. The golden two-mode pair
+     * is full exactly at tail entry, as before.
+     */
+    fun liquidCapFraction(modeCount: Int): Float = when (modeCount) {
+        4 -> 0.5f
+        3 -> 1f / 3f
+        else -> 1f
+    }
+
+    const val LIQUID_POST_FILL_MS = 240L
+
+    /**
+     * Round 414: nearest 3/4-mode arrival AVD variant
+     * (start progress) to the host bar's predicted real
+     * position when an arrival post started now will be
+     * applied, mirroring the two-mode predicted
+     * translate. No travel post on record means the bar
+     * is assumed parked at the hold.
+     */
+    fun arrivalVariantProgress(
+        travelPostedAtElapsedMs: Long?,
+        nowElapsedMs: Long
+    ): Float {
+        if (travelPostedAtElapsedMs == null) {
+            return TRAIN_HOLD_PROGRESS
+        }
+        val elapsedMs = (nowElapsedMs - travelPostedAtElapsedMs +
+            ARRIVAL_POST_LEAD_MS).coerceAtLeast(0L)
+        val predicted = (elapsedMs.toFloat() *
+            TRAIN_HOLD_PROGRESS / TRAVEL_DURATION_MS)
+            .coerceIn(0f, TRAIN_HOLD_PROGRESS)
+        return listOf(0f, 0.55f, TRAIN_HOLD_PROGRESS)
+            .minByOrNull { kotlin.math.abs(it - predicted) }
+            ?: TRAIN_HOLD_PROGRESS
+    }
 }
 
 /**
@@ -408,11 +499,11 @@ internal object GalaxyBudsCapsulePostPolicy {
     // keep the 250ms window, and the final settled state
     // still gets a forced verification repost after 250ms.
     // Round 382: two-mode sliders no longer post animation
-    // frames at all (host AnimatedVectorDrawable). The
-    // bitmap-frame path remains only for three/four-mode
-    // sliders, at 200ms = 5/sec, the AOSP notification
-    // update rate limit; 50ms (20/sec) exceeded it and
-    // Android silently dropped frames including settled.
+    // frames at all (host AnimatedVectorDrawable).
+    // Round 414: three/four-mode sliders run the same
+    // host AVD mechanism per ordered pair, so no slider
+    // posts bitmap animation frames any more; this
+    // interval only paces non-host capsule refreshes.
     const val NOISE_ANIMATION_POST_INTERVAL_MS = 200L
 
     // Round 385: the two-mode arrival post already carries
@@ -434,14 +525,13 @@ internal object GalaxyBudsCapsulePostPolicy {
     fun needsSettledVerification(modeCount: Int): Boolean = true
 
     fun settledVerificationDelayMs(modeCount: Int): Long =
-        if (modeCount == 2) {
-            HOST_TRAIN_SETTLED_DELAY_MS
-        } else {
-            MIN_POST_INTERVAL_MS + 100L
-        }
+        // Round 414: every mode count settles through the
+        // host AVD (arrival + liquid post-fill), so the
+        // cleanup post is delayed the same second.
+        HOST_TRAIN_SETTLED_DELAY_MS
 
     /**
-     * True while a two-mode settled-only refresh should be
+     * True while a host-AVD settled-only refresh should be
      * held back after the arrival post. The arrival frame
      * is visually final, so holding cleanup cannot strand
      * the slider; it only spreads notification updates out
@@ -453,7 +543,7 @@ internal object GalaxyBudsCapsulePostPolicy {
         nowElapsedMs: Long,
         forceRepost: Boolean
     ): Boolean =
-        modeCount == 2 && !forceRepost &&
+        modeCount in 2..4 && !forceRepost &&
             lastPostAtElapsedMs != null &&
             nowElapsedMs - lastPostAtElapsedMs <
             HOST_TRAIN_SETTLED_DELAY_MS
@@ -755,16 +845,19 @@ private const val SPP_LEGACY = "00001102-0000-1000-8000-00805f9b34fd"
 private const val SPP_STANDARD = "00001101-0000-1000-8000-00805f9b34fb"
 private const val SPP_NEW = "2e73a4ad-332d-41fc-90e2-16bef06523f2"
 
-private val ANC_AMBIENT_OFF = listOf(
+// Round 414 display order (see orderedModes): three
+// modes ANC -> Off -> Ambient, four modes
+// Off -> Ambient -> Adaptive -> ANC.
+private val ANC_OFF_AMBIENT = listOf(
     GalaxyBudsNoiseMode.ANC,
-    GalaxyBudsNoiseMode.AMBIENT,
-    GalaxyBudsNoiseMode.OFF
+    GalaxyBudsNoiseMode.OFF,
+    GalaxyBudsNoiseMode.AMBIENT
 )
-private val ANC_ADAPTIVE_AMBIENT_OFF = listOf(
-    GalaxyBudsNoiseMode.ANC,
-    GalaxyBudsNoiseMode.ADAPTIVE,
+private val OFF_AMBIENT_ADAPTIVE_ANC = listOf(
+    GalaxyBudsNoiseMode.OFF,
     GalaxyBudsNoiseMode.AMBIENT,
-    GalaxyBudsNoiseMode.OFF
+    GalaxyBudsNoiseMode.ADAPTIVE,
+    GalaxyBudsNoiseMode.ANC
 )
 
 /**
@@ -781,7 +874,7 @@ private val ANC_ADAPTIVE_AMBIENT_OFF = listOf(
  */
 internal enum class GalaxyBudsModel(
     val displayName: String,
-    /** Modes in segment order, most isolating first. */
+    /** Modes in slider display order (Round 414). */
     val noiseModes: List<GalaxyBudsNoiseMode>,
     val sppUuid: String,
     val noiseCommand: GalaxyBudsNoiseCommand,
@@ -821,7 +914,7 @@ internal enum class GalaxyBudsModel(
 ) {
     BUDS(
         displayName = "Galaxy Buds",
-        noiseModes = listOf(GalaxyBudsNoiseMode.AMBIENT, GalaxyBudsNoiseMode.OFF),
+        noiseModes = listOf(GalaxyBudsNoiseMode.OFF, GalaxyBudsNoiseMode.AMBIENT),
         sppUuid = SPP_LEGACY,
         noiseCommand = GalaxyBudsNoiseCommand.LEGACY_AMBIENT,
         legacyFrame = true,
@@ -834,7 +927,7 @@ internal enum class GalaxyBudsModel(
     ),
     BUDS_PLUS(
         displayName = "Galaxy Buds+",
-        noiseModes = listOf(GalaxyBudsNoiseMode.AMBIENT, GalaxyBudsNoiseMode.OFF),
+        noiseModes = listOf(GalaxyBudsNoiseMode.OFF, GalaxyBudsNoiseMode.AMBIENT),
         sppUuid = SPP_STANDARD,
         noiseCommand = GalaxyBudsNoiseCommand.LEGACY_AMBIENT,
         nameFragments = listOf("buds+", "buds plus"),
@@ -846,7 +939,7 @@ internal enum class GalaxyBudsModel(
     ),
     BUDS_LIVE(
         displayName = "Galaxy Buds Live",
-        noiseModes = listOf(GalaxyBudsNoiseMode.ANC, GalaxyBudsNoiseMode.OFF),
+        noiseModes = listOf(GalaxyBudsNoiseMode.OFF, GalaxyBudsNoiseMode.ANC),
         sppUuid = SPP_STANDARD,
         noiseCommand = GalaxyBudsNoiseCommand.LEGACY_ANC,
         nameFragments = listOf("buds live"),
@@ -858,7 +951,7 @@ internal enum class GalaxyBudsModel(
     ),
     BUDS_PRO(
         displayName = "Galaxy Buds Pro",
-        noiseModes = ANC_AMBIENT_OFF,
+        noiseModes = ANC_OFF_AMBIENT,
         sppUuid = SPP_STANDARD,
         noiseCommand = GalaxyBudsNoiseCommand.MODERN,
         // "buds pro" alone would also match Pixel Buds Pro.
@@ -871,7 +964,7 @@ internal enum class GalaxyBudsModel(
     ),
     BUDS2(
         displayName = "Galaxy Buds2",
-        noiseModes = ANC_AMBIENT_OFF,
+        noiseModes = ANC_OFF_AMBIENT,
         sppUuid = SPP_NEW,
         noiseCommand = GalaxyBudsNoiseCommand.MODERN,
         nameFragments = listOf("buds2"),
@@ -883,7 +976,7 @@ internal enum class GalaxyBudsModel(
     ),
     BUDS2_PRO(
         displayName = "Galaxy Buds2 Pro",
-        noiseModes = ANC_AMBIENT_OFF,
+        noiseModes = ANC_OFF_AMBIENT,
         sppUuid = SPP_NEW,
         noiseCommand = GalaxyBudsNoiseCommand.MODERN,
         nameFragments = listOf("buds2 pro"),
@@ -895,7 +988,7 @@ internal enum class GalaxyBudsModel(
     ),
     BUDS_FE(
         displayName = "Galaxy Buds FE",
-        noiseModes = ANC_AMBIENT_OFF,
+        noiseModes = ANC_OFF_AMBIENT,
         sppUuid = SPP_NEW,
         noiseCommand = GalaxyBudsNoiseCommand.MODERN,
         nameFragments = listOf("buds fe"),
@@ -907,7 +1000,7 @@ internal enum class GalaxyBudsModel(
     ),
     BUDS_CORE(
         displayName = "Galaxy Buds Core",
-        noiseModes = ANC_AMBIENT_OFF,
+        noiseModes = ANC_OFF_AMBIENT,
         sppUuid = SPP_NEW,
         noiseCommand = GalaxyBudsNoiseCommand.MODERN,
         nameFragments = listOf("buds core"),
@@ -918,7 +1011,7 @@ internal enum class GalaxyBudsModel(
     ),
     BUDS3(
         displayName = "Galaxy Buds3",
-        noiseModes = listOf(GalaxyBudsNoiseMode.ANC, GalaxyBudsNoiseMode.OFF),
+        noiseModes = listOf(GalaxyBudsNoiseMode.OFF, GalaxyBudsNoiseMode.ANC),
         sppUuid = SPP_NEW,
         noiseCommand = GalaxyBudsNoiseCommand.MODERN,
         nameFragments = listOf("buds3"),
@@ -932,7 +1025,7 @@ internal enum class GalaxyBudsModel(
     ),
     BUDS3_PRO(
         displayName = "Galaxy Buds3 Pro",
-        noiseModes = ANC_ADAPTIVE_AMBIENT_OFF,
+        noiseModes = OFF_AMBIENT_ADAPTIVE_ANC,
         sppUuid = SPP_NEW,
         noiseCommand = GalaxyBudsNoiseCommand.MODERN,
         nameFragments = listOf("buds3 pro"),
@@ -945,7 +1038,7 @@ internal enum class GalaxyBudsModel(
     ),
     BUDS3_FE(
         displayName = "Galaxy Buds3 FE",
-        noiseModes = ANC_AMBIENT_OFF,
+        noiseModes = ANC_OFF_AMBIENT,
         sppUuid = SPP_NEW,
         noiseCommand = GalaxyBudsNoiseCommand.MODERN,
         nameFragments = listOf("buds3 fe"),
@@ -956,7 +1049,7 @@ internal enum class GalaxyBudsModel(
     ),
     BUDS4(
         displayName = "Galaxy Buds4",
-        noiseModes = ANC_ADAPTIVE_AMBIENT_OFF,
+        noiseModes = OFF_AMBIENT_ADAPTIVE_ANC,
         sppUuid = SPP_NEW,
         noiseCommand = GalaxyBudsNoiseCommand.MODERN,
         nameFragments = listOf("buds4"),
@@ -968,7 +1061,7 @@ internal enum class GalaxyBudsModel(
     ),
     BUDS4_PRO(
         displayName = "Galaxy Buds4 Pro",
-        noiseModes = ANC_ADAPTIVE_AMBIENT_OFF,
+        noiseModes = OFF_AMBIENT_ADAPTIVE_ANC,
         sppUuid = SPP_NEW,
         noiseCommand = GalaxyBudsNoiseCommand.MODERN,
         nameFragments = listOf("buds4 pro"),

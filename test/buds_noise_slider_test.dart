@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:livebridge/l10n/app_strings.dart';
 import 'package:livebridge/screens/redesign/buds_home_screen.dart';
 import 'package:livebridge/screens/redesign/buds_part_icon.dart';
 
@@ -14,10 +16,31 @@ void main() {
   final List<String> writes = <String>[];
   final List<Completer<Map<String, Object?>>> replies =
       <Completer<Map<String, Object?>>>[];
+  List<String> homeModes = const <String>['ANC', 'OFF'];
+  String homeMode = 'OFF';
+
+  Widget app({Locale locale = const Locale('vi')}) {
+    return MaterialApp(
+      locale: locale,
+      supportedLocales: const <Locale>[
+        Locale('vi'),
+        Locale('en'),
+        Locale('es'),
+        Locale('de'),
+      ],
+      localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      home: const BudsHomeScreen(),
+    );
+  }
 
   Map<String, Object?> state({
     String noiseMode = 'OFF',
     bool accepted = false,
+    List<String> noiseModes = const <String>['ANC', 'OFF'],
   }) {
     return <String, Object?>{
       'connected': true,
@@ -38,7 +61,7 @@ void main() {
       'sessionConnected': true,
       'reportsCaseBattery': true,
       'noiseMode': noiseMode,
-      'noiseModes': <String>['ANC', 'OFF'],
+      'noiseModes': noiseModes,
       'noiseTapAccepted': accepted,
       'features': <String>['NOISE_CONTROL'],
     };
@@ -47,12 +70,14 @@ void main() {
   setUp(() {
     writes.clear();
     replies.clear();
+    homeModes = const <String>['ANC', 'OFF'];
+    homeMode = 'OFF';
     binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
       MethodCall call,
     ) async {
       switch (call.method) {
         case 'getBudsHomeState':
-          return state();
+          return state(noiseMode: homeMode, noiseModes: homeModes);
         case 'setBudsNoiseMode':
           writes.add((call.arguments as Map)['mode'] as String);
           final Completer<Map<String, Object?>> reply =
@@ -289,7 +314,7 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
-      await tester.pumpWidget(const MaterialApp(home: BudsHomeScreen()));
+      await tester.pumpWidget(app());
       await tester.pump();
       await tester.pump();
 
@@ -325,7 +350,9 @@ void main() {
       expect(identical(iconsBefore[0], iconsDuring[0]), isTrue);
       expect(identical(iconsBefore[1], iconsDuring[1]), isTrue);
 
-      await tester.pump(const Duration(milliseconds: 300));
+      // Travel leg is 573ms at this span; 200+400ms
+      // lands on the 87% hold.
+      await tester.pump(const Duration(milliseconds: 400));
       expect(trainBarCenterX(tester), greaterThan(earlyBarX));
       // Exactly one continuous bar widget, no tail cars.
       expect(
@@ -360,7 +387,8 @@ void main() {
       // are empty while the bar carries the liquid back;
       // Tắt only refills after the returning head touches it.
       expect(liquidHeight(tester, 'ANC'), 0);
-      expect(liquidHeight(tester, 'OFF'), 0);
+      // Only the residual level captured at reverse.
+      expect(liquidHeight(tester, 'OFF'), lessThan(2));
       final double reverseBarX = trainBarCenterX(tester);
       await tester.pump(const Duration(milliseconds: 300));
       expect(trainBarCenterX(tester), lessThan(reverseBarX));
@@ -380,6 +408,124 @@ void main() {
     },
   );
 
+  // Round 414: canonical order + liquid cap per count.
+  test('noise order and liquid cap per mode count', () {
+    expect(
+      budsNoiseOrderedModes(<String>['ANC', 'ADAPTIVE', 'AMBIENT', 'OFF']),
+      <String>['OFF', 'AMBIENT', 'ADAPTIVE', 'ANC'],
+    );
+    expect(
+      budsNoiseOrderedModes(<String>['AMBIENT', 'OFF', 'ANC']),
+      <String>['ANC', 'OFF', 'AMBIENT'],
+    );
+    expect(
+      budsNoiseOrderedModes(<String>['ANC', 'OFF']),
+      <String>['OFF', 'ANC'],
+    );
+    expect(budsNoiseLiquidCap(2), 1);
+    expect(budsNoiseLiquidCap(3), closeTo(1 / 3, 0.001));
+    expect(budsNoiseLiquidCap(4), 0.5);
+    expect(
+      budsNoiseLiquidFractions(0.5, span: 85.333, modeCount: 4)
+          .destination,
+      0,
+    );
+    expect(
+      budsNoiseLiquidFractions(1, span: 85.333, modeCount: 4).destination,
+      0.5,
+    );
+    expect(
+      budsNoiseLiquidFractions(1, span: 128, modeCount: 3).destination,
+      closeTo(1 / 3, 0.001),
+    );
+    expect(budsNoiseLiquidFractions(1).destination, 1);
+  });
+
+  test('noise labels follow app language', () {
+    final AppStrings vi = AppStrings(locale: const Locale('vi'));
+    expect(vi.budsNoiseOff, 'Tắt');
+    expect(vi.budsNoiseAmbient, 'Xuyên âm');
+    expect(vi.budsNoiseAdaptive, 'Thích ứng');
+    final AppStrings en = AppStrings(locale: const Locale('en'));
+    expect(en.budsNoiseOff, 'Off');
+    expect(en.budsNoiseAmbient, 'Ambient');
+    expect(en.budsNoiseAncLong, 'Active noise\ncancelling');
+    final AppStrings es = AppStrings(locale: const Locale('es'));
+    expect(es.budsNoiseOff, 'Desactivado');
+    expect(es.budsNoiseAdaptive, 'Adaptativo');
+    final AppStrings de = AppStrings(locale: const Locale('de'));
+    expect(de.budsNoiseOff, 'Aus');
+    expect(de.budsNoiseAmbient, 'Umgebung');
+  });
+
+  testWidgets('4-mode order Off Ambient Adaptive ANC, post-fill to full', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    homeModes = const <String>['ANC', 'ADAPTIVE', 'AMBIENT', 'OFF'];
+    await tester.pumpWidget(app());
+    await tester.pump();
+    await tester.pump();
+    final double offX = tester.getCenter(find.text('Tắt')).dx;
+    final double ambientX = tester.getCenter(find.text('Xuyên âm')).dx;
+    final double adaptiveX = tester.getCenter(find.text('Thích ứng')).dx;
+    final double ancX = tester.getCenter(find.text('ANC')).dx;
+    expect(offX < ambientX && ambientX < adaptiveX && adaptiveX < ancX,
+        isTrue);
+    expect(liquidHeight(tester, 'OFF'), 48);
+    await tester.tap(find.text('ANC'), warnIfMissed: false);
+    await tester.pump();
+    expect(writes, <String>['ANC']);
+    replies.single.complete(
+      state(noiseMode: 'ANC', accepted: true, noiseModes: homeModes),
+    );
+    await tester.pump();
+    bool sawCapped = false;
+    for (int i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      final double h = liquidHeight(tester, 'ANC');
+      if (h > 20 && h <= 24.5) sawCapped = true;
+      if (h >= 47.9) break;
+    }
+    expect(sawCapped, isTrue);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(liquidHeight(tester, 'ANC'), 48);
+    expect(liquidHeight(tester, 'OFF'), 0);
+  });
+
+  testWidgets('3-mode order ANC Off Ambient', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(800, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    homeModes = const <String>['AMBIENT', 'OFF', 'ANC'];
+    await tester.pumpWidget(app());
+    await tester.pump();
+    await tester.pump();
+    final double ancX = tester.getCenter(find.text('ANC')).dx;
+    final double offX = tester.getCenter(find.text('Tắt')).dx;
+    final double ambientX = tester.getCenter(find.text('Xuyên âm')).dx;
+    expect(ancX < offX && offX < ambientX, isTrue);
+  });
+
+  testWidgets('english labels in english app language', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(app(locale: const Locale('en')));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Off'), findsOneWidget);
+    expect(find.text('Active noise\ncancelling'), findsOneWidget);
+    expect(find.text('Tắt'), findsNothing);
+  });
+
   testWidgets('active ANC leaves grey track and only button blue', (
     WidgetTester tester,
   ) async {
@@ -388,7 +534,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const MaterialApp(home: BudsHomeScreen()));
+    await tester.pumpWidget(app());
     await tester.pump();
     await tester.pump();
     await tester.tap(

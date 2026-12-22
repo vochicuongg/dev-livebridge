@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android" android:drawable="@drawable/buds_m3_1_0_vector">
+    <target android:name="train" android:animation="@animator/buds_m3_1_0_a0_train" />
+    <target android:name="sourceLiquid" android:animation="@animator/buds_m3_1_0_a0_source" />
+    <target android:name="destinationLiquid" android:animation="@animator/buds_m3_1_0_a0_destination" />
+</animated-vector>

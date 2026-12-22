@@ -508,7 +508,732 @@
             android:minHeight="0dp"
             android:visibility="gone" />
 
-        <ImageView
+                <!-- Round 414: 3/4-mode host AVD overlays (train +
+             liquid + track in one vector per ordered pair),
+             under the bitmap so icons/labels stay stable.
+             Exactly one is visible while sliding. -->
+
+        <ProgressBar
+            android:id="@+id/buds_m3_0_1_travel"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m3_0_1_travel"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m3_0_1_a0"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m3_0_1_a0"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m3_0_1_a55"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m3_0_1_a55"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m3_0_1_a87"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m3_0_1_a87"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m3_0_2_travel"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m3_0_2_travel"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m3_0_2_a0"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m3_0_2_a0"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m3_0_2_a55"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m3_0_2_a55"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m3_0_2_a87"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m3_0_2_a87"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m3_1_0_travel"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m3_1_0_travel"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m3_1_0_a0"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m3_1_0_a0"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m3_1_0_a55"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m3_1_0_a55"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m3_1_0_a87"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m3_1_0_a87"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m3_1_2_travel"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m3_1_2_travel"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m3_1_2_a0"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m3_1_2_a0"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m3_1_2_a55"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m3_1_2_a55"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m3_1_2_a87"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m3_1_2_a87"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m3_2_0_travel"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m3_2_0_travel"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m3_2_0_a0"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m3_2_0_a0"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m3_2_0_a55"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m3_2_0_a55"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m3_2_0_a87"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m3_2_0_a87"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m3_2_1_travel"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m3_2_1_travel"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m3_2_1_a0"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m3_2_1_a0"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m3_2_1_a55"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m3_2_1_a55"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m3_2_1_a87"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m3_2_1_a87"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_0_1_travel"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_0_1_travel"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_0_1_a0"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_0_1_a0"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_0_1_a55"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_0_1_a55"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_0_1_a87"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_0_1_a87"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_0_2_travel"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_0_2_travel"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_0_2_a0"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_0_2_a0"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_0_2_a55"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_0_2_a55"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_0_2_a87"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_0_2_a87"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_0_3_travel"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_0_3_travel"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_0_3_a0"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_0_3_a0"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_0_3_a55"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_0_3_a55"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_0_3_a87"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_0_3_a87"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_1_0_travel"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_1_0_travel"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_1_0_a0"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_1_0_a0"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_1_0_a55"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_1_0_a55"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_1_0_a87"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_1_0_a87"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_1_2_travel"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_1_2_travel"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_1_2_a0"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_1_2_a0"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_1_2_a55"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_1_2_a55"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_1_2_a87"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_1_2_a87"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_1_3_travel"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_1_3_travel"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_1_3_a0"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_1_3_a0"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_1_3_a55"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_1_3_a55"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_1_3_a87"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_1_3_a87"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_2_0_travel"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_2_0_travel"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_2_0_a0"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_2_0_a0"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_2_0_a55"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_2_0_a55"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_2_0_a87"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_2_0_a87"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_2_1_travel"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_2_1_travel"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_2_1_a0"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_2_1_a0"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_2_1_a55"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_2_1_a55"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_2_1_a87"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_2_1_a87"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_2_3_travel"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_2_3_travel"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_2_3_a0"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_2_3_a0"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_2_3_a55"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_2_3_a55"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_2_3_a87"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_2_3_a87"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_3_0_travel"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_3_0_travel"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_3_0_a0"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_3_0_a0"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_3_0_a55"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_3_0_a55"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_3_0_a87"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_3_0_a87"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_3_1_travel"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_3_1_travel"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_3_1_a0"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_3_1_a0"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_3_1_a55"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_3_1_a55"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_3_1_a87"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_3_1_a87"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_3_2_travel"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_3_2_travel"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_3_2_a0"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_3_2_a0"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_3_2_a55"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_3_2_a55"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/buds_m4_3_2_a87"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/buds_m4_3_2_a87"
+            android:minHeight="0dp"
+            android:visibility="gone" />
+
+<ImageView
             android:id="@+id/buds_mode_slider_image"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

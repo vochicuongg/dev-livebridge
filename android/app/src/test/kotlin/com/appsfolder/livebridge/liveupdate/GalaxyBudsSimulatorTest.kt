@@ -27,5 +27,30 @@ class GalaxyBudsSimulatorTest {
         assertEquals(
             4, GalaxyBudsModel.BUDS4_PRO.noiseModes.size
         )
+        // Round 414: simulator shows the canonical order.
+        assertEquals(
+            listOf(
+                GalaxyBudsNoiseMode.OFF,
+                GalaxyBudsNoiseMode.AMBIENT,
+                GalaxyBudsNoiseMode.ADAPTIVE,
+                GalaxyBudsNoiseMode.ANC
+            ),
+            GalaxyBudsModel.BUDS3_PRO.noiseModes
+        )
+        assertEquals(
+            listOf(
+                GalaxyBudsNoiseMode.ANC,
+                GalaxyBudsNoiseMode.OFF,
+                GalaxyBudsNoiseMode.AMBIENT
+            ),
+            GalaxyBudsModel.BUDS2.noiseModes
+        )
+        assertEquals(
+            listOf(
+                GalaxyBudsNoiseMode.OFF,
+                GalaxyBudsNoiseMode.ANC
+            ),
+            GalaxyBudsModel.BUDS3.noiseModes
+        )
     }
 }

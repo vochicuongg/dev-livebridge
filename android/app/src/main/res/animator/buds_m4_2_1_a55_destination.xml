@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Round 414: generated host AVD animator (3/4-mode noise slider).
+     Regenerate with the pair geometry in GalaxyBudsNoiseSliderGeometry. -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:ordering="sequentially">
+    <objectAnimator android:propertyName="translateY" android:valueType="floatType"
+        android:valueFrom="48.00" android:valueTo="48.00"
+        android:duration="45" android:repeatCount="0"
+        android:interpolator="@android:anim/linear_interpolator" />
+    <objectAnimator android:propertyName="translateY" android:valueType="floatType"
+        android:valueFrom="48.00" android:valueTo="24.00"
+        android:duration="406" android:repeatCount="0"
+        android:interpolator="@android:anim/linear_interpolator" />
+    <objectAnimator android:propertyName="translateY" android:valueType="floatType"
+        android:valueFrom="24.00" android:valueTo="0.00"
+        android:duration="240" android:repeatCount="0"
+        android:interpolator="@android:anim/linear_interpolator" />
+    <objectAnimator android:propertyName="translateY" android:valueType="floatType"
+        android:valueFrom="0.00" android:valueTo="0.00"
+        android:duration="2500" android:repeatCount="0"
+        android:interpolator="@android:anim/linear_interpolator" />
+</set>

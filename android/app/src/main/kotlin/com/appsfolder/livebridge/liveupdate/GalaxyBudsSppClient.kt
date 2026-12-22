@@ -3363,7 +3363,8 @@ internal object GalaxyBudsSppClient {
         // listener already posted it, host-train suppression
         // dedupes this refresh without restarting the AVD.
         refreshNoiseCapsuleFrame(appContext, urgent = true)
-        val hostTrain = model.noiseModes.size == 2
+        // Round 414: 3/4 modes host-animate like two modes.
+        val hostTrain = model.noiseModes.size in 2..4
         Handler(Looper.getMainLooper()).post {
             var startFrameNs = 0L
             var lastCapsuleFrameNs = 0L
@@ -3616,7 +3617,9 @@ internal object GalaxyBudsSppClient {
                                             GalaxyBudsCapsulePostPolicy
                                                 .NOISE_ANIMATION_POST_INTERVAL_MS *
                                                 1_000_000L
-                                    if (model.noiseModes.size != 2 &&
+                                    // Round 414: host AVD runs
+                                    // arrival; no bitmap frames.
+                                    if (model.noiseModes.size !in 2..4 &&
                                         (t >= 1f || capsuleDue)
                                     ) {
                                         lastCapsuleFrameNs =
@@ -3646,7 +3649,9 @@ internal object GalaxyBudsSppClient {
                         "result=${outcome.result} " +
                         "confirmed=$confirmed gen=$generation"
                 )
-                if (confirmed && model.noiseModes.size == 2) {
+                if (confirmed &&
+                    model.noiseModes.size in 2..4
+                ) {
                     // Round 385: arrival already posted the
                     // final colours and the finite host bar
                     // ends invisible. Do not spend a third
