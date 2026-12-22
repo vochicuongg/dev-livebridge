@@ -116,7 +116,7 @@ object LiveUpdateNotifier {
     // Round 395: ranking keys place Buds first and phone
     // charging immediately after it; repost once so the
     // surviving capsule carries the new sort key/priority.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 403
+    private const val BUDS_CAPSULE_STYLE_VERSION = 405
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -170,11 +170,51 @@ object LiveUpdateNotifier {
     // Now Bar eligible. Move both capsule channels to fresh v2
     // ids created IMPORTANCE_HIGH, like the Alerts v4 move.
     internal const val CHARGING_INFO_CHANNEL_ID =
-        "livebridge_charging_info_v2"
+        "livebridge_charging_info_v3"
     internal const val CONNECTED_DEVICES_CHANNEL_ID =
-        "livebridge_connected_devices_v2"
+        "livebridge_connected_devices_v3"
     internal fun capsuleChannelImportance(): Int =
         NotificationManager.IMPORTANCE_HIGH
+
+    // Round 405: pill missing while shade card present is a
+    // Samsung eligibility decision; log every input to it at
+    // post time so one device log settles channel importance,
+    // semFlags, ongoing flag, bridge extras and permissions.
+    private fun logCapsuleEligibility(
+        context: Context,
+        label: String,
+        id: Int,
+        notification: Notification
+    ) {
+        val manager = context.getSystemService(
+            Context.NOTIFICATION_SERVICE
+        ) as? NotificationManager
+        val channel = manager?.getNotificationChannel(
+            notification.channelId
+        )
+        val semFlags = runCatching {
+            val f = Notification::class.java
+                .getDeclaredField("semFlags")
+            f.isAccessible = true
+            f.getInt(notification)
+        }.getOrNull()
+        fun perm(name: String): Boolean =
+            context.checkSelfPermission(name) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        Log.i(
+            TAG,
+            "Capsule eligibility $label id=$id " +
+                "channel=${notification.channelId} " +
+                "importance=${channel?.importance} " +
+                "semFlags=$semFlags " +
+                "ongoing=${notification.flags and Notification.FLAG_ONGOING_EVENT != 0} " +
+                "chip=${notification.extras.containsKey("android.ongoingActivityNoti.chipIcon")} " +
+                "primary=${notification.extras.containsKey("android.ongoingActivityNoti.nowbarPrimaryInfo")} " +
+                "btScan=${perm("android.permission.BLUETOOTH_SCAN")} " +
+                "btConnect=${perm("android.permission.BLUETOOTH_CONNECT")} " +
+                "postNotif=${perm("android.permission.POST_NOTIFICATIONS")}"
+        )
+    }
 
     @Volatile
     private var lastBudsCapsuleRankingWhenMs: Long = 0L
@@ -1196,6 +1236,21 @@ object LiveUpdateNotifier {
                 runCatching { manager.deleteNotificationChannel(legacyId) }
             }
         }
+        // Round 405: drop pre-v3 capsule channels so no
+        // surviving notification stays bound to a channel
+        // Samsung stopped promoting to the Now Bar.
+        if (channel == MirrorNotificationChannel.CONNECTED_DEVICES ||
+            channel == MirrorNotificationChannel.CHARGING_INFO
+        ) {
+            listOf(
+                "livebridge_connected_devices",
+                "livebridge_connected_devices_v2",
+                "livebridge_charging_info",
+                "livebridge_charging_info_v2"
+            ).forEach { legacyId ->
+                runCatching { manager.deleteNotificationChannel(legacyId) }
+            }
+        }
         val lockscreenVisibility = mirrorChannelLockscreenVisibility(context)
         val channelId = channel.id(audible, vibrating)
         val current = manager.getNotificationChannel(channelId)
@@ -1608,6 +1663,9 @@ object LiveUpdateNotifier {
                 chargingInfoCleanReposted = true
                 Log.i(TAG, "Charging capsule clean repost")
             }
+            logCapsuleEligibility(
+                context, "charging", CHARGING_INFO_ID, notification
+            )
             NotificationManagerCompat.from(context).notify(CHARGING_INFO_ID, notification)
             synchronized(stateLock) {
                 chargingInfoDelayScheduled = false
@@ -2124,6 +2182,12 @@ object LiveUpdateNotifier {
                     )
                     manager.cancel(id)
                 }
+                logCapsuleEligibility(
+                    context,
+                    if (budsCapsule) "buds" else "devices",
+                    id,
+                    notification
+                )
                 manager.notify(id, notification)
                 true
             }.onFailure { error ->
@@ -13829,8 +13893,8 @@ object LiveUpdateNotifier {
         NETWORK_CONNECTIONS("livebridge_network_connections"),
         MISCELLANEOUS("livebridge_miscellaneous_conversions"),
         NOTIFICATION_CAPSULE("livebridge_notification_capsule"),
-        CHARGING_INFO("livebridge_charging_info_v2"),
-        CONNECTED_DEVICES("livebridge_connected_devices_v2"),
+        CHARGING_INFO("livebridge_charging_info_v3"),
+        CONNECTED_DEVICES("livebridge_connected_devices_v3"),
         ALERTS("livebridge_alerts_v4"),
         BYPASS("livebridge_bypass_applications");
 
