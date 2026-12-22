@@ -116,7 +116,7 @@ object LiveUpdateNotifier {
     // Round 395: ranking keys place Buds first and phone
     // charging immediately after it; repost once so the
     // surviving capsule carries the new sort key/priority.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 407
+    private const val BUDS_CAPSULE_STYLE_VERSION = 408
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -2728,6 +2728,13 @@ object LiveUpdateNotifier {
             // still rides in the Samsung chronometerRemoteView
             // extra for the Now Bar card; the framework style
             // is promotable ProgressStyle.
+            // Round 408: ProgressStyle renders the framework
+            // content text under that card, duplicating the
+            // device-name/kind subtitle already inside the
+            // expanded RemoteViews. Clear only the framework
+            // text; bridge primary/secondary extras keep the
+            // capsule pill text unchanged.
+            builder.setContentText("")
             builder.setStyle(
                 NotificationCompat.ProgressStyle()
                     .setProgress(capsuleProgress)
