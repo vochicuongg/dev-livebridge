@@ -2062,7 +2062,14 @@ object LiveUpdateNotifier {
                     it.address, it.budsModel
                 )
             } ?: false
-            if (hostTrain && !force &&
+            // Round 417: suppression also covers forced /
+            // clean-repost refreshes landing mid-switch
+            // (a deferred clean repost from before the tap
+            // used to repost the same travel phase and
+            // SystemUI restarted the AVD from zero). The
+            // clean repost is not consumed here; settled
+            // verification still forces the final frame.
+            if (hostTrain && id in activeIds &&
                 lastPostedBudsPendingMode[id] ==
                     GalaxyBudsSppClient.pendingMode(
                         pendingDevice.address,
@@ -3636,7 +3643,17 @@ object LiveUpdateNotifier {
                             .arrivalVariantProgress(
                                 lastPostedBudsTrainTravelAtElapsedMs
                                     .values.maxOrNull(),
-                                SystemClock.elapsedRealtime()
+                                SystemClock.elapsedRealtime(),
+                                // Round 417: predicted head
+                                // position uses this pair's
+                                // scaled travel duration.
+                                GalaxyBudsNoiseSliderGeometry
+                                    .noiseTravelDurationMs(
+                                        modes.size,
+                                        kotlin.math.abs(
+                                            targetIndex - fromIndex
+                                        )
+                                    )
                             )
                     )
                 }

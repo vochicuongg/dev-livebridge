@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Round 414: generated host AVD animator (3/4-mode noise slider).
+<!-- Round 417: generated host AVD animator, durations scaled by travelled steps (see GalaxyBudsNoiseSliderGeometry.noiseTimingFactor); Round 414 geometry (3/4-mode noise slider).
      Regenerate with the pair geometry in GalaxyBudsNoiseSliderGeometry. -->
 <set xmlns:android="http://schemas.android.com/apk/res/android"
     android:ordering="sequentially">
     <objectAnimator android:propertyName="translateX" android:valueType="floatType"
         android:valueFrom="-54.68" android:valueTo="-152.77"
-        android:duration="451" android:repeatCount="0"
+        android:duration="327" android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />
     <objectAnimator android:propertyName="translateX" android:valueType="floatType"
         android:valueFrom="-152.77" android:valueTo="-152.77"

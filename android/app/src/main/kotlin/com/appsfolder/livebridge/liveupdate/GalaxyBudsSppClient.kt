@@ -3083,8 +3083,18 @@ internal object GalaxyBudsSppClient {
         // waits for the bar to reach the destination edge
         // hold before the arrival/button-blue post.
         val startedAtElapsedMs: Long =
-            SystemClock.elapsedRealtime()
-    )
+            SystemClock.elapsedRealtime(),
+        // Round 417: display-order stop indices, so the
+        // travel/arrival durations scale by travelled
+        // steps exactly like home and the Now Bar AVDs.
+        val modeCount: Int = 2,
+        val fromIndex: Int = 0,
+        val targetIndex: Int = 1
+    ) {
+        val steps: Int
+            get() = kotlin.math.abs(targetIndex - fromIndex)
+                .coerceAtLeast(1)
+    }
 
     private val pendingNoiseOverlays =
         ConcurrentHashMap<String, PendingNoiseOverlay>()
@@ -3147,22 +3157,27 @@ internal object GalaxyBudsSppClient {
             } else {
                 bestSnapshot(model, address)?.noiseMode
             }
-        fun modeOrder(value: GalaxyBudsNoiseMode): Int = when (value) {
-            GalaxyBudsNoiseMode.OFF -> 0
-            GalaxyBudsNoiseMode.ANC -> 1
-            GalaxyBudsNoiseMode.AMBIENT -> 2
-            GalaxyBudsNoiseMode.ADAPTIVE -> 3
-        }
-        val startProgress = if (previous?.fromMode != null &&
-            fromMode != null && mode != fromMode
+        // Round 417: stop indices in display order (the
+        // old OFF/ANC/AMBIENT/ADAPTIVE code order is not
+        // the 3/4-mode slider order, so a reverse tap
+        // computed its start position in the wrong space
+        // and the bar jumped). Unknown modes fall back to
+        // a one-step switch for timing only.
+        val ordered = GalaxyBudsNoiseSliderGeometry
+            .orderedModes(model.noiseModes)
+        val targetIndex = ordered.indexOf(mode)
+            .takeIf { it >= 0 } ?: 1
+        val fromIndex = fromMode?.let { ordered.indexOf(it) }
+            ?.takeIf { it >= 0 } ?: (targetIndex - 1)
+            .coerceAtLeast(0)
+        val startProgress = if (previous != null &&
+            mode != fromMode && targetIndex != fromIndex
         ) {
-            val previousFrom = modeOrder(previous.fromMode).toFloat()
-            val previousTarget = modeOrder(previous.mode).toFloat()
-            val thumbPosition = previousFrom +
-                (previousTarget - previousFrom) * previous.progress
-            val from = modeOrder(fromMode).toFloat()
-            val target = modeOrder(mode).toFloat()
-            ((thumbPosition - from) / (target - from))
+            val thumbPosition = previous.fromIndex +
+                (previous.targetIndex - previous.fromIndex) *
+                previous.progress
+            ((thumbPosition - fromIndex) /
+                (targetIndex - fromIndex).toFloat())
                 .coerceIn(0f, 0.87f)
         } else {
             0f
@@ -3171,7 +3186,10 @@ internal object GalaxyBudsSppClient {
         // obsolete the moment this tap is accepted.
         LiveUpdateNotifier.cancelBudsCapsuleDeferredPosts()
         pendingNoiseOverlays[key] = PendingNoiseOverlay(
-            model, mode, fromMode, generation, startProgress
+            model, mode, fromMode, generation, startProgress,
+            modeCount = ordered.size.coerceIn(2, 4),
+            fromIndex = fromIndex,
+            targetIndex = targetIndex
         )
         lastNoiseTapAtElapsedMs[key] =
             SystemClock.elapsedRealtime()
@@ -3358,8 +3376,12 @@ internal object GalaxyBudsSppClient {
             appContext.getSystemService(DisplayManager::class.java)
                 ?.displays?.firstOrNull()?.refreshRate
         }.getOrNull() ?: 60f
+        // Round 417: travel duration scales by travelled
+        // steps, matching home and the Now Bar AVD.
         val durationMs = (GalaxyBudsNoiseSliderGeometry
-            .TRAVEL_DURATION_MS.toFloat() *
+            .noiseTravelDurationMs(
+                overlay.modeCount, overlay.steps
+            ).toFloat() *
             (0.87f - startProgress) / 0.87f)
             .toLong().coerceAtLeast(16L)
         Log.i(
@@ -3404,22 +3426,14 @@ internal object GalaxyBudsSppClient {
                     (frameTimeNs - startFrameNs) / 1_000_000L
                 val t = (elapsedMs.toFloat() / durationMs)
                     .coerceIn(0f, 1f)
-                // Home curve Cubic(0.33, 0, 0.67, 1), 520ms.
-                val eased = run {
-                    var lo = 0f
-                    var hi = 1f
-                    var mid = t
-                    repeat(12) {
-                        mid = (lo + hi) / 2f
-                        val x = 3f * (1f - mid) * (1f - mid) * mid * 0.33f +
-                            3f * (1f - mid) * mid * mid * 0.67f +
-                            mid * mid * mid
-                        if (x < t) lo = mid else hi = mid
-                    }
-                    3f * (1f - mid) * mid * mid + mid * mid * mid
-                }
+                // Round 417: linear progress, exactly like
+                // the home controller and the host AVD.
+                // The old eased curve ran ahead of both in
+                // the last quarter of travel, so the
+                // arriving edge snapped the home bar
+                // forward to the native position.
                 val progress =
-                    startProgress + (0.87f - startProgress) * eased
+                    startProgress + (0.87f - startProgress) * t
                 val dtSec =
                     (frameTimeNs - lastFrameNs) / 1_000_000_000f
                 if (dtSec > 0f) {
@@ -3538,7 +3552,10 @@ internal object GalaxyBudsSppClient {
                         // immediately from the hold.
                         val travelTotalMs =
                             (GalaxyBudsNoiseSliderGeometry
-                                .TRAVEL_DURATION_MS.toFloat() *
+                                .noiseTravelDurationMs(
+                                    overlay.modeCount,
+                                    overlay.steps
+                                ).toFloat() *
                                 (0.87f - overlay.startProgress
                                     .coerceIn(0f, 0.87f)) / 0.87f)
                                 .toLong()
@@ -3587,9 +3604,17 @@ internal object GalaxyBudsSppClient {
                             .coerceIn(0f, 1f)
                         val initialVelocity =
                             overlay.progressVelocityPerSec
+                        // Round 417: arrival driver ends
+                        // with the home/Now Bar arrival leg,
+                        // so pending clears exactly as the
+                        // tail enters and post-fill starts
+                        // with no cap freeze.
                         val durationMs =
                             GalaxyBudsNoiseSliderGeometry
-                                .ARRIVAL_DURATION_MS
+                                .noiseArrivalDurationMs(
+                                    overlay.modeCount,
+                                    overlay.steps
+                                )
                         val done = CountDownLatch(1)
                         Handler(Looper.getMainLooper()).post {
                             var startFrameNs = 0L
@@ -3618,7 +3643,8 @@ internal object GalaxyBudsSppClient {
                                         GalaxyBudsNoiseSliderGeometry
                                             .arrivalProgress(
                                                 startProgress, t,
-                                                initialVelocity
+                                                initialVelocity,
+                                                durationMs
                                             )
                                     )
                                     val capsuleDue =
@@ -4145,8 +4171,25 @@ internal object GalaxyBudsSppClient {
             // Fake confirmation after a realistic delay; the
             // pending overlay/arrival animation runs exactly
             // like a real switch, no SPP is touched.
+            // Round 417: confirm shortly after the travel
+            // leg for this span (golden two-mode keeps the
+            // old 650ms = 520 travel + 130); a fixed 650ms
+            // parked short 3/4-mode hops at the hold far
+            // longer than the golden pair ever parks.
+            val ordered = GalaxyBudsNoiseSliderGeometry
+                .orderedModes(model.noiseModes)
+            val simSteps = kotlin.math.abs(
+                ordered.indexOf(mode) -
+                    ordered.indexOf(
+                        GalaxyBudsSimulator.noiseMode
+                    )
+            ).coerceAtLeast(1)
+            val simDelayMs = GalaxyBudsNoiseSliderGeometry
+                .noiseTravelDurationMs(
+                    ordered.size.coerceIn(2, 4), simSteps
+                ) + 130L
             Thread {
-                Thread.sleep(650)
+                Thread.sleep(simDelayMs)
                 GalaxyBudsSimulator.setNoiseMode(context, mode)
                 onDone(GalaxyBudsNoiseOutcome(
                     null, GalaxyBudsNoiseResult.Confirmed, generation

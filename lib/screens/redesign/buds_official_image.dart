@@ -7,11 +7,11 @@ import 'package:flutter/services.dart' show rootBundle;
 
 import '../../platform/livebridge_platform.dart';
 
-/// Official Samsung product PNGs by connected model/color.
+/// Official Samsung product photos by connected model/color.
 /// Models without an official PNG yet keep the neutral earbuds
 /// icon instead of showing another model's photo. Assets are
 /// base64 text because the GitHub connector snapshot push only
-/// carries UTF-8 files; decoding reproduces the exact PNG.
+/// carries UTF-8 files; decoding reproduces the exact WebP.
 class BudsOfficialImage extends StatelessWidget {
   const BudsOfficialImage({
     super.key,
@@ -26,7 +26,7 @@ class BudsOfficialImage extends StatelessWidget {
   final double height;
 
   /// Null shows the pair; 'left'/'right' shows only that one
-  /// earbud, cropped from its half of the official pair PNG
+  /// earbud, cropped from its half of the official pair photo
   /// (left half = L, right half = R).
   final String? ear;
 
@@ -37,70 +37,76 @@ class BudsOfficialImage extends StatelessWidget {
   /// and light up as soon as colorName is reported.
   static const Map<String, String> assetByModelColor =
       <String, String>{
-    'BUDS|Black': 'assets/buds/galaxy-buds-black.png.b64',
-    'BUDS|White': 'assets/buds/galaxy-buds-white.png.b64',
-    'BUDS|Yellow': 'assets/buds/galaxy-buds-yellow.png.b64',
-    'BUDS|Silver': 'assets/buds/galaxy-buds-silver.png.b64',
-    'BUDS_PLUS|Black': 'assets/buds/galaxy-buds-plus-black.png.b64',
-    'BUDS_PLUS|White': 'assets/buds/galaxy-buds-plus-white.png.b64',
-    'BUDS_PLUS|Blue': 'assets/buds/galaxy-buds-plus-blue.png.b64',
-    'BUDS_PLUS|Cloud Blue': 'assets/buds/galaxy-buds-plus-blue.png.b64',
-    'BUDS_PLUS|Red': 'assets/buds/galaxy-buds-plus-red.png.b64',
-    'BUDS_PLUS|Pink': 'assets/buds/galaxy-buds-plus-pink.png.b64',
+    'BUDS|Black': 'assets/buds/galaxy-buds-black.webp.b64',
+    'BUDS|White': 'assets/buds/galaxy-buds-white.webp.b64',
+    'BUDS|Yellow': 'assets/buds/galaxy-buds-yellow.webp.b64',
+    'BUDS|Silver': 'assets/buds/galaxy-buds-silver.webp.b64',
+    'BUDS_PLUS|Black': 'assets/buds/galaxy-buds-plus-black.webp.b64',
+    'BUDS_PLUS|White': 'assets/buds/galaxy-buds-plus-white.webp.b64',
+    'BUDS_PLUS|Blue': 'assets/buds/galaxy-buds-plus-blue.webp.b64',
+    'BUDS_PLUS|Cloud Blue': 'assets/buds/galaxy-buds-plus-blue.webp.b64',
+    'BUDS_PLUS|Red': 'assets/buds/galaxy-buds-plus-red.webp.b64',
+    'BUDS_PLUS|Pink': 'assets/buds/galaxy-buds-plus-pink.webp.b64',
     'BUDS_LIVE|Mystic Black':
-        'assets/buds/galaxy-buds-live-mystic-black.png.b64',
+        'assets/buds/galaxy-buds-live-mystic-black.webp.b64',
     'BUDS_LIVE|Mystic Bronze':
-        'assets/buds/galaxy-buds-live-mystic-bronze.png.b64',
+        'assets/buds/galaxy-buds-live-mystic-bronze.webp.b64',
     'BUDS_LIVE|Mystic White':
-        'assets/buds/galaxy-buds-live-mystic-white.png.b64',
+        'assets/buds/galaxy-buds-live-mystic-white.webp.b64',
     'BUDS_LIVE|Mystic Blue':
-        'assets/buds/galaxy-buds-live-mystic-blue.png.b64',
+        'assets/buds/galaxy-buds-live-mystic-blue.webp.b64',
     'BUDS_LIVE|Mystic Red':
-        'assets/buds/galaxy-buds-live-mystic-red.png.b64',
+        'assets/buds/galaxy-buds-live-mystic-red.webp.b64',
+    'BUDS_LIVE|White':
+        'assets/buds/galaxy-buds-live-mystic-white.webp.b64',
+    'BUDS_LIVE|Blue':
+        'assets/buds/galaxy-buds-live-mystic-blue.webp.b64',
+    'BUDS_LIVE|Red':
+        'assets/buds/galaxy-buds-live-mystic-red.webp.b64',
     'BUDS_LIVE|Black Onyx':
-        'assets/buds/galaxy-buds-live-black-onyx.png.b64',
+        'assets/buds/galaxy-buds-live-black-onyx.webp.b64',
     'BUDS_LIVE|Matte Black':
-        'assets/buds/galaxy-buds-live-black-onyx.png.b64',
+        'assets/buds/galaxy-buds-live-black-onyx.webp.b64',
     'BUDS_PRO|Phantom Black':
-        'assets/buds/galaxy-buds-pro-phantom-black.png.b64',
+        'assets/buds/galaxy-buds-pro-phantom-black.webp.b64',
     'BUDS_PRO|Phantom Silver':
-        'assets/buds/galaxy-buds-pro-phantom-silver.png.b64',
+        'assets/buds/galaxy-buds-pro-phantom-silver.webp.b64',
     'BUDS_PRO|Phantom Violet':
-        'assets/buds/galaxy-buds-pro-phantom-violet.png.b64',
+        'assets/buds/galaxy-buds-pro-phantom-violet.webp.b64',
     'BUDS_PRO|Phantom White':
-        'assets/buds/galaxy-buds-pro-phantom-white.png.b64',
-    'BUDS2|Graphite': 'assets/buds/galaxy-buds2-graphite.png.b64',
-    'BUDS2|White': 'assets/buds/galaxy-buds2-white.png.b64',
-    'BUDS2|Lavender': 'assets/buds/galaxy-buds2-lavender.png.b64',
-    'BUDS2|Olive': 'assets/buds/galaxy-buds2-olive.png.b64',
-    'BUDS2|Black Onyx': 'assets/buds/galaxy-buds2-black-onyx.png.b64',
-    'BUDS2|Onyx': 'assets/buds/galaxy-buds2-black-onyx.png.b64',
+        'assets/buds/galaxy-buds-pro-phantom-white.webp.b64',
+    'BUDS2|Graphite': 'assets/buds/galaxy-buds2-graphite.webp.b64',
+    'BUDS2|White': 'assets/buds/galaxy-buds2-white.webp.b64',
+    'BUDS2|Lavender': 'assets/buds/galaxy-buds2-lavender.webp.b64',
+    'BUDS2|Olive': 'assets/buds/galaxy-buds2-olive.webp.b64',
+    'BUDS2|Black Onyx': 'assets/buds/galaxy-buds2-black-onyx.webp.b64',
+    'BUDS2|Onyx': 'assets/buds/galaxy-buds2-black-onyx.webp.b64',
     'BUDS2_PRO|Graphite':
-        'assets/buds/galaxy-buds2-pro-graphite.png.b64',
-    'BUDS2_PRO|White': 'assets/buds/galaxy-buds2-pro-white.png.b64',
+        'assets/buds/galaxy-buds2-pro-graphite.webp.b64',
+    'BUDS2_PRO|White': 'assets/buds/galaxy-buds2-pro-white.webp.b64',
     'BUDS2_PRO|Bora Purple':
-        'assets/buds/galaxy-buds2-pro-bora-purple.png.b64',
-    'BUDS_FE|Graphite': 'assets/buds/galaxy-buds-fe-graphite.png.b64',
-    'BUDS_FE|White': 'assets/buds/galaxy-buds-fe-white.png.b64',
-    'BUDS_FE|Mystic White': 'assets/buds/galaxy-buds-fe-white.png.b64',
-    'BUDS_CORE|Black': 'assets/buds/galaxy-buds-core-black.png.b64',
-    'BUDS_CORE|White': 'assets/buds/galaxy-buds-core-white.png.b64',
-    'BUDS3|Silver': 'assets/buds/galaxy-buds3.png.b64',
-    'BUDS3|White': 'assets/buds/galaxy-buds3-white.png.b64',
+        'assets/buds/galaxy-buds2-pro-bora-purple.webp.b64',
+    'BUDS_FE|Graphite': 'assets/buds/galaxy-buds-fe-graphite.webp.b64',
+    'BUDS_FE|White': 'assets/buds/galaxy-buds-fe-white.webp.b64',
+    'BUDS_FE|Mystic White': 'assets/buds/galaxy-buds-fe-white.webp.b64',
+    'BUDS_CORE|Black': 'assets/buds/galaxy-buds-core-black.webp.b64',
+    'BUDS_CORE|White': 'assets/buds/galaxy-buds-core-white.webp.b64',
+    'BUDS3|Silver': 'assets/buds/galaxy-buds3.webp.b64',
+    'BUDS3|White': 'assets/buds/galaxy-buds3-white.webp.b64',
     'BUDS3_PRO|Silver':
-        'assets/buds/galaxy-buds3-pro-silver.png.b64',
-    'BUDS3_PRO|White': 'assets/buds/galaxy-buds3-pro-white.png.b64',
-    'BUDS3_FE|Black': 'assets/buds/galaxy-buds3-fe-black.png.b64',
-    'BUDS3_FE|Gray': 'assets/buds/galaxy-buds3-fe-gray.png.b64',
-    'BUDS3_FE|Grey': 'assets/buds/galaxy-buds3-fe-gray.png.b64',
-    'BUDS4|Black': 'assets/buds/galaxy-buds4-black.png.b64',
-    'BUDS4|White': 'assets/buds/galaxy-buds4-white.png.b64',
-    'BUDS4_PRO|Black': 'assets/buds/galaxy-buds4-pro-black.png.b64',
-    'BUDS4_PRO|White': 'assets/buds/galaxy-buds4-pro-white.png.b64',
+        'assets/buds/galaxy-buds3-pro-silver.webp.b64',
+    'BUDS3_PRO|White': 'assets/buds/galaxy-buds3-pro-white.webp.b64',
+    'BUDS3_FE|Black': 'assets/buds/galaxy-buds3-fe-black.webp.b64',
+    'BUDS3_FE|Gray': 'assets/buds/galaxy-buds3-fe-gray.webp.b64',
+    'BUDS3_FE|Grey': 'assets/buds/galaxy-buds3-fe-gray.webp.b64',
+    'BUDS4|Black': 'assets/buds/galaxy-buds4-black.webp.b64',
+    'BUDS4|White': 'assets/buds/galaxy-buds4-white.webp.b64',
+    'BUDS4_PRO|Black': 'assets/buds/galaxy-buds4-pro-black.webp.b64',
+    'BUDS4_PRO|White': 'assets/buds/galaxy-buds4-pro-white.webp.b64',
     'BUDS4_PRO|Pink Gold':
-        'assets/buds/galaxy-buds4-pro-pink-gold.png.b64',
+        'assets/buds/galaxy-buds4-pro-pink-gold.webp.b64',
     'BUDS4_PRO|Hồng Mơ':
-        'assets/buds/galaxy-buds4-pro-pink-gold.png.b64',
+        'assets/buds/galaxy-buds4-pro-pink-gold.webp.b64',
   };
 
   static final Map<String, Future<Uint8List>> _cache =

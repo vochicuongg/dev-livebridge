@@ -90,6 +90,42 @@ internal object GalaxyBudsNoiseSliderGeometry {
     const val TRAVEL_DURATION_MS = 520L
     const val ARRIVAL_DURATION_MS = 260L
 
+    /**
+     * Round 417: one timing model for every surface.
+     * Round 414 gave 3/4-mode Now Bar AVDs the golden
+     * two-mode 520+260ms for every span, so an adjacent
+     * four-mode switch crawled at a quarter of the golden
+     * bar speed, while Galaxy Buds home scaled its own
+     * durations by span and the native progress driver /
+     * confirmation finish still ran the fixed 520+260ms:
+     * home raced to the hold, parked, arrived early, then
+     * froze at the liquid cap until the native arrival
+     * cleared. Travel/arrival now scale by travelled
+     * steps on home, the native driver, the confirmation
+     * finish and the AVD animator XML alike. The factor
+     * is sub-linear (0.45 + 0.55 * steps/(count-1)) so a
+     * short hop is snappy without blinking past, and the
+     * full span / golden two-mode pair keeps exactly
+     * 520+260ms. Home mirrors the factor on its wider
+     * canvas durations (573+317ms golden).
+     */
+    fun noiseTimingFactor(modeCount: Int, steps: Int): Float {
+        if (modeCount !in 2..4) return 1f
+        val fraction = steps.coerceIn(1, modeCount - 1)
+            .toFloat() / (modeCount - 1)
+        return 0.45f + 0.55f * fraction
+    }
+
+    fun noiseTravelDurationMs(modeCount: Int, steps: Int): Long =
+        (TRAVEL_DURATION_MS *
+            noiseTimingFactor(modeCount, steps)).toLong()
+            .coerceAtLeast(1L)
+
+    fun noiseArrivalDurationMs(modeCount: Int, steps: Int): Long =
+        (ARRIVAL_DURATION_MS *
+            noiseTimingFactor(modeCount, steps)).toLong()
+            .coerceAtLeast(1L)
+
     // Round 383: Now Bar host bar runs only in the tube
     // between the two 48dp button edges on the 330dp
     // canvas (centres 38/292, radius 24): clip 62..268.
@@ -218,7 +254,8 @@ internal object GalaxyBudsNoiseSliderGeometry {
     fun arrivalProgress(
         startProgress: Float,
         t: Float,
-        initialVelocityPerSec: Float = 0f
+        initialVelocityPerSec: Float = 0f,
+        arrivalDurationMs: Long = ARRIVAL_DURATION_MS
     ): Float {
         val start = startProgress.coerceIn(0f, 1f)
         val x = t.coerceIn(0f, 1f)
@@ -230,7 +267,7 @@ internal object GalaxyBudsNoiseSliderGeometry {
         // bar was still moving fast visibly stuttered.
         // Initial slope is clamped for monotonicity; final
         // slope is zero, landing exactly at progress 1.
-        val durationSec = ARRIVAL_DURATION_MS / 1000f
+        val durationSec = arrivalDurationMs / 1000f
         val m0 = (initialVelocityPerSec * durationSec)
             .coerceIn(0f, 2.5f * delta)
         val x2 = x * x
@@ -306,10 +343,18 @@ internal object GalaxyBudsNoiseSliderGeometry {
     }
 
     /**
-     * Liquid levels for bitmap-frame (3/4-mode) sliders,
-     * mirroring Galaxy Buds home: source drains top-down
-     * until head contact, destination is empty before
-     * contact and fills bottom-up while the tail enters.
+     * Liquid levels mirroring Galaxy Buds home and the
+     * host AVDs, as a function of head position (dp),
+     * not progress fraction. Round 417: the old
+     * progress-space model made the destination rise
+     * several times faster during late travel than
+     * during arrival on short 3/4-mode spans (fillStart
+     * far before the hold), a visible velocity cliff at
+     * the hold. Head-space levels keep one liquid speed
+     * per head speed: source empties exactly at head
+     * contact, destination is empty before contact and
+     * fills while the tail enters, capped per mode
+     * count at progress 1 (post-fill completes it).
      */
     fun liquidFractions(
         progress: Float,
@@ -317,24 +362,24 @@ internal object GalaxyBudsNoiseSliderGeometry {
         modeCount: Int = 2
     ): Pair<Float, Float> {
         val p = progress.coerceIn(0f, 1f)
-        val fillStart = liquidFillStartProgress(spanDp)
-        val source = if (fillStart <= 0f) {
+        val span = kotlin.math.abs(spanDp)
+        val arrival = if (p <= TRAIN_HOLD_PROGRESS) {
             0f
         } else {
-            (1f - p / fillStart).coerceIn(0f, 1f)
+            (p - TRAIN_HOLD_PROGRESS) / (1f - TRAIN_HOLD_PROGRESS)
         }
-        // Round 414: fill starts at head contact and
-        // rises with the tail entering, but only to the
-        // mode-count cap at progress 1; the post-fill
-        // leg (home controller / Now Bar AVD) completes
-        // it to full. Two modes cap at 1 (golden).
-        val destination = if (p <= fillStart) {
+        val headDistance = span * p +
+            trainLengthDp(span) * arrival
+        val contactDistance = span - BUTTON_RADIUS_DP
+        val source = if (contactDistance <= 0f) {
             0f
         } else {
-            ((p - fillStart) / (1f - fillStart))
-                .coerceIn(0f, 1f) * liquidCapFraction(modeCount)
+            (1f - headDistance / contactDistance)
+                .coerceIn(0f, 1f)
         }
-        return source to destination
+        return source to destinationBlueFraction(
+            p, span, modeCount
+        )
     }
 
     /**
@@ -451,7 +496,8 @@ internal object GalaxyBudsNoiseSliderGeometry {
      */
     fun arrivalVariantProgress(
         travelPostedAtElapsedMs: Long?,
-        nowElapsedMs: Long
+        nowElapsedMs: Long,
+        travelDurationMs: Long = TRAVEL_DURATION_MS
     ): Float {
         if (travelPostedAtElapsedMs == null) {
             return TRAIN_HOLD_PROGRESS
@@ -459,7 +505,8 @@ internal object GalaxyBudsNoiseSliderGeometry {
         val elapsedMs = (nowElapsedMs - travelPostedAtElapsedMs +
             ARRIVAL_POST_LEAD_MS).coerceAtLeast(0L)
         val predicted = (elapsedMs.toFloat() *
-            TRAIN_HOLD_PROGRESS / TRAVEL_DURATION_MS)
+            TRAIN_HOLD_PROGRESS /
+            travelDurationMs.coerceAtLeast(1L))
             .coerceIn(0f, TRAIN_HOLD_PROGRESS)
         return listOf(0f, 0.55f, TRAIN_HOLD_PROGRESS)
             .minByOrNull { kotlin.math.abs(it - predicted) }

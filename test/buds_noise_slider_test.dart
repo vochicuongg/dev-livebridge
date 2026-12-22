@@ -276,10 +276,19 @@ void main() {
   });
 
   test('home speed matches Now Bar linear bar velocity', () {
-    // Home span 256dp: travel head 222.72dp at
-    // 202dp/520ms; arrival head 162.28dp at 133dp/260ms.
-    expect(budsNoiseTravelDuration(256).inMilliseconds, 573);
-    expect(budsNoiseArrivalDuration(256).inMilliseconds, 317);
+    // Golden two-mode home durations unchanged.
+    expect(budsNoiseTravelDuration(2, 1).inMilliseconds, 573);
+    expect(budsNoiseArrivalDuration(2, 1).inMilliseconds, 317);
+    // Round 417: short 3/4-mode hops scale by the same
+    // factor as native/Now Bar (0.45 + 0.55*steps/(n-1)),
+    // full-span hops keep golden durations.
+    expect(budsNoiseTravelDuration(4, 1).inMilliseconds, 363);
+    expect(budsNoiseArrivalDuration(4, 1).inMilliseconds, 201);
+    expect(budsNoiseTravelDuration(3, 1).inMilliseconds, 415);
+    expect(budsNoiseArrivalDuration(3, 1).inMilliseconds, 230);
+    expect(budsNoiseTravelDuration(4, 3).inMilliseconds, 573);
+    expect(budsNoiseArrivalDuration(3, 2).inMilliseconds, 317);
+    expect(budsNoiseTimingFactor(4, 1), closeTo(0.6333, 0.001));
   });
 
   test('button liquid drains source, destination fills on contact', () {
@@ -298,9 +307,12 @@ void main() {
     expect(budsNoiseLiquidFractions(fillStart).source, 0);
     expect(budsNoiseLiquidFractions(fillStart).destination, 0);
     // Arrival: tail entering the station fills destination.
+    // Round 417 head-space model: halfway in progress
+    // from contact to tail-entry is just under half
+    // full (head overshoot is not linear in progress).
     expect(
       budsNoiseLiquidFractions((fillStart + 1) / 2).destination,
-      closeTo(0.5, 0.001),
+      closeTo(0.493, 0.002),
     );
     expect(budsNoiseLiquidFractions(1).source, 0);
     expect(budsNoiseLiquidFractions(1).destination, 1);

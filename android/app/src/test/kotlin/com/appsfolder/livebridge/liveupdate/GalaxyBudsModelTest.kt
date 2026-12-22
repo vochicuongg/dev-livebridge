@@ -258,6 +258,44 @@ class GalaxyBudsModelTest {
         assertEquals(
             0f, g.arrivalVariantProgress(1_000L, 1_000L), 0.001f
         )
+        // Round 417: travel/arrival scale by travelled
+        // steps on every surface; golden/full span keeps
+        // 520+260ms, adjacent hops are snappier.
+        assertEquals(520L, g.noiseTravelDurationMs(2, 1))
+        assertEquals(260L, g.noiseArrivalDurationMs(2, 1))
+        assertEquals(520L, g.noiseTravelDurationMs(4, 3))
+        assertEquals(260L, g.noiseArrivalDurationMs(3, 2))
+        assertEquals(329L, g.noiseTravelDurationMs(4, 1))
+        assertEquals(164L, g.noiseArrivalDurationMs(4, 1))
+        assertEquals(377L, g.noiseTravelDurationMs(3, 1))
+        assertEquals(188L, g.noiseArrivalDurationMs(3, 1))
+        assertEquals(424L, g.noiseTravelDurationMs(4, 2))
+        // Arrival variant prediction uses the pair's
+        // scaled travel duration: 279ms after an adjacent
+        // 4-mode travel post (+50ms lead = 329ms travel)
+        // the head is predicted at the hold.
+        assertEquals(
+            0.87f,
+            g.arrivalVariantProgress(
+                1_000L, 1_279L, g.noiseTravelDurationMs(4, 1)
+            ),
+            0.001f
+        )
+        // Head-space liquid: source empties at contact,
+        // destination still empty there, cap at progress 1.
+        val fillStart = g.liquidFillStartProgress(84.667f)
+        assertEquals(
+            0.0,
+            g.liquidFractions(fillStart, 84.667f, 4)
+                .first.toDouble(),
+            0.01
+        )
+        assertEquals(
+            0.0,
+            g.liquidFractions(fillStart, 84.667f, 4)
+                .second.toDouble(),
+            0.01
+        )
         // Every 3/4 pair/phase has a host AVD slot.
         for (count in 3..4) {
             assertEquals(
