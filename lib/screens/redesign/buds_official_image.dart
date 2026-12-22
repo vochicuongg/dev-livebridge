@@ -30,11 +30,70 @@ class BudsOfficialImage extends StatelessWidget {
   /// (left half = L, right half = R).
   final String? ear;
 
-  static const Map<String, String> _assetByModelColor =
+  /// Exact model|color only. Round 400: no empty-color key,
+  /// so an undetected color falls back to the neutral icon
+  /// instead of guessing a color. Assets for colors whose
+  /// device-ID detection is not proven yet are bundled ready
+  /// and light up as soon as colorName is reported.
+  static const Map<String, String> assetByModelColor =
       <String, String>{
+    'BUDS|Black': 'assets/buds/galaxy-buds-black.png.b64',
+    'BUDS|White': 'assets/buds/galaxy-buds-white.png.b64',
+    'BUDS|Yellow': 'assets/buds/galaxy-buds-yellow.png.b64',
+    'BUDS|Silver': 'assets/buds/galaxy-buds-silver.png.b64',
+    'BUDS_PLUS|Black': 'assets/buds/galaxy-buds-plus-black.png.b64',
+    'BUDS_LIVE|Mystic Black':
+        'assets/buds/galaxy-buds-live-mystic-black.png.b64',
+    'BUDS_LIVE|Mystic Bronze':
+        'assets/buds/galaxy-buds-live-mystic-bronze.png.b64',
+    'BUDS_LIVE|Mystic White':
+        'assets/buds/galaxy-buds-live-mystic-white.png.b64',
+    'BUDS_LIVE|Mystic Blue':
+        'assets/buds/galaxy-buds-live-mystic-blue.png.b64',
+    'BUDS_LIVE|Mystic Red':
+        'assets/buds/galaxy-buds-live-mystic-red.png.b64',
+    'BUDS_LIVE|Black Onyx':
+        'assets/buds/galaxy-buds-live-black-onyx.png.b64',
+    'BUDS_LIVE|Matte Black':
+        'assets/buds/galaxy-buds-live-black-onyx.png.b64',
+    'BUDS_PRO|Phantom Black':
+        'assets/buds/galaxy-buds-pro-phantom-black.png.b64',
+    'BUDS_PRO|Phantom Silver':
+        'assets/buds/galaxy-buds-pro-phantom-silver.png.b64',
+    'BUDS_PRO|Phantom Violet':
+        'assets/buds/galaxy-buds-pro-phantom-violet.png.b64',
+    'BUDS2|Graphite': 'assets/buds/galaxy-buds2-graphite.png.b64',
+    'BUDS2|White': 'assets/buds/galaxy-buds2-white.png.b64',
+    'BUDS2|Lavender': 'assets/buds/galaxy-buds2-lavender.png.b64',
+    'BUDS2|Olive': 'assets/buds/galaxy-buds2-olive.png.b64',
+    'BUDS2|Black Onyx': 'assets/buds/galaxy-buds2-black-onyx.png.b64',
+    'BUDS2|Onyx': 'assets/buds/galaxy-buds2-black-onyx.png.b64',
+    'BUDS2_PRO|Graphite':
+        'assets/buds/galaxy-buds2-pro-graphite.png.b64',
+    'BUDS2_PRO|White': 'assets/buds/galaxy-buds2-pro-white.png.b64',
+    'BUDS2_PRO|Bora Purple':
+        'assets/buds/galaxy-buds2-pro-bora-purple.png.b64',
+    'BUDS_FE|Graphite': 'assets/buds/galaxy-buds-fe-graphite.png.b64',
+    'BUDS_FE|White': 'assets/buds/galaxy-buds-fe-white.png.b64',
+    'BUDS_FE|Mystic White': 'assets/buds/galaxy-buds-fe-white.png.b64',
+    'BUDS_CORE|Black': 'assets/buds/galaxy-buds-core-black.png.b64',
+    'BUDS_CORE|White': 'assets/buds/galaxy-buds-core-white.png.b64',
     'BUDS3|Silver': 'assets/buds/galaxy-buds3.png.b64',
     'BUDS3|White': 'assets/buds/galaxy-buds3-white.png.b64',
-    'BUDS3|': 'assets/buds/galaxy-buds3.png.b64',
+    'BUDS3_PRO|Silver':
+        'assets/buds/galaxy-buds3-pro-silver.png.b64',
+    'BUDS3_PRO|White': 'assets/buds/galaxy-buds3-pro-white.png.b64',
+    'BUDS3_FE|Black': 'assets/buds/galaxy-buds3-fe-black.png.b64',
+    'BUDS3_FE|Gray': 'assets/buds/galaxy-buds3-fe-gray.png.b64',
+    'BUDS3_FE|Grey': 'assets/buds/galaxy-buds3-fe-gray.png.b64',
+    'BUDS4|Black': 'assets/buds/galaxy-buds4-black.png.b64',
+    'BUDS4|White': 'assets/buds/galaxy-buds4-white.png.b64',
+    'BUDS4_PRO|Black': 'assets/buds/galaxy-buds4-pro-black.png.b64',
+    'BUDS4_PRO|White': 'assets/buds/galaxy-buds4-pro-white.png.b64',
+    'BUDS4_PRO|Pink Gold':
+        'assets/buds/galaxy-buds4-pro-pink-gold.png.b64',
+    'BUDS4_PRO|Hồng Mơ':
+        'assets/buds/galaxy-buds4-pro-pink-gold.png.b64',
   };
 
   static final Map<String, Future<Uint8List>> _cache =
@@ -101,7 +160,7 @@ class BudsOfficialImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final String? asset =
-        _assetByModelColor['${state.model}|${state.colorName ?? ''}'];
+        assetByModelColor['${state.model}|${state.colorName ?? ''}'];
     final Widget fallback = Icon(
       Icons.earbuds,
       color: Colors.white,

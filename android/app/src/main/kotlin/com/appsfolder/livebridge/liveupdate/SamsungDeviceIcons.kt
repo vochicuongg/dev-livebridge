@@ -79,33 +79,69 @@ internal object SamsungDeviceIcons {
         "stat_sys_galaxy_buds"
     )
 
-    @Volatile
-    private var budsIconCache: Bitmap? = null
+    private val budsIconCache = ConcurrentHashMap<String, Bitmap>()
+    private val budsIconMissing = ConcurrentHashMap.newKeySet<String>()
 
-    @Volatile
-    private var budsIconProbed = false
-
-    fun budsIconBitmap(context: Context): Bitmap? {
-        budsIconCache?.let { return it }
-        if (budsIconProbed) return null
-        budsIconProbed = true
+    // Round 400 REA: SystemUI Android 16 resource table carries
+    // generation glyphs ic_buds / ic_buds2 / ic_buds3_pro /
+    // ic_buds3f / list_ic_earbuds_buds4 plus stem and true-
+    // wireless generics; Android 15 lacks the Buds4 name.
+    // Probe the exact generation first, then Samsung's generic
+    // stem/true-wireless glyph, then the older candidate names.
+    // Runtime lookup only; nothing is copied or hand-drawn.
+    fun budsIconBitmap(
+        context: Context,
+        model: GalaxyBudsModel? = null
+    ): Bitmap? {
+        val key = model?.name ?: "UNKNOWN"
+        budsIconCache[key]?.let { return it }
+        if (key in budsIconMissing) return null
         val appContext = context.applicationContext
-        for (resourceName in SYSTEMUI_BUDS_RESOURCE_NAMES) {
+        for (resourceName in budsIconCandidates(model)) {
             val bitmap = loadBitmap(appContext, SYSTEMUI_PACKAGE, resourceName)
             if (bitmap != null) {
                 Log.i(
                     TAG,
-                    "SamsungIcons: Buds pill icon from SystemUI $resourceName"
+                    "SamsungIcons: Buds pill icon $key from SystemUI $resourceName"
                 )
-                budsIconCache = bitmap
+                budsIconCache[key] = bitmap
                 return bitmap
             }
         }
         // No SystemUI glyph on this build: return null so the
         // caller uses the built-in two-earbud vector instead of
         // the Wearable ring glyph the owner rejected.
-        Log.i(TAG, "SamsungIcons: no SystemUI Buds glyph found, using built-in")
+        Log.i(TAG, "SamsungIcons: no SystemUI Buds glyph for $key, using built-in")
+        budsIconMissing.add(key)
         return null
+    }
+
+    private fun budsIconCandidates(model: GalaxyBudsModel?): List<String> {
+        val exact = when (model) {
+            GalaxyBudsModel.BUDS4, GalaxyBudsModel.BUDS4_PRO ->
+                listOf("list_ic_earbuds_buds4", "systemui_ic_buds4_solid")
+            GalaxyBudsModel.BUDS3_PRO -> listOf("ic_buds3_pro")
+            GalaxyBudsModel.BUDS3_FE -> listOf("ic_buds3f")
+            GalaxyBudsModel.BUDS3 ->
+                listOf("systemui_ic_buds3_solid", "tw_ic_audio_buds3_solid")
+            GalaxyBudsModel.BUDS2, GalaxyBudsModel.BUDS2_PRO ->
+                listOf("ic_buds2", "systemui_ic_buds2_solid")
+            GalaxyBudsModel.BUDS, GalaxyBudsModel.BUDS_PLUS,
+            GalaxyBudsModel.BUDS_LIVE, GalaxyBudsModel.BUDS_PRO,
+            GalaxyBudsModel.BUDS_FE, GalaxyBudsModel.BUDS_CORE ->
+                listOf("ic_buds", "list_ic_true_wireless_earbuds")
+            GalaxyBudsModel.UNKNOWN, null -> emptyList()
+        }
+        val stem = if (
+            model == GalaxyBudsModel.BUDS3 || model == GalaxyBudsModel.BUDS3_PRO ||
+            model == GalaxyBudsModel.BUDS3_FE || model == GalaxyBudsModel.BUDS4 ||
+            model == GalaxyBudsModel.BUDS4_PRO
+        ) {
+            listOf("list_ic_earbuds_stem", "list_ic_earbuds_steam_solid")
+        } else {
+            listOf("list_ic_true_wireless_earbuds")
+        }
+        return (exact + stem + SYSTEMUI_BUDS_RESOURCE_NAMES).distinct()
     }
 
     fun iconBitmap(context: Context, kind: ConnectedDeviceKind): Bitmap? {

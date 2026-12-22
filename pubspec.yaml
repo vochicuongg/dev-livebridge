@@ -25,8 +25,43 @@ flutter:
   uses-material-design: true
   assets:
     - assets/icons/icon-master.png
-    - assets/buds/galaxy-buds3.png.b64
+    - assets/buds/galaxy-buds-black.png.b64
+    - assets/buds/galaxy-buds-core-black.png.b64
+    - assets/buds/galaxy-buds-core-white.png.b64
+    - assets/buds/galaxy-buds-fe-graphite.png.b64
+    - assets/buds/galaxy-buds-fe-white.png.b64
+    - assets/buds/galaxy-buds-live-black-onyx.png.b64
+    - assets/buds/galaxy-buds-live-mystic-black.png.b64
+    - assets/buds/galaxy-buds-live-mystic-blue.png.b64
+    - assets/buds/galaxy-buds-live-mystic-bronze.png.b64
+    - assets/buds/galaxy-buds-live-mystic-red.png.b64
+    - assets/buds/galaxy-buds-live-mystic-white.png.b64
+    - assets/buds/galaxy-buds-plus-black.png.b64
+    - assets/buds/galaxy-buds-pro-phantom-black.png.b64
+    - assets/buds/galaxy-buds-pro-phantom-silver.png.b64
+    - assets/buds/galaxy-buds-pro-phantom-violet.png.b64
+    - assets/buds/galaxy-buds-silver.png.b64
+    - assets/buds/galaxy-buds-white.png.b64
+    - assets/buds/galaxy-buds-yellow.png.b64
+    - assets/buds/galaxy-buds2-black-onyx.png.b64
+    - assets/buds/galaxy-buds2-graphite.png.b64
+    - assets/buds/galaxy-buds2-lavender.png.b64
+    - assets/buds/galaxy-buds2-olive.png.b64
+    - assets/buds/galaxy-buds2-pro-bora-purple.png.b64
+    - assets/buds/galaxy-buds2-pro-graphite.png.b64
+    - assets/buds/galaxy-buds2-pro-white.png.b64
+    - assets/buds/galaxy-buds2-white.png.b64
+    - assets/buds/galaxy-buds3-fe-black.png.b64
+    - assets/buds/galaxy-buds3-fe-gray.png.b64
+    - assets/buds/galaxy-buds3-pro-silver.png.b64
+    - assets/buds/galaxy-buds3-pro-white.png.b64
     - assets/buds/galaxy-buds3-white.png.b64
+    - assets/buds/galaxy-buds3.png.b64
+    - assets/buds/galaxy-buds4-black.png.b64
+    - assets/buds/galaxy-buds4-pro-black.png.b64
+    - assets/buds/galaxy-buds4-pro-pink-gold.png.b64
+    - assets/buds/galaxy-buds4-pro-white.png.b64
+    - assets/buds/galaxy-buds4-white.png.b64
   fonts:
     - family: SfProRounded
       fonts:

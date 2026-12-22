@@ -2517,7 +2517,7 @@ object LiveUpdateNotifier {
         // (ic_device_buds) when no SystemUI glyph is found.
         val iconRes = connectedDevicesIconRes(first.kind)
         val samsungBitmap = if (budsCapsule) {
-            SamsungDeviceIcons.budsIconBitmap(context)
+            SamsungDeviceIcons.budsIconBitmap(context, first.budsModel)
         } else {
             SamsungDeviceIcons.iconBitmap(context, first.kind)
         }
