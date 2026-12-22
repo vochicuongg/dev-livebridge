@@ -135,6 +135,34 @@ object LiveUpdateNotifier {
     internal const val NOWBAR_SORT_KEY_NOTIFICATION =
         "003_livebridge_notification"
 
+    // Round 398 (owner request): Alerts must not pop up / auto-open
+    // the Now Bar. IMPORTANCE_HIGH is what makes Samsung show the
+    // heads-up pop-up; IMPORTANCE_DEFAULT still sounds, vibrates,
+    // and lands in the shade / Now Bar without peeking. Android
+    // will not let an app lower an existing channel's importance,
+    // so the channel id moves v3 -> v4 and every v1-v3 variant is
+    // deleted on ensure, which makes an over-the-top install pick
+    // up the no-pop-up default too. A user who later turns pop-up
+    // back on for v4 in system settings keeps that choice: an
+    // existing v4 channel's importance is never rewritten.
+    internal const val ALERTS_CHANNEL_ID = "livebridge_alerts_v4"
+    internal val LEGACY_ALERTS_CHANNEL_IDS = listOf(
+        "livebridge_alerts_v1",
+        "livebridge_alerts_v1_sound",
+        "livebridge_alerts_v1_vibration",
+        "livebridge_alerts_v1_sound_vibration",
+        "livebridge_alerts_v2",
+        "livebridge_alerts_v2_sound",
+        "livebridge_alerts_v2_vibration",
+        "livebridge_alerts_v2_sound_vibration",
+        "livebridge_alerts_v3",
+        "livebridge_alerts_v3_sound",
+        "livebridge_alerts_v3_vibration",
+        "livebridge_alerts_v3_sound_vibration"
+    )
+    internal fun alertsChannelImportance(): Int =
+        NotificationManager.IMPORTANCE_DEFAULT
+
     @Volatile
     private var lastBudsCapsuleRankingWhenMs: Long = 0L
 
@@ -1145,11 +1173,14 @@ object LiveUpdateNotifier {
         // with incorrect (silent) settings. This forces Android to use the
         // newly-created channel with correct sound/vibration config.
         if (channel == MirrorNotificationChannel.ALERTS) {
-            runCatching { manager.deleteNotificationChannel("livebridge_alerts_v1") }
-            // v2 may have been created silent by early merged builds; the
-            // app cannot change an existing channel's sound settings, so
-            // drop it and let v3 be created with the alert configuration.
-            runCatching { manager.deleteNotificationChannel("livebridge_alerts_v2") }
+            // v1/v2 may have been created silent by early merged
+            // builds, and v3 was IMPORTANCE_HIGH, which pops up /
+            // auto-opens the Now Bar. The app cannot lower an
+            // existing channel's importance, so drop every legacy
+            // variant and let v4 be created IMPORTANCE_DEFAULT.
+            LEGACY_ALERTS_CHANNEL_IDS.forEach { legacyId ->
+                runCatching { manager.deleteNotificationChannel(legacyId) }
+            }
         }
         val lockscreenVisibility = mirrorChannelLockscreenVisibility(context)
         val channelId = channel.id(audible, vibrating)
@@ -1183,13 +1214,20 @@ object LiveUpdateNotifier {
         // The ALERTS channel exists to make chat notifications ring and
         // vibrate (the fork's original design); it must never be created
         // silent, even for the base (non-variant) id that publish paths use.
+        // Round 398: but it must not pop up. IMPORTANCE_DEFAULT keeps
+        // sound/vibration and shade/Now Bar presence without the
+        // heads-up pop-up IMPORTANCE_HIGH triggers on Samsung.
         val effectiveAudible = audible || channel == MirrorNotificationChannel.ALERTS
         val effectiveVibrating = vibrating || channel == MirrorNotificationChannel.ALERTS
         val channelText = mirrorChannelText(context, channel, audible, vibrating)
         return NotificationChannel(
             channel.id(audible, vibrating),
             channelText.name,
-            NotificationManager.IMPORTANCE_HIGH
+            if (channel == MirrorNotificationChannel.ALERTS) {
+                alertsChannelImportance()
+            } else {
+                NotificationManager.IMPORTANCE_HIGH
+            }
         ).apply {
             description = channelText.description
             enableVibration(effectiveVibrating)
@@ -8168,7 +8206,13 @@ object LiveUpdateNotifier {
                 }
             )
             .setVisibility(visibility)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(
+                if (effectiveChannel == MirrorNotificationChannel.ALERTS) {
+                    NotificationCompat.PRIORITY_DEFAULT
+                } else {
+                    NotificationCompat.PRIORITY_HIGH
+                }
+            )
         var deterministicMessagingThreadKey: String? = null
 
         // When the user turns BOTH sound and vibration off in the app,
@@ -8207,7 +8251,13 @@ object LiveUpdateNotifier {
                 .setColor(builderAccentColor)
                 .setCategory(Notification.CATEGORY_STATUS)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setPriority(
+                    if (effectiveChannel == MirrorNotificationChannel.ALERTS) {
+                        NotificationCompat.PRIORITY_DEFAULT
+                    } else {
+                        NotificationCompat.PRIORITY_HIGH
+                    }
+                )
             applySmallIcon(context, publicBuilder, preferredPrimaryIcon)
             if (samsungBridge.enabled) {
                 val hiddenTexts = hiddenSamsungBridgeTexts()
@@ -8832,7 +8882,7 @@ object LiveUpdateNotifier {
                     builder.setSilent(true)
                 }
                 builder.setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                builder.setPriority(NotificationCompat.PRIORITY_MAX)
+                builder.setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 
                 // Timestamp Refresh: use current time so the OS does not
                 // bury the notification at the bottom of the queue.
@@ -8892,7 +8942,7 @@ object LiveUpdateNotifier {
                         builder.setSilent(true)
                     }
                     builder.setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                    builder.setPriority(NotificationCompat.PRIORITY_MAX)
+                    builder.setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 } else {
                     // Tracking / ride-hailing apps: alert once on first appearance,
                     // then stay silent for subsequent updates
@@ -13265,7 +13315,7 @@ object LiveUpdateNotifier {
                 .setContentTitle(conversationTitle)
                 .setContentText(messages.lastOrNull()?.text ?: fallbackText)
                 .setSmallIcon(R.drawable.ic_stat_liveupdate)
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
         }
 
@@ -13748,7 +13798,7 @@ object LiveUpdateNotifier {
         NOTIFICATION_CAPSULE("livebridge_notification_capsule"),
         CHARGING_INFO("livebridge_charging_info"),
         CONNECTED_DEVICES("livebridge_connected_devices"),
-        ALERTS("livebridge_alerts_v3"),
+        ALERTS("livebridge_alerts_v4"),
         BYPASS("livebridge_bypass_applications");
 
         fun id(audible: Boolean, vibrating: Boolean = false): String =
