@@ -8,6 +8,7 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.util.Log
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.roundToInt
 
 /**
  * Runtime loading of Samsung's own device glyphs (round 77,
@@ -232,33 +233,106 @@ internal object SamsungDeviceIcons {
      */
     /**
      * Two-earbud pair composed from one exact SystemUI
-     * single-earbud glyph and its mirror image, alpha-
-     * normalized to the same visual size as other pairs.
+     * single-earbud glyph and its mirror image.
+     *
+     * Round 419: the single glyph arrives on a square
+     * 192px canvas. Drawing that whole canvas into each
+     * 96x192 half squeezed Buds4/4 Pro horizontally by
+     * 50%, making the stems look stretched. Crop to the
+     * glyph's alpha bounds and place both copies with
+     * one uniform scale instead: the pair keeps Samsung's
+     * proportions, fills the same 29/30 visual box as the
+     * other pair icons, and is centred with a small gap.
      * No glyph is redrawn; Samsung's own bitmap is only
-     * mirrored and placed.
+     * cropped, mirrored and placed.
      */
     internal fun mirroredPairBitmap(single: Bitmap): Bitmap {
+        val alpha = alphaBounds(single) ?: return single
         val pair = Bitmap.createBitmap(
             RENDER_SIZE_PX, RENDER_SIZE_PX,
             Bitmap.Config.ARGB_8888
         )
         val canvas = Canvas(pair)
         val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-        val half = RENDER_SIZE_PX / 2
-        canvas.drawBitmap(
-            single, null,
-            android.graphics.Rect(0, 0, half, RENDER_SIZE_PX),
-            paint
+        val source = android.graphics.Rect(
+            alpha[0], alpha[1], alpha[2], alpha[3]
         )
+        val dest = mirroredPairBounds(
+            alpha[2] - alpha[0],
+            alpha[3] - alpha[1],
+            RENDER_SIZE_PX
+        )
+        val leftDest = android.graphics.Rect(
+            dest[0], dest[1], dest[2], dest[3]
+        )
+        canvas.drawBitmap(single, source, leftDest, paint)
         canvas.save()
         canvas.scale(-1f, 1f, RENDER_SIZE_PX / 2f, 0f)
-        canvas.drawBitmap(
-            single, null,
-            android.graphics.Rect(0, 0, half, RENDER_SIZE_PX),
-            paint
-        )
+        canvas.drawBitmap(single, source, leftDest, paint)
         canvas.restore()
-        return alphaNormalizedBitmap(pair)
+        return pair
+    }
+
+    /**
+     * Left and right destination rects for a mirrored
+     * pair whose single-glyph alpha box is
+     * [alphaWidth] x [alphaHeight]. Both rects have the
+     * alpha box's exact aspect (within rounding); the
+     * pair's larger side occupies 29/30 of the canvas,
+     * matching the other pair icons' visual size.
+     */
+    internal fun mirroredPairBounds(
+        alphaWidth: Int,
+        alphaHeight: Int,
+        canvasSize: Int,
+        targetFraction: Float = 29f / 30f,
+        gapPx: Int = 8
+    ): IntArray {
+        if (alphaWidth <= 0 || alphaHeight <= 0) {
+            return intArrayOf(
+                0, 0, canvasSize / 2, canvasSize,
+                canvasSize / 2, 0, canvasSize, canvasSize
+            )
+        }
+        val target = canvasSize * targetFraction
+        val scale = minOf(
+            (target - gapPx) / (2f * alphaWidth),
+            target / alphaHeight
+        )
+        val destWidth = maxOf(1, (alphaWidth * scale).roundToInt())
+        val destHeight = maxOf(1, (alphaHeight * scale).roundToInt())
+        val left = (canvasSize - (2 * destWidth + gapPx)) / 2
+        val top = (canvasSize - destHeight) / 2
+        val rightLeft = left + destWidth + gapPx
+        return intArrayOf(
+            left, top, left + destWidth, top + destHeight,
+            rightLeft, top, rightLeft + destWidth, top + destHeight
+        )
+    }
+
+    private fun alphaBounds(bitmap: Bitmap): IntArray? {
+        val width = bitmap.width
+        val height = bitmap.height
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        var alphaLeft = width
+        var alphaTop = height
+        var alphaRight = 0
+        var alphaBottom = 0
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                if (pixels[y * width + x] ushr 24 != 0) {
+                    if (x < alphaLeft) alphaLeft = x
+                    if (y < alphaTop) alphaTop = y
+                    if (x + 1 > alphaRight) alphaRight = x + 1
+                    if (y + 1 > alphaBottom) alphaBottom = y + 1
+                }
+            }
+        }
+        if (alphaRight <= alphaLeft || alphaBottom <= alphaTop) {
+            return null
+        }
+        return intArrayOf(alphaLeft, alphaTop, alphaRight, alphaBottom)
     }
 
     internal fun mirroredBitmap(source: Bitmap): Bitmap {
@@ -273,34 +347,13 @@ internal object SamsungDeviceIcons {
     }
 
     private fun alphaNormalizedBitmap(bitmap: Bitmap): Bitmap {
-        val pixels = IntArray(RENDER_SIZE_PX * RENDER_SIZE_PX)
-        bitmap.getPixels(
-            pixels, 0, RENDER_SIZE_PX,
-            0, 0, RENDER_SIZE_PX, RENDER_SIZE_PX
-        )
-        var alphaLeft = RENDER_SIZE_PX
-        var alphaTop = RENDER_SIZE_PX
-        var alphaRight = 0
-        var alphaBottom = 0
-        for (y in 0 until RENDER_SIZE_PX) {
-            for (x in 0 until RENDER_SIZE_PX) {
-                if (pixels[y * RENDER_SIZE_PX + x] ushr 24 != 0) {
-                    if (x < alphaLeft) alphaLeft = x
-                    if (y < alphaTop) alphaTop = y
-                    if (x + 1 > alphaRight) alphaRight = x + 1
-                    if (y + 1 > alphaBottom) alphaBottom = y + 1
-                }
-            }
-        }
-        if (alphaRight <= alphaLeft || alphaBottom <= alphaTop) {
-            return bitmap
-        }
+        val alpha = alphaBounds(bitmap) ?: return bitmap
         val normalized = Bitmap.createBitmap(
             RENDER_SIZE_PX, RENDER_SIZE_PX,
             Bitmap.Config.ARGB_8888
         )
         val dest = alphaNormalizedBounds(
-            alphaLeft, alphaTop, alphaRight, alphaBottom,
+            alpha[0], alpha[1], alpha[2], alpha[3],
             RENDER_SIZE_PX
         )
         Canvas(normalized).drawBitmap(

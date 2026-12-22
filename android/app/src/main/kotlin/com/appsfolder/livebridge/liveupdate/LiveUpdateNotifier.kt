@@ -116,7 +116,11 @@ object LiveUpdateNotifier {
     // Round 395: ranking keys place Buds first and phone
     // charging immediately after it; repost once so the
     // surviving capsule carries the new sort key/priority.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 418
+    // Round 419: Buds4/4 Pro mirrored pair icon keeps the
+    // SystemUI glyph's aspect instead of being squeezed
+    // into each half of the square canvas; repost once so
+    // the surviving capsule picks up the corrected icon.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 419
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does

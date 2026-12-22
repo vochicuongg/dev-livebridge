@@ -134,6 +134,51 @@ class SamsungBudsIconCandidatesTest {
         }
     }
 
+    @Test fun mirroredPairBoundsPreserveGlyphAspect() {
+        // Round 419: tall Buds4-style glyph. Each copy
+        // must keep the alpha box aspect instead of being
+        // squeezed into a 96x192 half; the pair fills the
+        // 29/30 visual box (186px) centred with an 8px gap.
+        val bounds = SamsungDeviceIcons.mirroredPairBounds(
+            alphaWidth = 54,
+            alphaHeight = 110,
+            canvasSize = 192
+        )
+        val leftWidth = bounds[2] - bounds[0]
+        val leftHeight = bounds[3] - bounds[1]
+        val rightWidth = bounds[6] - bounds[4]
+        val rightHeight = bounds[7] - bounds[5]
+        assertEquals(leftWidth, rightWidth)
+        assertEquals(leftHeight, rightHeight)
+        // Aspect preserved within rounding: 54/110.
+        assertTrue(
+            kotlin.math.abs(
+                leftWidth.toFloat() / leftHeight - 54f / 110f
+            ) < 0.01f
+        )
+        // Pair width incl. gap is the 186px target,
+        // centred in the 192 canvas.
+        assertEquals(186, bounds[6] - bounds[0])
+        assertEquals(3, bounds[0])
+        assertEquals(8, bounds[4] - bounds[2])
+        assertEquals(bounds[1], bounds[5])
+
+        // Very tall glyph fits by height instead.
+        val tall = SamsungDeviceIcons.mirroredPairBounds(
+            alphaWidth = 30,
+            alphaHeight = 160,
+            canvasSize = 192
+        )
+        assertEquals(186, tall[3] - tall[1])
+        assertTrue(tall[6] - tall[0] < 186)
+
+        // Empty alpha falls back to the two halves.
+        assertEquals(
+            listOf(0, 0, 96, 192, 96, 0, 192, 192),
+            SamsungDeviceIcons.mirroredPairBounds(0, 0, 192).toList()
+        )
+    }
+
     @Test fun candidatesAreDistinct() {
         for (model in GalaxyBudsModel.entries) {
             val candidates = SamsungDeviceIcons.budsIconCandidates(model)

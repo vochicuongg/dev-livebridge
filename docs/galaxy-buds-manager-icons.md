@@ -197,3 +197,10 @@ Round 418: bean pair/single glyphs are alpha-normalized to 29/30 of the
 Galaxy Buds (2019) and the other bean models match the Buds3+ pair
 visual size in the Now Bar badge. Buds4/4 Pro use their exact SystemUI
 glyph as above.
+
+Round 419: the Buds4/4 Pro mirrored pair no longer draws the single
+glyph's whole square 192px canvas into each 96x192 half (that squeezed
+it 50% horizontally, owner screenshot 2026-12-23). The glyph is cropped
+to its alpha bounds and both copies are placed with one uniform scale
+in the same 29/30 visual box, centred with an 8px gap, so the pair
+keeps Samsung's proportions at the same visual size as the other pairs.
