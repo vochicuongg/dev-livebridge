@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Round 422: confirmation at 0% runs the full travel segment,
+     so this is the same cubic Hermite easing as buds_noise_travel
+     (controlX 1/3,2/3 makes x=t; controlY from end slopes
+     1.0000 -> 0.6200). Round 421 referenced it from every _a0
+     train animator but never shipped the resource. -->
+<pathInterpolator xmlns:android="http://schemas.android.com/apk/res/android"
+    android:controlX1="0.3333" android:controlY1="0.3333"
+    android:controlX2="0.6667" android:controlY2="0.7933" />
