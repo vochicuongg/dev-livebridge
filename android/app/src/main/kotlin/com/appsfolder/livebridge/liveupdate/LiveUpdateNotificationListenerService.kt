@@ -1626,7 +1626,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             // disconnects or its capsule is switched off.
             GalaxyBudsSppClient.retainSessions(
                 budsToRead
-                    .filter { prefs.isDeviceCapsuleEnabled(it.capsuleKey) }
+                    .filter { prefs.isDeviceCapsuleEnabled(it) }
                     .map {
                         it.address to
                             (it.budsModel ?: GalaxyBudsModel.UNKNOWN)
@@ -1645,7 +1645,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             for (device in budsToRefresh) {
                 // Round 157: a pair switched off in the app is
                 // not read at all.
-                if (!prefs.isDeviceCapsuleEnabled(device.capsuleKey)) continue
+                if (!prefs.isDeviceCapsuleEnabled(device)) continue
                 // Round 296: cache lookups resolve the LE twin
                 // to the classic session address.
                 val cachedSnapshot = GalaxyBudsSppClient.cached(

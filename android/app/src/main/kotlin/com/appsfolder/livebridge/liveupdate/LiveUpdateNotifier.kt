@@ -1847,7 +1847,7 @@ object LiveUpdateNotifier {
         // Round 157: devices the owner switched off in the app
         // (Network & Connections) never reach the Now Bar.
         val visibleDevices = devices.filter {
-            prefs.isDeviceCapsuleEnabled(it.capsuleKey)
+            prefs.isDeviceCapsuleEnabled(it)
         }
         if (visibleDevices.isEmpty()) {
             cancelConnectedDevicesCapsule(context)
@@ -2297,9 +2297,15 @@ object LiveUpdateNotifier {
     // model means the same pair; unnamed pairs fall back to the
     // Bluetooth address.
     private fun budsGroupKey(device: ConnectedDeviceInfo): String {
-        // Name only: LE twin may report UNKNOWN model while the
-        // classic entry reports BUDS3; model in the key split
-        // one pair into two competing pills.
+        // Round 402: known model wins over name. The twins can
+        // disagree on alias vs raw name as well as UNKNOWN vs
+        // BUDS3, and a name key split one pair into two pill
+        // ids competing with each other. UNKNOWN twins keep
+        // the name key until the model resolves.
+        val model = device.budsModel
+        if (model != null && model != GalaxyBudsModel.UNKNOWN) {
+            return "buds:model:${model.name}"
+        }
         val name = device.name?.trim()?.lowercase(Locale.ROOT)
         return if (!name.isNullOrEmpty()) "buds:$name"
         else device.capsuleKey
@@ -2409,7 +2415,7 @@ object LiveUpdateNotifier {
             return false
         }
         val visibleDevices = devices.filter {
-            prefs.isDeviceCapsuleEnabled(it.capsuleKey)
+            prefs.isDeviceCapsuleEnabled(it)
         }
         if (visibleDevices.isEmpty()) return false
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE)

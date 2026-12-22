@@ -1428,19 +1428,56 @@ class MainActivity : FlutterActivity() {
             // merged by capsule key) with each device's toggle
             // state, for the Network & Connections screen.
             "getNowBarDevices" -> {
-                val devices = ConnectedDeviceScanner.scan(applicationContext)
-                    .distinctBy { it.capsuleKey }
-                    .map { device ->
-                        mapOf<String, Any?>(
-                            "key" to device.capsuleKey,
-                            "name" to device.name,
-                            "kind" to device.kind.name,
-                            "batteryLevel" to device.batteryLevel,
-                            "enabled" to prefs.isDeviceCapsuleEnabled(
-                                device.capsuleKey
-                            )
-                        )
+                // Round 402: one item per physical pair. The
+                // scan lists a Buds pair twice (LE/classic
+                // twins); showing both let the owner enable a
+                // twin key the capsule filter never matched,
+                // so no pill posted. Known-model entries win;
+                // an UNKNOWN Buds entry beside exactly one
+                // known pair is that pair's twin and is dropped.
+                val scanned =
+                    ConnectedDeviceScanner.scan(applicationContext)
+                val knownBudsModels = scanned
+                    .mapNotNull { it.budsModel }
+                    .filter { it != GalaxyBudsModel.UNKNOWN }
+                    .distinct()
+                val deduped = scanned
+                    .filter { device ->
+                        !(device.budsModel ==
+                            GalaxyBudsModel.UNKNOWN &&
+                            knownBudsModels.size == 1)
                     }
+                    .groupBy { device ->
+                        val model = device.budsModel
+                        if (model != null &&
+                            model != GalaxyBudsModel.UNKNOWN
+                        ) {
+                            "buds:model:${model.name}"
+                        } else {
+                            device.capsuleKey
+                        }
+                    }
+                    .values
+                    .map { group ->
+                        group.maxWithOrNull(
+                            compareBy<ConnectedDeviceInfo> {
+                                it.budsModel != null &&
+                                    it.budsModel !=
+                                        GalaxyBudsModel.UNKNOWN
+                            }.thenBy { it.batteryLevel != null }
+                        ) ?: group.first()
+                    }
+                val devices = deduped.map { device ->
+                    mapOf<String, Any?>(
+                        "key" to device.capsuleKey,
+                        "name" to device.name,
+                        "kind" to device.kind.name,
+                        "batteryLevel" to device.batteryLevel,
+                        "enabled" to prefs.isDeviceCapsuleEnabled(
+                            device
+                        )
+                    )
+                }
                 res.success(devices)
             }
             "setNowBarDeviceEnabled" -> {

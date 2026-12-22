@@ -112,20 +112,63 @@ internal data class ConnectedDeviceInfo(
         get() = budsBatteryLeft != null || budsBatteryRight != null ||
             budsBatteryCase != null || budsNoiseMode != null
 
+    private val normalizedName: String?
+        get() = name?.trim()?.lowercase(Locale.ROOT)
+            ?.takeIf { it.isNotEmpty() }
+
     /**
-     * Stable identity for the per-device Now Bar toggle
-     * (round 157). A Galaxy Buds pair appears twice in the scan
-     * (LE + classic entries, different addresses), so its key is
-     * name + model; every other device keys by address.
+     * Stable identity for the per-device Now Bar toggle.
+     * Round 402: one physical Buds pair appears twice in the
+     * scan (LE + classic twins, different addresses, and the
+     * twins can disagree on model UNKNOWN vs BUDS3 and on
+     * alias vs raw name). The old name+model key therefore
+     * produced two different keys for one pair: the owner
+     * enabled the Buds3 item in the list, but the capsule
+     * filter saw the twin entry's key, filtered the pair out
+     * and no pill ever posted (device log 2026-12-22, SPP
+     * live L99/R100, scan listing Buds3 twice). A known model
+     * now keys by the SPP-resolved address + model, so both
+     * twins and the live session share one key; an UNKNOWN
+     * twin keys by name and still matches through
+     * [capsuleKeyVariants]. Other devices key by address.
      */
     val capsuleKey: String
         get() {
-            val normalizedName = name?.trim()?.lowercase(Locale.ROOT)
-            return if (budsModel != null && !normalizedName.isNullOrEmpty()) {
-                "buds:$normalizedName:${budsModel.name}"
-            } else {
-                "addr:$address"
+            val model = budsModel
+            return when {
+                model != null &&
+                    model != GalaxyBudsModel.UNKNOWN ->
+                    "buds:" +
+                        GalaxyBudsSppClient
+                            .resolvedAddress(address, model) +
+                        ":${model.name}"
+                model != null ->
+                    "buds:unknown:${normalizedName ?: address}"
+                else -> "addr:$address"
             }
+        }
+
+    /**
+     * Every key this pair may already be stored under: the
+     * canonical key, the pre-402 name+model key, its UNKNOWN
+     * twin form, a model-only form and the raw address. The
+     * enabled check accepts any of them, so a toggle the
+     * owner already switched on keeps working whichever twin
+     * entry the scan surfaces next.
+     */
+    val capsuleKeyVariants: Set<String>
+        get() {
+            val variants = mutableSetOf(capsuleKey, "addr:$address")
+            val model = budsModel ?: return variants
+            normalizedName?.let { name ->
+                variants += "buds:$name:${model.name}"
+                variants += "buds:$name:UNKNOWN"
+                variants += "buds:unknown:$name"
+            }
+            if (model != GalaxyBudsModel.UNKNOWN) {
+                variants += "buds:model:${model.name}"
+            }
+            return variants
         }
 }
 

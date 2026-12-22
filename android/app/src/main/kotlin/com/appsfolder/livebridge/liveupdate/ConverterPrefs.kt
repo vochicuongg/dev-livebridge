@@ -783,8 +783,70 @@ class ConverterPrefs(context: Context) {
         return capsuleKey in getEnabledDeviceCapsuleKeys()
     }
 
+    // Round 402: twin-proof check. The scan lists one Buds
+    // pair twice (LE/classic, UNKNOWN vs known model, alias
+    // vs raw name); whichever entry the owner enabled in the
+    // list, every entry of that pair must pass the capsule
+    // filter, or the pill is silently dropped while SPP is
+    // live. Default stays OFF: no stored key, no pill.
+    fun isDeviceCapsuleEnabled(
+        device: ConnectedDeviceInfo
+    ): Boolean {
+        val enabledKeys = getEnabledDeviceCapsuleKeys()
+        if (enabledKeys.isEmpty()) return false
+        if (device.capsuleKeyVariants.any { it in enabledKeys }) {
+            return true
+        }
+        // Legacy name+model key stored under either twin's
+        // name (alias vs raw): any key ending in this model
+        // counts, as does any "buds:<this name>:<anything>".
+        val model = device.budsModel
+        if (model != null &&
+            model != GalaxyBudsModel.UNKNOWN &&
+            enabledKeys.any {
+                it.startsWith("buds:") &&
+                    it.endsWith(":${model.name}")
+            }
+        ) {
+            return true
+        }
+        val name = device.name?.trim()
+            ?.lowercase(Locale.ROOT)
+            ?.takeIf { it.isNotEmpty() }
+            ?: return false
+        return enabledKeys.any {
+            it.startsWith("buds:$name:")
+        }
+    }
+
     fun setDeviceCapsuleEnabled(capsuleKey: String, enabled: Boolean) {
         val enabledKeys = getEnabledDeviceCapsuleKeys().toMutableSet()
+        // Round 402: drop every stale twin variant of this
+        // pair first, so enabling stores exactly one canonical
+        // key and disabling cannot leave an old UNKNOWN/name
+        // variant behind that keeps the pill alive.
+        val model = capsuleKey
+            .takeIf { it.startsWith("buds:") }
+            ?.substringAfterLast(':')
+            ?.takeIf { it != "UNKNOWN" }
+        if (model != null) {
+            val modelToken = model.lowercase(Locale.ROOT)
+            enabledKeys.removeAll { key ->
+                key.startsWith("buds:") && (
+                    key.endsWith(":$model") ||
+                        (key.contains("unknown") &&
+                            key.contains(modelToken))
+                    )
+            }
+        } else if (capsuleKey.startsWith("buds:")) {
+            val name = capsuleKey
+                .removePrefix("buds:unknown:")
+                .substringBeforeLast(':')
+            enabledKeys.removeAll { key ->
+                key == capsuleKey ||
+                    key.startsWith("buds:$name:")
+            }
+        }
         if (enabled) {
             enabledKeys.add(capsuleKey)
         } else {
