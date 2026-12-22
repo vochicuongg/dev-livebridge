@@ -3426,14 +3426,15 @@ internal object GalaxyBudsSppClient {
                     (frameTimeNs - startFrameNs) / 1_000_000L
                 val t = (elapsedMs.toFloat() / durationMs)
                     .coerceIn(0f, 1f)
-                // Round 417: linear progress, exactly like
-                // the home controller and the host AVD.
-                // The old eased curve ran ahead of both in
-                // the last quarter of travel, so the
-                // arriving edge snapped the home bar
-                // forward to the native position.
-                val progress =
-                    startProgress + (0.87f - startProgress) * t
+                // Round 421: braked travel curve, exactly
+                // like the home controller and host AVD,
+                // so the arriving edge cannot snap the
+                // home bar to a different position/speed.
+                val segmentStart = startProgress / 0.87f
+                val progress = startProgress +
+                    (0.87f - startProgress) *
+                    GalaxyBudsNoiseSliderGeometry
+                        .travelSegmentFraction(segmentStart, t)
                 val dtSec =
                     (frameTimeNs - lastFrameNs) / 1_000_000_000f
                 if (dtSec > 0f) {
@@ -3602,8 +3603,20 @@ internal object GalaxyBudsSppClient {
                         refreshNoiseCapsuleFrameNow(appContext)
                         val startProgress = overlay.progress
                             .coerceIn(0f, 1f)
+                        // Round 421: arrival starts at the
+                        // travel leg's braked head speed.
+                        // The raw travel progress velocity
+                        // is far too high here because head
+                        // distance per progress jumps at
+                        // the hold; it made arrival surge
+                        // then crawl.
                         val initialVelocity =
-                            overlay.progressVelocityPerSec
+                            GalaxyBudsNoiseSliderGeometry
+                                .arrivalInitialProgressVelocity(
+                                    overlay.modeCount,
+                                    overlay.steps,
+                                    startProgress
+                                )
                         // Round 417: arrival driver ends
                         // with the home/Now Bar arrival leg,
                         // so pending clears exactly as the

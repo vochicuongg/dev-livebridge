@@ -126,6 +126,81 @@ internal object GalaxyBudsNoiseSliderGeometry {
             noiseTimingFactor(modeCount, steps)).toLong()
             .coerceAtLeast(1L)
 
+    // Round 421: velocity-continuous station entry,
+    // mirroring Dart budsNoiseTravelFraction /
+    // budsNoiseArrivalFraction and the Now Bar AVDs.
+    // Travel brakes smoothly to 62% of its average head
+    // speed at the 87% hold; arrival starts at exactly
+    // that head speed and eases to rest as the tail
+    // enters. The old linear/linear swap changed head
+    // speed by +32% (two-mode/full span) to -16%
+    // (adjacent four-mode) at the hold, the slight
+    // hitch just before the station. Endpoints and
+    // total durations are unchanged.
+    const val STATION_ENTRY_VELOCITY_FACTOR = 0.62f
+
+    fun travelFraction(raw: Float): Float {
+        val x = raw.coerceIn(0f, 1f)
+        val b = STATION_ENTRY_VELOCITY_FACTOR
+        return x + (1f - b) * x * x + (b - 1f) * x * x * x
+    }
+
+    /** Segment of [travelFraction] entered at [start]. */
+    fun travelSegmentFraction(start: Float, raw: Float): Float {
+        val s = start.coerceIn(0f, 1f)
+        val base = travelFraction(s)
+        if (base >= 1f) return 1f
+        return ((travelFraction(
+            s + (1f - s) * raw.coerceIn(0f, 1f)
+        ) - base) / (1f - base)).coerceIn(0f, 1f)
+    }
+
+    fun arrivalFraction(
+        raw: Float,
+        modeCount: Int,
+        steps: Int
+    ): Float {
+        val x = raw.coerceIn(0f, 1f)
+        val span = 254f * steps / (modeCount - 1)
+        val train = trainLengthDp(span)
+        val travelAvg = span * TRAIN_HOLD_PROGRESS /
+            noiseTravelDurationMs(modeCount, steps)
+        val arrivalAvg = (span * (1f - TRAIN_HOLD_PROGRESS) +
+            train) / noiseArrivalDurationMs(modeCount, steps)
+        val r = STATION_ENTRY_VELOCITY_FACTOR *
+            travelAvg / arrivalAvg
+        return r * x + (3f - 2f * r) * x * x +
+            (r - 2f) * x * x * x
+    }
+
+    /**
+     * Progress velocity (per second) the arrival leg
+     * starts with, so its head speed equals the travel
+     * leg's braked speed at the hold. Head distance per
+     * progress jumps at the hold (span before,
+     * span + train/0.13 after), so this is far below
+     * the travel leg's progress velocity.
+     */
+    fun arrivalInitialProgressVelocity(
+        modeCount: Int,
+        steps: Int,
+        startProgress: Float
+    ): Float {
+        val span = 254f * steps / (modeCount - 1)
+        val travelAvgHead = span * TRAIN_HOLD_PROGRESS /
+            (noiseTravelDurationMs(modeCount, steps) / 1000f)
+        val headPerProgress = if (
+            startProgress < TRAIN_HOLD_PROGRESS
+        ) {
+            span
+        } else {
+            span + trainLengthDp(span) /
+                (1f - TRAIN_HOLD_PROGRESS)
+        }
+        return STATION_ENTRY_VELOCITY_FACTOR *
+            travelAvgHead / headPerProgress
+    }
+
     // Round 383: Now Bar host bar runs only in the tube
     // between the two 48dp button edges on the 330dp
     // canvas (centres 38/292, radius 24): clip 62..268.
@@ -238,9 +313,11 @@ internal object GalaxyBudsNoiseSliderGeometry {
         }
         val elapsedMs = (nowElapsedMs - travelPostedAtElapsedMs +
             ARRIVAL_POST_LEAD_MS).coerceAtLeast(0L)
-        return (elapsedMs.toFloat() *
-            NOW_BAR_TRAIN_HOLD_TRANSLATE_DP /
-            TRAVEL_DURATION_MS)
+        // Round 421: travel head follows the braked
+        // curve, so prediction samples the same curve.
+        return (travelFraction(
+            elapsedMs.toFloat() / TRAVEL_DURATION_MS
+        ) * NOW_BAR_TRAIN_HOLD_TRANSLATE_DP)
             .coerceIn(0f, NOW_BAR_TRAIN_HOLD_TRANSLATE_DP)
     }
 
@@ -399,12 +476,15 @@ internal object GalaxyBudsNoiseSliderGeometry {
         val headDistance = span * p +
             trainLengthDp(span) * arrival
         val contactDistance = span - BUTTON_RADIUS_DP
-        val source = if (contactDistance <= 0f) {
-            0f
+        // Round 421: smoothstep drain, zero slope at
+        // contact like the destination fill, instead of
+        // linear drain stopping abruptly there.
+        val drain = if (contactDistance <= 0f) {
+            1f
         } else {
-            (1f - headDistance / contactDistance)
-                .coerceIn(0f, 1f)
+            (headDistance / contactDistance).coerceIn(0f, 1f)
         }
+        val source = 1f - drain * drain * (3f - 2f * drain)
         return source to destinationBlueFraction(
             p, span, modeCount
         )
@@ -532,9 +612,10 @@ internal object GalaxyBudsNoiseSliderGeometry {
         }
         val elapsedMs = (nowElapsedMs - travelPostedAtElapsedMs +
             ARRIVAL_POST_LEAD_MS).coerceAtLeast(0L)
-        val predicted = (elapsedMs.toFloat() *
-            TRAIN_HOLD_PROGRESS /
-            travelDurationMs.coerceAtLeast(1L))
+        val predicted = (travelFraction(
+            elapsedMs.toFloat() /
+                travelDurationMs.coerceAtLeast(1L)
+        ) * TRAIN_HOLD_PROGRESS)
             .coerceIn(0f, TRAIN_HOLD_PROGRESS)
         return listOf(0f, 0.55f, TRAIN_HOLD_PROGRESS)
             .minByOrNull { kotlin.math.abs(it - predicted) }

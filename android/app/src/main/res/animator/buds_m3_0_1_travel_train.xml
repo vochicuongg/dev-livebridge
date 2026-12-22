@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Round 417: generated host AVD animator, durations scaled by travelled steps (see GalaxyBudsNoiseSliderGeometry.noiseTimingFactor); Round 414 geometry (3/4-mode noise slider).
-     Regenerate with the pair geometry in GalaxyBudsNoiseSliderGeometry. -->
+<!-- Round 421: train brakes to 62% head speed at the hold; arrival starts at that speed and eases to rest (Bezier path interpolators, host vsync). Endpoints/durations unchanged. -->
 <set xmlns:android="http://schemas.android.com/apk/res/android"
     android:ordering="sequentially">
     <objectAnimator android:propertyName="translateX" android:valueType="floatType"
         android:valueFrom="0.00" android:valueTo="86.49"
         android:duration="377" android:repeatCount="0"
-        android:interpolator="@android:anim/linear_interpolator" />
+        android:interpolator="@anim/buds_noise_travel" />
     <objectAnimator android:propertyName="translateX" android:valueType="floatType"
         android:valueFrom="86.49" android:valueTo="86.49"
         android:duration="2500" android:repeatCount="0"

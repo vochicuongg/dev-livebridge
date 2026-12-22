@@ -1,116 +1,113 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Round 418: generated host AVD animator, durations scaled by travelled steps (see GalaxyBudsNoiseSliderGeometry.noiseTimingFactor); Round 414 geometry (3/4-mode noise slider).
-     Regenerate with the pair geometry in GalaxyBudsNoiseSliderGeometry. Destination level is sampled from one monotone-cubic
-     curve through contact/cap/full, so velocity is continuous
-     through the cap instead of stepping between linear legs. -->
+<!-- Round 421: generated host AVD; travel brakes to 62% head speed at the hold, arrival starts at that speed and eases to rest, source drain smoothsteps to rest at contact, post-fill smoothsteps from rest. Endpoints/durations unchanged from Round 417/418. -->
 <set xmlns:android="http://schemas.android.com/apk/res/android"
     android:ordering="sequentially">
     <objectAnimator android:propertyName="translateY" android:valueType="floatType"
-        android:valueFrom="46.38" android:valueTo="45.21"
+        android:valueFrom="47.74" android:valueTo="47.43"
         android:duration="16" android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />
     <objectAnimator android:propertyName="translateY" android:valueType="floatType"
-        android:valueFrom="45.21" android:valueTo="44.07"
+        android:valueFrom="47.43" android:valueTo="46.81"
         android:duration="16" android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />
     <objectAnimator android:propertyName="translateY" android:valueType="floatType"
-        android:valueFrom="44.07" android:valueTo="42.96"
+        android:valueFrom="46.81" android:valueTo="45.81"
         android:duration="15" android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />
     <objectAnimator android:propertyName="translateY" android:valueType="floatType"
-        android:valueFrom="42.96" android:valueTo="41.86"
+        android:valueFrom="45.81" android:valueTo="44.39"
         android:duration="16" android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />
     <objectAnimator android:propertyName="translateY" android:valueType="floatType"
-        android:valueFrom="41.86" android:valueTo="40.77"
+        android:valueFrom="44.39" android:valueTo="42.60"
         android:duration="16" android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />
     <objectAnimator android:propertyName="translateY" android:valueType="floatType"
-        android:valueFrom="40.77" android:valueTo="39.66"
+        android:valueFrom="42.60" android:valueTo="40.56"
         android:duration="15" android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />
     <objectAnimator android:propertyName="translateY" android:valueType="floatType"
-        android:valueFrom="39.66" android:valueTo="38.52"
+        android:valueFrom="40.56" android:valueTo="38.43"
         android:duration="16" android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />
     <objectAnimator android:propertyName="translateY" android:valueType="floatType"
-        android:valueFrom="38.52" android:valueTo="37.35"
+        android:valueFrom="38.43" android:valueTo="36.39"
         android:duration="16" android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />
     <objectAnimator android:propertyName="translateY" android:valueType="floatType"
-        android:valueFrom="37.35" android:valueTo="36.12"
+        android:valueFrom="36.39" android:valueTo="34.61"
         android:duration="16" android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />
     <objectAnimator android:propertyName="translateY" android:valueType="floatType"
-        android:valueFrom="36.12" android:valueTo="34.83"
+        android:valueFrom="34.61" android:valueTo="33.22"
         android:duration="16" android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />
     <objectAnimator android:propertyName="translateY" android:valueType="floatType"
-        android:valueFrom="34.83" android:valueTo="33.46"
+        android:valueFrom="33.22" android:valueTo="32.32"
         android:duration="15" android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />
     <objectAnimator android:propertyName="translateY" android:valueType="floatType"
-        android:valueFrom="33.46" android:valueTo="32.00"
+        android:valueFrom="32.32" android:valueTo="32.00"
         android:duration="16" android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />
     <objectAnimator android:propertyName="translateY" android:valueType="floatType"
-        android:valueFrom="32.00" android:valueTo="30.39"
+        android:valueFrom="32.00" android:valueTo="31.59"
         android:duration="16" android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />
     <objectAnimator android:propertyName="translateY" android:valueType="floatType"
-        android:valueFrom="30.39" android:valueTo="28.63"
+        android:valueFrom="31.59" android:valueTo="30.45"
         android:duration="16" android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />
     <objectAnimator android:propertyName="translateY" android:valueType="floatType"
-        android:valueFrom="28.63" android:valueTo="26.75"
+        android:valueFrom="30.45" android:valueTo="28.67"
         android:duration="16" android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />
     <objectAnimator android:propertyName="translateY" android:valueType="floatType"
-        android:valueFrom="26.75" android:valueTo="24.76"
+        android:valueFrom="28.67" android:valueTo="26.39"
         android:duration="16" android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />
     <objectAnimator android:propertyName="translateY" android:valueType="floatType"
-        android:valueFrom="24.76" android:valueTo="22.67"
+        android:valueFrom="26.39" android:valueTo="23.70"
         android:duration="16" android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />
     <objectAnimator android:propertyName="translateY" android:valueType="floatType"
-        android:valueFrom="22.67" android:valueTo="20.50"
+        android:valueFrom="23.70" android:valueTo="20.74"
         android:duration="16" android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />
     <objectAnimator android:propertyName="translateY" android:valueType="floatType"
-        android:valueFrom="20.50" android:valueTo="18.26"
+        android:valueFrom="20.74" android:valueTo="17.60"
         android:duration="16" android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />
     <objectAnimator android:propertyName="translateY" android:valueType="floatType"
-        android:valueFrom="18.26" android:valueTo="15.98"
+        android:valueFrom="17.60" android:valueTo="14.40"
         android:duration="16" android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />
     <objectAnimator android:propertyName="translateY" android:valueType="floatType"
-        android:valueFrom="15.98" android:valueTo="13.66"
+        android:valueFrom="14.40" android:valueTo="11.26"
         android:duration="16" android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />
     <objectAnimator android:propertyName="translateY" android:valueType="floatType"
-        android:valueFrom="13.66" android:valueTo="11.33"
+        android:valueFrom="11.26" android:valueTo="8.30"
         android:duration="16" android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />
     <objectAnimator android:propertyName="translateY" android:valueType="floatType"
-        android:valueFrom="11.33" android:valueTo="9.00"
+        android:valueFrom="8.30" android:valueTo="5.61"
         android:duration="16" android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />
     <objectAnimator android:propertyName="translateY" android:valueType="floatType"
-        android:valueFrom="9.00" android:valueTo="6.69"
+        android:valueFrom="5.61" android:valueTo="3.33"
         android:duration="16" android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />
     <objectAnimator android:propertyName="translateY" android:valueType="floatType"
-        android:valueFrom="6.69" android:valueTo="4.41"
+        android:valueFrom="3.33" android:valueTo="1.55"
         android:duration="16" android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />
     <objectAnimator android:propertyName="translateY" android:valueType="floatType"
-        android:valueFrom="4.41" android:valueTo="2.17"
+        android:valueFrom="1.55" android:valueTo="0.41"
         android:duration="16" android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />
     <objectAnimator android:propertyName="translateY" android:valueType="floatType"
-        android:valueFrom="2.17" android:valueTo="0.00"
+        android:valueFrom="0.41" android:valueTo="0.00"
         android:duration="16" android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />
     <objectAnimator android:propertyName="translateY" android:valueType="floatType"

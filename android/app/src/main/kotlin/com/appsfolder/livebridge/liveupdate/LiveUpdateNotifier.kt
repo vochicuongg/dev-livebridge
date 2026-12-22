@@ -122,7 +122,10 @@ object LiveUpdateNotifier {
     // the surviving capsule picks up the corrected icon.
     // Round 420: Buds4/4 Pro case icon is solid; repost
     // once so the surviving capsule picks it up.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 420
+    // Round 421: Buds capsule moves to its own
+    // IMPORTANCE_MAX channel (below), so it ranks first
+    // in the shade, ahead of charging; repost once.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 421
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -179,8 +182,21 @@ object LiveUpdateNotifier {
         "livebridge_charging_info_v3"
     internal const val CONNECTED_DEVICES_CHANNEL_ID =
         "livebridge_connected_devices_v3"
+    // Round 421 (owner request): Buds first in the shade,
+    // before charging. Priority/sortKey alone cannot do
+    // that on Android O+: ranking uses channel importance,
+    // and both capsules shared IMPORTANCE_HIGH, so a later
+    // charging tick could sit above Buds. The Buds capsule
+    // therefore gets its own silent IMPORTANCE_MAX channel
+    // while charging stays IMPORTANCE_HIGH. The capsule
+    // itself stays silent + onlyAlertOnce, so no heads-up,
+    // sound, or vibration is introduced.
+    internal const val BUDS_CAPSULE_CHANNEL_ID =
+        "livebridge_buds_nowbar_v1"
     internal fun capsuleChannelImportance(): Int =
         NotificationManager.IMPORTANCE_HIGH
+    internal fun budsCapsuleChannelImportance(): Int =
+        NotificationManager.IMPORTANCE_MAX
 
     // Round 405: pill missing while shade card present is a
     // Samsung eligibility decision; log every input to it at
@@ -1314,10 +1330,12 @@ object LiveUpdateNotifier {
         return NotificationChannel(
             channel.id(audible, vibrating),
             channelText.name,
-            if (channel == MirrorNotificationChannel.ALERTS) {
-                alertsChannelImportance()
-            } else {
-                capsuleChannelImportance()
+            when (channel) {
+                MirrorNotificationChannel.ALERTS ->
+                    alertsChannelImportance()
+                MirrorNotificationChannel.BUDS_CAPSULE ->
+                    budsCapsuleChannelImportance()
+                else -> capsuleChannelImportance()
             }
         ).apply {
             description = channelText.description
@@ -2651,7 +2669,11 @@ object LiveUpdateNotifier {
         }
         val builder = NotificationCompat.Builder(
             context,
-            MirrorNotificationChannel.CONNECTED_DEVICES.id
+            if (budsCapsule) {
+                MirrorNotificationChannel.BUDS_CAPSULE.id
+            } else {
+                MirrorNotificationChannel.CONNECTED_DEVICES.id
+            }
         )
             .setSmallIcon(iconRes)
             .setContentTitle(title)
@@ -7072,6 +7094,12 @@ object LiveUpdateNotifier {
 
             MirrorNotificationChannel.CONNECTED_DEVICES ->
                 connectedDevicesChannelText(context)
+            MirrorNotificationChannel.BUDS_CAPSULE ->
+                MirrorChannelText(
+                    name = "Galaxy Buds",
+                    description = "Galaxy Buds battery and " +
+                        "noise control on the Now Bar"
+                )
 
             MirrorNotificationChannel.BYPASS -> {
                 if (isRussian) {
@@ -7114,6 +7142,7 @@ object LiveUpdateNotifier {
             MirrorNotificationChannel.NOTIFICATION_CAPSULE -> notificationCapsuleChannelText(context)
             MirrorNotificationChannel.CHARGING_INFO -> chargingInfoChannelText(context)
             MirrorNotificationChannel.CONNECTED_DEVICES -> connectedDevicesChannelText(context)
+            MirrorNotificationChannel.BUDS_CAPSULE -> base
             MirrorNotificationChannel.ALERTS -> MirrorChannelText(NativeAppStrings.text(context, base.name, base.name, "Alertas", "Warnungen"), NativeAppStrings.text(context, base.description, base.description, "Notificaciones de chat que siempre alertan", "Chat-Benachrichtigungen, die immer alarmieren"))
         }
         val effects = buildList {
@@ -14113,6 +14142,7 @@ object LiveUpdateNotifier {
         NOTIFICATION_CAPSULE("livebridge_notification_capsule"),
         CHARGING_INFO("livebridge_charging_info_v3"),
         CONNECTED_DEVICES("livebridge_connected_devices_v3"),
+        BUDS_CAPSULE("livebridge_buds_nowbar_v1"),
         ALERTS("livebridge_alerts_v4"),
         BYPASS("livebridge_bypass_applications");
 

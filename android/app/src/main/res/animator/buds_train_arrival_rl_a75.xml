@@ -1,23 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Round 421: train brakes to 62% head speed at the hold; arrival starts at that speed and eases to rest (Bezier path interpolators, host vsync). Endpoints/durations unchanged. -->
 <set xmlns:android="http://schemas.android.com/apk/res/android"
     android:ordering="sequentially">
-    <objectAnimator android:propertyName="translateX"
-        android:valueType="floatType"
-        android:valueFrom="-174.1" android:valueTo="-335.0"
-        android:duration="332"
-        android:repeatCount="0"
+    <objectAnimator android:propertyName="translateX" android:valueType="floatType"
+        android:valueFrom="-177.48" android:valueTo="-196.98"
+        android:duration="72" android:repeatCount="0"
+        android:interpolator="@anim/buds_noise_travel_a75" />
+    <objectAnimator android:propertyName="translateX" android:valueType="floatType"
+        android:valueFrom="-196.98" android:valueTo="-359.00"
+        android:duration="260" android:repeatCount="0"
+        android:interpolator="@anim/buds_noise_arrival_m2_s1" />
+    <objectAnimator android:propertyName="translateX" android:valueType="floatType"
+        android:valueFrom="-359.00" android:valueTo="-359.00"
+        android:duration="2500" android:repeatCount="0"
         android:interpolator="@android:anim/linear_interpolator" />
-    <!-- Round 387: ProgressBar indeterminate restarts a
-         finished Animatable. Arrival ends with the tail
-         fully inside (invisible), but settled cleanup is
-         deliberately delayed 1s to protect the notify
-         budget, so without this final hold SystemUI
-         replayed the arrival about five times. Hold the
-         final translate until settled hides the overlay;
-         the visible run speed is unchanged. -->
-    <objectAnimator android:propertyName="translateX"
-        android:valueType="floatType"
-        android:valueFrom="-335.0" android:valueTo="-335.0"
-        android:duration="2500"
-        android:repeatCount="0" />
 </set>

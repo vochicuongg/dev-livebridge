@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Round 414: generated host AVD animator (3/4-mode noise slider).
-     Regenerate with the pair geometry in GalaxyBudsNoiseSliderGeometry. -->
+<!-- Round 421: generated host AVD; travel brakes to 62% head speed at the hold, arrival starts at that speed and eases to rest, source drain smoothsteps to rest at contact, post-fill smoothsteps from rest. Endpoints/durations unchanged from Round 417/418. -->
 <set xmlns:android="http://schemas.android.com/apk/res/android"
     android:ordering="sequentially">
     <objectAnimator android:propertyName="translateY" android:valueType="floatType"

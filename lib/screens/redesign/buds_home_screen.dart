@@ -186,6 +186,176 @@ Duration budsNoiseArrivalDuration(int modeCount, int steps) {
   );
 }
 
+/// Round 421: velocity-continuous station entry.
+/// Travel used to run linear into the 87% hold, then
+/// arrival restarted linear at a different head speed
+/// (+32% two-mode/full span, -16% adjacent four-mode),
+/// a visible kink just before the station. Travel now
+/// brakes smoothly to 62% of its average head speed at
+/// the hold; arrival starts at exactly that head speed
+/// and eases to rest as the tail enters. Endpoints and
+/// total travel/arrival durations are unchanged, so
+/// caps, activation timing and the 1s cooldown stand.
+/// Mirrors GalaxyBudsNoiseSliderGeometry.
+const double budsNoiseStationEntryVelocityFactor = 0.62;
+
+double budsNoiseTravelFraction(double raw) {
+  final double x = raw.clamp(0, 1).toDouble();
+  const double b = budsNoiseStationEntryVelocityFactor;
+  return x + (1 - b) * x * x + (b - 1) * x * x * x;
+}
+
+double budsNoiseArrivalFraction(
+  double raw, {
+  required int modeCount,
+  required int steps,
+}) {
+  final double x = raw.clamp(0, 1).toDouble();
+  final double span = 256 * steps / (modeCount - 1);
+  final double train = budsNoiseTrainLengthForSpan(span);
+  final double travelAvg =
+      span * 0.87 / budsNoiseTravelDuration(modeCount, steps).inMilliseconds;
+  final double arrivalAvg =
+      (span * 0.13 + train) /
+      budsNoiseArrivalDuration(modeCount, steps).inMilliseconds;
+  final double r =
+      budsNoiseStationEntryVelocityFactor * travelAvg / arrivalAvg;
+  return r * x + (3 - 2 * r) * x * x + (r - 2) * x * x * x;
+}
+
+/// Segment of a fraction curve, for a leg entered
+/// part-way (late first event, early confirmation):
+/// velocity stays on the same curve instead of
+/// restarting a fresh ease.
+class BudsNoiseSegmentCurve extends Curve {
+  const BudsNoiseSegmentCurve(this.fraction, this.start);
+
+  final double Function(double) fraction;
+  final double start;
+
+  @override
+  double transformInternal(double t) {
+    final double base = fraction(start);
+    final double span = 1 - base;
+    if (span <= 0) return 1;
+    return ((fraction(start + (1 - start) * t) - base) / span)
+        .clamp(0, 1)
+        .toDouble();
+  }
+}
+
+/// Round 421: progress through an early-confirmation
+/// arrival. Confirmation often lands while the train is
+/// still travelling (before the 87% hold); the remaining
+/// travel segment and then the arrival leg run back to
+/// back on their own curves/durations, so head velocity
+/// never snaps, crawls, or surges at the hold. [t] is
+/// normalized over remaining-travel + arrival time.
+double budsNoiseArrivingProgress(
+  double t, {
+  required double startProgress,
+  required int modeCount,
+  required int steps,
+}) {
+  final double start = startProgress.clamp(0, 1).toDouble();
+  if (start >= 0.87) {
+    final double a0 = (start - 0.87) / 0.13;
+    return 0.87 +
+        0.13 *
+            (budsNoiseArrivalFraction(
+                  a0 + (1 - a0) * t.clamp(0, 1),
+                  modeCount: modeCount,
+                  steps: steps,
+                ))
+                .clamp(0, 1)
+                .toDouble();
+  }
+  // Invert travel fraction: start = 0.87 * tf(s0).
+  double s0 = (start / 0.87).clamp(0, 1).toDouble();
+  for (int i = 0; i < 8; i++) {
+    final double f = budsNoiseTravelFraction(s0) - start / 0.87;
+    final double d =
+        1 +
+        2 * (1 - budsNoiseStationEntryVelocityFactor) * s0 +
+        3 * (budsNoiseStationEntryVelocityFactor - 1) * s0 * s0;
+    if (d.abs() < 1e-9) break;
+    s0 = (s0 - f / d).clamp(0, 1).toDouble();
+  }
+  final int travelMs = budsNoiseTravelDuration(
+    modeCount,
+    steps,
+  ).inMilliseconds;
+  final int arrivalMs = budsNoiseArrivalDuration(
+    modeCount,
+    steps,
+  ).inMilliseconds;
+  final double remainingTravelMs = travelMs * (1 - s0);
+  final double totalMs = remainingTravelMs + arrivalMs;
+  final double elapsedMs = t.clamp(0, 1) * totalMs;
+  if (elapsedMs <= remainingTravelMs) {
+    final double u = remainingTravelMs <= 0
+        ? 1
+        : elapsedMs / remainingTravelMs;
+    return 0.87 *
+        budsNoiseTravelFraction(s0 + (1 - s0) * u);
+  }
+  final double u = (elapsedMs - remainingTravelMs) / arrivalMs;
+  return 0.87 +
+      0.13 *
+          budsNoiseArrivalFraction(
+            u.clamp(0, 1).toDouble(),
+            modeCount: modeCount,
+            steps: steps,
+          );
+}
+
+int budsNoiseArrivingDurationMs({
+  required double startProgress,
+  required int modeCount,
+  required int steps,
+}) {
+  final double start = startProgress.clamp(0, 1).toDouble();
+  final int arrivalMs = budsNoiseArrivalDuration(
+    modeCount,
+    steps,
+  ).inMilliseconds;
+  if (start >= 0.87) {
+    return (arrivalMs * (1 - (start - 0.87) / 0.13))
+        .round()
+        .clamp(50, arrivalMs);
+  }
+  final int travelMs = budsNoiseTravelDuration(
+    modeCount,
+    steps,
+  ).inMilliseconds;
+  return (travelMs * (1 - start / 0.87) + arrivalMs).round();
+}
+
+class BudsNoiseArrivingCurve extends Curve {
+  const BudsNoiseArrivingCurve({
+    required this.startProgress,
+    required this.modeCount,
+    required this.steps,
+  });
+
+  final double startProgress;
+  final int modeCount;
+  final int steps;
+
+  @override
+  double transformInternal(double t) {
+    final double p = budsNoiseArrivingProgress(
+      t,
+      startProgress: startProgress,
+      modeCount: modeCount,
+      steps: steps,
+    );
+    return ((p - startProgress) / (1 - startProgress))
+        .clamp(0, 1)
+        .toDouble();
+  }
+}
+
 /// Progress at which the bar head first touches the
 /// destination button edge (radius 24dp). Head distance
 /// follows budsNoiseTrainHeadX: linear travel to the
@@ -220,9 +390,15 @@ double budsNoiseLiquidFillStart({double span = 256}) {
   final double arrival = p <= 0.87 ? 0 : (p - 0.87) / 0.13;
   final double headDistance = span * p + train * arrival;
   final double contactDistance = span - 24;
-  final double source = contactDistance <= 0
-      ? 0
-      : (1 - headDistance / contactDistance).clamp(0, 1).toDouble();
+  // Round 421: source drain eases to rest at contact
+  // (smoothstep), matching the destination's zero
+  // slope there. Linear drain stopped abruptly at
+  // contact while destination fill started from rest,
+  // which read as a small hitch just before the station.
+  final double drain = contactDistance <= 0
+      ? 1
+      : (headDistance / contactDistance).clamp(0, 1).toDouble();
+  final double source = 1 - drain * drain * (3 - 2 * drain);
   final double rawDestination = ((headDistance - contactDistance) /
           (train + 24))
       .clamp(0, 1)
@@ -255,23 +431,13 @@ double budsNoiseSmoothDestinationLiquid(double raw, int modeCount) {
       .toDouble();
 }
 
-/// Round 418: post-fill leg of the same curve: Hermite
-/// from the cap to full with the start slope that
-/// matches the arrival leg's end velocity, easing to
-/// rest at full instead of linear-then-stop.
+/// Round 421: post-fill leg. Arrival now eases to
+/// rest at tail entry, so post-fill starts from rest
+/// too (smoothstep) instead of jumping to the old
+/// matched linear-arrival speed at the cap.
 double budsNoiseLiquidPostFillFraction(double raw, int modeCount) {
   final double x = raw.clamp(0, 1).toDouble();
-  final double startSlope = switch (modeCount) {
-    3 => 0.65,
-    4 => 0.96,
-    _ => 0.0,
-  };
-  final double x2 = x * x;
-  return (startSlope * x +
-          (3 - 2 * startSlope) * x2 +
-          (startSlope - 2) * x2 * x)
-      .clamp(0, 1)
-      .toDouble();
+  return x * x * (3 - 2 * x);
 }
 
 /// Round 342: compact battery ETA, mirroring native
@@ -550,40 +716,57 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
       // whole travel from the source button.
       final double nativePosition =
           from + (target - from) * widget.pendingProgress.clamp(0, 1);
-      if ((nativePosition - from).abs() >
-          (_controller.value - from).abs()) {
+      // Round 421: never snap a train already moving on
+      // screen to native progress (5-19dp jump, then a
+      // crawl and surge at the hold). The snap is only
+      // for a late first event with nothing animating.
+      if (!_controller.isAnimating &&
+          (nativePosition - from).abs() >
+              (_controller.value - from).abs()) {
         _controller.value = nativePosition;
       }
       if (arriving) {
-        // Real confirmation has landed. Enter the station
-        // at the Now Bar arrival speed (linear); remaining
-        // distance scales duration so early confirmation
-        // does not crawl and late confirmation does not jump.
-        final double remaining = (target - _controller.value).abs();
-        final int fullMs = budsNoiseArrivalDuration(
-          widget.modes.length,
-          (target - from).abs(),
-        ).inMilliseconds;
-        // Round 417: no 120ms floor; it stretched short
-        // 4-mode arrivals below travel speed (velocity
-        // drop at the hold).
-        final int ms =
-            (fullMs * (remaining / 0.13)).round().clamp(50, fullMs);
+        // Confirmation landed, possibly before the hold:
+        // remaining travel + arrival run piecewise on
+        // their own curves (Round 421), no snap/crawl/
+        // surge at the station mouth.
+        final int steps = (target - from).abs();
+        final double startProgress =
+            ((_controller.value - from) / (target - from))
+                .clamp(0, 1)
+                .toDouble();
         _animateTo(
           target.toDouble(),
-          Duration(milliseconds: ms),
-          Curves.linear,
+          Duration(
+            milliseconds: budsNoiseArrivingDurationMs(
+              startProgress: startProgress,
+              modeCount: widget.modes.length,
+              steps: steps,
+            ),
+          ),
+          BudsNoiseArrivingCurve(
+            startProgress: startProgress,
+            modeCount: widget.modes.length,
+            steps: steps,
+          ),
         );
       } else {
         final double hold = from + (target - from) * 0.87;
-        final double remaining = (hold - _controller.value).abs();
         final int fullMs = budsNoiseTravelDuration(
           widget.modes.length,
           (target - from).abs(),
         ).inMilliseconds;
+        final double travelStart =
+            ((_controller.value - from) / (target - from) / 0.87)
+                .clamp(0, 1)
+                .toDouble();
         final int ms =
-            (fullMs * (remaining / 0.87)).round().clamp(50, fullMs);
-        _animateTo(hold, Duration(milliseconds: ms), Curves.linear);
+            (fullMs * (1 - travelStart)).round().clamp(50, fullMs);
+        _animateTo(
+          hold,
+          Duration(milliseconds: ms),
+          BudsNoiseSegmentCurve(budsNoiseTravelFraction, travelStart),
+        );
       }
       return;
     }
@@ -600,6 +783,13 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
       _liquidActive = false;
       _captureLiquidTransition(from, confirmed);
     }
+    // Round 421: pending-clear must not restart an
+    // arrival already animating to the confirmed target
+    // (velocity jump near the cap, delayed post-fill).
+    if (_liquidTargetIndex == confirmed &&
+        _controller.isAnimating) {
+      return;
+    }
     // Stored pair/starts keep driving the settle frames;
     // the next tap recaptures from the visible levels.
     _liquidActive = false;
@@ -609,18 +799,27 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
       _maybeStartPostFill();
       return;
     }
-    // Confirmation/revert settle: same linear Now Bar
-    // arrival speed, scaled by distance still to travel.
+    // Confirmation/revert settle: same Round 421
+    // arrival curve as Now Bar.
     final int fullMs = budsNoiseArrivalDuration(
       widget.modes.length,
       (confirmed - _liquidFromIndex).abs().clamp(1, 3),
     ).inMilliseconds;
     final int ms =
         (fullMs * (remaining / 0.13)).round().clamp(50, fullMs + 80);
+    final double settleStart =
+        ((_liquidProgress() - 0.87) / 0.13).clamp(0, 1).toDouble();
     _animateTo(
       confirmed.toDouble(),
       Duration(milliseconds: ms),
-      Curves.linear,
+      BudsNoiseSegmentCurve(
+        (double x) => budsNoiseArrivalFraction(
+          x,
+          modeCount: widget.modes.length,
+          steps: (confirmed - _liquidFromIndex).abs().clamp(1, 3),
+        ),
+        settleStart,
+      ),
     );
   }
 

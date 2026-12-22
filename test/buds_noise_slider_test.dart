@@ -291,6 +291,111 @@ void main() {
     expect(budsNoiseTimingFactor(4, 1), closeTo(0.6333, 0.001));
   });
 
+  test('station entry velocity is continuous', () {
+    // Round 421: travel brakes to 62% average head
+    // speed at the hold; arrival starts at that speed.
+    expect(budsNoiseTravelFraction(0), 0);
+    expect(budsNoiseTravelFraction(1), 1);
+    const double eps = 0.001;
+    final double travelEndSlope =
+        (budsNoiseTravelFraction(1) -
+            budsNoiseTravelFraction(1 - eps)) /
+        eps;
+    expect(travelEndSlope, closeTo(0.62, 0.01));
+    for (final (int, int) pair in <(int, int)>[
+      (2, 1),
+      (3, 1),
+      (3, 2),
+      (4, 1),
+      (4, 2),
+      (4, 3),
+    ]) {
+      final int modeCount = pair.$1;
+      final int steps = pair.$2;
+      final double span = 256 * steps / (modeCount - 1);
+      final double train = budsNoiseTrainLengthForSpan(span);
+      final double travelAvg =
+          span * 0.87 /
+          budsNoiseTravelDuration(modeCount, steps).inMilliseconds;
+      final double arrivalAvg =
+          (span * 0.13 + train) /
+          budsNoiseArrivalDuration(modeCount, steps).inMilliseconds;
+      final double startSlope =
+          budsNoiseArrivalFraction(
+            eps,
+            modeCount: modeCount,
+            steps: steps,
+          ) /
+          eps;
+      expect(
+        startSlope * arrivalAvg,
+        closeTo(0.62 * travelAvg, 0.01),
+        reason: '$modeCount modes $steps steps',
+      );
+      expect(
+        budsNoiseArrivalFraction(
+          1,
+          modeCount: modeCount,
+          steps: steps,
+        ),
+        1,
+      );
+    }
+    // Source drain and post-fill both ease from/to rest.
+    expect(budsNoiseLiquidPostFillFraction(0.5, 4), 0.5);
+    expect(
+      budsNoiseLiquidPostFillFraction(0.01, 4),
+      lessThan(0.001),
+    );
+  });
+
+  test('early confirmation arrival has no hold surge', () {
+    // Start before the hold: progress is continuous,
+    // passes 0.87 exactly at the travel/arrival seam,
+    // and head velocity either side of the seam matches.
+    for (final (int, int) pair in <(int, int)>[
+      (2, 1),
+      (3, 1),
+      (4, 1),
+      (4, 3),
+    ]) {
+      final int modeCount = pair.$1;
+      final int steps = pair.$2;
+      const double start = 0.74;
+      final int totalMs = budsNoiseArrivingDurationMs(
+        startProgress: start,
+        modeCount: modeCount,
+        steps: steps,
+      );
+      double at(double t) => budsNoiseArrivingProgress(
+        t,
+        startProgress: start,
+        modeCount: modeCount,
+        steps: steps,
+      );
+      expect(at(0), closeTo(start, 0.001));
+      expect(at(1), closeTo(1, 0.001));
+      // Find seam where p crosses 0.87, compare dp/dt.
+      double seam = 0;
+      for (double t = 0; t <= 1; t += 0.001) {
+        if (at(t) >= 0.87) {
+          seam = t;
+          break;
+        }
+      }
+      const double dt = 0.01;
+      final double before = (at(seam) - at(seam - dt)) / dt;
+      final double after = (at(seam + dt) - at(seam)) / dt;
+      // dp/dt itself jumps by design (0.87 vs 0.13 leg
+      // spans); head velocity continuity is checked in
+      // the station-entry test. Here: no crawl/surge
+      // beyond the leg-span ratio.
+      expect(after / before, lessThan(2.0),
+          reason: '$modeCount modes $steps steps');
+      expect(totalMs, greaterThan(200));
+    }
+  });
+
   test('button liquid drains source, destination fills on contact', () {
     final double fillStart = budsNoiseLiquidFillStart();
     // Two-mode span 256dp, button radius 24dp: head touches

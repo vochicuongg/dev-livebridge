@@ -190,8 +190,8 @@ class SamsungBudsPartIconCandidatesTest {
                 ("com.android.systemui" to
                     "soundcraft_ic_buds2_left_solid"),
             GalaxyBudsModel.BUDS_LIVE to
-                ("com.android.systemui" to
-                    "soundcraft_ic_buds2_left_solid"),
+                ("com.samsung.accessory.neobeanmgr" to
+                    "widget_buds_left_white#solid"),
             GalaxyBudsModel.BUDS_PRO to
                 ("com.android.systemui" to
                     "soundcraft_ic_buds2_left_solid"),
@@ -238,7 +238,7 @@ class SamsungBudsPartIconCandidatesTest {
         // manager generic trio (next candidate, same index
         // for every part) answers whole.
         for (model in listOf(
-            GalaxyBudsModel.BUDS_PLUS, GalaxyBudsModel.BUDS_LIVE,
+            GalaxyBudsModel.BUDS_PLUS,
             GalaxyBudsModel.BUDS_PRO, GalaxyBudsModel.BUDS2,
             GalaxyBudsModel.BUDS2_PRO, GalaxyBudsModel.BUDS_FE,
             GalaxyBudsModel.BUDS_CORE

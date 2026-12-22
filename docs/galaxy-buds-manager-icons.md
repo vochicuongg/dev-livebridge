@@ -123,7 +123,8 @@ Mapping now probed in `SamsungDeviceIcons`:
 | Model | Pill pair (SystemUI) | L/R/Hộp first | Fallback |
 |---|---|---|---|
 | Buds (2019) | `soundcraft_ic_buds2_pair_solid` | fridaymgr `fd_home_gear_triathlon_left/right`; Hộp: popcornmgr `widget_buds_cradle_white`, then SystemUI `soundcraft_ic_buds2_case_solid` | generic manager trio |
-| Buds+, Live, Pro, Buds2, Buds2 Pro, FE, Core | `soundcraft_ic_buds2_pair_solid` | SystemUI `soundcraft_ic_buds2_left/right/case_solid` | exact manager generic trio, then other generic managers |
+| Buds Live | SystemUI `list_ic_bean` filled solid, mirrored pair (Round 421) | neobeanmgr `widget_buds_left/right/cradle_white` filled solid (Round 421) | Buds2 pair/trio, then generic manager trio |
+| Buds+, Pro, Buds2, Buds2 Pro, FE, Core | `soundcraft_ic_buds2_pair_solid` | SystemUI `soundcraft_ic_buds2_left/right/case_solid` | exact manager generic trio, then other generic managers |
 | Buds3, Buds3 Pro, Buds3 FE | `ic_buds` (stem pair) | SystemUI `soundcraft_ic_buds3_*_solid` (solid, see below) | manager `ic_buds3_main_*_solid`, then outline `ic_battery_*_buds3`, then buds4 set |
 | Buds4, Buds4 Pro | exact SystemUI `systemui_ic_buds4_solid` composed as mirrored pair (Round 418) | exact SystemUI `systemui_ic_buds4_solid` L + mirror R, solid SystemUI `soundcraft_ic_buds3_case_solid` case (Round 420) | outline `list_ic_earbuds_buds4` pair, `ic_buds`; part fallback manager solid case, then exact outline Buds4 trio |
 | UNKNOWN | `ic_buds`, then Buds2 pair | SystemUI `soundcraft_ic_buds3_*_solid` | manager `ic_buds3_main_*_solid`, buds3 outline sets, buds4 set |
@@ -216,3 +217,19 @@ hole 0.00), then the identical manager
 `ic_buds3_mainpair_solid`, with the exact outline Buds4
 case only after both. L/R remain the exact solid SystemUI
 Buds4 glyph and its mirror.
+
+Round 421: Buds Live REA. SystemUI Android 15/16 ships exactly
+one Live-shaped glyph, `list_ic_bean` (24x24dp single bean,
+byte-identical in both, outline stroke #252525, coverage
+0.136); no Live pair and no Live L/R/case trio exists in
+SystemUI, and the name/id has no dex usage there (legacy
+settingslib resource). The exact bean trio is neobeanmgr's
+widget PNGs `widget_buds_left_white` /
+`widget_buds_right_white` / `widget_buds_cradle_white`
+(108x108, 108x108, 135x108, outline, dex-used). Per the
+owner's solid direction, Live probes `list_ic_bean#solidpair`
+first for the pill and the widget trio with `#solid` for
+L/R/Hộp: the enclosed interior of Samsung's own outline is
+flood-filled opaque at runtime and tinted, shape unchanged,
+nothing copied or hand-drawn. Buds2 pair/trio and the generic
+manager trio remain fallbacks.

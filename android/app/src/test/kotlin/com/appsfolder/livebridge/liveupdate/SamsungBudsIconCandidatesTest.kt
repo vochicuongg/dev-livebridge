@@ -38,7 +38,6 @@ class SamsungBudsIconCandidatesTest {
         for (model in listOf(
             GalaxyBudsModel.BUDS,
             GalaxyBudsModel.BUDS_PLUS,
-            GalaxyBudsModel.BUDS_LIVE,
             GalaxyBudsModel.BUDS_PRO,
             GalaxyBudsModel.BUDS2,
             GalaxyBudsModel.BUDS2_PRO,
@@ -58,6 +57,33 @@ class SamsungBudsIconCandidatesTest {
                     candidates.indexOf("ic_buds")
             )
         }
+    }
+
+    @Test fun budsLiveExactBeanGlyphFilledSolidFirst() {
+        // Round 421 REA: list_ic_bean is SystemUI's exact
+        // Buds Live bean shape, outline only; #solidpair
+        // fills it and composes the pair.
+        val candidates = SamsungDeviceIcons.budsIconCandidates(
+            GalaxyBudsModel.BUDS_LIVE
+        )
+        assertEquals("list_ic_bean#solidpair", candidates.first())
+        assertEquals(
+            "soundcraft_ic_buds2_pair_solid", candidates[1]
+        )
+        // Flood fill: enclosed centre becomes opaque,
+        // exterior stays transparent.
+        val alpha = intArrayOf(
+            0, 255, 255, 0,
+            255, 0, 0, 255,
+            255, 0, 0, 255,
+            0, 255, 255, 0
+        )
+        val filled = SamsungDeviceIcons.filledAlphaMask(
+            alpha, 4, 4
+        )
+        assertEquals(0, filled[0])
+        assertEquals(255, filled[5])
+        assertEquals(255, filled[10])
     }
 
     @Test fun exactGenerationGlyphKeptAsFallback() {

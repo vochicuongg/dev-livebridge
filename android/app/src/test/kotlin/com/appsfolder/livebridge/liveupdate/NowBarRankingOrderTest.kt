@@ -2,6 +2,7 @@ package com.kakao.taxi.liveupdate
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import android.app.NotificationManager
 import org.junit.Test
 
 class NowBarRankingOrderTest {
@@ -22,6 +23,26 @@ class NowBarRankingOrderTest {
                 LiveUpdateNotifier.NOWBAR_SORT_KEY_NOTIFICATION
             ),
             keys
+        )
+    }
+
+    @Test fun budsChannelImportanceOutranksCharging() {
+        // Round 421: Android O+ ranking uses channel
+        // importance, not notification priority. Buds gets
+        // its own IMPORTANCE_MAX channel; charging and the
+        // other capsules stay IMPORTANCE_HIGH, so Buds is
+        // first in the shade, before charging.
+        assertEquals(
+            NotificationManager.IMPORTANCE_MAX,
+            LiveUpdateNotifier.budsCapsuleChannelImportance()
+        )
+        assertEquals(
+            NotificationManager.IMPORTANCE_HIGH,
+            LiveUpdateNotifier.capsuleChannelImportance()
+        )
+        assertTrue(
+            LiveUpdateNotifier.budsCapsuleChannelImportance() >
+                LiveUpdateNotifier.capsuleChannelImportance()
         )
     }
 
