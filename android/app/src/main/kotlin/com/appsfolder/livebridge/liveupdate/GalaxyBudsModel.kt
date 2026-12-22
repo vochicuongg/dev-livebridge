@@ -116,14 +116,55 @@ internal object GalaxyBudsNoiseSliderGeometry {
         return 0.45f + 0.55f * fraction
     }
 
+    // Round 428 (owner request): far jumps run at the
+    // golden two-mode head speed, not merely for the
+    // same total duration. Three-mode 1<->3 and
+    // four-mode 1<->4 already span the full 254dp, so
+    // they keep 520+260ms; four-mode 1<->3 / 2<->4
+    // (and reverse) scale travel by travelled span and
+    // arrival by arrival head distance (span tail leg
+    // plus train length), giving the same average head
+    // speed as two-mode in both legs: 347+158ms.
+    // Adjacent hops keep the Round 417 sub-linear
+    // factor so they do not blink past.
+    fun noiseTravelTimingFactor(
+        modeCount: Int,
+        steps: Int
+    ): Float {
+        if (modeCount !in 2..4) return 1f
+        val clampedSteps = steps.coerceIn(1, modeCount - 1)
+        return if (clampedSteps >= 2) {
+            clampedSteps.toFloat() / (modeCount - 1)
+        } else {
+            noiseTimingFactor(modeCount, steps)
+        }
+    }
+
+    fun noiseArrivalTimingFactor(
+        modeCount: Int,
+        steps: Int
+    ): Float {
+        if (modeCount !in 2..4) return 1f
+        val clampedSteps = steps.coerceIn(1, modeCount - 1)
+        if (clampedSteps < 2) {
+            return noiseTimingFactor(modeCount, steps)
+        }
+        val span = 254f * clampedSteps / (modeCount - 1)
+        val arrivalDistance = span * (1f - TRAIN_HOLD_PROGRESS) +
+            trainLengthDp(span)
+        val goldenDistance = 254f * (1f - TRAIN_HOLD_PROGRESS) +
+            TRAIN_LENGTH_DP
+        return arrivalDistance / goldenDistance
+    }
+
     fun noiseTravelDurationMs(modeCount: Int, steps: Int): Long =
         (TRAVEL_DURATION_MS *
-            noiseTimingFactor(modeCount, steps)).toLong()
+            noiseTravelTimingFactor(modeCount, steps)).toLong()
             .coerceAtLeast(1L)
 
     fun noiseArrivalDurationMs(modeCount: Int, steps: Int): Long =
         (ARRIVAL_DURATION_MS *
-            noiseTimingFactor(modeCount, steps)).toLong()
+            noiseArrivalTimingFactor(modeCount, steps)).toLong()
             .coerceAtLeast(1L)
 
     // Round 421: velocity-continuous station entry,
@@ -169,8 +210,42 @@ internal object GalaxyBudsNoiseSliderGeometry {
             train) / noiseArrivalDurationMs(modeCount, steps)
         val r = STATION_ENTRY_VELOCITY_FACTOR *
             travelAvg / arrivalAvg
-        return r * x + (3f - 2f * r) * x * x +
-            (r - 2f) * x * x * x
+        // Round 428: 3/4-mode arrival keeps head speed
+        // at tail entry (end slope 1) so destination
+        // liquid velocity does not collapse to ~0 at
+        // the 1/3 / 1/2 cap then surge into post-fill.
+        // Golden two-mode still eases to rest at full.
+        val endSlope = if (modeCount == 2) 0f else 1f
+        return r * x + (3f - 2f * r - endSlope) * x * x +
+            (r + endSlope - 2f) * x * x * x
+    }
+
+    /**
+     * Round 428: post-fill starts at the exact liquid
+     * velocity held at the cap, then eases to rest at
+     * full. Mirrors Dart budsNoiseLiquidPostFillFraction
+     * and the generated Now Bar destination AVDs.
+     */
+    fun liquidPostFillFraction(
+        raw: Float,
+        modeCount: Int,
+        steps: Int
+    ): Float {
+        val x = raw.coerceIn(0f, 1f)
+        if (modeCount < 3) return x * x * (3f - 2f * x)
+        val span = 254f * steps / (modeCount - 1)
+        val train = trainLengthDp(span)
+        val arrivalAvg = (span * (1f - TRAIN_HOLD_PROGRESS) +
+            train) / noiseArrivalDurationMs(modeCount, steps)
+        val cap = liquidCapFraction(modeCount)
+        val endSlope = if (modeCount == 3) 1.35f else 1.05f
+        val capVelocity = 48f * cap * endSlope * arrivalAvg /
+            (train + BUTTON_RADIUS_DP)
+        val startSlope = capVelocity * 240f /
+            (48f * (1f - cap))
+        return (startSlope * x +
+            (3f - 2f * startSlope) * x * x +
+            (startSlope - 2f) * x * x * x).coerceIn(0f, 1f)
     }
 
     /**

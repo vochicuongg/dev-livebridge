@@ -4197,10 +4197,23 @@ internal object GalaxyBudsSppClient {
                         GalaxyBudsSimulator.noiseMode
                     )
             ).coerceAtLeast(1)
-            val simDelayMs = GalaxyBudsNoiseSliderGeometry
+            // Round 428: 3/4-mode simulation confirms
+            // before the arrival-post deadline
+            // (travelEnd - 50ms). Confirming at
+            // travel + 130ms parked every simulated
+            // switch at the 87% hold for 130ms with the
+            // destination frozen mid-climb, then
+            // restarting from rest. Two-mode keeps the
+            // golden travel + 130ms timing.
+            val simTravelMs = GalaxyBudsNoiseSliderGeometry
                 .noiseTravelDurationMs(
                     ordered.size.coerceIn(2, 4), simSteps
-                ) + 130L
+                )
+            val simDelayMs = if (ordered.size >= 3) {
+                (simTravelMs - 100L).coerceAtLeast(50L)
+            } else {
+                simTravelMs + 130L
+            }
             Thread {
                 Thread.sleep(simDelayMs)
                 GalaxyBudsSimulator.setNoiseMode(context, mode)

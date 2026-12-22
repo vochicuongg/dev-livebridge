@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Round 428: C1 monotone-cubic fit of the liquid
+     curve with nonzero cap velocity (3/4 modes keep
+     head speed at tail entry, post-fill starts at
+     cap velocity), so SystemUI interpolates one
+     smooth path at vsync instead of chained 15ms
+     linear segments that climbed in steps. -->
+<pathInterpolator xmlns:android="http://schemas.android.com/apk/res/android"
+    android:pathData="M0.000000,-0.000000 C0.038234,0.000000 0.076469,0.000000 0.114703,-0.000000 C0.116557,0.000000 0.118410,0.012193 0.120264,0.031768 C0.122002,0.050120 0.123740,0.216227 0.125478,0.356510 C0.127332,0.506146 0.129185,1.000000 0.131039,1.000000 C0.420693,1.000000 0.710346,1.000000 1.000000,1.000000" />

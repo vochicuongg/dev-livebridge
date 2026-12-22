@@ -172,17 +172,48 @@ double budsNoiseTimingFactor(int modeCount, int steps) {
   return 0.45 + 0.55 * fraction;
 }
 
+/// Round 428 (owner request): far jumps run at the
+/// golden two-mode head speed. Three-mode 1<->3 and
+/// four-mode 1<->4 already span the full width and keep
+/// 573+317ms; four-mode 1<->3 / 2<->4 scale travel by
+/// span and arrival by arrival head distance, landing
+/// at 382+194ms with the same average head speed as
+/// two-mode in both legs. Adjacent hops keep the
+/// sub-linear factor. Mirrors
+/// GalaxyBudsNoiseSliderGeometry.
+double budsNoiseTravelTimingFactor(int modeCount, int steps) {
+  if (modeCount < 2 || modeCount > 4) return 1;
+  final int clampedSteps = steps.clamp(1, modeCount - 1);
+  if (clampedSteps < 2) {
+    return budsNoiseTimingFactor(modeCount, steps);
+  }
+  return clampedSteps / (modeCount - 1);
+}
+
+double budsNoiseArrivalTimingFactor(int modeCount, int steps) {
+  if (modeCount < 2 || modeCount > 4) return 1;
+  final int clampedSteps = steps.clamp(1, modeCount - 1);
+  if (clampedSteps < 2) {
+    return budsNoiseTimingFactor(modeCount, steps);
+  }
+  final double span = 256 * clampedSteps / (modeCount - 1);
+  final double arrivalDistance =
+      span * 0.13 + budsNoiseTrainLengthForSpan(span);
+  const double goldenDistance = 256 * 0.13 + budsNoiseTrainLength;
+  return arrivalDistance / goldenDistance;
+}
+
 Duration budsNoiseTravelDuration(int modeCount, int steps) {
   return Duration(
     milliseconds:
-        (573 * budsNoiseTimingFactor(modeCount, steps)).round(),
+        (573 * budsNoiseTravelTimingFactor(modeCount, steps)).round(),
   );
 }
 
 Duration budsNoiseArrivalDuration(int modeCount, int steps) {
   return Duration(
     milliseconds:
-        (317 * budsNoiseTimingFactor(modeCount, steps)).round(),
+        (317 * budsNoiseArrivalTimingFactor(modeCount, steps)).round(),
   );
 }
 
@@ -220,7 +251,20 @@ double budsNoiseArrivalFraction(
       budsNoiseArrivalDuration(modeCount, steps).inMilliseconds;
   final double r =
       budsNoiseStationEntryVelocityFactor * travelAvg / arrivalAvg;
-  return r * x + (3 - 2 * r) * x * x + (r - 2) * x * x * x;
+  // Round 428: three/four-mode arrival keeps head speed
+  // at tail entry (end slope 1, arrival-average speed)
+  // instead of easing to rest. Easing to rest made the
+  // destination liquid velocity collapse to ~0 at the
+  // 1/3 / 1/2 cap, then surge into post-fill: the
+  // visible step-climb entering the station. The bar is
+  // fully inside the button at that instant, so nothing
+  // visible stops; post-fill starts at the same liquid
+  // velocity (see budsNoiseLiquidPostFillFraction).
+  // Golden two-mode still eases to rest at full.
+  final double endSlope = modeCount == 2 ? 0 : 1;
+  return r * x +
+      (3 - 2 * r - endSlope) * x * x +
+      (r + endSlope - 2) * x * x * x;
 }
 
 /// Segment of a fraction curve, for a leg entered
@@ -328,7 +372,21 @@ int budsNoiseArrivingDurationMs({
     modeCount,
     steps,
   ).inMilliseconds;
-  return (travelMs * (1 - start / 0.87) + arrivalMs).round();
+  // Round 428: invert the travel curve like
+  // budsNoiseArrivingProgress; the linear estimate ran
+  // early-confirmation arrival up to ~6.5% fast, a
+  // small velocity step at the seam.
+  double s0 = (start / 0.87).clamp(0, 1).toDouble();
+  for (int i = 0; i < 8; i++) {
+    final double f = budsNoiseTravelFraction(s0) - start / 0.87;
+    final double d =
+        1 +
+        2 * (1 - budsNoiseStationEntryVelocityFactor) * s0 +
+        3 * (budsNoiseStationEntryVelocityFactor - 1) * s0 * s0;
+    if (d.abs() < 1e-9) break;
+    s0 = (s0 - f / d).clamp(0, 1).toDouble();
+  }
+  return (travelMs * (1 - s0) + arrivalMs).round();
 }
 
 class BudsNoiseArrivingCurve extends Curve {
@@ -431,13 +489,41 @@ double budsNoiseSmoothDestinationLiquid(double raw, int modeCount) {
       .toDouble();
 }
 
-/// Round 421: post-fill leg. Arrival now eases to
-/// rest at tail entry, so post-fill starts from rest
-/// too (smoothstep) instead of jumping to the old
-/// matched linear-arrival speed at the cap.
-double budsNoiseLiquidPostFillFraction(double raw, int modeCount) {
+/// Round 428: post-fill leg starts at the exact liquid
+/// velocity the destination had at the cap, then eases
+/// to rest at full. Arrival keeps head speed at tail
+/// entry for 3/4 modes, so cap velocity is nonzero;
+/// starting post-fill from rest (Round 421 smoothstep)
+/// collapsed then surged the climb. Hermite with start
+/// slope matched to cap velocity, end slope 0.
+double budsNoiseLiquidPostFillFraction(
+  double raw,
+  int modeCount, {
+  int steps = 1,
+}) {
   final double x = raw.clamp(0, 1).toDouble();
-  return x * x * (3 - 2 * x);
+  if (modeCount < 3) return x * x * (3 - 2 * x);
+  final double span = 256 * steps / (modeCount - 1);
+  final double train = budsNoiseTrainLengthForSpan(span);
+  final double arrivalAvg =
+      (span * 0.13 + train) /
+      budsNoiseArrivalDuration(modeCount, steps).inMilliseconds;
+  final double cap = budsNoiseLiquidCap(modeCount);
+  final double endSlope = modeCount == 3 ? 1.35 : 1.05;
+  // Destination height velocity at the cap, dp/ms:
+  // 48dp button, cap fraction, smooth-curve end slope,
+  // raw fill rate from head speed over train+radius.
+  final double capVelocity =
+      48 * cap * endSlope * arrivalAvg / (train + 24);
+  final double startSlope =
+      capVelocity *
+      budsNoiseLiquidPostFillDuration.inMilliseconds /
+      (48 * (1 - cap));
+  return (startSlope * x +
+          (3 - 2 * startSlope) * x * x +
+          (startSlope - 2) * x * x * x)
+      .clamp(0, 1)
+      .toDouble();
 }
 
 /// Round 342: compact battery ETA, mirroring native
@@ -670,6 +756,7 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
                 budsNoiseLiquidPostFillFraction(
                   _postFill.value,
                   widget.modes.length,
+                  steps: steps,
                 );
       }
       return capped;

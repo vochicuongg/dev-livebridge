@@ -297,3 +297,43 @@ pair, alpha-normalized) and 192x119px (stem pair). Only the
 Live pill pair now caps its height at 60% of the canvas
 (115px, pair about 140x115px, centred, aspect preserved);
 L/R part icons and the Buds4 mirrored pair are unchanged.
+
+Round 428: owner asked for larger L/R icons in the Now
+Bar. The battery-row L/R slot grows from 22dp wide with
+2dp top padding (18dp effective) to 24dp wide with no
+top padding (20dp effective), margin end 8dp -> 6dp so
+the label/bar footprint is unchanged; the case slot is
+unchanged. The Buds Live bean glyph itself is only
+about 128px tall in its 192px canvas, so its L/R bitmap
+is alpha-normalized to 80% of the canvas (about 154px,
+roughly 16dp in the row); other models keep Samsung's
+shipped part-icon scale. The same round converts every
+Buds train/liquid AVD animator from dozens of sequential
+15-16ms objectAnimators to one objectAnimator clock with
+keyframes carrying the identical endpoints, durations and
+interval interpolators, so SystemUI interpolates the
+destination liquid continuously at vsync instead of
+chaining animator start/stop boundaries that read as
+steps entering the station.
+Far jumps also align to the golden two-mode head speed
+in this round: 3-mode 1<->3 and 4-mode 1<->4 already
+span the full width and keep 520+260ms (Now Bar) /
+573+317ms (home), while 4-mode 1<->3 and 2<->4 (and
+reverse) scale travel by span and arrival by arrival
+head distance to 347+158ms / 382+194ms, the same
+average head speed as two-mode in both legs. Adjacent
+hops keep the Round 417 sub-linear timing.
+The liquid source/destination animators are single
+objectAnimators driven by C1 monotone-cubic path
+interpolators fitted to the Round 421 curve, so
+SystemUI evaluates one smooth path at vsync instead of
+chained 15ms linear segments whose velocity jumps made
+the destination liquid climb in visible steps.
+Three/four-mode arrival also keeps head speed at tail
+entry (end slope 1) and post-fill starts at the exact
+cap liquid velocity, instead of both easing through
+rest at the 1/3 / 1/2 cap; that collapse-and-surge was
+the remaining step-climb. Golden two-mode still eases
+to rest at full. Simulated 3/4-mode switches confirm
+before the arrival-post deadline instead of parking
+130ms at the hold.

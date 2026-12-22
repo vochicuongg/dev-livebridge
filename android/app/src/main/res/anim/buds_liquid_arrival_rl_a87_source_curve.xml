@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Round 428: C1 monotone-cubic fit of the Round 421
+     liquid curve, so SystemUI interpolates one smooth
+     path at vsync instead of chained 15ms linear
+     segments that climbed in visible steps. -->
+<pathInterpolator xmlns:android="http://schemas.android.com/apk/res/android"
+    android:pathData="M0.000000,0.000000 C0.001812,0.272727 0.003623,0.723471 0.005435,0.818182 C0.007367,0.919207 0.009300,1.000000 0.011232,1.000000 C0.038889,1.000000 0.066546,1.000000 0.094203,1.000000 C0.396135,1.000000 0.698068,1.000000 1.000000,1.000000" />

@@ -166,10 +166,9 @@
 
         <ImageView
             android:id="@+id/buds_icon_left"
-            android:layout_width="22dp"
+            android:layout_width="24dp"
             android:layout_height="match_parent"
-            android:layout_marginEnd="8dp"
-            android:paddingTop="2dp"
+            android:layout_marginEnd="6dp"
             android:scaleType="centerInside"
             android:src="@drawable/ic_buds_left" />
 
@@ -238,10 +237,9 @@
 
         <ImageView
             android:id="@+id/buds_icon_right"
-            android:layout_width="22dp"
+            android:layout_width="24dp"
             android:layout_height="match_parent"
-            android:layout_marginEnd="8dp"
-            android:paddingTop="2dp"
+            android:layout_marginEnd="6dp"
             android:scaleType="centerInside"
             android:src="@drawable/ic_buds_right" />
 

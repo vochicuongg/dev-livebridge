@@ -283,7 +283,36 @@ class GalaxyBudsModelTest {
         assertEquals(164L, g.noiseArrivalDurationMs(4, 1))
         assertEquals(377L, g.noiseTravelDurationMs(3, 1))
         assertEquals(188L, g.noiseArrivalDurationMs(3, 1))
-        assertEquals(424L, g.noiseTravelDurationMs(4, 2))
+        // Round 428: far jumps at golden two-mode head
+        // speed. 3-mode 1<->3 / 4-mode 1<->4 keep
+        // 520+260ms above; 4-mode 1<->3 / 2<->4 run
+        // 346+158ms (same average head speed both legs).
+        assertEquals(346L, g.noiseTravelDurationMs(4, 2))
+        assertEquals(158L, g.noiseArrivalDurationMs(4, 2))
+        assertEquals(520L, g.noiseTravelDurationMs(3, 2))
+        // Round 428: 3/4-mode arrival end slope 1 (head
+        // speed kept at tail entry) and post-fill starts
+        // at cap velocity; golden two-mode end slope 0.
+        val eps = 0.001f
+        for ((modeCount, steps) in listOf(
+            3 to 1, 3 to 2, 4 to 1, 4 to 2, 4 to 3
+        )) {
+            val endSlope = (1f - g.arrivalFraction(
+                1f - eps, modeCount, steps
+            )) / eps
+            assertEquals(1.0, endSlope.toDouble(), 0.01)
+            assertTrue(
+                g.liquidPostFillFraction(eps, modeCount, steps) >
+                    0.0005f
+            )
+            assertEquals(
+                1f, g.liquidPostFillFraction(1f, modeCount, steps)
+            )
+        }
+        val goldenEndSlope = (1f - g.arrivalFraction(
+            1f - eps, 2, 1
+        )) / eps
+        assertEquals(0.0, goldenEndSlope.toDouble(), 0.01)
         // Arrival variant prediction uses the pair's
         // scaled travel duration: 279ms after an adjacent
         // 4-mode travel post (+50ms lead = 329ms travel)

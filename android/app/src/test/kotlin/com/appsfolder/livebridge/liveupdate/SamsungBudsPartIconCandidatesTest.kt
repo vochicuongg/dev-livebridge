@@ -360,6 +360,22 @@ class SamsungBudsPartIconCandidatesTest {
         )
     }
 
+    @Test fun budsLivePartIconAlphaNormalizedLarger() {
+        // Round 428: list_ic_bean's L/R alpha box is
+        // about 73x128 in the 192 canvas. At the 80%
+        // target the glyph is about 154px tall (roughly
+        // 16dp in the 20dp Now Bar row) instead of the
+        // old 128px (about 12dp in the padded slot),
+        // aspect preserved.
+        val bounds = SamsungDeviceIcons.alphaNormalizedBounds(
+            60, 32, 133, 160, 192,
+            SamsungDeviceIcons.LIVE_PART_ICON_TARGET_FRACTION
+        )
+        val scale = (bounds[2] - bounds[0]).toFloat() / 192f
+        assertEquals(154, (128 * scale).toInt())
+        assertEquals(87, (73 * scale).toInt())
+    }
+
     @Test fun candidatesDistinctAndNonEmpty() {
         for (model in GalaxyBudsModel.entries) {
             for (part in SamsungDeviceIcons.BudsPart.entries) {

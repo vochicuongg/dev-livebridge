@@ -289,6 +289,13 @@ void main() {
     expect(budsNoiseTravelDuration(4, 3).inMilliseconds, 573);
     expect(budsNoiseArrivalDuration(3, 2).inMilliseconds, 317);
     expect(budsNoiseTimingFactor(4, 1), closeTo(0.6333, 0.001));
+    // Round 428: far jumps at golden two-mode head
+    // speed: 3-mode 1<->3 and 4-mode 1<->4 keep
+    // 573+317ms; 4-mode 1<->3 / 2<->4 run 382+194ms.
+    expect(budsNoiseTravelDuration(3, 2).inMilliseconds, 573);
+    expect(budsNoiseArrivalDuration(4, 3).inMilliseconds, 317);
+    expect(budsNoiseTravelDuration(4, 2).inMilliseconds, 382);
+    expect(budsNoiseArrivalDuration(4, 2).inMilliseconds, 194);
   });
 
   test('station entry velocity is continuous', () {
@@ -341,12 +348,74 @@ void main() {
         1,
       );
     }
-    // Source drain and post-fill both ease from/to rest.
-    expect(budsNoiseLiquidPostFillFraction(0.5, 4), 0.5);
+    // Round 428: post-fill starts at cap velocity, not
+    // from rest, and 3/4-mode arrival keeps head speed
+    // at tail entry (end slope 1); golden two-mode
+    // still eases to rest (end slope 0).
     expect(
       budsNoiseLiquidPostFillFraction(0.01, 4),
-      lessThan(0.001),
+      greaterThan(0.005),
     );
+    for (final (int, int) pair in <(int, int)>[
+      (3, 1),
+      (3, 2),
+      (4, 1),
+      (4, 2),
+      (4, 3),
+    ]) {
+      final int modeCount = pair.$1;
+      final int steps = pair.$2;
+      final double endSlope =
+          (1 -
+              budsNoiseArrivalFraction(
+                1 - eps,
+                modeCount: modeCount,
+                steps: steps,
+              )) /
+          eps;
+      expect(
+        endSlope,
+        closeTo(1, 0.01),
+        reason: '$modeCount modes $steps steps end slope',
+      );
+      // Liquid velocity either side of the cap matches:
+      // destination height derivative just before tail
+      // entry vs post-fill derivative just after.
+      final double span = 256 * steps / (modeCount - 1);
+      final double train = budsNoiseTrainLengthForSpan(span);
+      final double arrivalAvg =
+          (span * 0.13 + train) /
+          budsNoiseArrivalDuration(modeCount, steps).inMilliseconds;
+      final double cap = budsNoiseLiquidCap(modeCount);
+      final double smoothEndSlope = modeCount == 3 ? 1.35 : 1.05;
+      final double capVelocity =
+          48 * cap * smoothEndSlope * arrivalAvg / (train + 24);
+      final double postFillStartVelocity =
+          48 *
+          (1 - cap) *
+          (budsNoiseLiquidPostFillFraction(
+                eps,
+                modeCount,
+                steps: steps,
+              ) /
+              eps) /
+          budsNoiseLiquidPostFillDuration.inMilliseconds;
+      expect(
+        postFillStartVelocity,
+        closeTo(capVelocity, capVelocity * 0.02),
+        reason: '$modeCount modes $steps steps cap velocity',
+      );
+      expect(capVelocity, greaterThan(0.08));
+    }
+    final double goldenEndSlope =
+        (1 -
+            budsNoiseArrivalFraction(
+              1 - eps,
+              modeCount: 2,
+              steps: 1,
+            )) /
+        eps;
+    expect(goldenEndSlope, closeTo(0, 0.01));
   });
 
   test('early confirmation arrival has no hold surge', () {

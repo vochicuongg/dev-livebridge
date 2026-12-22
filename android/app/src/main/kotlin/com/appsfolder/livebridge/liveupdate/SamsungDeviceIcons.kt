@@ -50,6 +50,15 @@ internal object SamsungDeviceIcons {
     // 192px canvas).
     internal const val LIVE_PILL_MAX_HEIGHT_FRACTION = 0.60f
 
+    // Round 428: the Buds Live L/R glyph's alpha box is
+    // only about 128px tall in the 192px canvas, so in
+    // the Now Bar battery row it rendered much smaller
+    // than the other part icons. Alpha-normalize just
+    // that glyph to 80% of the canvas (about 154px,
+    // roughly 16dp in the 20dp row) instead of filling
+    // the row edge to edge.
+    internal const val LIVE_PART_ICON_TARGET_FRACTION = 0.80f
+
     private val RESOURCE_NAMES = mapOf(
         ConnectedDeviceKind.WATCH to "ic_watch",
         ConnectedDeviceKind.BUDS to "ic_buds",
@@ -949,7 +958,10 @@ internal object SamsungDeviceIcons {
         return mirrored
     }
 
-    private fun alphaNormalizedBitmap(bitmap: Bitmap): Bitmap {
+    private fun alphaNormalizedBitmap(
+        bitmap: Bitmap,
+        targetFraction: Float = 29f / 30f
+    ): Bitmap {
         val alpha = alphaBounds(bitmap) ?: return bitmap
         val normalized = Bitmap.createBitmap(
             RENDER_SIZE_PX, RENDER_SIZE_PX,
@@ -957,7 +969,8 @@ internal object SamsungDeviceIcons {
         )
         val dest = alphaNormalizedBounds(
             alpha[0], alpha[1], alpha[2], alpha[3],
-            RENDER_SIZE_PX
+            RENDER_SIZE_PX,
+            targetFraction
         )
         Canvas(normalized).drawBitmap(
             bitmap, null,
@@ -1224,10 +1237,26 @@ internal object SamsungDeviceIcons {
                     detailedSolidBitmap(loaded)
                 else -> loaded
             }
-            val raw = if (resourceName.endsWith("#mirror")) {
-                mirroredBitmap(filled)
+            // Round 428: enlarge only the SystemUI Buds
+            // Live L/R glyph inside its canvas; the
+            // manager fallback already fills its canvas,
+            // and the case icon and every other model's
+            // part icons keep the scale Samsung shipped.
+            val sized = if (
+                "#livepilldetail" in resourceName &&
+                part != BudsPart.CASE
+            ) {
+                alphaNormalizedBitmap(
+                    filled,
+                    LIVE_PART_ICON_TARGET_FRACTION
+                )
             } else {
                 filled
+            }
+            val raw = if (resourceName.endsWith("#mirror")) {
+                mirroredBitmap(sized)
+            } else {
+                sized
             }
             val tinted = scaledForRemoteViews(tintBitmap(raw, tintColor))
             Log.i(
