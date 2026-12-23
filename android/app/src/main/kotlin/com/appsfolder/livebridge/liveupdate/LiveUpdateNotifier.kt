@@ -167,7 +167,16 @@ object LiveUpdateNotifier {
     // replacement 700ms later as a fresh notification.
     // Round 476: never cancel the Buds capsule to
     // repost it; update in place on the fresh id above.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 476
+    // Round 477: dump 476 shows the Buds notification
+    // active and promoted after restart, yet no pill:
+    // chronometer positions 1/1 with no secondaryInfo
+    // select the plugin's simple layout, which it does
+    // not draw for this capsule. Keep the Round 434
+    // body at position 1, but send the Now Bar
+    // chronometer position as -1 and force
+    // secondaryInfo, selecting the primary-content
+    // layout proven on the owner's Flip5.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 477
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -2933,7 +2942,15 @@ object LiveUpdateNotifier {
         @Suppress("DEPRECATION")
         val bridgeSource = Notification().apply {
             color = DEVICES_CAPSULE_COLOR
-            extras = Bundle()
+            extras = Bundle().apply {
+                if (budsExpandedView != null) {
+                    putInt(
+                        "android.ongoingActivityNoti." +
+                            "nowbarChronometerPosition",
+                        -1
+                    )
+                }
+            }
             // Round 158: the bridge only stamps the Now Bar
             // action extras when the source carries actions, and
             // this synthetic source never did — so the ANC/Tắt
@@ -3003,7 +3020,8 @@ object LiveUpdateNotifier {
             showSecondaryInNowBar = collapsedText.isNotBlank(),
             disableNowBarRemoteView = budsExpandedView == null,
             reuseNotificationRemoteViews = false,
-            lockscreenOnly = false
+            lockscreenOnly = false,
+            forceSecondaryInfo = budsExpandedView != null
         )
         val notification = SamsungOneUi7NowBarCompat.markEligible(builder.build())
         // Rounds 81–82: every One UI surface that draws this
