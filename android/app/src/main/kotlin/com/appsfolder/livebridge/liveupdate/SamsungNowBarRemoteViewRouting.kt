@@ -32,27 +32,26 @@ internal object SamsungNowBarRemoteViewRouting {
         fullCustomBody: Boolean = false
     ): Routing {
         if (suppressed) return Routing(Source.NONE, Source.NONE)
-        // Round 454: full custom body (Buds) rides the
-        // expanded slots only, never chronometer.
-        // Chronometer position 2 selected the plugin
-        // layout with no sub-text view, so the lock pill
-        // could never show "Tên thiết bị · Tai nghe";
-        // the ongoingNowbarView overlay (Rounds 449-452)
-        // made the plugin skip icon/head binding and
-        // draw its old root over the overlay (black
-        // disc, overlapped text). No chronometer view
-        // + position 0 selects the plugin default
-        // two-line layout (main 16sp + sub 12sp, blue
-        // disc from chipIcon). Expanded body goes to
-        // expandedRemoteView (shade) and
-        // nowbarExpandRemoteView (plugin card):
-        // alternative slots, never both on one surface,
-        // unlike Round 440's expanded + sub-screen +
-        // chronometer duplicate that stuck open.
+        // Round 455: full custom body (Buds) returns
+        // to the single proven chronometer slot, but
+        // at position 0 (set by the caller). Position
+        // 2 selected the plugin layout with no
+        // sub-text view, so the lock pill could never
+        // show "Tên thiết bị · Tai nghe"; position 0
+        // selects the plugin default two-line layout
+        // (main + sub, blue disc from chipIcon) while
+        // the chronometer body still inflates under
+        // Samsung's standard head in the tapped-open
+        // card on lock and standby. Round 454's
+        // expanded-slot body replaced that head with
+        // a custom one at wrong geometry on both
+        // surfaces. Exactly one slot again: Round 440
+        // stuck open with expanded + sub-screen +
+        // chronometer duplicates.
         if (fullCustomBody) {
             return Routing(
-                chronometer = Source.NONE,
-                expanded = if (hasFallback) Source.FALLBACK else Source.NONE
+                chronometer = if (hasFallback) Source.FALLBACK else Source.NONE,
+                expanded = Source.NONE
             )
         }
         val expanded = when {

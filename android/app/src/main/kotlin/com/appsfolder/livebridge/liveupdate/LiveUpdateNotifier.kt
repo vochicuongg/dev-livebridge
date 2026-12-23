@@ -206,8 +206,13 @@ object LiveUpdateNotifier {
     // Round 452's shrink-to-fit made it visibly
     // smaller than two-line Now Bar cards. Long names
     // ellipsize like Samsung's own secondary line.
+    // Round 455 (owner chốt): Round 454 lock pill
+    // (position 0, Samsung two-line layout) combined
+    // with the Round 447 card interface (headless
+    // body in the single chronometer slot under
+    // Samsung's standard head, lock and standby).
     // Repost once.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 454
+    private const val BUDS_CAPSULE_STYLE_VERSION = 455
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -2950,11 +2955,15 @@ object LiveUpdateNotifier {
             // Round 439: card body below Samsung's
             // standard secondary line, not inside the
             // primary/title container.
-            // Round 454: position 0 = plugin default
-            // two-line layout (main + sub). Position 2
-            // had no sub-text view; overlaying the
-            // subtitle (Rounds 449-452) caused the black
-            // disc / overlapped text on the Flip5.
+            // Round 454/455: position 0 = plugin
+            // default two-line layout (main + sub).
+            // Position 2 had no sub-text view;
+            // overlaying the subtitle (Rounds 449-452)
+            // caused the black disc / overlapped text
+            // on the Flip5. The body rides the
+            // chronometer slot again (Round 455) so
+            // the tapped-open card keeps Samsung's
+            // standard head on lock and standby.
             extras.putInt(
                 "android.ongoingActivityNoti.chronometerRemoteViewPosition",
                 0
@@ -3413,29 +3422,46 @@ object LiveUpdateNotifier {
         val density = context.resources.displayMetrics.density
         fun dp(value: Float): Int = (value * density).toInt()
         if (profile.structuralExpandedSlot) {
-            // Round 454: body rides the expanded slots
-            // (expandedRemoteView + nowbarExpandRemoteView),
-            // which replace the whole expanded content, so
-            // the body carries Samsung's standard expanded
-            // head itself: 44dp icon, title 14sp, subtitle
-            // 13sp 2dp below, content padding 58/14/16
-            // (ongoing_normal_view geometry already in the
-            // layout XML). The lock pill head is Samsung's
-            // default two-line layout at position 0; no
-            // overlay, no chronometer body.
-            setViewVisibility(R.id.buds_card_icon, View.VISIBLE)
+            // Samsung's standard head is already above
+            // this body; a second custom head would move
+            // title/content off the standard position.
+            setViewVisibility(R.id.buds_card_icon, View.GONE)
+            setViewVisibility(R.id.buds_title, View.GONE)
+            setViewVisibility(R.id.buds_title_segments, View.GONE)
+            // Round 442: Samsung does not draw its
+            // secondary line when the body occupies
+            // chronometer position 2 (device screenshot:
+            // title only, no "Tên thiết bị · Tai nghe").
+            // The body therefore carries that one line
+            // itself, pulled back to the standard title
+            // start; icon/title stay Samsung's.
             setViewVisibility(R.id.buds_subtitle, View.VISIBLE)
+            // Round 445: structural alignment, no
+            // negative margin. REA createExpandView
+            // (One UI 8 SystemUI) adds this body into
+            // ongoing_activity_expand_secondary_container,
+            // whose start edge is Samsung's title start
+            // in ongoing_normal_view. Parent padding is
+            // zero and the subtitle margin is zero, so
+            // it starts flush with the title and nothing
+            // sits in a clipToPadding zone. Round 444's
+            // -16dp margin into 16dp parent padding was
+            // clipped by exactly that padding ("Gal"
+            // lost). Rows/slider keep their proven
+            // geometry by carrying the 16dp inset as
+            // their own start/end margins.
             setViewLayoutMargin(
                 R.id.buds_subtitle, RemoteViews.MARGIN_START,
-                0f, dip
+                profile.subtitleStartMarginDp, dip
             )
             setViewLayoutMargin(
                 R.id.buds_subtitle, RemoteViews.MARGIN_TOP,
-                2f, dip
+                0f, dip
             )
             setViewPadding(
                 R.id.buds_notification_content,
-                dp(58f), dp(14f), dp(16f), 0
+                dp(profile.contentHorizontalPaddingDp), 0,
+                dp(profile.contentHorizontalPaddingDp), 0
             )
             for (viewId in listOf(
                 R.id.buds_row_left,
@@ -3444,10 +3470,12 @@ object LiveUpdateNotifier {
                 R.id.buds_mode_segment
             )) {
                 setViewLayoutMargin(
-                    viewId, RemoteViews.MARGIN_START, 0f, dip
+                    viewId, RemoteViews.MARGIN_START,
+                    profile.bodyInsetDp, dip
                 )
                 setViewLayoutMargin(
-                    viewId, RemoteViews.MARGIN_END, 0f, dip
+                    viewId, RemoteViews.MARGIN_END,
+                    profile.bodyInsetDp, dip
                 )
             }
         } else {
