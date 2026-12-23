@@ -1,41 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Round 452: subtitle-only lock-pill supplement.
-     Round 451 device evidence: covering Samsung's
-     icon slot from this overlay cannot work — the
-     plugin draws its own icon disc above this view,
-     so the 49dp blue overlay only formed a giant
-     blue ring around the black disc. The icon slot
-     itself is fixed in code instead (white vector
-     nowBarIcon, which the plugin tints onto the
-     standard blue disc like other Now Bar cards);
-     this view again adds only the missing second
-     line. 42dp height is the standard two-line pill
-     head; 43dp start padding puts the subtitle at
-     the title line's start edge (measured Round
-     450/451), and the subtitle size is shrunk in
-     code to fit one line without ellipsizing.
-     chipExpandedText keeps the standby percent; the
-     expanded card is untouched. -->
+<!-- Round 471: lock-pill Title/Subtitle use the exact
+     expanded-card head metrics: text starts at 58dp,
+     Title is 14sp bold with no font padding, and the
+     12sp Subtitle sits 2dp below it. Samsung's plugin
+     keeps drawing the Buds icon disc; this view carries
+     only the two text lines, so the icon is unchanged. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/buds_nowbar_root"
     android:layout_width="match_parent"
     android:layout_height="42dp"
-    android:gravity="bottom"
-    android:orientation="horizontal"
-    android:paddingStart="43dp"
-    android:paddingEnd="12dp">
+    android:orientation="vertical"
+    android:paddingStart="58dp"
+    android:paddingTop="4dp"
+    android:paddingEnd="16dp">
+
+    <TextView
+        android:id="@+id/buds_nowbar_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:textColor="#FFFFFF"
+        android:textSize="14sp"
+        android:textStyle="bold" />
 
     <TextView
         android:id="@+id/buds_nowbar_subtitle"
-        android:layout_width="0dp"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="4dp"
-        android:layout_weight="1"
+        android:layout_marginTop="2dp"
         android:ellipsize="end"
-        android:fontFamily="sec"
-        android:includeFontPadding="false"
         android:maxLines="1"
         android:textColor="#B3FFFFFF"
-        android:textFontWeight="400"
-        android:textSize="11sp" />
+        android:textSize="12sp" />
 </LinearLayout>

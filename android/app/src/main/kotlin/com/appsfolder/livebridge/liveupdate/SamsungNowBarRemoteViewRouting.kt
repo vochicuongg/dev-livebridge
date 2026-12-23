@@ -41,9 +41,7 @@ internal object SamsungNowBarRemoteViewRouting {
         // open in Round 440. The pill subtitle is
         // preserved by the split position keys at
         // the call site: card chronometer position
-        // 2, nowbar chronometer position -1 (no
-        // chronometer in the pill, standard
-        // Title-Subtitle head like the card).
+        // 2, nowbar chronometer position 0.
         if (fullCustomBody) {
             return Routing(
                 chronometer = if (hasFallback) Source.FALLBACK else Source.NONE,
