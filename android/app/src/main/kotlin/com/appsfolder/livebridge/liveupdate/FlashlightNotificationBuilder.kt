@@ -152,10 +152,27 @@ internal class FlashlightNotificationBuilder(
             val density = context.resources.displayMetrics.density
             setViewVisibility(R.id.flashlight_card_icon, View.GONE)
             setViewVisibility(R.id.flashlight_title, View.GONE)
+            // Round 442: chronometer position 2 indents
+            // the body into Samsung's secondary column
+            // (device screenshot: slider far right of the
+            // title, small black secondary icon beside
+            // it). Pull the slider back under the title
+            // and widen it to the standard card body
+            // width; 36dp tall so it stays easy to tap.
             setViewPadding(
                 R.id.flashlight_notification_content,
-                (16 * density).toInt(), (26 * density).toInt(),
+                0, (10 * density).toInt(),
                 (16 * density).toInt(), (14 * density).toInt()
+            )
+            setViewLayoutMargin(
+                R.id.flashlight_slider_frame,
+                RemoteViews.MARGIN_START, -33f,
+                android.util.TypedValue.COMPLEX_UNIT_DIP
+            )
+            setViewLayoutMargin(
+                R.id.flashlight_slider_frame,
+                RemoteViews.MARGIN_END, -16f,
+                android.util.TypedValue.COMPLEX_UNIT_DIP
             )
             setTextViewText(R.id.flashlight_title, title)
             // Round 141: no action button in the Now Bar view (see the
@@ -271,8 +288,9 @@ internal class FlashlightNotificationBuilder(
             icon?.let {
                 putParcelable(KEY_CHIP_ICON, it)
                 putParcelable(KEY_NOWBAR_ICON, it)
-                putParcelable(KEY_FIRST_ICON, it)
-                putParcelable(KEY_SECONDARY_INFO_ICON, it)
+                // Round 442: no first/secondary icon:
+                // secondaryInfoIcon drew the small black
+                // flashlight glyph beside the slider.
             }
             // Round 439: expanded slot alone lost the
             // card body on device (Buds evidence). The

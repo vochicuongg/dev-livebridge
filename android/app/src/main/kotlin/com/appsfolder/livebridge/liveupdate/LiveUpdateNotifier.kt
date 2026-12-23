@@ -154,7 +154,7 @@ object LiveUpdateNotifier {
     // under Samsung's standard head.
     // Round 440: remove duplicate expanded/sub-screen
     // copies that left the card stuck open. Repost once.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 440
+    private const val BUDS_CAPSULE_STYLE_VERSION = 442
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -3343,7 +3343,22 @@ object LiveUpdateNotifier {
             setViewVisibility(R.id.buds_card_icon, View.GONE)
             setViewVisibility(R.id.buds_title, View.GONE)
             setViewVisibility(R.id.buds_title_segments, View.GONE)
-            setViewVisibility(R.id.buds_subtitle, View.GONE)
+            // Round 442: Samsung does not draw its
+            // secondary line when the body occupies
+            // chronometer position 2 (device screenshot:
+            // title only, no "Tên thiết bị · Tai nghe").
+            // The body therefore carries that one line
+            // itself, pulled back to the standard title
+            // start; icon/title stay Samsung's.
+            setViewVisibility(R.id.buds_subtitle, View.VISIBLE)
+            setViewLayoutMargin(
+                R.id.buds_subtitle, RemoteViews.MARGIN_START,
+                -24f, dip
+            )
+            setViewLayoutMargin(
+                R.id.buds_subtitle, RemoteViews.MARGIN_TOP,
+                0f, dip
+            )
             setViewPadding(
                 R.id.buds_notification_content,
                 dp(16f), 0, dp(16f), 0
@@ -3402,7 +3417,19 @@ object LiveUpdateNotifier {
         } else {
             0xFF5A6472.toInt()
         }
-        return RemoteViews(context.packageName, R.layout.notification_buds_expanded).apply {
+        // Round 442: per-mode-count layout. The combined
+        // layout inflated ~111 ProgressBar slots (every
+        // 2/3/4-mode AVD) on every travel/arrival/settled
+        // repost; SystemUI reapplying that tree is what
+        // made 4-button animation hitch and buttons look
+        // dim/unpressable for seconds. Each count now
+        // carries only its own slots.
+        val layoutRes = when (budsSegmentModes(device).size) {
+            3 -> R.layout.notification_buds_expanded_m3
+            4 -> R.layout.notification_buds_expanded_m4
+            else -> R.layout.notification_buds_expanded_m2
+        }
+        return RemoteViews(context.packageName, layoutRes).apply {
             val titleSegments =
                 budsBatteryTitleSegments(context, device)
             val titleBoltIcon =
@@ -3436,9 +3463,23 @@ object LiveUpdateNotifier {
             )
             setTextViewText(R.id.buds_subtitle, subtitle)
             setTextColor(R.id.buds_subtitle, secondaryText)
-            val cardIcon = SamsungDeviceIcons.budsIconBitmap(
-                context, device.budsModel
-            )
+            // Round 442: structural head hides the card
+            // icon; do not parcel its bitmap on every
+            // animation post.
+            val structural = BudsNowBarLayoutProfile.resolve(
+                manufacturer = Build.MANUFACTURER,
+                brand = Build.BRAND,
+                model = Build.MODEL,
+                device = Build.DEVICE,
+                sdkInt = Build.VERSION.SDK_INT,
+                oneUiVersion = DeviceProps.oneUiVersion(),
+                fontScale = context.resources.configuration.fontScale
+            ).structuralExpandedSlot
+            val cardIcon = if (structural) null else {
+                SamsungDeviceIcons.budsIconBitmap(
+                    context, device.budsModel
+                )
+            }
             if (cardIcon != null) {
                 setImageViewBitmap(R.id.buds_card_icon, cardIcon)
             } else {

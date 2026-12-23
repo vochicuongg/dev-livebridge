@@ -38,8 +38,9 @@
         android:textStyle="bold" />
 
     <FrameLayout
+        android:id="@+id/flashlight_slider_frame"
         android:layout_width="match_parent"
-        android:layout_height="24dp"
+        android:layout_height="36dp"
         android:layout_marginTop="10dp">
 
         <LinearLayout
@@ -116,21 +117,21 @@
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="24dp"
+            android:layout_height="36dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
             <FrameLayout
                 android:id="@+id/flashlight_segment_slot_1"
                 android:layout_width="0dp"
-                android:layout_height="24dp"
+                android:layout_height="36dp"
                 android:layout_weight="1"
                 android:foregroundGravity="center">
 
                 <ImageView
                     android:id="@+id/flashlight_segment_1"
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
                     android:layout_gravity="center"
                     android:src="@drawable/flashlight_segment_inactive" />
             </FrameLayout>
@@ -138,14 +139,14 @@
             <FrameLayout
                 android:id="@+id/flashlight_segment_slot_2"
                 android:layout_width="0dp"
-                android:layout_height="24dp"
+                android:layout_height="36dp"
                 android:layout_weight="1"
                 android:foregroundGravity="center">
 
                 <ImageView
                     android:id="@+id/flashlight_segment_2"
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
                     android:layout_gravity="center"
                     android:src="@drawable/flashlight_segment_inactive" />
             </FrameLayout>
@@ -153,14 +154,14 @@
             <FrameLayout
                 android:id="@+id/flashlight_segment_slot_3"
                 android:layout_width="0dp"
-                android:layout_height="24dp"
+                android:layout_height="36dp"
                 android:layout_weight="1"
                 android:foregroundGravity="center">
 
                 <ImageView
                     android:id="@+id/flashlight_segment_3"
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
                     android:layout_gravity="center"
                     android:src="@drawable/flashlight_segment_inactive" />
             </FrameLayout>
@@ -168,14 +169,14 @@
             <FrameLayout
                 android:id="@+id/flashlight_segment_slot_4"
                 android:layout_width="0dp"
-                android:layout_height="24dp"
+                android:layout_height="36dp"
                 android:layout_weight="1"
                 android:foregroundGravity="center">
 
                 <ImageView
                     android:id="@+id/flashlight_segment_4"
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
                     android:layout_gravity="center"
                     android:src="@drawable/flashlight_segment_inactive" />
             </FrameLayout>
@@ -183,14 +184,14 @@
             <FrameLayout
                 android:id="@+id/flashlight_segment_slot_5"
                 android:layout_width="0dp"
-                android:layout_height="24dp"
+                android:layout_height="36dp"
                 android:layout_weight="1"
                 android:foregroundGravity="center">
 
                 <ImageView
                     android:id="@+id/flashlight_segment_5"
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
                     android:layout_gravity="center"
                     android:src="@drawable/flashlight_segment_inactive" />
             </FrameLayout>

@@ -38,7 +38,7 @@ class BudsNowBarLayoutProfileTest {
         for (profile in cases) {
             assertTrue(profile.name, profile.structuralExpandedSlot)
             assertFalse(profile.name, profile.fixedHead)
-            assertTrue(profile.name, profile.rowClearanceDp >= 22f)
+            assertTrue(profile.name, profile.rowClearanceDp >= 10f)
         }
     }
 

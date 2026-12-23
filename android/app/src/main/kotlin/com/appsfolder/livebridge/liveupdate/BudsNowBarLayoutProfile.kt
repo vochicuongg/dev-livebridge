@@ -47,11 +47,12 @@ internal object BudsNowBarLayoutProfile {
             return Profile(
                 name = "standard-head-chronometer-sdk$sdkInt",
                 structuralExpandedSlot = true,
-                // Body sits below Samsung's standard
-                // secondary line; clearance keeps the
-                // first row under the deepest known
-                // lock-screen clip on every interface.
-                rowClearanceDp = (22f + fontExtra).coerceAtMost(36f),
+                // Round 442: body carries the device
+                // subtitle line itself (Samsung omits
+                // its secondary line at chronometer
+                // position 2); clearance is the gap
+                // from that line to the first row.
+                rowClearanceDp = (10f + fontExtra).coerceAtMost(24f),
                 fixedHead = false,
                 titleHeightDp = titleHeight,
                 subtitleHeightDp = subtitleHeight
