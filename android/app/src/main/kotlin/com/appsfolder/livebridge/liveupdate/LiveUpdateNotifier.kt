@@ -145,7 +145,14 @@ object LiveUpdateNotifier {
     // Round 473: back to the Round 434 form, with only
     // the One UI 8+ lock-pill foot clearance added;
     // repost once so the surviving capsule picks it up.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 473
+    // Round 474: that clean repost cancels then notifies
+    // in the same breath; on the owner's Flip5 the pill
+    // then never came back, because the plugin dropped
+    // the repost frame and signature dedupe blocked every
+    // later identical refresh. Bump the style so the
+    // surviving capsule clean-reposts again, and verify
+    // it with one forced trailing repost (below).
+    private const val BUDS_CAPSULE_STYLE_VERSION = 474
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -2347,6 +2354,22 @@ object LiveUpdateNotifier {
                     cleanRepostedBudsCapsuleIds.add(id)
                     lastPostedBudsCapsuleStyleVersions[id] =
                         BUDS_CAPSULE_STYLE_VERSION
+                }
+                // Round 474: a clean repost is cancel +
+                // notify back to back. If the Now Bar
+                // plugin drops that frame, the notification
+                // stays active but no pill is drawn, and
+                // signature dedupe then blocks every later
+                // identical refresh (owner's Flip5 on
+                // Round 473: Now Bar never appeared). One
+                // forced trailing repost after the plugin
+                // has settled the cancel lands the pill;
+                // it does not chain, because the trailing
+                // post is not itself a clean repost.
+                if (cleanRepost && !hostTrain) {
+                    scheduleCapsuleTrailingRefreshLocked(
+                        context, 700L, forceBudsRepost = true
+                    )
                 }
                 synchronized(stateLock) {
                     postedCapsuleSignatures[id] = signature
