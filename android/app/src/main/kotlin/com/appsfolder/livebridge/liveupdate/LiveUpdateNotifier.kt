@@ -224,7 +224,11 @@ object LiveUpdateNotifier {
     // subtitle sat at the pill clip edge (thừa chân);
     // profile top clearance pushes it below the clip
     // while card geometry stays Round 458. Repost.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 462
+    // Round 463: Round 462 raised the subtitle and
+    // brought back a small thừa chân; restore the
+    // Round 461 subtitle margin, lower only the
+    // Title baseline. Repost.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 463
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -3068,11 +3072,12 @@ object LiveUpdateNotifier {
             reuseNotificationRemoteViews = false,
             lockscreenOnly = false,
             fullCustomBody = budsExpandedView != null,
-            // Round 462: lower only the lock-pill
-            // Title; profile pairs this with removing
-            // the subtitle top margin so subtitle and
-            // card body stay at the Round 461 depth.
-            primaryLineHeightExtraDp = if (budsExpandedView != null) {
+            // Round 463: lower only the Title baseline;
+            // the subtitle margin is back at the Round
+            // 461 value, so subtitle and card body stay
+            // at Round 461 depth (Round 462 removed the
+            // margin and raised the subtitle instead).
+            lowerPrimaryBaseline = budsExpandedView != null &&
                 BudsNowBarLayoutProfile.resolve(
                     manufacturer = Build.MANUFACTURER,
                     brand = Build.BRAND,
@@ -3081,10 +3086,7 @@ object LiveUpdateNotifier {
                     sdkInt = Build.VERSION.SDK_INT,
                     oneUiVersion = DeviceProps.oneUiVersion(),
                     fontScale = context.resources.configuration.fontScale
-                ).titleLineHeightExtraDp
-            } else {
-                0f
-            }
+                ).lowerTitleBaseline
         )
         val notification = SamsungOneUi7NowBarCompat.markEligible(builder.build())
         // Rounds 81–82: every One UI surface that draws this

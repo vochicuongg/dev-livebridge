@@ -7,7 +7,8 @@ import android.os.Build
 import android.os.Bundle
 import android.text.SpannableString
 import android.text.Spanned
-import android.text.style.LineHeightSpan
+import android.text.style.RelativeSizeSpan
+import android.text.style.SubscriptSpan
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.graphics.drawable.IconCompat
@@ -43,7 +44,7 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
         allowNowBarProgress: Boolean = true,
         lockscreenOnly: Boolean = false,
         fullCustomBody: Boolean = false,
-        primaryLineHeightExtraDp: Float = 0f
+        lowerPrimaryBaseline: Boolean = false
     ) {
         val normalizedPrimary = primaryText.trim()
         if (normalizedPrimary.isEmpty()) {
@@ -122,23 +123,34 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
 
         val extras = Bundle().apply {
             putInt(KEY_STYLE, if (lockscreenOnly) STYLE_NOW_BAR_ONLY else STYLE_DEFAULT)
-            // Round 462: primaryInfo is the one title
-            // field read as CharSequence, so a line
-            // height span can lower the Samsung-drawn
-            // lock-pill Title baseline without moving
-            // the subtitle or card body. Standard
-            // 15sp title plus the extra height.
+            // Round 463: lower only the Title baseline.
+            // Round 462's LineHeightSpan.Standard only
+            // grows the line descent; the baseline (and
+            // Title) stayed put while the removed
+            // subtitle margin raised the subtitle.
+            // SubscriptSpan shifts the baseline down by
+            // half the font ascent (~6dp at the 15sp
+            // standard Title) and scales text to 0.66;
+            // RelativeSizeSpan(1/0.66), applied after
+            // it, restores the exact standard size and
+            // width. Baseline shift does not change
+            // line height, so the subtitle and card
+            // body below keep Round 461 depth. Both
+            // spans are ParcelableSpan, so they survive
+            // the extras parcel to SystemUI; surfaces
+            // reading primaryInfo as String simply draw
+            // the plain Title as before.
             putCharSequence(
                 KEY_PRIMARY_INFO,
-                if (primaryLineHeightExtraDp > 0f) {
-                    val metrics = context.resources.displayMetrics
-                    val heightPx = (
-                        15f * metrics.scaledDensity +
-                            primaryLineHeightExtraDp * metrics.density
-                        ).toInt()
+                if (lowerPrimaryBaseline) {
                     SpannableString(normalizedPrimary).apply {
                         setSpan(
-                            LineHeightSpan.Standard(heightPx),
+                            SubscriptSpan(),
+                            0, length,
+                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                        )
+                        setSpan(
+                            RelativeSizeSpan(1f / 0.66f),
                             0, length,
                             Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                         )

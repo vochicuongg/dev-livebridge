@@ -54,23 +54,20 @@ class BudsNowBarLayoutProfileTest {
             assertEquals(
                 profile.name, 16f, profile.bodyInsetDp, 0.001f
             )
-            // Round 462: Title line box grows 6dp to
-            // lower its baseline; subtitle margin
-            // drops the same 6dp, so subtitle and
-            // first row keep Round 461 depth and no
-            // thừa chân returns.
-            assertEquals(
-                profile.name, 0f,
-                profile.subtitleTopMarginDp, 0.001f
-            )
+            // Round 463: subtitle margin is the proven
+            // Round 461 value. Round 462 dropped it to
+            // 0 and the subtitle rose 6dp with a small
+            // thừa chân on device; never again. Only
+            // the Title baseline lowers, by span, with
+            // no geometry change below it.
             assertEquals(
                 profile.name, 6f,
-                profile.titleLineHeightExtraDp, 0.001f
+                profile.subtitleTopMarginDp, 0.001f
             )
+            assertTrue(profile.name, profile.lowerTitleBaseline)
             assertTrue(
                 profile.name,
-                profile.titleLineHeightExtraDp +
-                    profile.subtitleTopMarginDp +
+                profile.subtitleTopMarginDp +
                     profile.rowClearanceDp >= 22f
             )
         }

@@ -37,17 +37,20 @@ internal object BudsNowBarLayoutProfile {
         val contentHorizontalPaddingDp: Float = 0f,
         val subtitleStartMarginDp: Float = 0f,
         val bodyInsetDp: Float = 0f,
-        // Round 462: subtitle position is correct
-        // (Round 461), only the Samsung-drawn Title
-        // sits too high. A 6dp taller Title line box
-        // lowers its baseline by half the extra
-        // height; removing Round 461's 6dp subtitle
-        // top margin keeps the subtitle, battery
-        // rows and slider at exactly the same depth,
-        // so no thừa chân returns and the card below
-        // the Title does not move.
+        // Round 463: Round 462 was wrong. Removing
+        // Round 461's 6dp subtitle top margin raised
+        // the subtitle by exactly that 6dp and let
+        // the first battery row peek into the pill
+        // again (thừa chân nhỏ, owner screenshot).
+        // The margin therefore returns to the proven
+        // Round 461 value and stays there: subtitle,
+        // rows and slider keep Round 461 depth. Only
+        // the Title baseline moves, via a baseline-
+        // shift span on primaryInfo (see reparser);
+        // that span does not change the Title line
+        // height, so nothing below it is pushed.
         val subtitleTopMarginDp: Float = 0f,
-        val titleLineHeightExtraDp: Float = 0f
+        val lowerTitleBaseline: Boolean = false
     )
 
     /**
@@ -102,8 +105,8 @@ internal object BudsNowBarLayoutProfile {
                 contentHorizontalPaddingDp = 0f,
                 subtitleStartMarginDp = 0f,
                 bodyInsetDp = 16f,
-                subtitleTopMarginDp = 0f,
-                titleLineHeightExtraDp = 6f
+                subtitleTopMarginDp = 6f,
+                lowerTitleBaseline = true
             )
         }
 
