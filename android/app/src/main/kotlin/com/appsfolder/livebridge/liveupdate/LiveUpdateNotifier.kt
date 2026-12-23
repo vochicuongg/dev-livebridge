@@ -206,13 +206,14 @@ object LiveUpdateNotifier {
     // Round 452's shrink-to-fit made it visibly
     // smaller than two-line Now Bar cards. Long names
     // ellipsize like Samsung's own secondary line.
-    // Round 455 (owner chốt): Round 454 lock pill
-    // (position 0, Samsung two-line layout) combined
-    // with the Round 447 card interface (headless
-    // body in the single chronometer slot under
-    // Samsung's standard head, lock and standby).
-    // Repost once.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 455
+    // Round 456 audit: Round 455's chronometer body
+    // at position 0 never reaches the opened card
+    // (REA createExpandView adds chronometer only
+    // at positions 1/2; position 2 kills the pill
+    // subtitle). Keep Round 454's pill (no
+    // chronometer, expanded-slot body) and match
+    // its card head to Round 447. Repost once.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 456
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -2955,15 +2956,12 @@ object LiveUpdateNotifier {
             // Round 439: card body below Samsung's
             // standard secondary line, not inside the
             // primary/title container.
-            // Round 454/455: position 0 = plugin
-            // default two-line layout (main + sub).
-            // Position 2 had no sub-text view;
-            // overlaying the subtitle (Rounds 449-452)
-            // caused the black disc / overlapped text
-            // on the Flip5. The body rides the
-            // chronometer slot again (Round 455) so
-            // the tapped-open card keeps Samsung's
-            // standard head on lock and standby.
+            // Round 454/456: no chronometer body, so
+            // the plugin uses its default two-line
+            // pill layout (main + sub). Position 2
+            // had no sub-text view; position 0 drops
+            // a chronometer body from the opened
+            // card. Body rides the expanded slots.
             extras.putInt(
                 "android.ongoingActivityNoti.chronometerRemoteViewPosition",
                 0
@@ -3422,46 +3420,37 @@ object LiveUpdateNotifier {
         val density = context.resources.displayMetrics.density
         fun dp(value: Float): Int = (value * density).toInt()
         if (profile.structuralExpandedSlot) {
-            // Samsung's standard head is already above
-            // this body; a second custom head would move
-            // title/content off the standard position.
-            setViewVisibility(R.id.buds_card_icon, View.GONE)
-            setViewVisibility(R.id.buds_title, View.GONE)
-            setViewVisibility(R.id.buds_title_segments, View.GONE)
-            // Round 442: Samsung does not draw its
-            // secondary line when the body occupies
-            // chronometer position 2 (device screenshot:
-            // title only, no "Tên thiết bị · Tai nghe").
-            // The body therefore carries that one line
-            // itself, pulled back to the standard title
-            // start; icon/title stay Samsung's.
+            // Round 456: expanded-slot body carries
+            // the card head itself (no chronometer:
+            // position 2 kills the pill subtitle,
+            // position 0 drops the body from the
+            // opened card). Geometry measured from
+            // the Round 447 card screenshot against
+            // Round 454's: icon disc and title start
+            // further right, subtitle at Samsung's
+            // 12sp secondary size, rows inset to the
+            // Round 447 column.
+            setViewVisibility(R.id.buds_card_icon, View.VISIBLE)
+            setViewLayoutWidth(R.id.buds_card_icon, 48f, dip)
+            setViewLayoutHeight(R.id.buds_card_icon, 48f, dip)
             setViewVisibility(R.id.buds_subtitle, View.VISIBLE)
-            // Round 445: structural alignment, no
-            // negative margin. REA createExpandView
-            // (One UI 8 SystemUI) adds this body into
-            // ongoing_activity_expand_secondary_container,
-            // whose start edge is Samsung's title start
-            // in ongoing_normal_view. Parent padding is
-            // zero and the subtitle margin is zero, so
-            // it starts flush with the title and nothing
-            // sits in a clipToPadding zone. Round 444's
-            // -16dp margin into 16dp parent padding was
-            // clipped by exactly that padding ("Gal"
-            // lost). Rows/slider keep their proven
-            // geometry by carrying the 16dp inset as
-            // their own start/end margins.
+            setTextViewTextSize(
+                R.id.buds_title, TypedValue.COMPLEX_UNIT_SP, 15f
+            )
+            setTextViewTextSize(
+                R.id.buds_subtitle, TypedValue.COMPLEX_UNIT_SP, 12f
+            )
             setViewLayoutMargin(
                 R.id.buds_subtitle, RemoteViews.MARGIN_START,
-                profile.subtitleStartMarginDp, dip
+                0f, dip
             )
             setViewLayoutMargin(
                 R.id.buds_subtitle, RemoteViews.MARGIN_TOP,
-                0f, dip
+                2f, dip
             )
             setViewPadding(
                 R.id.buds_notification_content,
-                dp(profile.contentHorizontalPaddingDp), 0,
-                dp(profile.contentHorizontalPaddingDp), 0
+                dp(70f), dp(14f), dp(16f), 0
             )
             for (viewId in listOf(
                 R.id.buds_row_left,
@@ -3470,12 +3459,10 @@ object LiveUpdateNotifier {
                 R.id.buds_mode_segment
             )) {
                 setViewLayoutMargin(
-                    viewId, RemoteViews.MARGIN_START,
-                    profile.bodyInsetDp, dip
+                    viewId, RemoteViews.MARGIN_START, 9f, dip
                 )
                 setViewLayoutMargin(
-                    viewId, RemoteViews.MARGIN_END,
-                    profile.bodyInsetDp, dip
+                    viewId, RemoteViews.MARGIN_END, 0f, dip
                 )
             }
         } else {
@@ -3590,23 +3577,13 @@ object LiveUpdateNotifier {
                     subtitle, subtitleAvailableDp
                 )
             )
-            // Round 442: structural head hides the card
-            // icon; do not parcel its bitmap on every
-            // animation post.
-            val structural = BudsNowBarLayoutProfile.resolve(
-                manufacturer = Build.MANUFACTURER,
-                brand = Build.BRAND,
-                model = Build.MODEL,
-                device = Build.DEVICE,
-                sdkInt = Build.VERSION.SDK_INT,
-                oneUiVersion = DeviceProps.oneUiVersion(),
-                fontScale = context.resources.configuration.fontScale
-            ).structuralExpandedSlot
-            val cardIcon = if (structural) null else {
-                SamsungDeviceIcons.budsIconBitmap(
-                    context, device.budsModel
-                )
-            }
+            // Round 456: expanded-slot body shows the
+            // card icon itself; use the real Samsung
+            // pair bitmap, not the fallback vector
+            // Round 454 rendered.
+            val cardIcon = SamsungDeviceIcons.budsIconBitmap(
+                context, device.budsModel
+            )
             if (cardIcon != null) {
                 setImageViewBitmap(R.id.buds_card_icon, cardIcon)
             } else {
