@@ -221,11 +221,27 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
             if (fullCustomBody) {
                 // Round 454: plugin expanded-card slot
                 // (Android 16 SystemUI maps it to
-                // NowBarItem.ongoingExpandView). No
-                // sub-screen duplicate: Round 440 stuck
-                // open with the body in expanded +
-                // sub-screen + chronometer together.
+                // NowBarItem.ongoingExpandView).
                 extras.putParcelable(KEY_NOWBAR_EXPAND_REMOTE_VIEW, view)
+                // Round 457: standby/cover card is a
+                // separate plugin surface. REA Android
+                // 16 convertOngoingActivityData maps
+                // nowbarExpandRemoteViewOnSubScreen
+                // (fallback subScreenExpandedRemoteView)
+                // to ongoingExpandViewOnSubScreen; the
+                // main-screen slots above never reach
+                // it, so the standby card lost the
+                // Round 447 interface while lock stayed
+                // correct. Main/sub are alternative
+                // displays, never drawn together, and
+                // there is no chronometer body now —
+                // Round 440's stuck card had expanded +
+                // sub-screen + chronometer all live on
+                // one surface.
+                extras.putParcelable(
+                    KEY_NOWBAR_EXPAND_REMOTE_VIEW_ON_SUB_SCREEN, view
+                )
+                extras.putParcelable(KEY_SUB_SCREEN_EXPANDED_REMOTE_VIEW, view)
             } else {
                 // Cover/sub-screen expanded slot (One UI
                 // 8+); ignored by older builds.
@@ -332,6 +348,8 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
             "${ONGOING_PREFIX}subScreenExpandedRemoteView"
         private const val KEY_NOWBAR_EXPAND_REMOTE_VIEW =
             "${ONGOING_PREFIX}nowbarExpandRemoteView"
+        private const val KEY_NOWBAR_EXPAND_REMOTE_VIEW_ON_SUB_SCREEN =
+            "${ONGOING_PREFIX}nowbarExpandRemoteViewOnSubScreen"
         private const val KEY_REMOTE_VIEW = "${ONGOING_PREFIX}chronometerRemoteView"
         private const val KEY_REMOTE_VIEW_POSITION = "${ONGOING_PREFIX}chronometerRemoteViewPosition"
         private const val KEY_REMOTE_VIEW_TAG = "${ONGOING_PREFIX}chronometerRemoteViewTag"

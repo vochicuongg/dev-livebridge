@@ -213,7 +213,10 @@ object LiveUpdateNotifier {
     // subtitle). Keep Round 454's pill (no
     // chronometer, expanded-slot body) and match
     // its card head to Round 447. Repost once.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 456
+    // Round 457: standby/cover expanded card gets
+    // the same body via the sub-screen expand
+    // slots; lock pill/card unchanged. Repost once.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 457
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
