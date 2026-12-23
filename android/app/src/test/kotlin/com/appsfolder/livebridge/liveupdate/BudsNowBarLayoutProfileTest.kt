@@ -64,7 +64,7 @@ class BudsNowBarLayoutProfileTest {
                 profile.name, 6f,
                 profile.subtitleTopMarginDp, 0.001f
             )
-            assertTrue(profile.name, profile.lowerTitleBaseline)
+            assertTrue(profile.name, !profile.lowerTitleBaseline)
             assertTrue(
                 profile.name,
                 profile.subtitleTopMarginDp +

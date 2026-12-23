@@ -106,7 +106,7 @@ internal object BudsNowBarLayoutProfile {
                 subtitleStartMarginDp = 0f,
                 bodyInsetDp = 16f,
                 subtitleTopMarginDp = 6f,
-                lowerTitleBaseline = true
+                lowerTitleBaseline = false
             )
         }
 

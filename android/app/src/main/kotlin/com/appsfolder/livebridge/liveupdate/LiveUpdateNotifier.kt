@@ -228,7 +228,7 @@ object LiveUpdateNotifier {
     // brought back a small thừa chân; restore the
     // Round 461 subtitle margin, lower only the
     // Title baseline. Repost.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 463
+    private const val BUDS_CAPSULE_STYLE_VERSION = 464
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -2990,7 +2990,7 @@ object LiveUpdateNotifier {
             )
             extras.putInt(
                 "android.ongoingActivityNoti.nowbarChronometerPosition",
-                0
+                -1
             )
             // Round 207: compact Now Bar view carries percent
             // title and device-name content; expanded card
