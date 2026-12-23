@@ -189,8 +189,15 @@ object LiveUpdateNotifier {
     // icon/percent and blackening the custom icon. The
     // view now supplements only the device subtitle;
     // Samsung's root keeps drawing icon + percent once.
-    // Repost once so the surviving capsule picks it up.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 450
+    // Round 451: Round 450 device evidence — percent
+    // once and subtitle present, but Samsung's icon
+    // slot itself renders as a black disc and the
+    // subtitle starts left of the percent line and
+    // ellipsizes. The overlay now covers that disc
+    // with the white pair on the blue disc and aligns
+    // the subtitle under the percent at standard
+    // metrics, shrunk to fit. Repost once.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 451
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -3023,7 +3030,8 @@ object LiveUpdateNotifier {
             ) {
                 buildBudsNowBarRemoteViews(
                     context = context,
-                    subtitle = collapsedText
+                    subtitle = collapsedText,
+                    iconBitmap = samsungBitmap
                 )
             } else {
                 null
@@ -3068,21 +3076,51 @@ object LiveUpdateNotifier {
     // AODService_v80 assumption that the old-style root
     // hides; Flip5 instead overlays this view on that
     // root, doubling icon/percent and rendering the
-    // custom icon as a black disc. This view therefore
-    // supplements only the missing subtitle line and
-    // lets Samsung's root draw icon + percent once.
-    // Always supplied for detailed Buds. Standby keeps
-    // chipExpandedText one-line percent; the expanded
-    // card body/slider stay in chronometerRemoteView.
+    // custom icon as a black disc. Round 450 dropped
+    // icon/percent here; percent then rendered once,
+    // but Samsung's own icon slot still rendered as
+    // the black disc and the subtitle started left of
+    // the percent line and ellipsized. Round 451: the
+    // overlay covers exactly that disc with the white
+    // pair on the blue disc, aligns the subtitle under
+    // the percent line at standard metrics, and
+    // shrinks it to fit. Percent stays Samsung-drawn,
+    // once. Always supplied for detailed Buds. Standby
+    // keeps chipExpandedText one-line percent; the
+    // expanded card body/slider stay in
+    // chronometerRemoteView.
     private fun buildBudsNowBarRemoteViews(
         context: Context,
-        subtitle: String
+        subtitle: String,
+        iconBitmap: Bitmap?
     ): RemoteViews {
         return RemoteViews(
             context.packageName,
             R.layout.notification_buds_nowbar
         ).apply {
+            if (iconBitmap != null) {
+                setImageViewBitmap(R.id.buds_nowbar_icon, iconBitmap)
+            } else {
+                setImageViewResource(
+                    R.id.buds_nowbar_icon, R.drawable.ic_device_buds
+                )
+            }
             setTextViewText(R.id.buds_nowbar_subtitle, subtitle)
+            // Pill text column is roughly 45% of screen
+            // width on the lock screen (side shortcuts
+            // flank it); cap so larger phones keep the
+            // standard 12sp instead of stretching.
+            val screenWidthDp =
+                context.resources.displayMetrics.widthPixels /
+                    context.resources.displayMetrics.density
+            setTextViewTextSize(
+                R.id.buds_nowbar_subtitle,
+                TypedValue.COMPLEX_UNIT_SP,
+                BudsNowBarLayoutProfile.pillSubtitleTextSizeSp(
+                    subtitle,
+                    (screenWidthDp * 0.45f).coerceAtMost(200f)
+                )
+            )
         }
     }
 
