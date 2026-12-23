@@ -84,7 +84,7 @@ class BudsNowBarLayoutProfileTest {
     @Test
     fun pillSubtitleShrinksToFit() {
         assertEquals(
-            12f,
+            11f,
             BudsNowBarLayoutProfile.pillSubtitleTextSizeSp(
                 "Buds3 · Tai nghe", 185f
             ),
@@ -93,10 +93,10 @@ class BudsNowBarLayoutProfileTest {
         val shrunk = BudsNowBarLayoutProfile.pillSubtitleTextSizeSp(
             "Galaxy Buds3 Pro (Giả lập) · Tai nghe", 185f
         )
-        assertTrue(shrunk < 12f)
-        assertTrue(shrunk >= 8.5f)
+        assertTrue(shrunk < 11f)
+        assertTrue(shrunk >= 7.5f)
         assertEquals(
-            8.5f,
+            7.5f,
             BudsNowBarLayoutProfile.pillSubtitleTextSizeSp(
                 "A very long device name that cannot fit · Tai nghe",
                 120f

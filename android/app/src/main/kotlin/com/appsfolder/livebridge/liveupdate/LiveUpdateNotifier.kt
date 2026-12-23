@@ -189,15 +189,19 @@ object LiveUpdateNotifier {
     // icon/percent and blackening the custom icon. The
     // view now supplements only the device subtitle;
     // Samsung's root keeps drawing icon + percent once.
-    // Round 451: Round 450 device evidence — percent
-    // once and subtitle present, but Samsung's icon
-    // slot itself renders as a black disc and the
-    // subtitle starts left of the percent line and
-    // ellipsizes. The overlay now covers that disc
-    // with the white pair on the blue disc and aligns
-    // the subtitle under the percent at standard
-    // metrics, shrunk to fit. Repost once.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 451
+    // Round 451: overlay tried to cover Samsung's
+    // black icon disc; device evidence showed the
+    // plugin draws its disc above the overlay, so the
+    // 49dp blue disc only ringed the black one.
+    // Round 452: fix the slot itself — detailed Buds
+    // nowBarIcon is the white vector the plugin tints
+    // onto the standard blue disc (bitmap icons mask
+    // to a black disc in this slot once a custom
+    // nowbarRemoteView is present), and the overlay
+    // returns to subtitle-only at standard metrics.
+    // Standby chipIcon stays the Samsung bitmap.
+    // Repost once.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 452
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -3004,7 +3008,18 @@ object LiveUpdateNotifier {
             chipText = chipText,
             suppressChipExpandedText = false,
             chipIcon = chipIcon,
-            nowBarIcon = icon,
+            // Round 452: lock-pill icon slot gets the
+            // white vector (tinted by the plugin onto
+            // the blue disc); the bitmap masked to a
+            // black disc there. Standby chipIcon and
+            // the card small icon keep the bitmap.
+            nowBarIcon = if (budsCapsule &&
+                budsExpandedView != null
+            ) {
+                IconCompat.createWithResource(context, iconRes)
+            } else {
+                icon
+            },
             rightIcon = null,
             suppressSourceRemoteViews = true,
             suppressSourceNowBarRemoteView = budsExpandedView == null,
@@ -3030,8 +3045,7 @@ object LiveUpdateNotifier {
             ) {
                 buildBudsNowBarRemoteViews(
                     context = context,
-                    subtitle = collapsedText,
-                    iconBitmap = samsungBitmap
+                    subtitle = collapsedText
                 )
             } else {
                 null
@@ -3067,49 +3081,36 @@ object LiveUpdateNotifier {
         return notification
     }
 
-    // Round 450: detailed Buds lock-pill subtitle as
-    // ongoingNowbarView. At chronometer position 2 the
-    // plugin's normal-card layout has no sub-text view
-    // (secondary container = body slot), so the device
-    // subtitle never appears from extras. Round 449
-    // carried icon + percent + subtitle here on the
-    // AODService_v80 assumption that the old-style root
-    // hides; Flip5 instead overlays this view on that
-    // root, doubling icon/percent and rendering the
-    // custom icon as a black disc. Round 450 dropped
-    // icon/percent here; percent then rendered once,
-    // but Samsung's own icon slot still rendered as
-    // the black disc and the subtitle started left of
-    // the percent line and ellipsized. Round 451: the
-    // overlay covers exactly that disc with the white
-    // pair on the blue disc, aligns the subtitle under
-    // the percent line at standard metrics, and
-    // shrinks it to fit. Percent stays Samsung-drawn,
-    // once. Always supplied for detailed Buds. Standby
-    // keeps chipExpandedText one-line percent; the
-    // expanded card body/slider stay in
-    // chronometerRemoteView.
+    // Round 452: detailed Buds lock-pill subtitle as
+    // ongoingNowbarView, subtitle only. Chronometer
+    // position 2 gives the plugin a normal-card layout
+    // with no sub-text view, so extras cannot render
+    // line two. Rounds 449-451 proved the plugin draws
+    // its old-style root above this view: carrying
+    // icon/percent here doubles them, and covering its
+    // icon disc only rings the black disc with a giant
+    // blue one. The slot is fixed at the source
+    // (white vector nowBarIcon); this view adds only
+    // "Tên thiết bị · Tai nghe" at the title start
+    // edge, shrunk to fit. Standby keeps
+    // chipExpandedText percent; card body/slider stay
+    // in chronometerRemoteView, untouched.
     private fun buildBudsNowBarRemoteViews(
         context: Context,
-        subtitle: String,
-        iconBitmap: Bitmap?
+        subtitle: String
     ): RemoteViews {
         return RemoteViews(
             context.packageName,
             R.layout.notification_buds_nowbar
         ).apply {
-            if (iconBitmap != null) {
-                setImageViewBitmap(R.id.buds_nowbar_icon, iconBitmap)
-            } else {
-                setImageViewResource(
-                    R.id.buds_nowbar_icon, R.drawable.ic_device_buds
-                )
-            }
             setTextViewText(R.id.buds_nowbar_subtitle, subtitle)
-            // Pill text column is roughly 45% of screen
-            // width on the lock screen (side shortcuts
-            // flank it); cap so larger phones keep the
-            // standard 12sp instead of stretching.
+            // Lock pill spans roughly 62% of screen
+            // width between the side shortcuts; the
+            // text column loses the 43dp title inset
+            // and 12dp end padding. Round 451 sized
+            // against 45% of the screen and still
+            // ellipsized on device, so measure the
+            // real column and shrink to fit it.
             val screenWidthDp =
                 context.resources.displayMetrics.widthPixels /
                     context.resources.displayMetrics.density
@@ -3118,7 +3119,8 @@ object LiveUpdateNotifier {
                 TypedValue.COMPLEX_UNIT_SP,
                 BudsNowBarLayoutProfile.pillSubtitleTextSizeSp(
                     subtitle,
-                    (screenWidthDp * 0.45f).coerceAtMost(200f)
+                    (screenWidthDp * 0.62f - 55f)
+                        .coerceIn(110f, 190f)
                 )
             )
         }

@@ -1,50 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Round 451: lock-pill overlay aligned to Samsung's
-     standard Now Bar head. Round 450 device evidence:
-     Samsung overlays this view on its old-style root;
-     the percent line renders once and correctly, but
-     its icon slot renders as a black disc and the
-     subtitle starts ~13dp left of the percent line
-     and ellipsizes. This overlay therefore covers
-     exactly that disc with the white Buds pair on the
-     standard blue disc (49dp, starting 8dp left of
-     this root, matching the measured disc), and puts
-     the subtitle at the percent line's start edge
-     (43dp padding) on the standard content baseline
-     under the title. Percent stays Samsung-drawn,
-     once. Subtitle text size is shrunk in code to fit
-     one line. chipExpandedText keeps the standby
-     percent; the expanded card is untouched. -->
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- Round 452: subtitle-only lock-pill supplement.
+     Round 451 device evidence: covering Samsung's
+     icon slot from this overlay cannot work — the
+     plugin draws its own icon disc above this view,
+     so the 49dp blue overlay only formed a giant
+     blue ring around the black disc. The icon slot
+     itself is fixed in code instead (white vector
+     nowBarIcon, which the plugin tints onto the
+     standard blue disc like other Now Bar cards);
+     this view again adds only the missing second
+     line. 42dp height is the standard two-line pill
+     head; 43dp start padding puts the subtitle at
+     the title line's start edge (measured Round
+     450/451), and the subtitle size is shrunk in
+     code to fit one line without ellipsizing.
+     chipExpandedText keeps the standby percent; the
+     expanded card is untouched. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/buds_nowbar_root"
     android:layout_width="match_parent"
-    android:layout_height="54dp"
-    android:clipChildren="false"
-    android:clipToPadding="false">
-
-    <ImageView
-        android:id="@+id/buds_nowbar_icon"
-        android:layout_width="49dp"
-        android:layout_height="49dp"
-        android:layout_gravity="start|center_vertical"
-        android:layout_marginStart="-8dp"
-        android:background="@drawable/bg_buds_nowbar_icon"
-        android:padding="10dp"
-        android:scaleType="centerInside" />
+    android:layout_height="42dp"
+    android:gravity="bottom"
+    android:orientation="horizontal"
+    android:paddingStart="43dp"
+    android:paddingEnd="12dp">
 
     <TextView
         android:id="@+id/buds_nowbar_subtitle"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_gravity="bottom|start"
-        android:layout_marginBottom="5dp"
+        android:layout_marginBottom="4dp"
+        android:layout_weight="1"
         android:ellipsize="end"
         android:fontFamily="sec"
         android:includeFontPadding="false"
         android:maxLines="1"
-        android:paddingStart="43dp"
-        android:paddingEnd="16dp"
         android:textColor="#B3FFFFFF"
         android:textFontWeight="400"
-        android:textSize="12sp" />
-</FrameLayout>
+        android:textSize="11sp" />
+</LinearLayout>

@@ -60,20 +60,21 @@ internal object BudsNowBarLayoutProfile {
     }
 
     /**
-     * Round 451: lock-pill subtitle shrinks to fit the
-     * pill instead of ellipsizing ("Galaxy Buds3 Pro
-     * (Giả lập) · ..." on device). 12sp is the pill
-     * content size; long names scale to an 8.5sp floor.
+     * Round 452: lock-pill subtitle shrinks to fit the
+     * real text column instead of ellipsizing. 11sp is
+     * the pill content size under the 15sp title; long
+     * names scale to a 7.5sp floor (Round 451's 8.5sp
+     * floor still truncated on device).
      */
     fun pillSubtitleTextSizeSp(
         text: String,
         availableWidthDp: Float
     ): Float {
-        if (text.isEmpty() || availableWidthDp <= 0f) return 12f
-        val estimatedWidthAt12 = text.length * 12f * 0.54f
-        if (estimatedWidthAt12 <= availableWidthDp) return 12f
-        return (12f * availableWidthDp / estimatedWidthAt12)
-            .coerceIn(8.5f, 12f)
+        if (text.isEmpty() || availableWidthDp <= 0f) return 11f
+        val estimatedWidthAt11 = text.length * 11f * 0.54f
+        if (estimatedWidthAt11 <= availableWidthDp) return 11f
+        return (11f * availableWidthDp / estimatedWidthAt11)
+            .coerceIn(7.5f, 11f)
     }
 
     fun resolve(
