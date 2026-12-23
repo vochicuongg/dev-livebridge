@@ -1640,15 +1640,50 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             } else {
                 budsScanned
             }
+            // Round 433: per-device control leases for every
+            // kind. A scanned device whose own Now Bar toggle
+            // is off releases its control channel now (Buds
+            // SPP today; Watch/Band controllers register the
+            // same handler later), while enabled devices keep
+            // theirs and the master switch stays on.
+            GalaxyBudsSppClient.registerControlLeaseHandler()
+            val leasePlan = DeviceControlLeasePolicy.plan(
+                scanned
+                    // UNKNOWN twin must not release the known
+                    // pair's session by address.
+                    .filter {
+                        it.budsModel != GalaxyBudsModel.UNKNOWN
+                    }
+                    .map { device ->
+                        DeviceControlTarget.of(device) to
+                            prefs.isDeviceCapsuleEnabled(device)
+                    }
+            )
+            // Buds release runs through retainSessions below
+            // (simulator isolation); other kinds dispatch here.
+            DeviceControlLeaseManager.releaseAll(
+                leasePlan.releaseNow.filter {
+                    it.kind != ConnectedDeviceKind.BUDS
+                },
+                DeviceControlReleaseReason.NOW_BAR_DISABLED
+            )
             // Round 413: simulator on = leave any real pair's
             // SPP session exactly as it is (no retain/refresh
             // against the fake entry, no stopping the real one).
             if (!GalaxyBudsSimulator.enabled) {
-            // Round 277: yield the SPP channel when a pair
-            // disconnects or its capsule is switched off.
+            // Round 277/433: enabled pairs retain SPP; a pair
+            // switched off releases immediately, never through
+            // disconnect grace. Only an enabled pair absent
+            // from the scan keeps the grace path.
             GalaxyBudsSppClient.retainSessions(
-                budsToRead
+                desired = budsToRead
                     .filter { prefs.isDeviceCapsuleEnabled(it) }
+                    .map {
+                        it.address to
+                            (it.budsModel ?: GalaxyBudsModel.UNKNOWN)
+                    },
+                releaseNow = budsToRead
+                    .filter { !prefs.isDeviceCapsuleEnabled(it) }
                     .map {
                         it.address to
                             (it.budsModel ?: GalaxyBudsModel.UNKNOWN)
@@ -1715,6 +1750,13 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             provisionalDevices.clear()
             aclDisconnectedAtElapsedMs.clear()
             ConnectedDeviceScanner.onProfileProxyChanged = null
+            GalaxyBudsSppClient.registerControlLeaseHandler()
+            DeviceControlLeaseManager.releaseAll(
+                connectedDevices.map {
+                    DeviceControlTarget.of(it)
+                },
+                DeviceControlReleaseReason.MASTER_DISABLED
+            )
             GalaxyBudsSppClient.stopAllSessions()
             GalaxyBudsBleScanner.stop(applicationContext)
             unregisterDeviceConnectionReceiverIfNeeded()

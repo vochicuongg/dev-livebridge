@@ -47,6 +47,17 @@ class GalaxyBudsAncReceiver : BroadcastReceiver() {
             return
         }
         val appContext = context.applicationContext
+        // Round 433: this device's Now Bar toggle owns SPP.
+        // Off means no overlay/animation and no command.
+        if (!GalaxyBudsSimulator.isSimulated(address) &&
+            !GalaxyBudsSppClient.controlAllowed(
+                appContext, address, model
+            )
+        ) {
+            GalaxyBudsSppClient.releaseControl(address, model)
+            Log.i(TAG, "Buds noise tap refused: control released")
+            return
+        }
         // Round 322: tapping the already-confirmed mode (with
         // no switch in flight) is a no-op, exactly like home.
         // The old path started a pointless overlay, resent the
