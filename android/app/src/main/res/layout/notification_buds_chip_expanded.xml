@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Round 447: expanded-chip (lock-screen pill) content for
+     detailed Buds, handed to Samsung through
+     android.ongoingActivityNoti.chipExpandedView. REA of
+     Samsung SystemUI One UI 8: the extra becomes
+     OngoingActivityData.mExpandedChipView and is copied to
+     NowBarItem.expandedChipView for the keyguard plugin,
+     while chipExpandedText stays the standby chip percent
+     (device evidence Rounds 443/446: suppressing the text
+     left the standby pill icon-only, and Rounds 444-446
+     show secondaryInfo/nowbarSecondaryInfo alone never
+     produced the pill's second line). Text only: the plugin
+     draws chipIcon itself. Metrics mirror Samsung's
+     ongoing_nowbar_view primary/secondary (15sp semibold,
+     12sp secondary); the card body and its geometry are
+     untouched. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:orientation="vertical">
+
+    <TextView
+        android:id="@+id/buds_chip_expanded_title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:fontFamily="sec"
+        android:maxLines="1"
+        android:textColor="#FFFFFF"
+        android:textFontWeight="600"
+        android:textSize="15sp" />
+
+    <TextView
+        android:id="@+id/buds_chip_expanded_subtitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:fontFamily="sec"
+        android:maxLines="1"
+        android:textColor="#B3FFFFFF"
+        android:textFontWeight="400"
+        android:textSize="12sp" />
+</LinearLayout>

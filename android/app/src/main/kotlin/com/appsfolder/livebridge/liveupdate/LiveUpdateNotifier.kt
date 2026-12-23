@@ -166,7 +166,13 @@ object LiveUpdateNotifier {
     // still one line because chipExpandedText (single
     // line) takes the pill over primary+secondary.
     // Suppress it for detailed Buds only; repost once.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 446
+    // Round 447: device evidence overturned Round 446 —
+    // suppressing chipExpandedText lost the standby
+    // percent and the lock pill stayed one line. Restore
+    // the text (standby percent) and add the separate
+    // chipExpandedView two-line RemoteViews for the
+    // expanded lock pill; repost once.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 447
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -2958,28 +2964,36 @@ object LiveUpdateNotifier {
             nowBarPrimaryText = nowBarPrimary,
             nowBarSecondaryText = nowBarSecondary,
             chipText = chipText,
-            // Round 446: suppress chipExpandedText for
-            // detailed Buds. REA (One UI 8 SystemUI):
-            // chronometer position 2 hides the collapsed
-            // secondary text, so the lock pill's second
-            // line can only come from the keyguard
-            // plugin drawing primaryInfo+secondaryInfo
-            // (NowBarItem) like media/maps. A non-empty
-            // expandedChipText is the single-line pill
-            // text and wins over that pair — device
-            // evidence Rounds 444/445: secondaryInfo and
-            // nowbarSecondaryInfo both present, lock pill
-            // still one truncated battery line. Round
-            // 443 suppressed it and the standby pill lost
-            // its percent, but that build also stored
-            // nowbarPrimaryInfo as CharSequence, which
-            // SystemUI reads with getString (null after
-            // parcel); Round 444 fixed that to a real
-            // String, so the standby pill now falls back
-            // to nowbarPrimaryInfo percent. Card geometry
+            // Round 447: chipExpandedText restored — it
+            // is the standby chip percent (Rounds
+            // 443/446: suppressing it left the standby
+            // pill icon-only, and the lock pill stayed
+            // one line either way, so it never blocked
+            // the second line). REA One UI 8: media's
+            // two-line lock pill comes from special
+            // media data (primary/secondary empty,
+            // expandedChipText = song title), not from
+            // secondaryInfo/nowbarSecondaryInfo, which
+            // Rounds 444-446 prove never render as the
+            // generic pill's second line. The generic
+            // expanded chip's own slot is
+            // chipExpandedView (mExpandedChipView ->
+            // NowBarItem.expandedChipView), so detailed
+            // Buds hand the plugin a two-line
+            // RemoteViews there while the text keeps
+            // the standby percent. Card geometry
             // untouched: chronometer body, subtitle and
             // slider are exactly Round 445.
-            suppressChipExpandedText = budsExpandedView != null,
+            suppressChipExpandedText = false,
+            expandedChipView = if (budsExpandedView != null) {
+                buildBudsChipExpandedRemoteViews(
+                    context,
+                    standbyTitle ?: title,
+                    collapsedText
+                )
+            } else {
+                null
+            },
             chipIcon = chipIcon,
             nowBarIcon = icon,
             rightIcon = null,
@@ -3195,6 +3209,21 @@ object LiveUpdateNotifier {
                 }
             }
         }
+    }
+
+    // Round 447: two-line expanded-chip content for the
+    // lock-screen pill (battery title + device subtitle).
+    // Text only; the keyguard plugin draws chipIcon.
+    private fun buildBudsChipExpandedRemoteViews(
+        context: Context,
+        title: String,
+        subtitle: String
+    ): RemoteViews = RemoteViews(
+        context.packageName,
+        R.layout.notification_buds_chip_expanded
+    ).apply {
+        setTextViewText(R.id.buds_chip_expanded_title, title)
+        setTextViewText(R.id.buds_chip_expanded_subtitle, subtitle)
     }
 
     private fun buildBudsCollapsedRemoteViews(
