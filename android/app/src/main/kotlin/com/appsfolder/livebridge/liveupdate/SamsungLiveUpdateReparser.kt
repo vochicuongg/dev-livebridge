@@ -88,6 +88,11 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
                 explicitChronometerView
             SamsungNowBarRemoteViewRouting.Source.FALLBACK ->
                 fallbackRemoteView
+            // An explicit expanded body never occupies the
+            // chronometer slot; routing never assigns it
+            // there, and this branch keeps that invariant
+            // explicit instead of hiding it behind else.
+            SamsungNowBarRemoteViewRouting.Source.EXPLICIT_EXPANDED,
             SamsungNowBarRemoteViewRouting.Source.NONE -> null
         }
         val expandedRemoteView = when (routing.expanded) {
@@ -95,6 +100,11 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
                 explicitExpandedView
             SamsungNowBarRemoteViewRouting.Source.FALLBACK ->
                 fallbackRemoteView
+            // An explicit chronometer view never occupies
+            // the expanded slot; routing never assigns it
+            // there, and this branch keeps that invariant
+            // explicit instead of hiding it behind else.
+            SamsungNowBarRemoteViewRouting.Source.EXPLICIT_CHRONOMETER,
             SamsungNowBarRemoteViewRouting.Source.NONE -> null
         }
         val hasChronometerRemoteView = chronometerRemoteView != null
