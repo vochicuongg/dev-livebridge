@@ -92,13 +92,7 @@ object LiveUpdateNotifier {
     // while a watch (or anything else) is also connected. The
     // per-pair id is this base plus a hash of the Bluetooth
     // address, so two pairs never share a notification.
-    // Round 476: fresh id range. Dump 475 shows the old
-    // Buds id only in the removed archive after the
-    // clean-repost cancel; Samsung does not revive that
-    // id, while the Watch capsule (never cancelled this
-    // way) renders normally. A new id escapes the
-    // dismissed state.
-    private const val BUDS_CAPSULE_ID_BASE = 42245
+    private const val BUDS_CAPSULE_ID_BASE = 41245
     // Round 370: bump when the Buds capsule's bridge/style
     // shape changes. A surviving notification from an older
     // shape is cancelled and reposted once so Samsung
@@ -148,35 +142,9 @@ object LiveUpdateNotifier {
     // Round 430: flat train ends tucked into each
     // station, Buds Live L/R un-swapped and nub
     // removed; repost once for the new icons/bar.
-    // Round 473: back to the Round 434 form, with only
-    // the One UI 8+ lock-pill foot clearance added;
-    // repost once so the surviving capsule picks it up.
-    // Round 474: that clean repost cancels then notifies
-    // in the same breath; on the owner's Flip5 the pill
-    // then never came back, because the plugin dropped
-    // the repost frame and signature dedupe blocked every
-    // later identical refresh. Bump the style so the
-    // surviving capsule clean-reposts again, and verify
-    // it with one forced trailing repost (below).
-    // Round 475: dump 474 shows the Buds notification
-    // only in the removed archive (5 copies), channel
-    // importance 5 and promoted flag intact, while the
-    // Watch capsule renders. The same-breath cancel +
-    // notify is being treated as a dismissal, so the
-    // clean repost now cancels first and posts the
-    // replacement 700ms later as a fresh notification.
-    // Round 476: never cancel the Buds capsule to
-    // repost it; update in place on the fresh id above.
-    // Round 477: dump 476 shows the Buds notification
-    // active and promoted after restart, yet no pill:
-    // chronometer positions 1/1 with no secondaryInfo
-    // select the plugin's simple layout, which it does
-    // not draw for this capsule. Keep the Round 434
-    // body at position 1, but send the Now Bar
-    // chronometer position as -1 and force
-    // secondaryInfo, selecting the primary-content
-    // layout proven on the owner's Flip5.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 477
+    // Round 478: exact Round 434 stable form (APK 2312.3)
+    // plus only the One UI 8+ lock-pill foot clearance.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 478
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -2130,12 +2098,16 @@ object LiveUpdateNotifier {
             // signature is unchanged. Deferred posts do not
             // consume the clean repost; the trailing refresh
             // retries it after the rate-limit window.
-            // Round 476: no cancel-based clean repost.
-            // Dumps 474/475 prove the cancelled Buds id
-            // never returns on the owner's Flip5; the
-            // style version in the signature already
-            // forces an in-place update post.
-            val cleanRepost = false
+            val cleanRepost = budsCapsule &&
+                GalaxyBudsCapsuleCleanRepostPolicy.needsCleanRepost(
+                    notificationActive = id in activeIds,
+                    alreadyCleanedThisStart =
+                        id in cleanRepostedBudsCapsuleIds,
+                    lastPostedStyleVersion =
+                        lastPostedBudsCapsuleStyleVersions[id],
+                    currentStyleVersion =
+                        BUDS_CAPSULE_STYLE_VERSION
+                )
             val force = budsCapsule &&
                 (forceBudsRepost || cleanRepost)
             val nowElapsedMs = SystemClock.elapsedRealtime()
@@ -2317,30 +2289,6 @@ object LiveUpdateNotifier {
                             (noiseSettling || isTrailingVerification ||
                                 (hostTrain && trainArriving))
                     )
-                if (cleanRepost && !hostTrain) {
-                    // Round 475: cancel now, post the
-                    // replacement after the plugin has
-                    // settled the removal. Same-breath
-                    // cancel + notify left the Buds
-                    // notification only in the removed
-                    // archive on the owner's Flip5.
-                    Log.i(
-                        TAG,
-                        "Buds capsule clean repost id=$id " +
-                            "style=$BUDS_CAPSULE_STYLE_VERSION"
-                    )
-                    manager.cancel(id)
-                    cleanRepostedBudsCapsuleIds.add(id)
-                    lastPostedBudsCapsuleStyleVersions[id] =
-                        BUDS_CAPSULE_STYLE_VERSION
-                    synchronized(stateLock) {
-                        postedCapsuleSignatures[id] = signature
-                    }
-                    scheduleCapsuleTrailingRefreshLocked(
-                        context, 700L, forceBudsRepost = true
-                    )
-                    return true
-                }
                 if (cleanRepost) {
                     Log.i(
                         TAG,
@@ -2398,22 +2346,6 @@ object LiveUpdateNotifier {
                     cleanRepostedBudsCapsuleIds.add(id)
                     lastPostedBudsCapsuleStyleVersions[id] =
                         BUDS_CAPSULE_STYLE_VERSION
-                }
-                // Round 474: a clean repost is cancel +
-                // notify back to back. If the Now Bar
-                // plugin drops that frame, the notification
-                // stays active but no pill is drawn, and
-                // signature dedupe then blocks every later
-                // identical refresh (owner's Flip5 on
-                // Round 473: Now Bar never appeared). One
-                // forced trailing repost after the plugin
-                // has settled the cancel lands the pill;
-                // it does not chain, because the trailing
-                // post is not itself a clean repost.
-                if (cleanRepost && !hostTrain) {
-                    scheduleCapsuleTrailingRefreshLocked(
-                        context, 700L, forceBudsRepost = true
-                    )
                 }
                 synchronized(stateLock) {
                     postedCapsuleSignatures[id] = signature
@@ -2942,15 +2874,7 @@ object LiveUpdateNotifier {
         @Suppress("DEPRECATION")
         val bridgeSource = Notification().apply {
             color = DEVICES_CAPSULE_COLOR
-            extras = Bundle().apply {
-                if (budsExpandedView != null) {
-                    putInt(
-                        "android.ongoingActivityNoti." +
-                            "nowbarChronometerPosition",
-                        -1
-                    )
-                }
-            }
+            extras = Bundle()
             // Round 158: the bridge only stamps the Now Bar
             // action extras when the source carries actions, and
             // this synthetic source never did — so the ANC/Tắt
@@ -3020,8 +2944,7 @@ object LiveUpdateNotifier {
             showSecondaryInNowBar = collapsedText.isNotBlank(),
             disableNowBarRemoteView = budsExpandedView == null,
             reuseNotificationRemoteViews = false,
-            lockscreenOnly = false,
-            forceSecondaryInfo = budsExpandedView != null
+            lockscreenOnly = false
         )
         val notification = SamsungOneUi7NowBarCompat.markEligible(builder.build())
         // Rounds 81–82: every One UI surface that draws this

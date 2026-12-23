@@ -38,8 +38,7 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
         reuseNotificationRemoteViews: Boolean = true,
         showSmallIcon: Boolean = true,
         allowNowBarProgress: Boolean = true,
-        lockscreenOnly: Boolean = false,
-        forceSecondaryInfo: Boolean = false
+        lockscreenOnly: Boolean = false
     ) {
         val normalizedPrimary = primaryText.trim()
         if (normalizedPrimary.isEmpty()) {
@@ -74,7 +73,7 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
             // Avoid duplicated bottom subtitle when custom RemoteViews is used.
             if (showSecondaryInNowBar &&
                 normalizedSecondary.isNotEmpty() &&
-                (!hasNowBarRemoteView || forceSecondaryInfo)
+                !hasNowBarRemoteView
             ) {
                 putCharSequence(KEY_SECONDARY_INFO, normalizedSecondary)
             }
