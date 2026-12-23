@@ -7,10 +7,6 @@ import android.os.Build
 import android.os.Bundle
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.style.RelativeSizeSpan
-import android.text.style.SubscriptSpan
 import androidx.core.graphics.drawable.IconCompat
 import java.util.Locale
 
@@ -122,33 +118,11 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
 
         val extras = Bundle().apply {
             putInt(KEY_STYLE, if (lockscreenOnly) STYLE_NOW_BAR_ONLY else STYLE_DEFAULT)
-            // Round 467: Muse icon disc is the position
-            // reference. Buds Title sat above the disc
-            // top while Muse Title top aligns with it,
-            // so lower only the Buds Title baseline by
-            // ~7dp (SubscriptSpan shifts by half the
-            // ascent; RelativeSizeSpan restores the
-            // standard 15sp/600 size and width). The
-            // subtitle lowers by the same 7dp in the
-            // layout profile, keeping the Muse gap.
-            // Other capsules keep plain primary text.
-            putCharSequence(
-                KEY_PRIMARY_INFO,
-                if (fullCustomBody) {
-                    SpannableString(normalizedPrimary).apply {
-                        setSpan(
-                            SubscriptSpan(), 0, length,
-                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                        )
-                        setSpan(
-                            RelativeSizeSpan(1f / 0.66f), 0, length,
-                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                        )
-                    }
-                } else {
-                    normalizedPrimary
-                }
-            )
+            // Round 465: plain primary/secondary text,
+            // exactly like the Muse Now Bar. Samsung
+            // applies its standard Title/Subtitle font;
+            // no baseline or size span is attached.
+            putCharSequence(KEY_PRIMARY_INFO, normalizedPrimary)
             // Round 445: secondaryInfo is the collapsed /
             // lock pill's second line. REA
             // createOngoingView binds it to
