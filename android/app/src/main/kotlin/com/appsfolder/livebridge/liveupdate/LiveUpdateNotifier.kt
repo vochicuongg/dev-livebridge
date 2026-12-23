@@ -149,7 +149,10 @@ object LiveUpdateNotifier {
     // bound; repost once so One UI 9 picks up the new head.
     // Round 437: body moves to Samsung's expanded slot;
     // pill head is the standard title/content layout.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 437
+    // Round 439: expanded slot alone lost the card body;
+    // headless body returns to chronometer position 2
+    // under Samsung's standard head. Repost once.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 439
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -2889,6 +2892,17 @@ object LiveUpdateNotifier {
             // Bar card body (name title, battery rows, mode
             // segment) instead of the percent text title.
             budsExpandedView?.let { bigContentView = it }
+            // Round 439: card body below Samsung's
+            // standard secondary line, not inside the
+            // primary/title container.
+            extras.putInt(
+                "android.ongoingActivityNoti.chronometerRemoteViewPosition",
+                2
+            )
+            extras.putInt(
+                "android.ongoingActivityNoti.nowbarChronometerPosition",
+                2
+            )
             // Round 207: compact Now Bar view carries percent
             // title and device-name content; expanded card
             // keeps its own header in the shade.
@@ -3297,15 +3311,13 @@ object LiveUpdateNotifier {
     }
 
     /**
-     * Round 437: structural head alignment. On Android
-     * 15 / One UI 7+ the body rides Samsung's expanded
-     * slot, so the pill head is Samsung's own standard
-     * title/content and this expanded card replicates
-     * the standard head: 44dp icon, 14dp margins, title
-     * 14sp, content 13sp, body 10dp below. Legacy builds
-     * keep the chronometer route: no icon column (the
-     * host draws it), fixed head boxes and deep
-     * clearance so no row peeks under the pill.
+     * Round 439: standard head, full card body. On
+     * Android 15 / One UI 7+ Samsung draws the standard
+     * title/content head itself (proven Round 438), so
+     * the body hides its duplicate icon/title/subtitle
+     * and starts with the battery rows under that head
+     * via chronometer position 2. Legacy builds keep
+     * the custom fixed head inside the body.
      */
     private fun RemoteViews.applyBudsNowBarLayoutProfile(
         context: Context
@@ -3323,10 +3335,16 @@ object LiveUpdateNotifier {
         val density = context.resources.displayMetrics.density
         fun dp(value: Float): Int = (value * density).toInt()
         if (profile.structuralExpandedSlot) {
-            setViewVisibility(R.id.buds_card_icon, View.VISIBLE)
+            // Samsung's standard head is already above
+            // this body; a second custom head would move
+            // title/content off the standard position.
+            setViewVisibility(R.id.buds_card_icon, View.GONE)
+            setViewVisibility(R.id.buds_title, View.GONE)
+            setViewVisibility(R.id.buds_title_segments, View.GONE)
+            setViewVisibility(R.id.buds_subtitle, View.GONE)
             setViewPadding(
                 R.id.buds_notification_content,
-                dp(58f), dp(14f), dp(16f), 0
+                dp(16f), 0, dp(16f), 0
             )
         } else {
             setViewVisibility(R.id.buds_card_icon, View.GONE)

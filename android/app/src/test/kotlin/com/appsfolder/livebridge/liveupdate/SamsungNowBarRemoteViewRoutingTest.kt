@@ -6,7 +6,7 @@ import org.junit.Test
 
 class SamsungNowBarRemoteViewRoutingTest {
     @Test
-    fun fullBodyUsesExpandedSlotOnEveryModernRelease() {
+    fun fullBodyKeepsCardBodyOnEveryModernRelease() {
         for (sdk in listOf(35, 36, 37, 38, 40)) {
             val routing = SamsungNowBarRemoteViewRouting.decide(
                 sdkInt = sdk,
@@ -16,7 +16,7 @@ class SamsungNowBarRemoteViewRoutingTest {
                 suppressed = false,
                 fullCustomBody = true
             )
-            assertEquals(Source.NONE, routing.chronometer)
+            assertEquals(Source.FALLBACK, routing.chronometer)
             assertEquals(Source.FALLBACK, routing.expanded)
         }
     }

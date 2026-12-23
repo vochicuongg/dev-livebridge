@@ -23,7 +23,7 @@ class BudsNowBarLayoutProfileTest {
     )
 
     @Test
-    fun everyModernInterfaceUsesStructuralExpandedSlot() {
+    fun everyModernInterfaceUsesStandardHeadProfile() {
         val cases = listOf(
             profile("SM-F731B", "b5q", 36, 80_000),
             profile("SM-F731B", "b5q", 37, 90_000),
@@ -38,7 +38,7 @@ class BudsNowBarLayoutProfileTest {
         for (profile in cases) {
             assertTrue(profile.name, profile.structuralExpandedSlot)
             assertFalse(profile.name, profile.fixedHead)
-            assertEquals(10f, profile.rowClearanceDp, 0.001f)
+            assertTrue(profile.name, profile.rowClearanceDp >= 22f)
         }
     }
 

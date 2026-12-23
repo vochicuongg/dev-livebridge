@@ -52,21 +52,19 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
             ?.takeIf { it.isNotEmpty() }
         val normalizedChipText = chipText?.trim()?.takeIf { it.isNotEmpty() } ?: normalizedPrimary
 
-        // Round 437: structural slot separation. A full
-        // custom card body belongs in Samsung's
-        // expandedRemoteView slot, which SystemUI only
-        // inflates for the tapped-open expanded card. The
-        // old route put that body in chronometerRemoteView,
-        // inside the collapsed primary container, so some
-        // One UI builds clipped its first body row under
-        // the lock-screen pill title/subtitle ("thừa chân")
-        // no matter the clearance. Only a source that
-        // explicitly supplied a chronometer view (a small
-        // timer/control Samsung designed for that slot)
-        // stays there. Pill title/content therefore always
-        // render through Samsung's standard primary/
-        // secondary layout, exactly like media, maps and
-        // charging cards, on every interface/font scale.
+        // Round 439: standard head, proven body slot.
+        // Round 438 device evidence: expandedRemoteView
+        // alone gave Samsung's standard title/content
+        // head but no tapped-open card body. The body
+        // therefore rides chronometerRemoteView (the
+        // slot Samsung inflates for the card) at the
+        // source's position — Buds uses position 2,
+        // below the standard secondary line — and
+        // additionally expandedRemoteView on modern
+        // builds for chip/sub-screen surfaces. The body
+        // carries no duplicate head, so pill title/
+        // content stay at Samsung's standard position,
+        // exactly like media, maps and charging cards.
         val explicitChronometerView =
             source.extras.get(KEY_REMOTE_VIEW) as? RemoteViews
         val explicitExpandedView =
@@ -120,10 +118,13 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
         val extras = Bundle().apply {
             putInt(KEY_STYLE, if (lockscreenOnly) STYLE_NOW_BAR_ONLY else STYLE_DEFAULT)
             putCharSequence(KEY_PRIMARY_INFO, normalizedPrimary)
-            // Avoid duplicated bottom subtitle when custom RemoteViews is used.
+            // Avoid duplicated bottom subtitle when custom
+            // RemoteViews carries its own head. A headless
+            // full body (Round 439) needs Samsung's
+            // standard secondary line above it.
             if (showSecondaryInNowBar &&
                 normalizedSecondary.isNotEmpty() &&
-                !hasChronometerRemoteView
+                (!hasChronometerRemoteView || fullCustomBody)
             ) {
                 putCharSequence(KEY_SECONDARY_INFO, normalizedSecondary)
             }

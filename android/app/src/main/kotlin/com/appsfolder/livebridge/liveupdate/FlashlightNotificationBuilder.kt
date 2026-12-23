@@ -143,14 +143,16 @@ internal class FlashlightNotificationBuilder(
         effectiveLevelIndex: Int
     ): RemoteViews {
         return RemoteViews(context.packageName, R.layout.notification_flashlight_slider).apply {
-            if (Build.VERSION.SDK_INT < 35) {
-                val density = context.resources.displayMetrics.density
-                setViewVisibility(R.id.flashlight_card_icon, View.GONE)
-                setViewPadding(
-                    R.id.flashlight_notification_content,
-                    0, (2 * density).toInt(), 0, (10 * density).toInt()
-                )
-            }
+            // Round 439: Samsung draws the standard head;
+            // this body is slider only, below it.
+            val density = context.resources.displayMetrics.density
+            setViewVisibility(R.id.flashlight_card_icon, View.GONE)
+            setViewVisibility(R.id.flashlight_title, View.GONE)
+            setViewPadding(
+                R.id.flashlight_notification_content,
+                (16 * density).toInt(), (12 * density).toInt(),
+                (16 * density).toInt(), (10 * density).toInt()
+            )
             setTextViewText(R.id.flashlight_title, title)
             // Round 141: no action button in the Now Bar view (see the
             // layout note) — turning off stays in the shade's expanded
@@ -268,20 +270,21 @@ internal class FlashlightNotificationBuilder(
                 putParcelable(KEY_FIRST_ICON, it)
                 putParcelable(KEY_SECONDARY_INFO_ICON, it)
             }
-            // Round 437: slider body in the expanded
-            // slot only; pill head stays Samsung's
-            // standard title/content. Legacy builds keep
-            // the chronometer route.
+            // Round 439: expanded slot alone lost the
+            // card body on device (Buds evidence). The
+            // headless slider rides chronometer position
+            // 2 below Samsung's standard head on every
+            // release, plus expanded/sub-screen slots
+            // on modern builds.
+            putParcelable(KEY_REMOTE_VIEW, remoteView)
+            putInt(KEY_REMOTE_VIEW_POSITION, 2)
+            putString(KEY_REMOTE_VIEW_TAG, REMOTE_VIEW_TAG)
+            putInt(KEY_NOWBAR_CHRONOMETER_POSITION, 2)
             if (Build.VERSION.SDK_INT >= 35) {
                 putParcelable(KEY_EXPANDED_REMOTE_VIEW, remoteView)
                 putParcelable(
                     KEY_SUB_SCREEN_EXPANDED_REMOTE_VIEW, remoteView
                 )
-            } else {
-                putParcelable(KEY_REMOTE_VIEW, remoteView)
-                putInt(KEY_REMOTE_VIEW_POSITION, 1)
-                putString(KEY_REMOTE_VIEW_TAG, REMOTE_VIEW_TAG)
-                putInt(KEY_NOWBAR_CHRONOMETER_POSITION, 1)
             }
         }
     }

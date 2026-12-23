@@ -1,15 +1,20 @@
 package com.kakao.taxi.liveupdate
 
 /**
- * Round 437: which Samsung slot each RemoteViews body
- * occupies. Full custom bodies go to expandedRemoteView
- * (tapped-open card only) on Android 15 / One UI 7 and
- * every later release, so the collapsed pill can never
- * clip a body row under its standard title/content.
- * Explicit chronometer views keep their designed slot.
- * Pre-Android-15 builds have no proven expanded slot,
- * so the legacy chronometer route remains there with
- * the layout clearance profile as its guard.
+ * Round 439: which Samsung slot each RemoteViews body
+ * occupies. Device evidence from Round 438: Samsung
+ * renders the standard title/content head, but does not
+ * inflate expandedRemoteView as the tapped-open Now Bar
+ * card body, so the Buds battery/slider card vanished.
+ * The proven card-body slot is chronometerRemoteView.
+ * A full custom body therefore rides chronometer at
+ * position 2 (below Samsung's standard secondary line)
+ * on every release, and additionally expandedRemoteView
+ * on Android 15 / One UI 7+ for surfaces that do use it
+ * (chip/sub-screen expansion). The body itself carries
+ * no duplicate head on modern builds, so the pill keeps
+ * Samsung's standard title/content position while the
+ * expanded card keeps its full interface.
  */
 internal object SamsungNowBarRemoteViewRouting {
     enum class Source { NONE, EXPLICIT_CHRONOMETER, EXPLICIT_EXPANDED, FALLBACK }
@@ -34,8 +39,11 @@ internal object SamsungNowBarRemoteViewRouting {
         }
         val chronometer = when {
             hasExplicitChronometer -> Source.EXPLICIT_CHRONOMETER
-            hasFallback && expanded == Source.NONE ->
-                Source.FALLBACK
+            // Round 439: expandedRemoteView alone lost the
+            // card body on device; chronometer is the slot
+            // Samsung actually inflates for the card, so a
+            // fallback body always rides it too.
+            hasFallback -> Source.FALLBACK
             else -> Source.NONE
         }
         return Routing(chronometer, expanded)
