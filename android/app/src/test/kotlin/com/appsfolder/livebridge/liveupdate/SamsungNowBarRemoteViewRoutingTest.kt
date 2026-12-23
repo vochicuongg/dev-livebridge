@@ -6,7 +6,7 @@ import org.junit.Test
 
 class SamsungNowBarRemoteViewRoutingTest {
     @Test
-    fun fullBodyUsesExactlyOneSlotOnEveryModernRelease() {
+    fun fullBodyUsesExpandedSlotOnlyOnEveryModernRelease() {
         for (sdk in listOf(35, 36, 37, 38, 40)) {
             val routing = SamsungNowBarRemoteViewRouting.decide(
                 sdkInt = sdk,
@@ -16,10 +16,11 @@ class SamsungNowBarRemoteViewRoutingTest {
                 suppressed = false,
                 fullCustomBody = true
             )
-            assertEquals(Source.FALLBACK, routing.chronometer)
-            // Round 440: duplicating the body into the
-            // expanded slot left the card stuck open.
-            assertEquals(Source.NONE, routing.expanded)
+            // Round 454: no chronometer body, so the
+            // plugin default two-line layout shows
+            // main + sub; body rides expanded slots.
+            assertEquals(Source.NONE, routing.chronometer)
+            assertEquals(Source.FALLBACK, routing.expanded)
         }
     }
 

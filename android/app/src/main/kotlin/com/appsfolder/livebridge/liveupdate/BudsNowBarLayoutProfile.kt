@@ -59,24 +59,6 @@ internal object BudsNowBarLayoutProfile {
             .coerceIn(9f, 13f)
     }
 
-    /**
-     * Round 452: lock-pill subtitle shrinks to fit the
-     * real text column instead of ellipsizing. 11sp is
-     * the pill content size under the 15sp title; long
-     * names scale to a 7.5sp floor (Round 451's 8.5sp
-     * floor still truncated on device).
-     */
-    fun pillSubtitleTextSizeSp(
-        text: String,
-        availableWidthDp: Float
-    ): Float {
-        if (text.isEmpty() || availableWidthDp <= 0f) return 11f
-        val estimatedWidthAt11 = text.length * 11f * 0.54f
-        if (estimatedWidthAt11 <= availableWidthDp) return 11f
-        return (11f * availableWidthDp / estimatedWidthAt11)
-            .coerceIn(7.5f, 11f)
-    }
-
     fun resolve(
         manufacturer: String?,
         brand: String?,
@@ -95,7 +77,7 @@ internal object BudsNowBarLayoutProfile {
                 ((scale - 1f).coerceAtLeast(0f) * 27f).toDouble()
             ).toFloat()
             return Profile(
-                name = "standard-head-chronometer-sdk$sdkInt",
+                name = "expanded-slot-standard-head-sdk$sdkInt",
                 structuralExpandedSlot = true,
                 // Round 442: body carries the device
                 // subtitle line itself (Samsung omits

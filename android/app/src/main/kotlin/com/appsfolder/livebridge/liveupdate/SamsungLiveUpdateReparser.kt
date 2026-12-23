@@ -39,11 +39,7 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
         showSmallIcon: Boolean = true,
         allowNowBarProgress: Boolean = true,
         lockscreenOnly: Boolean = false,
-        fullCustomBody: Boolean = false,
-        // Round 449: full custom lock-pill content
-        // (android.ongoingActivityNoti.nowbarRemoteView).
-        // Null keeps Samsung's default normal-card layout.
-        customNowBarRemoteView: RemoteViews? = null
+        fullCustomBody: Boolean = false
     ) {
         val normalizedPrimary = primaryText.trim()
         if (normalizedPrimary.isEmpty()) {
@@ -214,7 +210,7 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
 
         // Do not expose progress style in collapsed Samsung chip/Now Bar.
         if (allowNowBarProgress && hasProgress && progressMax > 0 &&
-            !hasChronometerRemoteView
+            !hasChronometerRemoteView && !fullCustomBody
         ) {
             extras.putInt(KEY_PROGRESS, progressValue.coerceIn(0, progressMax))
             extras.putInt(KEY_PROGRESS_MAX, progressMax.coerceAtLeast(1))
@@ -222,9 +218,19 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
 
         expandedRemoteView?.let { view ->
             extras.putParcelable(KEY_EXPANDED_REMOTE_VIEW, view)
-            // Cover/sub-screen expanded slot (One UI 8+);
-            // unknown extras are ignored by older builds.
-            extras.putParcelable(KEY_SUB_SCREEN_EXPANDED_REMOTE_VIEW, view)
+            if (fullCustomBody) {
+                // Round 454: plugin expanded-card slot
+                // (Android 16 SystemUI maps it to
+                // NowBarItem.ongoingExpandView). No
+                // sub-screen duplicate: Round 440 stuck
+                // open with the body in expanded +
+                // sub-screen + chronometer together.
+                extras.putParcelable(KEY_NOWBAR_EXPAND_REMOTE_VIEW, view)
+            } else {
+                // Cover/sub-screen expanded slot (One UI
+                // 8+); ignored by older builds.
+                extras.putParcelable(KEY_SUB_SCREEN_EXPANDED_REMOTE_VIEW, view)
+            }
         }
         chronometerRemoteView?.let { view ->
             val sourceExtras = source.extras
@@ -242,9 +248,6 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
             extras.putInt(KEY_NOWBAR_CHRONOMETER_POSITION, nowBarChronometerPosition)
         }
 
-        customNowBarRemoteView?.let { view ->
-            extras.putParcelable(KEY_NOWBAR_REMOTE_VIEW, view)
-        }
 
         builder.addExtras(extras)
     }
@@ -321,14 +324,14 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
         private const val KEY_NOWBAR_SECONDARY_INFO = "${ONGOING_PREFIX}nowbarSecondaryInfo"
         private const val KEY_DESCRIPTION = "${ONGOING_PREFIX}description"
         private const val KEY_NOWBAR_ICON = "${ONGOING_PREFIX}nowbarIcon"
-        private const val KEY_NOWBAR_REMOTE_VIEW =
-            "${ONGOING_PREFIX}nowbarRemoteView"
         private const val KEY_SECOND_ICON = "${ONGOING_PREFIX}secondIcon"
         private const val KEY_SHOW_SMALL_ICON = "android.showSmallIcon"
         private const val KEY_EXPANDED_REMOTE_VIEW =
             "${ONGOING_PREFIX}expandedRemoteView"
         private const val KEY_SUB_SCREEN_EXPANDED_REMOTE_VIEW =
             "${ONGOING_PREFIX}subScreenExpandedRemoteView"
+        private const val KEY_NOWBAR_EXPAND_REMOTE_VIEW =
+            "${ONGOING_PREFIX}nowbarExpandRemoteView"
         private const val KEY_REMOTE_VIEW = "${ONGOING_PREFIX}chronometerRemoteView"
         private const val KEY_REMOTE_VIEW_POSITION = "${ONGOING_PREFIX}chronometerRemoteViewPosition"
         private const val KEY_REMOTE_VIEW_TAG = "${ONGOING_PREFIX}chronometerRemoteViewTag"
