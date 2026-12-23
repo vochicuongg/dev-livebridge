@@ -152,7 +152,14 @@ object LiveUpdateNotifier {
     // later identical refresh. Bump the style so the
     // surviving capsule clean-reposts again, and verify
     // it with one forced trailing repost (below).
-    private const val BUDS_CAPSULE_STYLE_VERSION = 474
+    // Round 475: dump 474 shows the Buds notification
+    // only in the removed archive (5 copies), channel
+    // importance 5 and promoted flag intact, while the
+    // Watch capsule renders. The same-breath cancel +
+    // notify is being treated as a dismissal, so the
+    // clean repost now cancels first and posts the
+    // replacement 700ms later as a fresh notification.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 475
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -2297,6 +2304,30 @@ object LiveUpdateNotifier {
                             (noiseSettling || isTrailingVerification ||
                                 (hostTrain && trainArriving))
                     )
+                if (cleanRepost && !hostTrain) {
+                    // Round 475: cancel now, post the
+                    // replacement after the plugin has
+                    // settled the removal. Same-breath
+                    // cancel + notify left the Buds
+                    // notification only in the removed
+                    // archive on the owner's Flip5.
+                    Log.i(
+                        TAG,
+                        "Buds capsule clean repost id=$id " +
+                            "style=$BUDS_CAPSULE_STYLE_VERSION"
+                    )
+                    manager.cancel(id)
+                    cleanRepostedBudsCapsuleIds.add(id)
+                    lastPostedBudsCapsuleStyleVersions[id] =
+                        BUDS_CAPSULE_STYLE_VERSION
+                    synchronized(stateLock) {
+                        postedCapsuleSignatures[id] = signature
+                    }
+                    scheduleCapsuleTrailingRefreshLocked(
+                        context, 700L, forceBudsRepost = true
+                    )
+                    return true
+                }
                 if (cleanRepost) {
                     Log.i(
                         TAG,
