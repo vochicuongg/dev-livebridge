@@ -54,47 +54,19 @@ class BudsNowBarLayoutProfileTest {
             assertEquals(
                 profile.name, 16f, profile.bodyInsetDp, 0.001f
             )
-            // Round 463: subtitle margin is the proven
-            // Round 461 value. Round 462 dropped it to
-            // 0 and the subtitle rose 6dp with a small
-            // thừa chân on device; never again. Only
-            // the Title baseline lowers, by span, with
-            // no geometry change below it.
+            // Round 465: subtitle geometry remains the
+            // proven Round 461 value; only its font is
+            // standardized to Samsung/Muse 12sp.
             assertEquals(
                 profile.name, 6f,
                 profile.subtitleTopMarginDp, 0.001f
             )
-            assertTrue(profile.name, !profile.lowerTitleBaseline)
             assertTrue(
                 profile.name,
                 profile.subtitleTopMarginDp +
                     profile.rowClearanceDp >= 22f
             )
         }
-    }
-
-    @Test
-    fun longSubtitleShrinksToFit() {
-        assertEquals(
-            13f,
-            BudsNowBarLayoutProfile.subtitleTextSizeSp(
-                "Buds3 · Tai nghe", 240f
-            ),
-            0.001f
-        )
-        val shrunk = BudsNowBarLayoutProfile.subtitleTextSizeSp(
-            "Galaxy Buds3 Pro (Giả lập) · Tai nghe", 210f
-        )
-        assertTrue(shrunk < 13f)
-        assertTrue(shrunk >= 9f)
-        assertEquals(
-            9f,
-            BudsNowBarLayoutProfile.subtitleTextSizeSp(
-                "A very long device name that cannot fit · Tai nghe",
-                120f
-            ),
-            0.001f
-        )
     }
 
     @Test

@@ -37,41 +37,14 @@ internal object BudsNowBarLayoutProfile {
         val contentHorizontalPaddingDp: Float = 0f,
         val subtitleStartMarginDp: Float = 0f,
         val bodyInsetDp: Float = 0f,
-        // Round 463: Round 462 was wrong. Removing
-        // Round 461's 6dp subtitle top margin raised
-        // the subtitle by exactly that 6dp and let
-        // the first battery row peek into the pill
-        // again (thừa chân nhỏ, owner screenshot).
-        // The margin therefore returns to the proven
-        // Round 461 value and stays there: subtitle,
-        // rows and slider keep Round 461 depth. Only
-        // the Title baseline moves, via a baseline-
-        // shift span on primaryInfo (see reparser);
-        // that span does not change the Title line
-        // height, so nothing below it is pushed.
-        val subtitleTopMarginDp: Float = 0f,
-        val lowerTitleBaseline: Boolean = false
+        // Round 465: subtitle geometry stays at the
+        // proven Round 461 depth; its font is the
+        // standard Samsung/Muse secondary text
+        // (12sp regular, default font padding), with
+        // no span or dynamic size adjustment.
+        val subtitleTopMarginDp: Float = 0f
     )
 
-    /**
-     * Round 443: card subtitle shrinks to fit one line
-     * instead of losing its head under Samsung's
-     * secondary-container clip. 13sp is the standard
-     * content size; long device names scale down to a
-     * 9sp floor, then ellipsize at the end only.
-     */
-    fun subtitleTextSizeSp(
-        text: String,
-        availableWidthDp: Float
-    ): Float {
-        if (text.isEmpty() || availableWidthDp <= 0f) return 13f
-        // Average glyph advance for the Samsung UI font
-        // at this size, with headroom for wide capitals.
-        val estimatedWidthAt13 = text.length * 13f * 0.54f
-        if (estimatedWidthAt13 <= availableWidthDp) return 13f
-        return (13f * availableWidthDp / estimatedWidthAt13)
-            .coerceIn(9f, 13f)
-    }
 
     fun resolve(
         manufacturer: String?,
@@ -105,8 +78,7 @@ internal object BudsNowBarLayoutProfile {
                 contentHorizontalPaddingDp = 0f,
                 subtitleStartMarginDp = 0f,
                 bodyInsetDp = 16f,
-                subtitleTopMarginDp = 6f,
-                lowerTitleBaseline = false
+                subtitleTopMarginDp = 6f
             )
         }
 

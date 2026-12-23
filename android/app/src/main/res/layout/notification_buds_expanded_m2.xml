@@ -171,9 +171,8 @@
         android:layout_marginTop="2dp"
         android:ellipsize="end"
         android:maxLines="1"
-        android:includeFontPadding="false"
         android:textColor="#FFFFFF"
-        android:textSize="13sp" />
+        android:textSize="12sp" />
 
     <TextView
         android:id="@+id/buds_row_spacer"

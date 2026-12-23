@@ -5,10 +5,6 @@ import android.content.Context
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.style.RelativeSizeSpan
-import android.text.style.SubscriptSpan
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.graphics.drawable.IconCompat
@@ -43,8 +39,7 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
         showSmallIcon: Boolean = true,
         allowNowBarProgress: Boolean = true,
         lockscreenOnly: Boolean = false,
-        fullCustomBody: Boolean = false,
-        lowerPrimaryBaseline: Boolean = false
+        fullCustomBody: Boolean = false
     ) {
         val normalizedPrimary = primaryText.trim()
         if (normalizedPrimary.isEmpty()) {
@@ -123,42 +118,11 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
 
         val extras = Bundle().apply {
             putInt(KEY_STYLE, if (lockscreenOnly) STYLE_NOW_BAR_ONLY else STYLE_DEFAULT)
-            // Round 463: lower only the Title baseline.
-            // Round 462's LineHeightSpan.Standard only
-            // grows the line descent; the baseline (and
-            // Title) stayed put while the removed
-            // subtitle margin raised the subtitle.
-            // SubscriptSpan shifts the baseline down by
-            // half the font ascent (~6dp at the 15sp
-            // standard Title) and scales text to 0.66;
-            // RelativeSizeSpan(1/0.66), applied after
-            // it, restores the exact standard size and
-            // width. Baseline shift does not change
-            // line height, so the subtitle and card
-            // body below keep Round 461 depth. Both
-            // spans are ParcelableSpan, so they survive
-            // the extras parcel to SystemUI; surfaces
-            // reading primaryInfo as String simply draw
-            // the plain Title as before.
-            putCharSequence(
-                KEY_PRIMARY_INFO,
-                if (lowerPrimaryBaseline) {
-                    SpannableString(normalizedPrimary).apply {
-                        setSpan(
-                            SubscriptSpan(),
-                            0, length,
-                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                        )
-                        setSpan(
-                            RelativeSizeSpan(1f / 0.66f),
-                            0, length,
-                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                        )
-                    }
-                } else {
-                    normalizedPrimary
-                }
-            )
+            // Round 465: plain primary/secondary text,
+            // exactly like the Muse Now Bar. Samsung
+            // applies its standard Title/Subtitle font;
+            // no baseline or size span is attached.
+            putCharSequence(KEY_PRIMARY_INFO, normalizedPrimary)
             // Round 445: secondaryInfo is the collapsed /
             // lock pill's second line. REA
             // createOngoingView binds it to

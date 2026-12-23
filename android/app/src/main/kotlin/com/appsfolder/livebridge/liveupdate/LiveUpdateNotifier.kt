@@ -228,7 +228,7 @@ object LiveUpdateNotifier {
     // brought back a small thừa chân; restore the
     // Round 461 subtitle margin, lower only the
     // Title baseline. Repost.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 464
+    private const val BUDS_CAPSULE_STYLE_VERSION = 465
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -3071,22 +3071,7 @@ object LiveUpdateNotifier {
             disableNowBarRemoteView = budsExpandedView == null,
             reuseNotificationRemoteViews = false,
             lockscreenOnly = false,
-            fullCustomBody = budsExpandedView != null,
-            // Round 463: lower only the Title baseline;
-            // the subtitle margin is back at the Round
-            // 461 value, so subtitle and card body stay
-            // at Round 461 depth (Round 462 removed the
-            // margin and raised the subtitle instead).
-            lowerPrimaryBaseline = budsExpandedView != null &&
-                BudsNowBarLayoutProfile.resolve(
-                    manufacturer = Build.MANUFACTURER,
-                    brand = Build.BRAND,
-                    model = Build.MODEL,
-                    device = Build.DEVICE,
-                    sdkInt = Build.VERSION.SDK_INT,
-                    oneUiVersion = DeviceProps.oneUiVersion(),
-                    fontScale = context.resources.configuration.fontScale
-                ).lowerTitleBaseline
+            fullCustomBody = budsExpandedView != null
         )
         val notification = SamsungOneUi7NowBarCompat.markEligible(builder.build())
         // Rounds 81–82: every One UI surface that draws this
@@ -3598,18 +3583,10 @@ object LiveUpdateNotifier {
             )
             setTextViewText(R.id.buds_subtitle, subtitle)
             setTextColor(R.id.buds_subtitle, secondaryText)
-            // Round 443: long device names shrink to
-            // fit the card instead of clipping.
-            val subtitleAvailableDp =
-                context.resources.displayMetrics.widthPixels /
-                    context.resources.displayMetrics.density - 150f
-            setTextViewTextSize(
-                R.id.buds_subtitle,
-                TypedValue.COMPLEX_UNIT_SP,
-                BudsNowBarLayoutProfile.subtitleTextSizeSp(
-                    subtitle, subtitleAvailableDp
-                )
-            )
+            // Round 465: fixed 12sp subtitle in the
+            // layout, matching Samsung/Muse secondary
+            // text. Long names ellipsize at the end;
+            // no dynamic shrink changes the font.
             // Round 442/458: structural head hides the
             // card icon; do not parcel its bitmap on
             // every animation post.
