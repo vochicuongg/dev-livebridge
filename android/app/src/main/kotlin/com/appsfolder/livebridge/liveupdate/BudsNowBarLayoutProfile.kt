@@ -37,14 +37,14 @@ internal object BudsNowBarLayoutProfile {
         val contentHorizontalPaddingDp: Float = 0f,
         val subtitleStartMarginDp: Float = 0f,
         val bodyInsetDp: Float = 0f,
-        // Round 459: top clearance above the body
-        // subtitle. Round 457's pill was clean because
-        // no chronometer body sat under Samsung's
-        // two-line pill; Round 458 restored the card
-        // body via chronometer position 2, and the
-        // body subtitle's top edge became the lock
-        // pill's thừa chân. Pushing the subtitle below
-        // the pill clip keeps the 458 card intact.
+        // Round 460: no top margin above the body
+        // subtitle. Round 459's 12dp margin removed
+        // the thừa chân but left Title and Subtitle
+        // far apart on the lock pill. The subtitle
+        // sits at the standard Now Bar gap under the
+        // Title; row clearance below it carries the
+        // depth that keeps battery rows under the
+        // pill clip, so no thừa chân returns.
         val subtitleTopMarginDp: Float = 0f
     )
 
@@ -93,15 +93,14 @@ internal object BudsNowBarLayoutProfile {
                 // its secondary line at chronometer
                 // position 2); clearance is the gap
                 // from that line to the first row.
-                rowClearanceDp = (10f + fontExtra).coerceAtMost(24f),
+                rowClearanceDp = (22f + fontExtra).coerceAtMost(36f),
                 fixedHead = false,
                 titleHeightDp = titleHeight,
                 subtitleHeightDp = subtitleHeight,
                 contentHorizontalPaddingDp = 0f,
                 subtitleStartMarginDp = 0f,
                 bodyInsetDp = 16f,
-                subtitleTopMarginDp =
-                    (12f + fontExtra).coerceAtMost(24f)
+                subtitleTopMarginDp = 0f
             )
         }
 

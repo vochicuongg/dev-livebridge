@@ -57,7 +57,7 @@ class BudsNowBarLayoutProfileTest {
             // Round 459: body subtitle clears the lock
             // pill clip (457 clean pill + 458 card).
             assertTrue(
-                profile.name, profile.subtitleTopMarginDp >= 12f
+                profile.name, profile.subtitleTopMarginDp == 0f && profile.rowClearanceDp >= 22f
             )
         }
     }
