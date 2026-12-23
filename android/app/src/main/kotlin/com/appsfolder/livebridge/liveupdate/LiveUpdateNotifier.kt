@@ -172,7 +172,16 @@ object LiveUpdateNotifier {
     // the text (standby percent) and add the separate
     // chipExpandedView two-line RemoteViews for the
     // expanded lock pill; repost once.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 447
+    // Round 448: chipExpandedView also broke the standby
+    // percent on device (plugin prefers the view, then
+    // draws neither it nor the text) and the lock pill
+    // stayed one line. Remove the view entirely,
+    // restoring Round 445 standby, and carry the device
+    // subtitle as a second line inside chipExpandedText
+    // itself — the one field both pills read, percent
+    // first so standby keeps it. Repost once to clear
+    // the surviving Round 447 view.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 448
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -2963,37 +2972,33 @@ object LiveUpdateNotifier {
             secondaryText = collapsedText,
             nowBarPrimaryText = nowBarPrimary,
             nowBarSecondaryText = nowBarSecondary,
-            chipText = chipText,
-            // Round 447: chipExpandedText restored — it
-            // is the standby chip percent (Rounds
-            // 443/446: suppressing it left the standby
-            // pill icon-only, and the lock pill stayed
-            // one line either way, so it never blocked
-            // the second line). REA One UI 8: media's
-            // two-line lock pill comes from special
-            // media data (primary/secondary empty,
-            // expandedChipText = song title), not from
-            // secondaryInfo/nowbarSecondaryInfo, which
-            // Rounds 444-446 prove never render as the
-            // generic pill's second line. The generic
-            // expanded chip's own slot is
-            // chipExpandedView (mExpandedChipView ->
-            // NowBarItem.expandedChipView), so detailed
-            // Buds hand the plugin a two-line
-            // RemoteViews there while the text keeps
-            // the standby percent. Card geometry
-            // untouched: chronometer body, subtitle and
-            // slider are exactly Round 445.
+            // Round 448: chipExpandedText is the one
+            // field both pills read (standby percent and
+            // lock-pill line; suppressing it in Rounds
+            // 443/446 left standby icon-only, and the
+            // Round 447 chipExpandedView did the same
+            // while never rendering its two lines).
+            // REA One UI 8: secondaryInfo/
+            // nowbarSecondaryInfo reach NowBarItem but
+            // the keyguard plugin never draws them as
+            // the generic pill's second line, and
+            // nowbarRemoteView already doubled/blackened
+            // the Flip5 lock pill in Round 377/388, so
+            // neither is retried. Instead detailed Buds
+            // put the subtitle on a second line of
+            // chipExpandedText itself, percent first:
+            // standby keeps its percent on line one and
+            // the larger lock pill gets both lines.
+            // Primary/secondary/card geometry stay
+            // exactly Round 445; shortCriticalText above
+            // keeps the one-line percent for the status
+            // bar chip.
+            chipText = BudsChipExpandedText.compose(
+                chipText = chipText,
+                subtitle = collapsedText,
+                detailed = budsExpandedView != null
+            ),
             suppressChipExpandedText = false,
-            expandedChipView = if (budsExpandedView != null) {
-                buildBudsChipExpandedRemoteViews(
-                    context,
-                    standbyTitle ?: title,
-                    collapsedText
-                )
-            } else {
-                null
-            },
             chipIcon = chipIcon,
             nowBarIcon = icon,
             rightIcon = null,
@@ -3209,21 +3214,6 @@ object LiveUpdateNotifier {
                 }
             }
         }
-    }
-
-    // Round 447: two-line expanded-chip content for the
-    // lock-screen pill (battery title + device subtitle).
-    // Text only; the keyguard plugin draws chipIcon.
-    private fun buildBudsChipExpandedRemoteViews(
-        context: Context,
-        title: String,
-        subtitle: String
-    ): RemoteViews = RemoteViews(
-        context.packageName,
-        R.layout.notification_buds_chip_expanded
-    ).apply {
-        setTextViewText(R.id.buds_chip_expanded_title, title)
-        setTextViewText(R.id.buds_chip_expanded_subtitle, subtitle)
     }
 
     private fun buildBudsCollapsedRemoteViews(

@@ -24,7 +24,6 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
         nowBarIcon: IconCompat?,
         rightIcon: IconCompat?,
         suppressChipExpandedText: Boolean = false,
-        expandedChipView: RemoteViews? = null,
         suppressSourceRemoteViews: Boolean = false,
         suppressSourceNowBarRemoteView: Boolean = false,
         hasProgress: Boolean,
@@ -145,21 +144,15 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
             if (!suppressChipExpandedText) {
                 putCharSequence(KEY_CHIP_EXPANDED_TEXT, normalizedChipText)
             }
-            // Round 447: expanded-chip RemoteViews for the
-            // lock-screen pill's two lines. REA One UI 8:
-            // OngoingActivityData reads chipExpandedView
-            // into mExpandedChipView and
-            // convertOngoingActivityData copies it to
-            // NowBarItem.expandedChipView for the keyguard
-            // plugin, separate from chipExpandedText,
-            // which device evidence (Rounds 443/446)
-            // proves is the standby chip percent. Both
-            // ride together so standby keeps its percent
-            // while the expanded pill gets its second
-            // line; neither touches the card body.
-            expandedChipView?.let {
-                putParcelable(KEY_CHIP_EXPANDED_VIEW, it)
-            }
+            // Round 448: no chipExpandedView. Round 447
+            // device evidence: its presence made the
+            // standby pill icon-only (plugin prefers the
+            // view over chipExpandedText, then draws
+            // neither) and the lock pill stayed one line.
+            // The two-line lock text rides inside
+            // chipExpandedText instead; trim() above only
+            // strips the ends, so the internal newline
+            // survives to SystemUI.
             // REA OngoingActivityData constructor reads
             // nowbarPrimaryInfo/nowbarSecondaryInfo with
             // Bundle.getString. Store real Strings for
@@ -312,7 +305,6 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
         private const val KEY_CHIP_BG_COLOR = "${ONGOING_PREFIX}chipBgColor"
         private const val KEY_CHIP_ICON = "${ONGOING_PREFIX}chipIcon"
         private const val KEY_CHIP_EXPANDED_TEXT = "${ONGOING_PREFIX}chipExpandedText"
-        private const val KEY_CHIP_EXPANDED_VIEW = "${ONGOING_PREFIX}chipExpandedView"
         private const val KEY_ACTION_TYPE = "${ONGOING_PREFIX}actionType"
         private const val KEY_ACTION_PRIMARY_SET = "${ONGOING_PREFIX}actionPrimarySet"
         private const val KEY_PROGRESS = "${ONGOING_PREFIX}progress"
