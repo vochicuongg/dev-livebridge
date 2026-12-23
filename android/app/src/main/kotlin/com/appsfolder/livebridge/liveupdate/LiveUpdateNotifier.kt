@@ -224,7 +224,7 @@ object LiveUpdateNotifier {
     // subtitle sat at the pill clip edge (thừa chân);
     // profile top clearance pushes it below the clip
     // while card geometry stays Round 458. Repost.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 460
+    private const val BUDS_CAPSULE_STYLE_VERSION = 461
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does

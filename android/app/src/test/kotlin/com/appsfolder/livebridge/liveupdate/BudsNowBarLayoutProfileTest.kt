@@ -54,10 +54,17 @@ class BudsNowBarLayoutProfileTest {
             assertEquals(
                 profile.name, 16f, profile.bodyInsetDp, 0.001f
             )
-            // Round 459: body subtitle clears the lock
-            // pill clip (457 clean pill + 458 card).
+            // Round 461: 6dp lowers the lock-pill
+            // two-line block; total depth to first
+            // row stays >= 22dp, so no thừa chân.
+            assertEquals(
+                profile.name, 6f,
+                profile.subtitleTopMarginDp, 0.001f
+            )
             assertTrue(
-                profile.name, profile.subtitleTopMarginDp == 0f && profile.rowClearanceDp >= 22f
+                profile.name,
+                profile.subtitleTopMarginDp +
+                    profile.rowClearanceDp >= 22f
             )
         }
     }
