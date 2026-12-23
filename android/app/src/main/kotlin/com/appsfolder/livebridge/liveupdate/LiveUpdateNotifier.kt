@@ -224,7 +224,7 @@ object LiveUpdateNotifier {
     // subtitle sat at the pill clip edge (thừa chân);
     // profile top clearance pushes it below the clip
     // while card geometry stays Round 458. Repost.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 461
+    private const val BUDS_CAPSULE_STYLE_VERSION = 462
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -3067,7 +3067,24 @@ object LiveUpdateNotifier {
             disableNowBarRemoteView = budsExpandedView == null,
             reuseNotificationRemoteViews = false,
             lockscreenOnly = false,
-            fullCustomBody = budsExpandedView != null
+            fullCustomBody = budsExpandedView != null,
+            // Round 462: lower only the lock-pill
+            // Title; profile pairs this with removing
+            // the subtitle top margin so subtitle and
+            // card body stay at the Round 461 depth.
+            primaryLineHeightExtraDp = if (budsExpandedView != null) {
+                BudsNowBarLayoutProfile.resolve(
+                    manufacturer = Build.MANUFACTURER,
+                    brand = Build.BRAND,
+                    model = Build.MODEL,
+                    device = Build.DEVICE,
+                    sdkInt = Build.VERSION.SDK_INT,
+                    oneUiVersion = DeviceProps.oneUiVersion(),
+                    fontScale = context.resources.configuration.fontScale
+                ).titleLineHeightExtraDp
+            } else {
+                0f
+            }
         )
         val notification = SamsungOneUi7NowBarCompat.markEligible(builder.build())
         // Rounds 81–82: every One UI surface that draws this

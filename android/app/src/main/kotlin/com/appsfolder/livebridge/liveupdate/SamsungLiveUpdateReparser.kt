@@ -5,6 +5,9 @@ import android.content.Context
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.LineHeightSpan
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.graphics.drawable.IconCompat
@@ -39,7 +42,8 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
         showSmallIcon: Boolean = true,
         allowNowBarProgress: Boolean = true,
         lockscreenOnly: Boolean = false,
-        fullCustomBody: Boolean = false
+        fullCustomBody: Boolean = false,
+        primaryLineHeightExtraDp: Float = 0f
     ) {
         val normalizedPrimary = primaryText.trim()
         if (normalizedPrimary.isEmpty()) {
@@ -118,7 +122,31 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
 
         val extras = Bundle().apply {
             putInt(KEY_STYLE, if (lockscreenOnly) STYLE_NOW_BAR_ONLY else STYLE_DEFAULT)
-            putCharSequence(KEY_PRIMARY_INFO, normalizedPrimary)
+            // Round 462: primaryInfo is the one title
+            // field read as CharSequence, so a line
+            // height span can lower the Samsung-drawn
+            // lock-pill Title baseline without moving
+            // the subtitle or card body. Standard
+            // 15sp title plus the extra height.
+            putCharSequence(
+                KEY_PRIMARY_INFO,
+                if (primaryLineHeightExtraDp > 0f) {
+                    val metrics = context.resources.displayMetrics
+                    val heightPx = (
+                        15f * metrics.scaledDensity +
+                            primaryLineHeightExtraDp * metrics.density
+                        ).toInt()
+                    SpannableString(normalizedPrimary).apply {
+                        setSpan(
+                            LineHeightSpan.Standard(heightPx),
+                            0, length,
+                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                        )
+                    }
+                } else {
+                    normalizedPrimary
+                }
+            )
             // Round 445: secondaryInfo is the collapsed /
             // lock pill's second line. REA
             // createOngoingView binds it to

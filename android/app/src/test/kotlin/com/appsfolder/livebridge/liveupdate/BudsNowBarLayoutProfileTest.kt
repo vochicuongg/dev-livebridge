@@ -54,16 +54,23 @@ class BudsNowBarLayoutProfileTest {
             assertEquals(
                 profile.name, 16f, profile.bodyInsetDp, 0.001f
             )
-            // Round 461: 6dp lowers the lock-pill
-            // two-line block; total depth to first
-            // row stays >= 22dp, so no thừa chân.
+            // Round 462: Title line box grows 6dp to
+            // lower its baseline; subtitle margin
+            // drops the same 6dp, so subtitle and
+            // first row keep Round 461 depth and no
+            // thừa chân returns.
+            assertEquals(
+                profile.name, 0f,
+                profile.subtitleTopMarginDp, 0.001f
+            )
             assertEquals(
                 profile.name, 6f,
-                profile.subtitleTopMarginDp, 0.001f
+                profile.titleLineHeightExtraDp, 0.001f
             )
             assertTrue(
                 profile.name,
-                profile.subtitleTopMarginDp +
+                profile.titleLineHeightExtraDp +
+                    profile.subtitleTopMarginDp +
                     profile.rowClearanceDp >= 22f
             )
         }

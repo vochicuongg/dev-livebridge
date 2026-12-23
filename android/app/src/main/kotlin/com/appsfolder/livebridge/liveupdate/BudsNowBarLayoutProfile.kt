@@ -37,15 +37,17 @@ internal object BudsNowBarLayoutProfile {
         val contentHorizontalPaddingDp: Float = 0f,
         val subtitleStartMarginDp: Float = 0f,
         val bodyInsetDp: Float = 0f,
-        // Round 461: 6dp top margin lowers the
-        // two-line lock-pill block to the standard
-        // Now Bar position. Round 460 (0dp) sat too
-        // high; Round 459 (12dp) separated Title and
-        // Subtitle too far. Row clearance drops by
-        // the same 6dp, so total depth to the first
-        // battery row is unchanged and no thừa chân
-        // returns; card geometry below is identical.
-        val subtitleTopMarginDp: Float = 0f
+        // Round 462: subtitle position is correct
+        // (Round 461), only the Samsung-drawn Title
+        // sits too high. A 6dp taller Title line box
+        // lowers its baseline by half the extra
+        // height; removing Round 461's 6dp subtitle
+        // top margin keeps the subtitle, battery
+        // rows and slider at exactly the same depth,
+        // so no thừa chân returns and the card below
+        // the Title does not move.
+        val subtitleTopMarginDp: Float = 0f,
+        val titleLineHeightExtraDp: Float = 0f
     )
 
     /**
@@ -100,7 +102,8 @@ internal object BudsNowBarLayoutProfile {
                 contentHorizontalPaddingDp = 0f,
                 subtitleStartMarginDp = 0f,
                 bodyInsetDp = 16f,
-                subtitleTopMarginDp = 6f
+                subtitleTopMarginDp = 0f,
+                titleLineHeightExtraDp = 6f
             )
         }
 
