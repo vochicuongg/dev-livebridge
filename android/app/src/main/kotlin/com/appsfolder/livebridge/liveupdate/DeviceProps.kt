@@ -36,7 +36,7 @@ object DeviceProps {
         return isSamsungDevice() && Build.VERSION.SDK_INT == 35
     }
 
-    /** Samsung One UI version, e.g. 70000 / 80000, if exposed. */
+    /** Samsung One UI version, e.g. 80000, if exposed. */
     fun oneUiVersion(): Int? =
         readSystemProperty("ro.build.version.oneui")?.toIntOrNull()
 

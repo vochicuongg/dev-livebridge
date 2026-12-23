@@ -9,7 +9,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
-import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
@@ -94,7 +93,6 @@ internal class FlashlightNotificationBuilder(
             builder.addExtras(
                 buildSamsungExtras(
                     title = title,
-                    secondaryText = secondaryText,
                     chipText = nowBarCollapsedText,
                     chipIcon = statusBarIconCompat,
                     remoteView = nowBarRemoteView,
@@ -143,37 +141,6 @@ internal class FlashlightNotificationBuilder(
         effectiveLevelIndex: Int
     ): RemoteViews {
         return RemoteViews(context.packageName, R.layout.notification_flashlight_slider).apply {
-            // Round 439: Samsung draws the standard head;
-            // this body is slider only, below it.
-            // Round 441: the slider sat almost directly
-            // under the title on device. Give the body the
-            // same clear head-to-body separation as the
-            // other Now Bar cards instead of the old 12dp.
-            val density = context.resources.displayMetrics.density
-            setViewVisibility(R.id.flashlight_card_icon, View.GONE)
-            setViewVisibility(R.id.flashlight_title, View.GONE)
-            // Round 442: chronometer position 2 indents
-            // the body into Samsung's secondary column
-            // (device screenshot: slider far right of the
-            // title, small black secondary icon beside
-            // it). Pull the slider back under the title
-            // and widen it to the standard card body
-            // width; 36dp tall so it stays easy to tap.
-            setViewPadding(
-                R.id.flashlight_notification_content,
-                0, (10 * density).toInt(),
-                (16 * density).toInt(), (14 * density).toInt()
-            )
-            setViewLayoutMargin(
-                R.id.flashlight_slider_frame,
-                RemoteViews.MARGIN_START, -33f,
-                android.util.TypedValue.COMPLEX_UNIT_DIP
-            )
-            setViewLayoutMargin(
-                R.id.flashlight_slider_frame,
-                RemoteViews.MARGIN_END, -16f,
-                android.util.TypedValue.COMPLEX_UNIT_DIP
-            )
             setTextViewText(R.id.flashlight_title, title)
             // Round 141: no action button in the Now Bar view (see the
             // layout note) — turning off stays in the shade's expanded
@@ -267,7 +234,6 @@ internal class FlashlightNotificationBuilder(
 
     private fun buildSamsungExtras(
         title: String,
-        secondaryText: String?,
         chipText: String?,
         chipIcon: IconCompat,
         remoteView: RemoteViews,
@@ -278,31 +244,19 @@ internal class FlashlightNotificationBuilder(
             putInt(KEY_STYLE, STYLE_DEFAULT)
             putCharSequence(KEY_PRIMARY_INFO, title)
             putCharSequence(KEY_CHIP_EXPANDED_TEXT, chipText)
-            putString(KEY_NOWBAR_PRIMARY_INFO, title)
-            secondaryText?.takeIf { it.isNotEmpty() }?.let {
-                putCharSequence(KEY_SECONDARY_INFO, it)
-                putString(KEY_NOWBAR_SECONDARY_INFO, it)
-            }
+            putCharSequence(KEY_NOWBAR_PRIMARY_INFO, title)
             putInt(KEY_CHIP_BG_COLOR, chipBackgroundColor)
             putBoolean(KEY_SHOW_SMALL_ICON, true)
             icon?.let {
                 putParcelable(KEY_CHIP_ICON, it)
                 putParcelable(KEY_NOWBAR_ICON, it)
-                // Round 442: no first/secondary icon:
-                // secondaryInfoIcon drew the small black
-                // flashlight glyph beside the slider.
+                putParcelable(KEY_FIRST_ICON, it)
+                putParcelable(KEY_SECONDARY_INFO_ICON, it)
             }
-            // Round 439: expanded slot alone lost the
-            // card body on device (Buds evidence). The
-            // headless slider rides chronometer position
-            // 2 below Samsung's standard head on every
-            // release. Round 440: exactly one slot; the
-            // same RemoteViews duplicated into expanded/
-            // sub-screen left Buds card stuck open.
             putParcelable(KEY_REMOTE_VIEW, remoteView)
-            putInt(KEY_REMOTE_VIEW_POSITION, 2)
+            putInt(KEY_REMOTE_VIEW_POSITION, 1)
             putString(KEY_REMOTE_VIEW_TAG, REMOTE_VIEW_TAG)
-            putInt(KEY_NOWBAR_CHRONOMETER_POSITION, 2)
+            putInt(KEY_NOWBAR_CHRONOMETER_POSITION, 1)
         }
     }
 
@@ -397,9 +351,6 @@ internal class FlashlightNotificationBuilder(
         private const val KEY_NOWBAR_PRIMARY_INFO = "${ONGOING_PREFIX}nowbarPrimaryInfo"
         private const val KEY_SECONDARY_INFO_ICON = "${ONGOING_PREFIX}secondaryInfoIcon"
         private const val KEY_SHOW_SMALL_ICON = "android.showSmallIcon"
-        private const val KEY_SECONDARY_INFO = "${ONGOING_PREFIX}secondaryInfo"
-        private const val KEY_NOWBAR_SECONDARY_INFO =
-            "${ONGOING_PREFIX}nowbarSecondaryInfo"
         private const val KEY_REMOTE_VIEW = "${ONGOING_PREFIX}chronometerRemoteView"
         private const val KEY_REMOTE_VIEW_POSITION = "${ONGOING_PREFIX}chronometerRemoteViewPosition"
         private const val KEY_REMOTE_VIEW_TAG = "${ONGOING_PREFIX}chronometerRemoteViewTag"

@@ -6,78 +6,54 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BudsNowBarLayoutProfileTest {
-    private fun profile(
-        model: String,
-        device: String,
+
+    private fun resolve(
         sdkInt: Int,
         oneUiVersion: Int?,
-        fontScale: Float = 1f
+        fontScale: Float = 1f,
+        manufacturer: String? = "samsung"
     ) = BudsNowBarLayoutProfile.resolve(
-        manufacturer = "samsung",
-        brand = "samsung",
-        model = model,
-        device = device,
+        manufacturer = manufacturer,
+        brand = manufacturer,
         sdkInt = sdkInt,
         oneUiVersion = oneUiVersion,
         fontScale = fontScale
     )
 
-    @Test
-    fun everyModernInterfaceUsesStandardHeadProfile() {
-        val cases = listOf(
-            profile("SM-F731B", "b5q", 36, 80_000),
-            profile("SM-F731B", "b5q", 37, 90_000),
-            profile("SM-A556E", "a55x", 35, 70_000),
-            profile("SM-S928B", "e3q", 36, 80_000),
-            profile("SM-S948B", "m3q", 37, 90_000),
-            profile("SM-S958B", "future", 38, 100_000),
-            profile("SM-S948B", "m3q", 37, null),
-            profile("SM-F731B", "b5q", 36, 80_000, fontScale = 1.3f),
-            profile("SM-S948B", "m3q", 37, 90_000, fontScale = 1.5f)
-        )
-        for (profile in cases) {
-            assertTrue(profile.name, profile.structuralExpandedSlot)
-            assertFalse(profile.name, profile.fixedHead)
-            assertTrue(profile.name, profile.rowClearanceDp >= 10f)
-            // Round 445: subtitle flush with Samsung's
-            // title by structure, never a negative margin
-            // into parent padding (clipToPadding cut the
-            // name head on device).
-            assertEquals(
-                profile.name, 0f,
-                profile.contentHorizontalPaddingDp, 0.001f
-            )
-            assertEquals(
-                profile.name, 0f,
-                profile.subtitleStartMarginDp, 0.001f
-            )
-            assertEquals(
-                profile.name, 16f, profile.bodyInsetDp, 0.001f
-            )
-            // Round 466: standard Muse gap — subtitle
-            // directly under title, clearance below it
-            // keeps rows at the proven depth.
-            assertEquals(
-                profile.name, 0f,
-                profile.subtitleTopMarginDp, 0.001f
-            )
-            assertTrue(
-                profile.name,
-                profile.subtitleTopMarginDp +
-                    profile.rowClearanceDp >= 22f
-            )
+    @Test fun oneUi8AndLaterShareOneProfile() {
+        for ((sdk, oneUi) in listOf(
+            36 to 80_000, 36 to 85_000, 37 to 90_000, 38 to 100_000
+        )) {
+            val profile = resolve(sdk, oneUi)
+            assertTrue(profile.fixedHead)
+            assertEquals(22f, profile.rowClearanceDp, 0f)
+            assertEquals(19f, profile.titleHeightDp, 0f)
+            assertEquals(16f, profile.subtitleHeightDp, 0f)
         }
     }
 
-    @Test
-    fun legacyInterfaceKeepsGuardedChronometerProfile() {
-        val profile = profile("SM-S918B", "dm3q", 34, 60_000)
-        assertFalse(profile.structuralExpandedSlot)
+    @Test fun hiddenOneUiVersionFallsBackToSdk36() {
+        val profile = resolve(sdkInt = 36, oneUiVersion = null)
         assertTrue(profile.fixedHead)
-        assertEquals(24f, profile.rowClearanceDp, 0.001f)
-        val largeFont = profile(
-            "SM-S918B", "dm3q", 34, 60_000, fontScale = 1.3f
-        )
-        assertEquals(33f, largeFont.rowClearanceDp, 0.001f)
+        assertEquals(22f, profile.rowClearanceDp, 0f)
+    }
+
+    @Test fun preOneUi8KeepsRound434Head() {
+        for ((sdk, oneUi) in listOf(35 to 70_000, 35 to null)) {
+            val profile = resolve(sdk, oneUi)
+            assertFalse(profile.fixedHead)
+            assertEquals(14f, profile.rowClearanceDp, 0f)
+        }
+        val other = resolve(36, 80_000, manufacturer = "google")
+        assertFalse(other.fixedHead)
+        assertEquals(14f, other.rowClearanceDp, 0f)
+    }
+
+    @Test fun largeFontScalesClearanceAndHead() {
+        val profile = resolve(36, 80_000, fontScale = 1.3f)
+        assertTrue(profile.fixedHead)
+        assertEquals(31f, profile.rowClearanceDp, 0f)
+        assertEquals(24f, profile.titleHeightDp, 0f)
+        assertEquals(20f, profile.subtitleHeightDp, 0f)
     }
 }

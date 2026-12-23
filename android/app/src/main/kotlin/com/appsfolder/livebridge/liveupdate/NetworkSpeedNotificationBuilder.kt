@@ -144,8 +144,8 @@ internal class NetworkSpeedNotificationBuilder(
             putCharSequence(KEY_PRIMARY_INFO, title)
             putCharSequence(KEY_SECONDARY_INFO, contentText)
             putCharSequence(KEY_CHIP_EXPANDED_TEXT, chipText)
-            putString(KEY_NOWBAR_PRIMARY_INFO, title)
-            putString(KEY_NOWBAR_SECONDARY_INFO, contentText)
+            putCharSequence(KEY_NOWBAR_PRIMARY_INFO, title)
+            putCharSequence(KEY_NOWBAR_SECONDARY_INFO, contentText)
             putInt(
                 KEY_CHIP_BG_COLOR,
                 resolveChipBackgroundColor(chipBackgroundDisabled, chipBackgroundColor)

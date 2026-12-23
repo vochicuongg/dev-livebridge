@@ -3,95 +3,71 @@ package com.kakao.taxi.liveupdate
 import kotlin.math.ceil
 
 /**
- * Round 439: standard head, proven body slot.
+ * Round 473: Round 434 is the settled Buds Now Bar form.
+ * Its only defect was the lock-screen pill "foot": Samsung
+ * clips the expanded RemoteViews to form the pill, and on
+ * some One UI 8+ interfaces that clip sits deeper, letting
+ * the top of the first battery row peek out under the
+ * title/subtitle.
  *
- * Round 438 proved Samsung draws its standard
- * title/content head when the Buds body carries no
- * duplicate head, but expandedRemoteView alone does
- * not inflate as the tapped-open card body. Modern
- * builds (Android 15 / One UI 7+, One UI 9 and future
- * by lower bound) therefore keep the body headless and
- * ride chronometer position 2, below Samsung's
- * standard secondary line, with deep clearance so the
- * first battery row stays below the lock-screen pill
- * clip ("thừa chân") at any font scale. Legacy builds
- * keep the custom fixed head inside the body.
+ * One UI 8 and later are treated as one interface family:
+ * no per-model exception. Every Samsung One UI 8+ device
+ * gets the same deterministic head (fixed title/subtitle
+ * line boxes, no font padding) and the same deeper
+ * clearance before the first battery row, scaled with the
+ * user's font scale. Everything else stays exactly as
+ * Round 434: battery rows, slider, golden buttons, EQ.
  */
 internal object BudsNowBarLayoutProfile {
     data class Profile(
-        val name: String,
-        val structuralExpandedSlot: Boolean,
-        val rowClearanceDp: Float,
         val fixedHead: Boolean,
+        val rowClearanceDp: Float,
         val titleHeightDp: Float,
-        val subtitleHeightDp: Float,
-        // Round 445: modern body geometry. Samsung adds
-        // the chronometer body inside its secondary
-        // container, whose start edge is the title start.
-        // The subtitle therefore sits at that edge with
-        // zero parent padding and zero margin; battery
-        // rows and the slider carry the 16dp inset
-        // themselves. A negative subtitle margin into
-        // parent padding is clipped by clipToPadding
-        // (Round 444 lost "Gal" of "Galaxy").
-        val contentHorizontalPaddingDp: Float = 0f,
-        val subtitleStartMarginDp: Float = 0f,
-        val bodyInsetDp: Float = 0f,
-        // Round 466: subtitle sits directly under the
-        // title at the standard Samsung/Muse gap
-        // (zero top margin, 12sp regular); the 6dp
-        // Round 461 margin moves below the subtitle
-        // into row clearance so battery rows keep
-        // their proven depth below the pill clip.
-        val subtitleTopMarginDp: Float = 0f
+        val subtitleHeightDp: Float
     )
-
 
     fun resolve(
         manufacturer: String?,
         brand: String?,
-        model: String?,
-        device: String?,
         sdkInt: Int,
         oneUiVersion: Int?,
         fontScale: Float
     ): Profile {
         val scale = fontScale.takeIf { it > 0f } ?: 1f
-        val titleHeight = maxOf(19f, ceil((18f * scale).toDouble()).toFloat())
-        val subtitleHeight = maxOf(16f, ceil((15f * scale).toDouble()).toFloat())
-
-        if (sdkInt >= 35) {
-            val fontExtra = ceil(
-                ((scale - 1f).coerceAtLeast(0f) * 27f).toDouble()
-            ).toFloat()
+        val samsung = listOf(manufacturer, brand).any {
+            it?.contains("samsung", ignoreCase = true) == true
+        }
+        val oneUiMajor = oneUiVersion?.div(10_000)
+        // One UI 8+; when Samsung hides the One UI version,
+        // Android 16 (SDK 36) is the One UI 8 baseline. A
+        // lower bound, so One UI 9/10/future stay covered.
+        val oneUi8Plus = samsung &&
+            ((oneUiMajor ?: 0) >= 8 ||
+                (oneUiMajor == null && sdkInt >= 36))
+        if (!oneUi8Plus) {
+            // Pre-One UI 8 keeps the exact Round 434 head.
             return Profile(
-                name = "expanded-slot-standard-head-sdk$sdkInt",
-                structuralExpandedSlot = true,
-                // Round 442: body carries the device
-                // subtitle line itself (Samsung omits
-                // its secondary line at chronometer
-                // position 2); clearance is the gap
-                // from that line to the first row.
-                rowClearanceDp = (22f + fontExtra).coerceAtMost(36f),
                 fixedHead = false,
-                titleHeightDp = titleHeight,
-                subtitleHeightDp = subtitleHeight,
-                contentHorizontalPaddingDp = 0f,
-                subtitleStartMarginDp = 0f,
-                bodyInsetDp = 16f,
-                subtitleTopMarginDp = 0f
+                rowClearanceDp = 14f,
+                titleHeightDp = 0f,
+                subtitleHeightDp = 0f
             )
         }
-
-        val fontExtra = ceil(((scale - 1f).coerceAtLeast(0f) * 27f).toDouble())
-            .toFloat()
+        val fontExtra = ceil(
+            ((scale - 1f).coerceAtLeast(0f) * 27f).toDouble()
+        ).toFloat()
         return Profile(
-            name = "legacy-chronometer-sdk$sdkInt",
-            structuralExpandedSlot = false,
-            rowClearanceDp = (24f + fontExtra).coerceAtMost(36f),
             fixedHead = true,
-            titleHeightDp = titleHeight,
-            subtitleHeightDp = subtitleHeight
+            // 22dp covers the photographed row peek plus
+            // build/font variance; the first row (or its
+            // spacer) starts below the deepest clip.
+            rowClearanceDp = (22f + fontExtra).coerceAtMost(36f),
+            titleHeightDp = maxOf(
+                19f, ceil((18f * scale).toDouble()).toFloat()
+            ),
+            subtitleHeightDp = maxOf(
+                16f, ceil((15f * scale).toDouble()).toFloat()
+            )
         )
     }
 }
