@@ -1,61 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Round 449: detailed Buds lock-pill content handed to
-     Samsung through android.ongoingActivityNoti.nowbarRemoteView.
-     REA AODService_v80 (One UI 8/Android 16): with the card
-     body at chronometer position 2, NowBarOngoingCardView
-     inflates nowbar_ongoing_default_with_chronometer_content,
-     whose secondary container holds the chronometer/body and
-     has no sub-text view, so nowbarSecondaryInfo can never
-     become line two. When ongoingNowbarView is present the
-     plugin instead shows ongoing_full_remoteview_root_view
-     and hides the old-style root. This view is therefore
-     always supplied for detailed Buds (never charging-only,
-     avoiding the Round 377 custom/default transition), with
-     Samsung ongoing_nowbar_view metrics: 24dp icon, 3dp
-     padding, 6dp gap, 15sp/600 primary, 12sp secondary.
-     chipExpandedText stays one-line percent for standby. -->
+<!-- Round 450: subtitle-only lock-pill supplement.
+     Round 449 device evidence (Flip5): Samsung draws
+     this nowbarRemoteView over its old-style root
+     instead of hiding that root, so carrying the icon
+     and percent here doubled both and the custom icon
+     rendered as a black disc. The old root already
+     draws the correct pair icon and percent once; this
+     view therefore adds only the missing second line,
+     "Tên thiết bị · Tai nghe". Fixed 42dp height keeps
+     the two-line pill height, bottom gravity places the
+     subtitle under Samsung's percent line, and 30dp
+     start padding (24dp icon + 6dp gap, Samsung
+     ongoing_nowbar_view metrics) aligns it with that
+     line. chipExpandedText stays one-line percent for
+     standby; the expanded card body is untouched. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:gravity="center_vertical"
-    android:orientation="horizontal">
+    android:layout_height="42dp"
+    android:gravity="bottom"
+    android:orientation="horizontal"
+    android:paddingStart="30dp">
 
-    <ImageView
-        android:id="@+id/buds_nowbar_icon"
-        android:layout_width="24dp"
-        android:layout_height="24dp"
-        android:padding="3dp"
-        android:scaleType="centerInside" />
-
-    <LinearLayout
+    <TextView
+        android:id="@+id/buds_nowbar_subtitle"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="6dp"
         android:layout_weight="1"
-        android:orientation="vertical">
-
-        <TextView
-            android:id="@+id/buds_nowbar_title"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:fontFamily="sec"
-            android:includeFontPadding="false"
-            android:maxLines="1"
-            android:textColor="#FFFFFF"
-            android:textFontWeight="600"
-            android:textSize="15sp" />
-
-        <TextView
-            android:id="@+id/buds_nowbar_subtitle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:fontFamily="sec"
-            android:includeFontPadding="false"
-            android:maxLines="1"
-            android:textColor="#B3FFFFFF"
-            android:textFontWeight="400"
-            android:textSize="12sp" />
-    </LinearLayout>
+        android:ellipsize="end"
+        android:fontFamily="sec"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:textColor="#B3FFFFFF"
+        android:textFontWeight="400"
+        android:textSize="12sp" />
 </LinearLayout>
