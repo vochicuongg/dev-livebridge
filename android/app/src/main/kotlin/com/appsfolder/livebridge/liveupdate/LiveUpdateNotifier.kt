@@ -145,7 +145,9 @@ object LiveUpdateNotifier {
     // Round 435: per-interface Now Bar head clearance;
     // Flip5 keeps its proven profile, other One UI builds
     // push the first battery row below the lock-screen clip.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 435
+    // Round 436: profile covers One UI 9 and later by lower
+    // bound; repost once so One UI 9 picks up the new head.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 436
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
