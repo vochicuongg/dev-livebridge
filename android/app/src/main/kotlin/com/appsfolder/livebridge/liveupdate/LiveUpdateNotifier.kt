@@ -158,7 +158,11 @@ object LiveUpdateNotifier {
     // subtitle), standby percent restored, card
     // subtitle aligned with title, no bottom duplicate;
     // repost once so the surviving capsule picks it up.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 444
+    // Round 445: secondaryInfo restored for the lock
+    // pill second line (description stays off), card
+    // subtitle flush with title by zero parent padding
+    // instead of a clipped negative margin; repost once.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 445
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -3364,17 +3368,23 @@ object LiveUpdateNotifier {
             // itself, pulled back to the standard title
             // start; icon/title stay Samsung's.
             setViewVisibility(R.id.buds_subtitle, View.VISIBLE)
-            // Round 444: align subtitle start with
-            // Samsung's title. The body content carries
-            // 16dp start padding; cancelling exactly
-            // that puts the subtitle at the container
-            // edge, flush with the title above. Round
-            // 442 pulled 24dp and clipped the name head;
-            // Round 443 pulled 0 and left it 16dp right
-            // of the title.
+            // Round 445: structural alignment, no
+            // negative margin. REA createExpandView
+            // (One UI 8 SystemUI) adds this body into
+            // ongoing_activity_expand_secondary_container,
+            // whose start edge is Samsung's title start
+            // in ongoing_normal_view. Parent padding is
+            // zero and the subtitle margin is zero, so
+            // it starts flush with the title and nothing
+            // sits in a clipToPadding zone. Round 444's
+            // -16dp margin into 16dp parent padding was
+            // clipped by exactly that padding ("Gal"
+            // lost). Rows/slider keep their proven
+            // geometry by carrying the 16dp inset as
+            // their own start/end margins.
             setViewLayoutMargin(
                 R.id.buds_subtitle, RemoteViews.MARGIN_START,
-                -16f, dip
+                profile.subtitleStartMarginDp, dip
             )
             setViewLayoutMargin(
                 R.id.buds_subtitle, RemoteViews.MARGIN_TOP,
@@ -3382,8 +3392,24 @@ object LiveUpdateNotifier {
             )
             setViewPadding(
                 R.id.buds_notification_content,
-                dp(16f), 0, dp(16f), 0
+                dp(profile.contentHorizontalPaddingDp), 0,
+                dp(profile.contentHorizontalPaddingDp), 0
             )
+            for (viewId in listOf(
+                R.id.buds_row_left,
+                R.id.buds_row_right,
+                R.id.buds_row_case,
+                R.id.buds_mode_segment
+            )) {
+                setViewLayoutMargin(
+                    viewId, RemoteViews.MARGIN_START,
+                    profile.bodyInsetDp, dip
+                )
+                setViewLayoutMargin(
+                    viewId, RemoteViews.MARGIN_END,
+                    profile.bodyInsetDp, dip
+                )
+            }
         } else {
             setViewVisibility(R.id.buds_card_icon, View.GONE)
             setViewPadding(

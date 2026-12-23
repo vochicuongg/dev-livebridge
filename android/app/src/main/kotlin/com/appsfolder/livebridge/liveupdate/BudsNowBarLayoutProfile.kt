@@ -24,7 +24,19 @@ internal object BudsNowBarLayoutProfile {
         val rowClearanceDp: Float,
         val fixedHead: Boolean,
         val titleHeightDp: Float,
-        val subtitleHeightDp: Float
+        val subtitleHeightDp: Float,
+        // Round 445: modern body geometry. Samsung adds
+        // the chronometer body inside its secondary
+        // container, whose start edge is the title start.
+        // The subtitle therefore sits at that edge with
+        // zero parent padding and zero margin; battery
+        // rows and the slider carry the 16dp inset
+        // themselves. A negative subtitle margin into
+        // parent padding is clipped by clipToPadding
+        // (Round 444 lost "Gal" of "Galaxy").
+        val contentHorizontalPaddingDp: Float = 0f,
+        val subtitleStartMarginDp: Float = 0f,
+        val bodyInsetDp: Float = 0f
     )
 
     /**
@@ -75,7 +87,10 @@ internal object BudsNowBarLayoutProfile {
                 rowClearanceDp = (10f + fontExtra).coerceAtMost(24f),
                 fixedHead = false,
                 titleHeightDp = titleHeight,
-                subtitleHeightDp = subtitleHeight
+                subtitleHeightDp = subtitleHeight,
+                contentHorizontalPaddingDp = 0f,
+                subtitleStartMarginDp = 0f,
+                bodyInsetDp = 16f
             )
         }
 

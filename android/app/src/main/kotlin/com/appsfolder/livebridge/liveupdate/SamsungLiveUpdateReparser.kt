@@ -119,17 +119,25 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
         val extras = Bundle().apply {
             putInt(KEY_STYLE, if (lockscreenOnly) STYLE_NOW_BAR_ONLY else STYLE_DEFAULT)
             putCharSequence(KEY_PRIMARY_INFO, normalizedPrimary)
-            // Round 444: secondaryInfo is the card's
-            // secondary/below-chronometer line (REA
-            // createOngoingView), not the lock pill's.
-            // The Buds body already carries the device
-            // subtitle under Samsung's title, so sending
-            // secondaryInfo too duplicates it at the
-            // card bottom. The pill reads
-            // nowbarSecondaryInfo below instead.
+            // Round 445: secondaryInfo is the collapsed /
+            // lock pill's second line. REA
+            // createOngoingView binds it to
+            // ongoing_activity_collapsed_secondary_text,
+            // and convertOngoingActivityData copies it to
+            // NowBarItem.secondaryInfo. Round 444
+            // suppressed it with description and the lock
+            // pill lost "Tên thiết bị · Tai nghe".
+            // It cannot duplicate in the expanded Buds
+            // card: REA createExpandView, chronometer
+            // position 2, removes and hides
+            // ongoing_activity_expand_secondary_text_container
+            // before adding the body into the secondary
+            // container. Description stays suppressed
+            // below; that separate view is drawn under
+            // the body and was the bottom duplicate.
             if (showSecondaryInNowBar &&
                 normalizedSecondary.isNotEmpty() &&
-                !hasChronometerRemoteView && !fullCustomBody
+                (!hasChronometerRemoteView || fullCustomBody)
             ) {
                 putCharSequence(KEY_SECONDARY_INFO, normalizedSecondary)
             }

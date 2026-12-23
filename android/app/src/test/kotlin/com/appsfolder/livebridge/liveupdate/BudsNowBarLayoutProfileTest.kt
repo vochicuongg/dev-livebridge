@@ -39,6 +39,21 @@ class BudsNowBarLayoutProfileTest {
             assertTrue(profile.name, profile.structuralExpandedSlot)
             assertFalse(profile.name, profile.fixedHead)
             assertTrue(profile.name, profile.rowClearanceDp >= 10f)
+            // Round 445: subtitle flush with Samsung's
+            // title by structure, never a negative margin
+            // into parent padding (clipToPadding cut the
+            // name head on device).
+            assertEquals(
+                profile.name, 0f,
+                profile.contentHorizontalPaddingDp, 0.001f
+            )
+            assertEquals(
+                profile.name, 0f,
+                profile.subtitleStartMarginDp, 0.001f
+            )
+            assertEquals(
+                profile.name, 16f, profile.bodyInsetDp, 0.001f
+            )
         }
     }
 
