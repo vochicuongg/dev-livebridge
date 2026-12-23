@@ -46,6 +46,8 @@ import android.net.TrafficStats
 import android.os.SystemClock
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import android.util.TypedValue
+import android.view.Gravity
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.view.View
@@ -140,7 +142,10 @@ object LiveUpdateNotifier {
     // Round 430: flat train ends tucked into each
     // station, Buds Live L/R un-swapped and nub
     // removed; repost once for the new icons/bar.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 434
+    // Round 435: per-interface Now Bar head clearance;
+    // Flip5 keeps its proven profile, other One UI builds
+    // push the first battery row below the lock-screen clip.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 435
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -3286,6 +3291,71 @@ object LiveUpdateNotifier {
         )
     }
 
+    /**
+     * Round 435: lock-screen pill head clearance per
+     * interface. Flip5 at default font scale is already
+     * correct, so its RemoteViews is left untouched. Other
+     * One UI builds clip a few dp deeper and showed the top
+     * of the first battery row under the subtitle; give
+     * those a fixed title/subtitle line box and push the
+     * first row (or its spacer, when the left earbud is
+     * absent) below the clip. Battery rows, slider geometry
+     * and the golden buttons are unchanged.
+     */
+    private fun RemoteViews.applyBudsNowBarLayoutProfile(
+        context: Context
+    ) {
+        val profile = BudsNowBarLayoutProfile.resolve(
+            manufacturer = Build.MANUFACTURER,
+            brand = Build.BRAND,
+            model = Build.MODEL,
+            device = Build.DEVICE,
+            sdkInt = Build.VERSION.SDK_INT,
+            oneUiVersion = DeviceProps.oneUiVersion(),
+            fontScale = context.resources.configuration.fontScale
+        )
+        if (!profile.fixedHead) return
+
+        val dip = TypedValue.COMPLEX_UNIT_DIP
+        // Deterministic head depth across OEM fonts: no
+        // font padding, one centred line each, fixed box
+        // that grows with the user's font scale.
+        for ((viewId, heightDp) in listOf(
+            R.id.buds_title to profile.titleHeightDp,
+            R.id.buds_subtitle to profile.subtitleHeightDp
+        )) {
+            setBoolean(viewId, "setIncludeFontPadding", false)
+            setInt(
+                viewId, "setGravity",
+                Gravity.CENTER_VERTICAL or Gravity.START
+            )
+            setViewLayoutHeight(viewId, heightDp, dip)
+        }
+        setViewLayoutHeight(
+            R.id.buds_title_segments, profile.titleHeightDp, dip
+        )
+        // Segment title children inherit the fixed row box;
+        // keep their own font padding from re-expanding it.
+        for (viewId in listOf(
+            R.id.buds_title_text_1, R.id.buds_title_sep_1,
+            R.id.buds_title_text_2, R.id.buds_title_sep_2,
+            R.id.buds_title_text_3
+        )) {
+            setBoolean(viewId, "setIncludeFontPadding", false)
+        }
+        // First visible row starts below the deepest known
+        // lock-screen clip. When the left row is hidden the
+        // spacer carries the same clearance, so right/case
+        // cannot peek either.
+        setViewLayoutMargin(
+            R.id.buds_row_left, RemoteViews.MARGIN_TOP,
+            profile.rowClearanceDp, dip
+        )
+        setViewLayoutHeight(
+            R.id.buds_row_spacer, profile.rowClearanceDp, dip
+        )
+    }
+
     private fun buildBudsExpandedRemoteViews(
         context: Context,
         device: ConnectedDeviceInfo,
@@ -3338,6 +3408,7 @@ object LiveUpdateNotifier {
             )
             setTextViewText(R.id.buds_subtitle, subtitle)
             setTextColor(R.id.buds_subtitle, secondaryText)
+            applyBudsNowBarLayoutProfile(context)
 
             fun row(
                 rowId: Int,
