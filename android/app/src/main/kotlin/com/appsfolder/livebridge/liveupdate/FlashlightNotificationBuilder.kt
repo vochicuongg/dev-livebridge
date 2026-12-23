@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
@@ -93,6 +94,7 @@ internal class FlashlightNotificationBuilder(
             builder.addExtras(
                 buildSamsungExtras(
                     title = title,
+                    secondaryText = secondaryText,
                     chipText = nowBarCollapsedText,
                     chipIcon = statusBarIconCompat,
                     remoteView = nowBarRemoteView,
@@ -141,6 +143,14 @@ internal class FlashlightNotificationBuilder(
         effectiveLevelIndex: Int
     ): RemoteViews {
         return RemoteViews(context.packageName, R.layout.notification_flashlight_slider).apply {
+            if (Build.VERSION.SDK_INT < 35) {
+                val density = context.resources.displayMetrics.density
+                setViewVisibility(R.id.flashlight_card_icon, View.GONE)
+                setViewPadding(
+                    R.id.flashlight_notification_content,
+                    0, (2 * density).toInt(), 0, (10 * density).toInt()
+                )
+            }
             setTextViewText(R.id.flashlight_title, title)
             // Round 141: no action button in the Now Bar view (see the
             // layout note) — turning off stays in the shade's expanded
@@ -234,6 +244,7 @@ internal class FlashlightNotificationBuilder(
 
     private fun buildSamsungExtras(
         title: String,
+        secondaryText: String?,
         chipText: String?,
         chipIcon: IconCompat,
         remoteView: RemoteViews,
@@ -245,6 +256,10 @@ internal class FlashlightNotificationBuilder(
             putCharSequence(KEY_PRIMARY_INFO, title)
             putCharSequence(KEY_CHIP_EXPANDED_TEXT, chipText)
             putCharSequence(KEY_NOWBAR_PRIMARY_INFO, title)
+            secondaryText?.takeIf { it.isNotEmpty() }?.let {
+                putCharSequence(KEY_SECONDARY_INFO, it)
+                putString(KEY_NOWBAR_SECONDARY_INFO, it)
+            }
             putInt(KEY_CHIP_BG_COLOR, chipBackgroundColor)
             putBoolean(KEY_SHOW_SMALL_ICON, true)
             icon?.let {
@@ -253,10 +268,21 @@ internal class FlashlightNotificationBuilder(
                 putParcelable(KEY_FIRST_ICON, it)
                 putParcelable(KEY_SECONDARY_INFO_ICON, it)
             }
-            putParcelable(KEY_REMOTE_VIEW, remoteView)
-            putInt(KEY_REMOTE_VIEW_POSITION, 1)
-            putString(KEY_REMOTE_VIEW_TAG, REMOTE_VIEW_TAG)
-            putInt(KEY_NOWBAR_CHRONOMETER_POSITION, 1)
+            // Round 437: slider body in the expanded
+            // slot only; pill head stays Samsung's
+            // standard title/content. Legacy builds keep
+            // the chronometer route.
+            if (Build.VERSION.SDK_INT >= 35) {
+                putParcelable(KEY_EXPANDED_REMOTE_VIEW, remoteView)
+                putParcelable(
+                    KEY_SUB_SCREEN_EXPANDED_REMOTE_VIEW, remoteView
+                )
+            } else {
+                putParcelable(KEY_REMOTE_VIEW, remoteView)
+                putInt(KEY_REMOTE_VIEW_POSITION, 1)
+                putString(KEY_REMOTE_VIEW_TAG, REMOTE_VIEW_TAG)
+                putInt(KEY_NOWBAR_CHRONOMETER_POSITION, 1)
+            }
         }
     }
 
@@ -351,6 +377,13 @@ internal class FlashlightNotificationBuilder(
         private const val KEY_NOWBAR_PRIMARY_INFO = "${ONGOING_PREFIX}nowbarPrimaryInfo"
         private const val KEY_SECONDARY_INFO_ICON = "${ONGOING_PREFIX}secondaryInfoIcon"
         private const val KEY_SHOW_SMALL_ICON = "android.showSmallIcon"
+        private const val KEY_SECONDARY_INFO = "${ONGOING_PREFIX}secondaryInfo"
+        private const val KEY_NOWBAR_SECONDARY_INFO =
+            "${ONGOING_PREFIX}nowbarSecondaryInfo"
+        private const val KEY_EXPANDED_REMOTE_VIEW =
+            "${ONGOING_PREFIX}expandedRemoteView"
+        private const val KEY_SUB_SCREEN_EXPANDED_REMOTE_VIEW =
+            "${ONGOING_PREFIX}subScreenExpandedRemoteView"
         private const val KEY_REMOTE_VIEW = "${ONGOING_PREFIX}chronometerRemoteView"
         private const val KEY_REMOTE_VIEW_POSITION = "${ONGOING_PREFIX}chronometerRemoteViewPosition"
         private const val KEY_REMOTE_VIEW_TAG = "${ONGOING_PREFIX}chronometerRemoteViewTag"

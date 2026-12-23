@@ -38,7 +38,8 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
         reuseNotificationRemoteViews: Boolean = true,
         showSmallIcon: Boolean = true,
         allowNowBarProgress: Boolean = true,
-        lockscreenOnly: Boolean = false
+        lockscreenOnly: Boolean = false,
+        fullCustomBody: Boolean = false
     ) {
         val normalizedPrimary = primaryText.trim()
         if (normalizedPrimary.isEmpty()) {
@@ -51,13 +52,52 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
             ?.takeIf { it.isNotEmpty() }
         val normalizedChipText = chipText?.trim()?.takeIf { it.isNotEmpty() } ?: normalizedPrimary
 
-        val nowBarRemoteView =
-            if (suppressSourceNowBarRemoteView || disableMiniRemoteView || disableNowBarRemoteView) {
-                null
-            } else {
-                resolveRemoteView(source, preferCompactNowBarRemoteView)
-            }
-        val hasNowBarRemoteView = nowBarRemoteView != null
+        // Round 437: structural slot separation. A full
+        // custom card body belongs in Samsung's
+        // expandedRemoteView slot, which SystemUI only
+        // inflates for the tapped-open expanded card. The
+        // old route put that body in chronometerRemoteView,
+        // inside the collapsed primary container, so some
+        // One UI builds clipped its first body row under
+        // the lock-screen pill title/subtitle ("thừa chân")
+        // no matter the clearance. Only a source that
+        // explicitly supplied a chronometer view (a small
+        // timer/control Samsung designed for that slot)
+        // stays there. Pill title/content therefore always
+        // render through Samsung's standard primary/
+        // secondary layout, exactly like media, maps and
+        // charging cards, on every interface/font scale.
+        val explicitChronometerView =
+            source.extras.get(KEY_REMOTE_VIEW) as? RemoteViews
+        val explicitExpandedView =
+            source.extras.get(KEY_EXPANDED_REMOTE_VIEW) as? RemoteViews
+        val fallbackRemoteView = resolveFallbackRemoteView(
+            source, preferCompactNowBarRemoteView
+        )
+        val routing = SamsungNowBarRemoteViewRouting.decide(
+            sdkInt = Build.VERSION.SDK_INT,
+            hasExplicitChronometer = explicitChronometerView != null,
+            hasExplicitExpanded = explicitExpandedView != null,
+            hasFallback = fallbackRemoteView != null,
+            suppressed = suppressSourceNowBarRemoteView ||
+                disableMiniRemoteView || disableNowBarRemoteView,
+            fullCustomBody = fullCustomBody
+        )
+        val chronometerRemoteView = when (routing.chronometer) {
+            SamsungNowBarRemoteViewRouting.Source.EXPLICIT_CHRONOMETER ->
+                explicitChronometerView
+            SamsungNowBarRemoteViewRouting.Source.FALLBACK ->
+                fallbackRemoteView
+            SamsungNowBarRemoteViewRouting.Source.NONE -> null
+        }
+        val expandedRemoteView = when (routing.expanded) {
+            SamsungNowBarRemoteViewRouting.Source.EXPLICIT_EXPANDED ->
+                explicitExpandedView
+            SamsungNowBarRemoteViewRouting.Source.FALLBACK ->
+                fallbackRemoteView
+            SamsungNowBarRemoteViewRouting.Source.NONE -> null
+        }
+        val hasChronometerRemoteView = chronometerRemoteView != null
         if (reuseNotificationRemoteViews && !suppressSourceRemoteViews) {
             applyRemoteViewsIfPresent(
                 builder = builder,
@@ -73,7 +113,7 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
             // Avoid duplicated bottom subtitle when custom RemoteViews is used.
             if (showSecondaryInNowBar &&
                 normalizedSecondary.isNotEmpty() &&
-                !hasNowBarRemoteView
+                !hasChronometerRemoteView
             ) {
                 putCharSequence(KEY_SECONDARY_INFO, normalizedSecondary)
             }
@@ -118,12 +158,20 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
         }
 
         // Do not expose progress style in collapsed Samsung chip/Now Bar.
-        if (allowNowBarProgress && hasProgress && progressMax > 0 && !hasNowBarRemoteView) {
+        if (allowNowBarProgress && hasProgress && progressMax > 0 &&
+            !hasChronometerRemoteView
+        ) {
             extras.putInt(KEY_PROGRESS, progressValue.coerceIn(0, progressMax))
             extras.putInt(KEY_PROGRESS_MAX, progressMax.coerceAtLeast(1))
         }
 
-        nowBarRemoteView?.let { view ->
+        expandedRemoteView?.let { view ->
+            extras.putParcelable(KEY_EXPANDED_REMOTE_VIEW, view)
+            // Cover/sub-screen expanded slot (One UI 8+);
+            // unknown extras are ignored by older builds.
+            extras.putParcelable(KEY_SUB_SCREEN_EXPANDED_REMOTE_VIEW, view)
+        }
+        chronometerRemoteView?.let { view ->
             val sourceExtras = source.extras
             val remoteViewPosition = parseInt(sourceExtras.get(KEY_REMOTE_VIEW_POSITION)) ?: 1
             val nowBarChronometerPosition =
@@ -173,25 +221,16 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
         headsUp?.let(builder::setCustomHeadsUpContentView)
     }
 
-    private fun resolveRemoteView(source: Notification): RemoteViews? {
-        val extras = source.extras
-        return (extras.get(KEY_REMOTE_VIEW) as? RemoteViews)
-            ?: source.bigContentView
-            ?: source.contentView
-            ?: source.headsUpContentView
-    }
-
-    private fun resolveRemoteView(
+    private fun resolveFallbackRemoteView(
         source: Notification,
         preferCompactNowBarRemoteView: Boolean
-    ): RemoteViews? {
-        if (!preferCompactNowBarRemoteView) {
-            return resolveRemoteView(source)
-        }
-        val extras = source.extras
-        return source.contentView
-            ?: (extras.get(KEY_REMOTE_VIEW) as? RemoteViews)
+    ): RemoteViews? = if (preferCompactNowBarRemoteView) {
+        source.contentView
             ?: source.bigContentView
+            ?: source.headsUpContentView
+    } else {
+        source.bigContentView
+            ?: source.contentView
             ?: source.headsUpContentView
     }
 
@@ -224,6 +263,10 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
         private const val KEY_NOWBAR_ICON = "${ONGOING_PREFIX}nowbarIcon"
         private const val KEY_SECOND_ICON = "${ONGOING_PREFIX}secondIcon"
         private const val KEY_SHOW_SMALL_ICON = "android.showSmallIcon"
+        private const val KEY_EXPANDED_REMOTE_VIEW =
+            "${ONGOING_PREFIX}expandedRemoteView"
+        private const val KEY_SUB_SCREEN_EXPANDED_REMOTE_VIEW =
+            "${ONGOING_PREFIX}subScreenExpandedRemoteView"
         private const val KEY_REMOTE_VIEW = "${ONGOING_PREFIX}chronometerRemoteView"
         private const val KEY_REMOTE_VIEW_POSITION = "${ONGOING_PREFIX}chronometerRemoteViewPosition"
         private const val KEY_REMOTE_VIEW_TAG = "${ONGOING_PREFIX}chronometerRemoteViewTag"

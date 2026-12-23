@@ -5,14 +5,37 @@
      Shown as the custom big content view in the shade; the Now Bar
      pill itself keeps the text form (L/R/case/mode) via the
      Samsung bridge. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/buds_notification_root"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layoutDirection="ltr"
-    android:orientation="vertical"
-    android:paddingTop="6dp"
-    android:paddingBottom="0dp">
+    android:layoutDirection="ltr">
+
+    <!-- Round 437: standard Samsung expanded head
+         (ongoing_normal_view): 44dp icon, 14dp margins,
+         title 14sp, content 13sp 2dp below, body 10dp
+         below content, 16dp end margin. The body rides
+         the expanded slot only, so the pill head is
+         Samsung's standard title/content layout. -->
+    <ImageView
+        android:id="@+id/buds_card_icon"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:layout_marginStart="14dp"
+        android:layout_marginTop="14dp"
+        android:background="@drawable/bg_buds_card_icon"
+        android:padding="9dp"
+        android:scaleType="centerInside" />
+
+    <LinearLayout
+        android:id="@+id/buds_notification_content"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="58dp"
+        android:paddingTop="14dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="0dp">
 
     <!-- Round 346: battery bars at maximum safe length.
          Label/value columns wrap their text with minimum
@@ -44,7 +67,8 @@
         android:layout_height="wrap_content"
         android:ellipsize="end"
         android:maxLines="1"
-        android:textSize="15sp"
+        android:includeFontPadding="false"
+        android:textSize="14sp"
         android:textColor="#FFFFFF"
         android:textStyle="bold" />
 
@@ -76,7 +100,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:maxLines="1"
-            android:textSize="15sp"
+            android:textSize="14sp"
             android:textColor="#FFFFFF"
             android:textStyle="bold"
             android:visibility="gone" />
@@ -87,7 +111,7 @@
             android:layout_height="wrap_content"
             android:maxLines="1"
             android:text=" · "
-            android:textSize="15sp"
+            android:textSize="14sp"
             android:textColor="#FFFFFF"
             android:textStyle="bold"
             android:visibility="gone" />
@@ -105,7 +129,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:maxLines="1"
-            android:textSize="15sp"
+            android:textSize="14sp"
             android:textColor="#FFFFFF"
             android:textStyle="bold"
             android:visibility="gone" />
@@ -116,7 +140,7 @@
             android:layout_height="wrap_content"
             android:maxLines="1"
             android:text=" · "
-            android:textSize="15sp"
+            android:textSize="14sp"
             android:textColor="#FFFFFF"
             android:textStyle="bold"
             android:visibility="gone" />
@@ -134,7 +158,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:maxLines="1"
-            android:textSize="15sp"
+            android:textSize="14sp"
             android:textColor="#FFFFFF"
             android:textStyle="bold"
             android:visibility="gone" />
@@ -144,23 +168,24 @@
         android:id="@+id/buds_subtitle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="0dp"
+        android:layout_marginTop="2dp"
         android:ellipsize="end"
         android:maxLines="1"
+        android:includeFontPadding="false"
         android:textColor="#FFFFFF"
-        android:textSize="12sp" />
+        android:textSize="13sp" />
 
     <TextView
         android:id="@+id/buds_row_spacer"
         android:layout_width="match_parent"
-        android:layout_height="14dp"
+        android:layout_height="10dp"
         android:visibility="gone" />
 
     <LinearLayout
         android:id="@+id/buds_row_left"
         android:layout_width="match_parent"
         android:layout_height="20dp"
-        android:layout_marginTop="14dp"
+        android:layout_marginTop="10dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -1536,4 +1561,5 @@
 
         </LinearLayout>
     </FrameLayout>
-</LinearLayout>
+    </LinearLayout>
+</FrameLayout>

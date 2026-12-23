@@ -3,23 +3,30 @@ package com.kakao.taxi.liveupdate
 import kotlin.math.ceil
 
 /**
- * Round 435/436: Samsung clips the expanded Buds RemoteViews to
- * form the lock-screen Now Bar pill. That clip depth is not
- * identical across One UI builds, display sizes and font
- * scales: the owner's Flip5 is correct with the historical
- * 14dp clearance before the first battery row, while another
- * Samsung interface lets the top of that row peek out under
- * the title/subtitle ("thừa chân").
+ * Round 437: structural pill/card separation.
  *
- * Keep the proven Flip5 profile byte-for-byte at default font
- * scale. Other Samsung interfaces get a deeper, deterministic
- * head: fixed title/subtitle line boxes plus extra clearance,
- * scaled when the user enlarges fonts. The expanded card's
- * rows, slider and golden buttons do not change.
+ * Android 15 / One UI 7 and every later release (One UI
+ * 9 and future included by lower bound) route the Buds
+ * body to Samsung's expandedRemoteView slot, which
+ * SystemUI inflates only for the tapped-open card. The
+ * collapsed pill therefore contains only Samsung's
+ * standard title/content layout — the same baseline and
+ * padding as media, maps and charging cards — and no
+ * body row exists there to peek out ("thừa chân") at
+ * any font scale, on Flip5 or any other interface.
+ *
+ * The expanded card replicates Samsung's standard head
+ * metrics (REA ongoing_normal_view, One UI 8): 44dp
+ * icon at 14dp margins, title 14sp, content 13sp 2dp
+ * below it, body 10dp below the content, 16dp end
+ * margin. Pre-Android-15 builds keep the legacy
+ * chronometer route with fixed head boxes and deep
+ * clearance as the guard.
  */
 internal object BudsNowBarLayoutProfile {
     data class Profile(
         val name: String,
+        val structuralExpandedSlot: Boolean,
         val rowClearanceDp: Float,
         val fixedHead: Boolean,
         val titleHeightDp: Float,
@@ -36,58 +43,32 @@ internal object BudsNowBarLayoutProfile {
         fontScale: Float
     ): Profile {
         val scale = fontScale.takeIf { it > 0f } ?: 1f
-        val fontExtra = ceil(((scale - 1f).coerceAtLeast(0f) * 27f).toDouble())
-            .toFloat()
         val titleHeight = maxOf(19f, ceil((18f * scale).toDouble()).toFloat())
         val subtitleHeight = maxOf(16f, ceil((15f * scale).toDouble()).toFloat())
 
-        if (isFlip5(model, device) && scale <= 1.01f) {
+        if (sdkInt >= 35) {
             return Profile(
-                name = "flip5-proven",
-                rowClearanceDp = 14f,
+                name = "standard-expanded-slot-sdk$sdkInt",
+                structuralExpandedSlot = true,
+                // Standard body gap under the content line;
+                // no clip clearance is needed because the
+                // body is not in the collapsed pill at all.
+                rowClearanceDp = 10f,
                 fixedHead = false,
                 titleHeightDp = titleHeight,
                 subtitleHeightDp = subtitleHeight
             )
         }
 
-        val samsung = listOf(manufacturer, brand).any {
-            it?.contains("samsung", ignoreCase = true) == true
-        }
-        val oneUiMajor = oneUiVersion?.div(10_000)
-        val baseClearance = when {
-            // One UI 7 and every later One UI (9 included),
-            // or Android 15+ when Samsung does not expose the
-            // One UI version. Their lock-screen clip can sit
-            // a few dp deeper than Flip5's; 22dp covers the
-            // photographed row peek plus build/font variance
-            // without touching the slider or battery rows.
-            // A lower bound, not an enumerated list, so a
-            // future One UI/Android release cannot fall out
-            // of the profile and revive the row peek.
-            samsung && ((oneUiMajor ?: 0) >= 7 || sdkInt >= 35) -> 22f
-            samsung -> 24f
-            else -> 22f
-        }
+        val fontExtra = ceil(((scale - 1f).coerceAtLeast(0f) * 27f).toDouble())
+            .toFloat()
         return Profile(
-            name = when {
-                samsung && oneUiMajor != null -> "samsung-oneui$oneUiMajor"
-                samsung -> "samsung-sdk$sdkInt"
-                else -> "generic-sdk$sdkInt"
-            },
-            rowClearanceDp = (baseClearance + fontExtra).coerceAtMost(36f),
+            name = "legacy-chronometer-sdk$sdkInt",
+            structuralExpandedSlot = false,
+            rowClearanceDp = (24f + fontExtra).coerceAtMost(36f),
             fixedHead = true,
             titleHeightDp = titleHeight,
             subtitleHeightDp = subtitleHeight
         )
-    }
-
-    internal fun isFlip5(model: String?, device: String?): Boolean {
-        val normalizedModel = model.orEmpty().uppercase()
-        val normalizedDevice = device.orEmpty().lowercase()
-        return normalizedModel.startsWith("SM-F731") ||
-            normalizedDevice == "b5q" ||
-            normalizedModel.contains("GALAXY Z FLIP5") ||
-            normalizedModel.contains("Z FLIP5")
     }
 }

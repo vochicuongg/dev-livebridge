@@ -147,7 +147,9 @@ object LiveUpdateNotifier {
     // push the first battery row below the lock-screen clip.
     // Round 436: profile covers One UI 9 and later by lower
     // bound; repost once so One UI 9 picks up the new head.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 436
+    // Round 437: body moves to Samsung's expanded slot;
+    // pill head is the standard title/content layout.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 437
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -2947,7 +2949,8 @@ object LiveUpdateNotifier {
             showSecondaryInNowBar = collapsedText.isNotBlank(),
             disableNowBarRemoteView = budsExpandedView == null,
             reuseNotificationRemoteViews = false,
-            lockscreenOnly = false
+            lockscreenOnly = false,
+            fullCustomBody = budsExpandedView != null
         )
         val notification = SamsungOneUi7NowBarCompat.markEligible(builder.build())
         // Rounds 81–82: every One UI surface that draws this
@@ -3294,15 +3297,15 @@ object LiveUpdateNotifier {
     }
 
     /**
-     * Round 435: lock-screen pill head clearance per
-     * interface. Flip5 at default font scale is already
-     * correct, so its RemoteViews is left untouched. Other
-     * One UI builds clip a few dp deeper and showed the top
-     * of the first battery row under the subtitle; give
-     * those a fixed title/subtitle line box and push the
-     * first row (or its spacer, when the left earbud is
-     * absent) below the clip. Battery rows, slider geometry
-     * and the golden buttons are unchanged.
+     * Round 437: structural head alignment. On Android
+     * 15 / One UI 7+ the body rides Samsung's expanded
+     * slot, so the pill head is Samsung's own standard
+     * title/content and this expanded card replicates
+     * the standard head: 44dp icon, 14dp margins, title
+     * 14sp, content 13sp, body 10dp below. Legacy builds
+     * keep the chronometer route: no icon column (the
+     * host draws it), fixed head boxes and deep
+     * clearance so no row peeks under the pill.
      */
     private fun RemoteViews.applyBudsNowBarLayoutProfile(
         context: Context
@@ -3316,39 +3319,42 @@ object LiveUpdateNotifier {
             oneUiVersion = DeviceProps.oneUiVersion(),
             fontScale = context.resources.configuration.fontScale
         )
-        if (!profile.fixedHead) return
-
         val dip = TypedValue.COMPLEX_UNIT_DIP
-        // Deterministic head depth across OEM fonts: no
-        // font padding, one centred line each, fixed box
-        // that grows with the user's font scale.
-        for ((viewId, heightDp) in listOf(
-            R.id.buds_title to profile.titleHeightDp,
-            R.id.buds_subtitle to profile.subtitleHeightDp
-        )) {
-            setBoolean(viewId, "setIncludeFontPadding", false)
-            setInt(
-                viewId, "setGravity",
-                Gravity.CENTER_VERTICAL or Gravity.START
+        val density = context.resources.displayMetrics.density
+        fun dp(value: Float): Int = (value * density).toInt()
+        if (profile.structuralExpandedSlot) {
+            setViewVisibility(R.id.buds_card_icon, View.VISIBLE)
+            setViewPadding(
+                R.id.buds_notification_content,
+                dp(58f), dp(14f), dp(16f), 0
             )
-            setViewLayoutHeight(viewId, heightDp, dip)
+        } else {
+            setViewVisibility(R.id.buds_card_icon, View.GONE)
+            setViewPadding(
+                R.id.buds_notification_content, 0, dp(6f), 0, 0
+            )
+            for ((viewId, heightDp) in listOf(
+                R.id.buds_title to profile.titleHeightDp,
+                R.id.buds_subtitle to profile.subtitleHeightDp
+            )) {
+                setBoolean(viewId, "setIncludeFontPadding", false)
+                setInt(
+                    viewId, "setGravity",
+                    Gravity.CENTER_VERTICAL or Gravity.START
+                )
+                setViewLayoutHeight(viewId, heightDp, dip)
+            }
+            setViewLayoutHeight(
+                R.id.buds_title_segments, profile.titleHeightDp, dip
+            )
+            for (viewId in listOf(
+                R.id.buds_title_text_1, R.id.buds_title_sep_1,
+                R.id.buds_title_text_2, R.id.buds_title_sep_2,
+                R.id.buds_title_text_3
+            )) {
+                setBoolean(viewId, "setIncludeFontPadding", false)
+            }
         }
-        setViewLayoutHeight(
-            R.id.buds_title_segments, profile.titleHeightDp, dip
-        )
-        // Segment title children inherit the fixed row box;
-        // keep their own font padding from re-expanding it.
-        for (viewId in listOf(
-            R.id.buds_title_text_1, R.id.buds_title_sep_1,
-            R.id.buds_title_text_2, R.id.buds_title_sep_2,
-            R.id.buds_title_text_3
-        )) {
-            setBoolean(viewId, "setIncludeFontPadding", false)
-        }
-        // First visible row starts below the deepest known
-        // lock-screen clip. When the left row is hidden the
-        // spacer carries the same clearance, so right/case
-        // cannot peek either.
         setViewLayoutMargin(
             R.id.buds_row_left, RemoteViews.MARGIN_TOP,
             profile.rowClearanceDp, dip
@@ -3410,6 +3416,16 @@ object LiveUpdateNotifier {
             )
             setTextViewText(R.id.buds_subtitle, subtitle)
             setTextColor(R.id.buds_subtitle, secondaryText)
+            val cardIcon = SamsungDeviceIcons.budsIconBitmap(
+                context, device.budsModel
+            )
+            if (cardIcon != null) {
+                setImageViewBitmap(R.id.buds_card_icon, cardIcon)
+            } else {
+                setImageViewResource(
+                    R.id.buds_card_icon, R.drawable.ic_device_buds
+                )
+            }
             applyBudsNowBarLayoutProfile(context)
 
             fun row(
