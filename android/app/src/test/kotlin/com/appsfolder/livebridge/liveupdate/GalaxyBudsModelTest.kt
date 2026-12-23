@@ -106,6 +106,56 @@ class GalaxyBudsModelTest {
         )
     }
 
+    @Test fun detectsProvenColourForEveryManagerDeviceId() {
+        fun uuid(id: Int) =
+            "d908aab5-7a90-4cbe-8641-86a553db" +
+                id.toString(16).padStart(4, '0')
+        // Round 431 Samsung manager REA. Buds Pro is the
+        // real-device screenshot case: 298-301 must all
+        // resolve, not fall through to colourless icon UI.
+        val cases = mapOf(
+            258 to "Blue", 259 to "Pink", 260 to "Black",
+            261 to "White", 262 to "Thom Browne", 263 to "Red",
+            264 to "Aura Blue", 265 to "Olympic",
+            266 to "Purple",
+            278 to "Mystic Black", 279 to "Mystic White",
+            280 to "Mystic Bronze", 281 to "Mystic Red",
+            282 to "Mystic Blue", 283 to "Thom Browne",
+            284 to "Black Onyx",
+            298 to "Phantom Black", 299 to "Phantom Silver",
+            300 to "Phantom Violet", 301 to "Phantom White",
+            313 to "White", 314 to "Graphite", 315 to "Yellow",
+            316 to "Olive", 317 to "Lavender",
+            318 to "Thom Browne", 319 to "Maison Kitsuné",
+            320 to "Black Onyx", 321 to "Grey",
+            322 to "Black", 323 to "White",
+            326 to "Graphite", 327 to "White",
+            328 to "Bora Purple",
+            330 to "Graphite", 331 to "White",
+            333 to "Silver", 334 to "White",
+            340 to "Silver", 341 to "White",
+            347 to "Black", 348 to "Gray",
+            355 to "Black", 356 to "White",
+            359 to "Black", 360 to "White", 361 to "Pink Gold"
+        )
+        for ((id, colour) in cases) {
+            assertEquals(
+                id.toString(), colour,
+                GalaxyBudsModel.detectIdentity(
+                    "Tai nghe", listOf(uuid(id))
+                )?.colorName
+            )
+        }
+        // No Samsung colour evidence: model only, no guess.
+        for (id in listOf(257, 325, 14336, 14337)) {
+            val identity = GalaxyBudsModel.detectIdentity(
+                "Tai nghe", listOf(uuid(id))
+            )
+            assertTrue(id.toString(), identity != null)
+            assertNull(id.toString(), identity?.colorName)
+        }
+    }
+
     @Test fun samsungSppChannelWithoutReadableModelIsUnknown() {
         assertEquals(
             GalaxyBudsModel.UNKNOWN,

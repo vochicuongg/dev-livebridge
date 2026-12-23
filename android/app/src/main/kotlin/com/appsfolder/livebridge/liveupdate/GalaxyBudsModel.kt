@@ -1198,12 +1198,15 @@ internal enum class GalaxyBudsModel(
     val nameFragments: List<String> = emptyList(),
     /** Samsung device IDs (colour variants) from the SPP service UUID. */
     val deviceIds: Set<Int> = emptySet(),
-    /** Round 300: proven device-ID -> colour name. Only IDs
-     * with evidence are listed (GalaxyBudsClient DeviceIds:
-     * Buds FE 330 Graphite/331 White, Buds3 333 Silver/334
-     * White, Buds3 Pro 340 Silver/341 White; jellymgr REA
-     * has getEarBudsColorCode/COLOR_SILVER/home_image_silver).
-     * Unlisted IDs stay unknown, never guessed. */
+    /** Proven device-ID -> colour name. Round 431 REA of
+     * Samsung manager APKs: each manager switches directly
+     * on this ID in getEarBudsColorCode()/analytics and
+     * returns its home_image_<colour>; GalaxyBudsClient
+     * DeviceIds agrees except Buds3 FE marketing labels.
+     * Still unknown, never guessed: Buds 257/14336 (no
+     * colour code in fridaymgr), Buds2 14337, Buds2 Pro 325.
+     * Special colours without a bundled photo keep their
+     * true colorName and use the representative model photo. */
     val colorByDeviceId: Map<Int, String> = emptyMap(),
     /** Round 278: 9-band custom EQ (Buds3 generation and later,
      * GalaxyBudsClient PR #722). Pre-Buds3 models and Buds Core
@@ -1244,6 +1247,12 @@ internal enum class GalaxyBudsModel(
         noiseCommand = GalaxyBudsNoiseCommand.LEGACY_AMBIENT,
         nameFragments = listOf("buds+", "buds plus"),
         deviceIds = (258..266).toSet(),
+        colorByDeviceId = mapOf(
+            258 to "Blue", 259 to "Pink", 260 to "Black",
+            261 to "White", 262 to "Thom Browne", 263 to "Red",
+            264 to "Aura Blue", 265 to "Olympic",
+            266 to "Purple"
+        ),
         features = BUDS_PLUS_FEATURES,
         manualCode = "SM-R175",
         touchProfile = GalaxyBudsTouchProfile.LEGACY_TAP,
@@ -1256,6 +1265,12 @@ internal enum class GalaxyBudsModel(
         noiseCommand = GalaxyBudsNoiseCommand.LEGACY_ANC,
         nameFragments = listOf("buds live"),
         deviceIds = (278..284).toSet(),
+        colorByDeviceId = mapOf(
+            278 to "Mystic Black", 279 to "Mystic White",
+            280 to "Mystic Bronze", 281 to "Mystic Red",
+            282 to "Mystic Blue", 283 to "Thom Browne",
+            284 to "Black Onyx"
+        ),
         features = BUDS_LIVE_FEATURES,
         manualCode = "SM-R180",
         touchProfile = GalaxyBudsTouchProfile.LEGACY_TAP,
@@ -1269,6 +1284,10 @@ internal enum class GalaxyBudsModel(
         // "buds pro" alone would also match Pixel Buds Pro.
         nameFragments = listOf("galaxy buds pro"),
         deviceIds = (298..301).toSet(),
+        colorByDeviceId = mapOf(
+            298 to "Phantom Black", 299 to "Phantom Silver",
+            300 to "Phantom Violet", 301 to "Phantom White"
+        ),
         features = BUDS_PRO_FEATURES,
         manualCode = "SM-R190",
         touchProfile = GalaxyBudsTouchProfile.STANDARD_TAP,
@@ -1281,6 +1300,12 @@ internal enum class GalaxyBudsModel(
         noiseCommand = GalaxyBudsNoiseCommand.MODERN,
         nameFragments = listOf("buds2"),
         deviceIds = (313..321).toSet() + 14337,
+        colorByDeviceId = mapOf(
+            313 to "White", 314 to "Graphite", 315 to "Yellow",
+            316 to "Olive", 317 to "Lavender",
+            318 to "Thom Browne", 319 to "Maison Kitsuné",
+            320 to "Black Onyx", 321 to "Grey"
+        ),
         features = BUDS2_FEATURES,
         manualCode = "SM-R177",
         touchProfile = GalaxyBudsTouchProfile.STANDARD_TAP,
@@ -1293,6 +1318,10 @@ internal enum class GalaxyBudsModel(
         noiseCommand = GalaxyBudsNoiseCommand.MODERN,
         nameFragments = listOf("buds2 pro"),
         deviceIds = (325..328).toSet(),
+        colorByDeviceId = mapOf(
+            326 to "Graphite", 327 to "White",
+            328 to "Bora Purple"
+        ),
         features = BUDS2_PRO_FEATURES,
         manualCode = "SM-R510",
         touchProfile = GalaxyBudsTouchProfile.STANDARD_TAP,
@@ -1317,6 +1346,7 @@ internal enum class GalaxyBudsModel(
         noiseCommand = GalaxyBudsNoiseCommand.MODERN,
         nameFragments = listOf("buds core"),
         deviceIds = setOf(322, 323),
+        colorByDeviceId = mapOf(322 to "Black", 323 to "White"),
         features = BUDS_CORE_FEATURES,
         manualCode = "SM-R410",
         touchProfile = GalaxyBudsTouchProfile.STANDARD_TAP
@@ -1355,6 +1385,9 @@ internal enum class GalaxyBudsModel(
         noiseCommand = GalaxyBudsNoiseCommand.MODERN,
         nameFragments = listOf("buds3 fe"),
         deviceIds = setOf(347, 348),
+        // Manager resource names silver/white depict the
+        // marketing Black/Gray pair; do not label Silver.
+        colorByDeviceId = mapOf(347 to "Black", 348 to "Gray"),
         features = BUDS3_FE_FEATURES,
         manualCode = "SM-R420",
         touchProfile = GalaxyBudsTouchProfile.PINCH
@@ -1366,6 +1399,7 @@ internal enum class GalaxyBudsModel(
         noiseCommand = GalaxyBudsNoiseCommand.MODERN,
         nameFragments = listOf("buds4"),
         deviceIds = setOf(355, 356),
+        colorByDeviceId = mapOf(355 to "Black", 356 to "White"),
         supportsCustomEq = true,
         features = BUDS4_FEATURES,
         manualCode = "SM-R540",
@@ -1378,6 +1412,9 @@ internal enum class GalaxyBudsModel(
         noiseCommand = GalaxyBudsNoiseCommand.MODERN,
         nameFragments = listOf("buds4 pro"),
         deviceIds = (359..361).toSet(),
+        colorByDeviceId = mapOf(
+            359 to "Black", 360 to "White", 361 to "Pink Gold"
+        ),
         supportsCustomEq = true,
         features = BUDS4_PRO_FEATURES,
         manualCode = "SM-R640",

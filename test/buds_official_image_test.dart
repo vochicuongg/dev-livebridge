@@ -38,43 +38,101 @@ void main() {
     }
     expect(
       BudsOfficialImage.assetByModelColor['BUDS3_PRO|Silver'],
-      'assets/buds/galaxy-buds3-pro-silver.png.b64',
+      'assets/buds/galaxy-buds3-pro-silver.webp.b64',
     );
     expect(
       BudsOfficialImage.assetByModelColor['BUDS4_PRO|Pink Gold'],
-      'assets/buds/galaxy-buds4-pro-pink-gold.png.b64',
+      'assets/buds/galaxy-buds4-pro-pink-gold.webp.b64',
     );
     expect(
       BudsOfficialImage.assetByModelColor['BUDS4_PRO|Hồng Mơ'],
-      'assets/buds/galaxy-buds4-pro-pink-gold.png.b64',
+      'assets/buds/galaxy-buds4-pro-pink-gold.webp.b64',
     );
     expect(BudsOfficialImage.assetByModelColor['BUDS3|'], isNull);
     expect(BudsOfficialImage.assetByModelColor['UNKNOWN|Black'], isNull);
   });
 
-  test('every mapped asset exists, is in pubspec and decodes as PNG', () {
+  test('every mapped asset exists, is in pubspec and decodes as WebP', () {
     final String pubspec = File('pubspec.yaml').readAsStringSync();
-    final Set<String> assets =
-        BudsOfficialImage.assetByModelColor.values.toSet();
+    final Set<String> assets = <String>{
+      ...BudsOfficialImage.assetByModelColor.values,
+      ...BudsOfficialImage.defaultAssetByModel.values,
+    };
     for (final String asset in assets) {
       expect(pubspec.contains('- $asset'), isTrue, reason: asset);
       final File file = File(asset);
       expect(file.existsSync(), isTrue, reason: asset);
       final List<int> bytes =
           base64Decode(file.readAsStringSync().replaceAll(RegExp(r'\s'), ''));
-      expect(bytes.sublist(0, 8),
-          <int>[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A],
+      expect(String.fromCharCodes(bytes.sublist(0, 4)), 'RIFF',
+          reason: asset);
+      expect(String.fromCharCodes(bytes.sublist(8, 12)), 'WEBP',
           reason: asset);
     }
   });
 
-  testWidgets('undetected color and unknown model use neutral icon',
+  test('known real model without proven color uses its own photo', () {
+    const List<String> models = <String>[
+      'BUDS',
+      'BUDS_PLUS',
+      'BUDS_LIVE',
+      'BUDS_PRO',
+      'BUDS2',
+      'BUDS2_PRO',
+      'BUDS_FE',
+      'BUDS_CORE',
+      'BUDS3',
+      'BUDS3_PRO',
+      'BUDS3_FE',
+      'BUDS4',
+      'BUDS4_PRO',
+    ];
+    expect(BudsOfficialImage.defaultAssetByModel.keys.toSet(),
+        models.toSet());
+    for (final String model in models) {
+      expect(BudsOfficialImage.assetFor(model, null), isNotNull,
+          reason: model);
+      expect(BudsOfficialImage.assetFor(model, 'Unmapped colour'),
+          BudsOfficialImage.defaultAssetByModel[model],
+          reason: model);
+    }
+    // Exact detected colour still wins over the representative.
+    expect(BudsOfficialImage.assetFor('BUDS_PRO', 'Phantom Violet'),
+        'assets/buds/galaxy-buds-pro-phantom-violet.webp.b64');
+    expect(BudsOfficialImage.assetFor('UNKNOWN', 'Black'), isNull);
+    expect(BudsOfficialImage.assetFor(null, null), isNull);
+  });
+
+  testWidgets('real Buds Pro without proven color renders its photo',
       (WidgetTester tester) async {
     await tester.pumpWidget(MaterialApp(
-      home: Scaffold(body: BudsOfficialImage(state: state('BUDS4_PRO', null))),
+      home: Scaffold(
+        body: Column(
+          children: <Widget>[
+            BudsOfficialImage(state: state('BUDS_PRO', null)),
+            BudsOfficialImage(
+              state: state('BUDS_PRO', null),
+              ear: 'left',
+            ),
+            BudsOfficialImage(
+              state: state('BUDS_PRO', null),
+              ear: 'right',
+            ),
+          ],
+        ),
+      ),
     ));
-    expect(find.byIcon(Icons.earbuds), findsOneWidget);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+    expect(find.byIcon(Icons.earbuds), findsNothing);
+    expect(find.byType(Image), findsOneWidget);
+    expect(find.byType(CustomPaint), findsWidgets);
+  });
 
+  testWidgets('unknown model uses neutral icon',
+      (WidgetTester tester) async {
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(body: BudsOfficialImage(state: state('UNKNOWN', 'Black'))),
     ));

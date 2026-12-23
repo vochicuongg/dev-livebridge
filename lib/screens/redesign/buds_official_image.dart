@@ -8,9 +8,9 @@ import 'package:flutter/services.dart' show rootBundle;
 import '../../platform/livebridge_platform.dart';
 
 /// Official Samsung product photos by connected model/color.
-/// Models without an official PNG yet keep the neutral earbuds
-/// icon instead of showing another model's photo. Assets are
-/// base64 text because the GitHub connector snapshot push only
+/// A known model always shows its own photo; UNKNOWN keeps
+/// the neutral earbuds icon instead of another model's photo.
+/// Assets are base64 text because the GitHub connector push only
 /// carries UTF-8 files; decoding reproduces the exact WebP.
 class BudsOfficialImage extends StatelessWidget {
   const BudsOfficialImage({
@@ -30,11 +30,13 @@ class BudsOfficialImage extends StatelessWidget {
   /// (left half = L, right half = R).
   final String? ear;
 
-  /// Exact model|color only. Round 400: no empty-color key,
-  /// so an undetected color falls back to the neutral icon
-  /// instead of guessing a color. Assets for colors whose
-  /// device-ID detection is not proven yet are bundled ready
-  /// and light up as soon as colorName is reported.
+  /// Exact model|color wins whenever Samsung colour detection
+  /// proves it. Round 431: a known real model whose colour is
+  /// not proven yet still shows that model's representative
+  /// official photo below instead of only an icon (real Buds
+  /// Pro screenshot); this never changes colorName or claims
+  /// the default is the pair's actual colour. UNKNOWN remains
+  /// icon-only because even its model is not proven.
   static const Map<String, String> assetByModelColor =
       <String, String>{
     'BUDS|Black': 'assets/buds/galaxy-buds-black.webp.b64',
@@ -109,6 +111,37 @@ class BudsOfficialImage extends StatelessWidget {
         'assets/buds/galaxy-buds4-pro-pink-gold.webp.b64',
   };
 
+  /// Representative official photo for every known model.
+  /// Used only when colorName is absent or has no exact asset;
+  /// an exact detected colour always overrides it.
+  static const Map<String, String> defaultAssetByModel =
+      <String, String>{
+    'BUDS': 'assets/buds/galaxy-buds-black.webp.b64',
+    'BUDS_PLUS': 'assets/buds/galaxy-buds-plus-black.webp.b64',
+    'BUDS_LIVE':
+        'assets/buds/galaxy-buds-live-mystic-bronze.webp.b64',
+    'BUDS_PRO':
+        'assets/buds/galaxy-buds-pro-phantom-black.webp.b64',
+    'BUDS2': 'assets/buds/galaxy-buds2-graphite.webp.b64',
+    'BUDS2_PRO':
+        'assets/buds/galaxy-buds2-pro-graphite.webp.b64',
+    'BUDS_FE': 'assets/buds/galaxy-buds-fe-graphite.webp.b64',
+    'BUDS_CORE': 'assets/buds/galaxy-buds-core-black.webp.b64',
+    'BUDS3': 'assets/buds/galaxy-buds3.webp.b64',
+    'BUDS3_PRO':
+        'assets/buds/galaxy-buds3-pro-silver.webp.b64',
+    'BUDS3_FE': 'assets/buds/galaxy-buds3-fe-black.webp.b64',
+    'BUDS4': 'assets/buds/galaxy-buds4-black.webp.b64',
+    'BUDS4_PRO':
+        'assets/buds/galaxy-buds4-pro-black.webp.b64',
+  };
+
+  static String? assetFor(String? model, String? colorName) {
+    if (model == null) return null;
+    return assetByModelColor['$model|${colorName ?? ''}'] ??
+        defaultAssetByModel[model];
+  }
+
   static final Map<String, Future<Uint8List>> _cache =
       <String, Future<Uint8List>>{};
   static final Map<String, Future<ui.Image>> _imageCache =
@@ -172,8 +205,7 @@ class BudsOfficialImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final String? asset =
-        assetByModelColor['${state.model}|${state.colorName ?? ''}'];
+    final String? asset = assetFor(state.model, state.colorName);
     final Widget fallback = Icon(
       Icons.earbuds,
       color: Colors.white,
