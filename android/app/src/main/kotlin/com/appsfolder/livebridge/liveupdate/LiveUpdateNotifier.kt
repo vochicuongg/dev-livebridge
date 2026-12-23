@@ -154,7 +154,11 @@ object LiveUpdateNotifier {
     // under Samsung's standard head.
     // Round 440: remove duplicate expanded/sub-screen
     // copies that left the card stuck open. Repost once.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 443
+    // Round 444: pill two lines (battery + device
+    // subtitle), standby percent restored, card
+    // subtitle aligned with title, no bottom duplicate;
+    // repost once so the surviving capsule picks it up.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 444
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -2946,14 +2950,15 @@ object LiveUpdateNotifier {
             nowBarPrimaryText = nowBarPrimary,
             nowBarSecondaryText = nowBarSecondary,
             chipText = chipText,
-            // Round 443: chipExpandedText made the
-            // lock-screen capsule a single truncated
-            // battery line with no device subtitle.
-            // Suppress it for the Buds card so Samsung
-            // draws primary + secondary (battery title
-            // over "Tên thiết bị · Tai nghe"); the
-            // small chip still rides shortCriticalText.
-            suppressChipExpandedText = budsExpandedView != null,
+            // Round 444: chipExpandedText stays. Round
+            // 443 suppressed it and the standby pill
+            // lost its L/R/Hộp percent (icon only) while
+            // the lock pill stayed one line; REA shows
+            // expandedChipText is the pill's expanded
+            // text field, and the missing second line
+            // was nowbarPrimaryInfo stored as
+            // CharSequence (SystemUI reads getString).
+            suppressChipExpandedText = false,
             chipIcon = chipIcon,
             nowBarIcon = icon,
             rightIcon = null,
@@ -3359,16 +3364,17 @@ object LiveUpdateNotifier {
             // itself, pulled back to the standard title
             // start; icon/title stay Samsung's.
             setViewVisibility(R.id.buds_subtitle, View.VISIBLE)
-            // Round 443: no negative start margin.
-            // Samsung clips the chronometer body at
-            // its secondary-container edge, so pulling
-            // the line left hid the head of the device
-            // name ("Galaxy" clipped on device). The
-            // line starts at the container edge, fully
-            // visible, and shrinks to fit when long.
+            // Round 444: align subtitle start with
+            // Samsung's title. The body content carries
+            // 16dp start padding; cancelling exactly
+            // that puts the subtitle at the container
+            // edge, flush with the title above. Round
+            // 442 pulled 24dp and clipped the name head;
+            // Round 443 pulled 0 and left it 16dp right
+            // of the title.
             setViewLayoutMargin(
                 R.id.buds_subtitle, RemoteViews.MARGIN_START,
-                0f, dip
+                -16f, dip
             )
             setViewLayoutMargin(
                 R.id.buds_subtitle, RemoteViews.MARGIN_TOP,

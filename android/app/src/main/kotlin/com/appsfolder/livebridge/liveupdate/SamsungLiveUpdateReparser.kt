@@ -119,29 +119,45 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
         val extras = Bundle().apply {
             putInt(KEY_STYLE, if (lockscreenOnly) STYLE_NOW_BAR_ONLY else STYLE_DEFAULT)
             putCharSequence(KEY_PRIMARY_INFO, normalizedPrimary)
-            // Avoid duplicated bottom subtitle when custom
-            // RemoteViews carries its own head. A headless
-            // full body (Round 439) needs Samsung's
-            // standard secondary line above it.
+            // Round 444: secondaryInfo is the card's
+            // secondary/below-chronometer line (REA
+            // createOngoingView), not the lock pill's.
+            // The Buds body already carries the device
+            // subtitle under Samsung's title, so sending
+            // secondaryInfo too duplicates it at the
+            // card bottom. The pill reads
+            // nowbarSecondaryInfo below instead.
             if (showSecondaryInNowBar &&
                 normalizedSecondary.isNotEmpty() &&
-                (!hasChronometerRemoteView || fullCustomBody)
+                !hasChronometerRemoteView && !fullCustomBody
             ) {
                 putCharSequence(KEY_SECONDARY_INFO, normalizedSecondary)
             }
             if (!suppressChipExpandedText) {
                 putCharSequence(KEY_CHIP_EXPANDED_TEXT, normalizedChipText)
             }
-            putCharSequence(KEY_NOWBAR_PRIMARY_INFO, normalizedNowBarPrimary)
+            // REA OngoingActivityData constructor reads
+            // nowbarPrimaryInfo/nowbarSecondaryInfo with
+            // Bundle.getString. Store real Strings for
+            // both; a CharSequence extra reads back null
+            // after parceling and the lock pill falls
+            // back to one truncated battery line with no
+            // device subtitle (Round 443 device shot).
+            putString(KEY_NOWBAR_PRIMARY_INFO, normalizedNowBarPrimary)
             if (showSecondaryInNowBar) {
                 normalizedNowBarSecondary?.let {
-                    // Round 443: SystemUI reads these two
-                    // with getString; store real Strings.
-                    // description is the secondary line's
-                    // other source when the body occupies
-                    // chronometer position 2.
                     putString(KEY_NOWBAR_SECONDARY_INFO, it)
-                    putString(KEY_DESCRIPTION, it)
+                    // Round 444: no description for a full
+                    // custom body. REA createOngoingView
+                    // binds description below the
+                    // chronometer body and hides the
+                    // secondary container for it — that was
+                    // the duplicate subtitle at the card
+                    // bottom. Pill secondary rides
+                    // nowbarSecondaryInfo only.
+                    if (!fullCustomBody) {
+                        putString(KEY_DESCRIPTION, it)
+                    }
                 }
             }
             putInt(

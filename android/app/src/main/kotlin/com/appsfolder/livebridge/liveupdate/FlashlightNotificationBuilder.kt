@@ -278,7 +278,7 @@ internal class FlashlightNotificationBuilder(
             putInt(KEY_STYLE, STYLE_DEFAULT)
             putCharSequence(KEY_PRIMARY_INFO, title)
             putCharSequence(KEY_CHIP_EXPANDED_TEXT, chipText)
-            putCharSequence(KEY_NOWBAR_PRIMARY_INFO, title)
+            putString(KEY_NOWBAR_PRIMARY_INFO, title)
             secondaryText?.takeIf { it.isNotEmpty() }?.let {
                 putCharSequence(KEY_SECONDARY_INFO, it)
                 putString(KEY_NOWBAR_SECONDARY_INFO, it)
