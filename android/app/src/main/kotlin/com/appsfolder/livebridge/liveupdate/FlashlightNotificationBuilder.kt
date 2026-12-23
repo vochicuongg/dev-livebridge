@@ -145,13 +145,17 @@ internal class FlashlightNotificationBuilder(
         return RemoteViews(context.packageName, R.layout.notification_flashlight_slider).apply {
             // Round 439: Samsung draws the standard head;
             // this body is slider only, below it.
+            // Round 441: the slider sat almost directly
+            // under the title on device. Give the body the
+            // same clear head-to-body separation as the
+            // other Now Bar cards instead of the old 12dp.
             val density = context.resources.displayMetrics.density
             setViewVisibility(R.id.flashlight_card_icon, View.GONE)
             setViewVisibility(R.id.flashlight_title, View.GONE)
             setViewPadding(
                 R.id.flashlight_notification_content,
-                (16 * density).toInt(), (12 * density).toInt(),
-                (16 * density).toInt(), (10 * density).toInt()
+                (16 * density).toInt(), (26 * density).toInt(),
+                (16 * density).toInt(), (14 * density).toInt()
             )
             setTextViewText(R.id.flashlight_title, title)
             // Round 141: no action button in the Now Bar view (see the
