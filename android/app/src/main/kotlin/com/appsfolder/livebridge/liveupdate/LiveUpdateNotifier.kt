@@ -92,7 +92,13 @@ object LiveUpdateNotifier {
     // while a watch (or anything else) is also connected. The
     // per-pair id is this base plus a hash of the Bluetooth
     // address, so two pairs never share a notification.
-    private const val BUDS_CAPSULE_ID_BASE = 41245
+    // Round 476: fresh id range. Dump 475 shows the old
+    // Buds id only in the removed archive after the
+    // clean-repost cancel; Samsung does not revive that
+    // id, while the Watch capsule (never cancelled this
+    // way) renders normally. A new id escapes the
+    // dismissed state.
+    private const val BUDS_CAPSULE_ID_BASE = 42245
     // Round 370: bump when the Buds capsule's bridge/style
     // shape changes. A surviving notification from an older
     // shape is cancelled and reposted once so Samsung
@@ -159,7 +165,9 @@ object LiveUpdateNotifier {
     // notify is being treated as a dismissal, so the
     // clean repost now cancels first and posts the
     // replacement 700ms later as a fresh notification.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 475
+    // Round 476: never cancel the Buds capsule to
+    // repost it; update in place on the fresh id above.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 476
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -2113,16 +2121,12 @@ object LiveUpdateNotifier {
             // signature is unchanged. Deferred posts do not
             // consume the clean repost; the trailing refresh
             // retries it after the rate-limit window.
-            val cleanRepost = budsCapsule &&
-                GalaxyBudsCapsuleCleanRepostPolicy.needsCleanRepost(
-                    notificationActive = id in activeIds,
-                    alreadyCleanedThisStart =
-                        id in cleanRepostedBudsCapsuleIds,
-                    lastPostedStyleVersion =
-                        lastPostedBudsCapsuleStyleVersions[id],
-                    currentStyleVersion =
-                        BUDS_CAPSULE_STYLE_VERSION
-                )
+            // Round 476: no cancel-based clean repost.
+            // Dumps 474/475 prove the cancelled Buds id
+            // never returns on the owner's Flip5; the
+            // style version in the signature already
+            // forces an in-place update post.
+            val cleanRepost = false
             val force = budsCapsule &&
                 (forceBudsRepost || cleanRepost)
             val nowElapsedMs = SystemClock.elapsedRealtime()
