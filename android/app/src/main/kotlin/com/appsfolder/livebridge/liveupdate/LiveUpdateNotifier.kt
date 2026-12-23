@@ -219,7 +219,12 @@ object LiveUpdateNotifier {
     // proved independent — card chronometer position
     // 2 (Round 447 body) with nowbar chronometer
     // position 0 (Round 454 two-line pill). Repost.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 458
+    // Round 459: combine Round 457's clean lock pill
+    // with Round 458's card. The chronometer body
+    // subtitle sat at the pill clip edge (thừa chân);
+    // profile top clearance pushes it below the clip
+    // while card geometry stays Round 458. Repost.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 459
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -3452,7 +3457,7 @@ object LiveUpdateNotifier {
             )
             setViewLayoutMargin(
                 R.id.buds_subtitle, RemoteViews.MARGIN_TOP,
-                0f, dip
+                profile.subtitleTopMarginDp, dip
             )
             setViewPadding(
                 R.id.buds_notification_content,

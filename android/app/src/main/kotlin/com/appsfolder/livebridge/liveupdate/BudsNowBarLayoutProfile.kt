@@ -36,7 +36,16 @@ internal object BudsNowBarLayoutProfile {
         // (Round 444 lost "Gal" of "Galaxy").
         val contentHorizontalPaddingDp: Float = 0f,
         val subtitleStartMarginDp: Float = 0f,
-        val bodyInsetDp: Float = 0f
+        val bodyInsetDp: Float = 0f,
+        // Round 459: top clearance above the body
+        // subtitle. Round 457's pill was clean because
+        // no chronometer body sat under Samsung's
+        // two-line pill; Round 458 restored the card
+        // body via chronometer position 2, and the
+        // body subtitle's top edge became the lock
+        // pill's thừa chân. Pushing the subtitle below
+        // the pill clip keeps the 458 card intact.
+        val subtitleTopMarginDp: Float = 0f
     )
 
     /**
@@ -90,7 +99,9 @@ internal object BudsNowBarLayoutProfile {
                 subtitleHeightDp = subtitleHeight,
                 contentHorizontalPaddingDp = 0f,
                 subtitleStartMarginDp = 0f,
-                bodyInsetDp = 16f
+                bodyInsetDp = 16f,
+                subtitleTopMarginDp =
+                    (12f + fontExtra).coerceAtMost(24f)
             )
         }
 

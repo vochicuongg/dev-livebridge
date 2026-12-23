@@ -54,6 +54,11 @@ class BudsNowBarLayoutProfileTest {
             assertEquals(
                 profile.name, 16f, profile.bodyInsetDp, 0.001f
             )
+            // Round 459: body subtitle clears the lock
+            // pill clip (457 clean pill + 458 card).
+            assertTrue(
+                profile.name, profile.subtitleTopMarginDp >= 12f
+            )
         }
     }
 
