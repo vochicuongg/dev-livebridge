@@ -162,7 +162,11 @@ object LiveUpdateNotifier {
     // pill second line (description stays off), card
     // subtitle flush with title by zero parent padding
     // instead of a clipped negative margin; repost once.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 445
+    // Round 446: card confirmed excellent; lock pill
+    // still one line because chipExpandedText (single
+    // line) takes the pill over primary+secondary.
+    // Suppress it for detailed Buds only; repost once.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 446
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -2954,15 +2958,28 @@ object LiveUpdateNotifier {
             nowBarPrimaryText = nowBarPrimary,
             nowBarSecondaryText = nowBarSecondary,
             chipText = chipText,
-            // Round 444: chipExpandedText stays. Round
-            // 443 suppressed it and the standby pill
-            // lost its L/R/Hộp percent (icon only) while
-            // the lock pill stayed one line; REA shows
-            // expandedChipText is the pill's expanded
-            // text field, and the missing second line
-            // was nowbarPrimaryInfo stored as
-            // CharSequence (SystemUI reads getString).
-            suppressChipExpandedText = false,
+            // Round 446: suppress chipExpandedText for
+            // detailed Buds. REA (One UI 8 SystemUI):
+            // chronometer position 2 hides the collapsed
+            // secondary text, so the lock pill's second
+            // line can only come from the keyguard
+            // plugin drawing primaryInfo+secondaryInfo
+            // (NowBarItem) like media/maps. A non-empty
+            // expandedChipText is the single-line pill
+            // text and wins over that pair — device
+            // evidence Rounds 444/445: secondaryInfo and
+            // nowbarSecondaryInfo both present, lock pill
+            // still one truncated battery line. Round
+            // 443 suppressed it and the standby pill lost
+            // its percent, but that build also stored
+            // nowbarPrimaryInfo as CharSequence, which
+            // SystemUI reads with getString (null after
+            // parcel); Round 444 fixed that to a real
+            // String, so the standby pill now falls back
+            // to nowbarPrimaryInfo percent. Card geometry
+            // untouched: chronometer body, subtitle and
+            // slider are exactly Round 445.
+            suppressChipExpandedText = budsExpandedView != null,
             chipIcon = chipIcon,
             nowBarIcon = icon,
             rightIcon = null,
