@@ -175,13 +175,20 @@ object LiveUpdateNotifier {
     // Round 448: chipExpandedView also broke the standby
     // percent on device (plugin prefers the view, then
     // draws neither it nor the text) and the lock pill
-    // stayed one line. Remove the view entirely,
-    // restoring Round 445 standby, and carry the device
-    // subtitle as a second line inside chipExpandedText
-    // itself — the one field both pills read, percent
-    // first so standby keeps it. Repost once to clear
-    // the surviving Round 447 view.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 448
+    // stayed one line. Removing it restored standby;
+    // a newline inside chipExpandedText still did not
+    // become lock-pill line two.
+    // Round 449: REA AODService_v80 plugin. Chronometer
+    // position 2 selects a normal-card layout whose
+    // secondary container is the body slot with no
+    // sub-text view, so secondary extras cannot render.
+    // Detailed Buds always supply ongoingNowbarView
+    // (icon + percent + device subtitle); the plugin
+    // shows the full-RemoteViews root and hides the
+    // old-style root. Always-on avoids Round 377's
+    // charging-only custom/default transition. Repost
+    // once so the surviving capsule picks it up.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 449
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -2741,9 +2748,9 @@ object LiveUpdateNotifier {
         // Round 379/388: chip/primary text carries the
         // Samsung-font-safe ⚡︎ immediately before each
         // charging part. chipIcon stays the untouched Buds
-        // glyph. No custom nowbarRemoteView is supplied:
-        // Samsung's lock-screen surface drew that view and
-        // the default nowbar text together after tap/dismiss.
+        // glyph. Round 449 supplies the custom
+        // nowbarRemoteView always for detailed Buds, not
+        // only while charging as in Round 377.
         val standbyTitle = if (budsCapsule && budsBatteryTitle != null) {
             budsStandbyChipPlainText(budsBatteryTitleSegments(context, first))
         } else {
@@ -2972,32 +2979,20 @@ object LiveUpdateNotifier {
             secondaryText = collapsedText,
             nowBarPrimaryText = nowBarPrimary,
             nowBarSecondaryText = nowBarSecondary,
-            // Round 448: chipExpandedText is the one
-            // field both pills read (standby percent and
-            // lock-pill line; suppressing it in Rounds
-            // 443/446 left standby icon-only, and the
-            // Round 447 chipExpandedView did the same
-            // while never rendering its two lines).
-            // REA One UI 8: secondaryInfo/
-            // nowbarSecondaryInfo reach NowBarItem but
-            // the keyguard plugin never draws them as
-            // the generic pill's second line, and
-            // nowbarRemoteView already doubled/blackened
-            // the Flip5 lock pill in Round 377/388, so
-            // neither is retried. Instead detailed Buds
-            // put the subtitle on a second line of
-            // chipExpandedText itself, percent first:
-            // standby keeps its percent on line one and
-            // the larger lock pill gets both lines.
-            // Primary/secondary/card geometry stay
-            // exactly Round 445; shortCriticalText above
-            // keeps the one-line percent for the status
-            // bar chip.
-            chipText = BudsChipExpandedText.compose(
-                chipText = chipText,
-                subtitle = collapsedText,
-                detailed = budsExpandedView != null
-            ),
+            // Round 449: chipExpandedText is the proven
+            // one-line percent for the standby pill
+            // (suppressing it in Rounds 443/446 left
+            // standby icon-only; the Round 447
+            // chipExpandedView did the same; Round 448's
+            // embedded newline never became line two).
+            // REA AODService_v80: at chronometer
+            // position 2 the plugin's normal-card layout
+            // has no sub-text view, so secondary extras
+            // cannot render there. The lock pill instead
+            // gets ongoingNowbarView below, always for
+            // detailed Buds. Primary/secondary/card
+            // geometry stay exactly Round 445.
+            chipText = chipText,
             suppressChipExpandedText = false,
             chipIcon = chipIcon,
             nowBarIcon = icon,
@@ -3019,7 +3014,21 @@ object LiveUpdateNotifier {
             disableNowBarRemoteView = budsExpandedView == null,
             reuseNotificationRemoteViews = false,
             lockscreenOnly = false,
-            fullCustomBody = budsExpandedView != null
+            fullCustomBody = budsExpandedView != null,
+            customNowBarRemoteView = if (budsCapsule &&
+                budsExpandedView != null &&
+                budsBatteryTitle != null
+            ) {
+                buildBudsNowBarRemoteViews(
+                    context = context,
+                    title = standbyTitle ?: title,
+                    subtitle = collapsedText,
+                    iconBitmap = samsungBitmap,
+                    iconRes = iconRes
+                )
+            } else {
+                null
+            }
         )
         val notification = SamsungOneUi7NowBarCompat.markEligible(builder.build())
         // Rounds 81–82: every One UI surface that draws this
@@ -3049,6 +3058,42 @@ object LiveUpdateNotifier {
             return SamsungOneUi7NowBarCompat.markEligible(rebuilt)
         }
         return notification
+    }
+
+    // Round 449: detailed Buds lock-pill content as
+    // ongoingNowbarView. REA AODService_v80
+    // NowBarOngoingCardView.a(): a non-null
+    // ongoingNowbarView is applied into
+    // ongoing_full_remoteview_root_view, shown, and the
+    // old-style root stays hidden; without it the plugin
+    // draws icon + primary/secondary itself, but at
+    // chronometer position 2 its layout has no sub-text
+    // view (secondary container = body slot), so the
+    // device subtitle never appears. Always supplied
+    // for detailed Buds — Round 377 supplied it only
+    // while charging, and the custom/default transition
+    // doubled/blackened the Flip5 pill. Standby keeps
+    // chipExpandedText one-line percent; the expanded
+    // card body/slider stay in chronometerRemoteView.
+    private fun buildBudsNowBarRemoteViews(
+        context: Context,
+        title: String,
+        subtitle: String,
+        iconBitmap: Bitmap?,
+        iconRes: Int
+    ): RemoteViews {
+        return RemoteViews(
+            context.packageName,
+            R.layout.notification_buds_nowbar
+        ).apply {
+            if (iconBitmap != null) {
+                setImageViewBitmap(R.id.buds_nowbar_icon, iconBitmap)
+            } else {
+                setImageViewResource(R.id.buds_nowbar_icon, iconRes)
+            }
+            setTextViewText(R.id.buds_nowbar_title, title)
+            setTextViewText(R.id.buds_nowbar_subtitle, subtitle)
+        }
     }
 
     // Round 151/152: pill text for a Galaxy Buds pair with an SPP

@@ -39,7 +39,11 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
         showSmallIcon: Boolean = true,
         allowNowBarProgress: Boolean = true,
         lockscreenOnly: Boolean = false,
-        fullCustomBody: Boolean = false
+        fullCustomBody: Boolean = false,
+        // Round 449: full custom lock-pill content
+        // (android.ongoingActivityNoti.nowbarRemoteView).
+        // Null keeps Samsung's default normal-card layout.
+        customNowBarRemoteView: RemoteViews? = null
     ) {
         val normalizedPrimary = primaryText.trim()
         if (normalizedPrimary.isEmpty()) {
@@ -149,10 +153,10 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
             // standby pill icon-only (plugin prefers the
             // view over chipExpandedText, then draws
             // neither) and the lock pill stayed one line.
-            // The two-line lock text rides inside
-            // chipExpandedText instead; trim() above only
-            // strips the ends, so the internal newline
-            // survives to SystemUI.
+            // Round 449: chipExpandedText returns to the
+            // proven one-line percent for standby; the
+            // lock pill's second line rides the separate
+            // nowbarRemoteView below instead.
             // REA OngoingActivityData constructor reads
             // nowbarPrimaryInfo/nowbarSecondaryInfo with
             // Bundle.getString. Store real Strings for
@@ -238,6 +242,10 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
             extras.putInt(KEY_NOWBAR_CHRONOMETER_POSITION, nowBarChronometerPosition)
         }
 
+        customNowBarRemoteView?.let { view ->
+            extras.putParcelable(KEY_NOWBAR_REMOTE_VIEW, view)
+        }
+
         builder.addExtras(extras)
     }
 
@@ -313,6 +321,8 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
         private const val KEY_NOWBAR_SECONDARY_INFO = "${ONGOING_PREFIX}nowbarSecondaryInfo"
         private const val KEY_DESCRIPTION = "${ONGOING_PREFIX}description"
         private const val KEY_NOWBAR_ICON = "${ONGOING_PREFIX}nowbarIcon"
+        private const val KEY_NOWBAR_REMOTE_VIEW =
+            "${ONGOING_PREFIX}nowbarRemoteView"
         private const val KEY_SECOND_ICON = "${ONGOING_PREFIX}secondIcon"
         private const val KEY_SHOW_SMALL_ICON = "android.showSmallIcon"
         private const val KEY_EXPANDED_REMOTE_VIEW =
