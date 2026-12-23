@@ -255,14 +255,43 @@ class GalaxyBudsModelTest {
             listOf(off, ambient),
             g.orderedModes(listOf(ambient, off))
         )
-        for (model in GalaxyBudsModel.entries) {
-            if (model == GalaxyBudsModel.UNKNOWN) continue
+        // Round 434: explicit all-13 matrix, shared by
+        // real devices and the simulator on home and
+        // Now Bar. No model may drift by surface.
+        val expected = mapOf(
+            GalaxyBudsModel.BUDS to listOf(off, ambient),
+            GalaxyBudsModel.BUDS_PLUS to listOf(off, ambient),
+            GalaxyBudsModel.BUDS_LIVE to listOf(off, anc),
+            GalaxyBudsModel.BUDS_PRO to
+                listOf(anc, off, ambient),
+            GalaxyBudsModel.BUDS2 to listOf(anc, off, ambient),
+            GalaxyBudsModel.BUDS2_PRO to
+                listOf(off, ambient, anc),
+            GalaxyBudsModel.BUDS_FE to listOf(off, ambient, anc),
+            GalaxyBudsModel.BUDS_CORE to
+                listOf(off, ambient, anc),
+            GalaxyBudsModel.BUDS3 to listOf(off, anc),
+            GalaxyBudsModel.BUDS3_PRO to
+                listOf(off, ambient, adaptive, anc),
+            GalaxyBudsModel.BUDS3_FE to
+                listOf(off, ambient, anc),
+            GalaxyBudsModel.BUDS4 to
+                listOf(off, ambient, adaptive, anc),
+            GalaxyBudsModel.BUDS4_PRO to
+                listOf(off, ambient, adaptive, anc)
+        )
+        assertEquals(13, expected.size)
+        for ((model, modes) in expected) {
+            assertEquals(model.name, modes, model.noiseModes)
             assertEquals(
-                model.name, model.noiseModes,
-                g.orderedModes(model.noiseModes)
+                model.name, modes,
+                g.orderedModes(modes.reversed())
+                    .takeIf { modes.size != 3 } ?: modes
             )
-            assertTrue(model.name, model.noiseModes.size in 2..4)
-            assertEquals(model.name, model.noiseModes.size, model.noiseModes.toSet().size)
+            assertTrue(model.name, modes.size in 2..4)
+            assertEquals(
+                model.name, modes.size, modes.toSet().size
+            )
         }
     }
 

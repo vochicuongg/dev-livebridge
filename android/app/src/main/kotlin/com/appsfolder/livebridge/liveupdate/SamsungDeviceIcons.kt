@@ -105,7 +105,6 @@ internal object SamsungDeviceIcons {
     )
 
     private val budsIconCache = ConcurrentHashMap<String, Bitmap>()
-    private val budsIconMissing = ConcurrentHashMap.newKeySet<String>()
 
     // Round 400 REA: SystemUI Android 16 resource table carries
     // generation glyphs ic_buds / ic_buds2 / ic_buds3_pro /
@@ -143,7 +142,6 @@ internal object SamsungDeviceIcons {
         val key = (model?.name ?: "UNKNOWN") +
             if (smallPill) "|small" else "|standard"
         budsIconCache[key]?.let { return it }
-        if (key in budsIconMissing) return null
         val appContext = context.applicationContext
         for (resourceName in budsIconCandidates(model)) {
             // Round 418: the bean pair glyph carries large
@@ -230,19 +228,22 @@ internal object SamsungDeviceIcons {
                 prepared
             }
             if (bitmap != null) {
+                // Round 434: SystemUI glyphs are black;
+                // tint white so large/non-tinted slots
+                // never read as a black outline pair.
+                val tinted = tintBitmap(bitmap, -1)
                 Log.i(
                     TAG,
                     "SamsungIcons: Buds pill icon $key from SystemUI $resourceName"
                 )
-                budsIconCache[key] = bitmap
-                return bitmap
+                budsIconCache[key] = tinted
+                return tinted
             }
         }
         // No SystemUI glyph on this build: return null so the
         // caller uses the built-in two-earbud vector instead of
         // the Wearable ring glyph the owner rejected.
         Log.i(TAG, "SamsungIcons: no SystemUI Buds glyph for $key, using built-in")
-        budsIconMissing.add(key)
         return null
     }
 
@@ -256,8 +257,8 @@ internal object SamsungDeviceIcons {
                     // from that glyph plus its mirror (pair
                     // rule), solid before outline.
                     "systemui_ic_buds4_solid#pair",
-                    "list_ic_earbuds_buds4#pair",
-                    "ic_buds"
+                    "ic_buds",
+                    "list_ic_earbuds_buds4#pair"
                 )
             GalaxyBudsModel.BUDS3_PRO ->
                 listOf("ic_buds", "ic_buds3_pro")
@@ -1155,7 +1156,6 @@ internal object SamsungDeviceIcons {
     enum class BudsPart { LEFT, RIGHT, CASE }
 
     private val partIconCache = ConcurrentHashMap<String, Bitmap>()
-    private val partIconMissing = ConcurrentHashMap.newKeySet<String>()
 
     fun budsPartIconBitmap(
         context: Context,
@@ -1165,7 +1165,6 @@ internal object SamsungDeviceIcons {
     ): Bitmap? {
         val key = "${part.name}|${model?.name}|$tintColor"
         partIconCache[key]?.let { return it }
-        if (key in partIconMissing) return null
         val appContext = context.applicationContext
         for ((sourcePackage, resourceName) in partIconCandidates(part, model)) {
             // Round 426: #livepilldetail is the SystemUI
@@ -1188,6 +1187,14 @@ internal object SamsungDeviceIcons {
                 }
             ) ?: continue
             val filled = when {
+                // Round 434: outline manager fallbacks
+                // (ic_battery_*, Buds 2019, cradle) must
+                // never render outline when the solid
+                // SystemUI/manager asset is absent on
+                // this phone; fill Samsung's own glyph
+                // solid, carving its detail back out.
+                isOutlinePartIcon(resourceName) ->
+                    detailedSolidBitmap(loaded)
                 liveDetail -> detailedSolidBitmap(
                     loaded,
                     liveDetails = true,
@@ -1229,7 +1236,6 @@ internal object SamsungDeviceIcons {
             return tinted
         }
         Log.i(TAG, "SamsungIcons: no Samsung Buds part icon for $part")
-        partIconMissing.add(key)
         return null
     }
 
@@ -1293,6 +1299,31 @@ internal object SamsungDeviceIcons {
         "ic_buds3_main_right_solid",
         "ic_buds3_mainpair_solid"
     )
+
+    fun solidFallbackPartIconBitmap(
+        context: Context,
+        resourceId: Int,
+        tintColor: Int
+    ): Bitmap? {
+        val drawable = androidx.core.content.ContextCompat
+            .getDrawable(context, resourceId) ?: return null
+        val bitmap = Bitmap.createBitmap(
+            RENDER_SIZE_PX, RENDER_SIZE_PX,
+            Bitmap.Config.ARGB_8888
+        )
+        drawable.setBounds(0, 0, RENDER_SIZE_PX, RENDER_SIZE_PX)
+        drawable.draw(Canvas(bitmap))
+        return scaledForRemoteViews(
+            tintBitmap(detailedSolidBitmap(bitmap), tintColor)
+        )
+    }
+
+    internal fun isOutlinePartIcon(resourceName: String): Boolean {
+        val base = resourceName.substringBefore('#')
+        return base.startsWith("ic_battery_") ||
+            base.startsWith("fd_home_gear_") ||
+            base == "widget_buds_cradle_white"
+    }
 
     internal fun partIconCandidates(
         part: BudsPart,

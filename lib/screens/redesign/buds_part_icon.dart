@@ -36,7 +36,10 @@ class BudsPartIcon extends StatefulWidget {
 }
 
 class _BudsPartIconState extends State<BudsPartIcon> {
+  static final Map<String, Uint8List> _cache =
+      <String, Uint8List>{};
   Uint8List? _bytes;
+  String get _cacheKey => '${widget.part.name}|${widget.model}';
 
   String get _nativePart => switch (widget.part) {
         BudsPart.left => 'LEFT',
@@ -47,22 +50,31 @@ class _BudsPartIconState extends State<BudsPartIcon> {
   @override
   void initState() {
     super.initState();
-    _load();
+    _bytes = _cache[_cacheKey];
+    if (_bytes == null) _load();
   }
 
   @override
   void didUpdateWidget(BudsPartIcon oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.part != widget.part || oldWidget.model != widget.model) {
-      _bytes = null;
-      _load();
+      _bytes = _cache[_cacheKey];
+      if (_bytes == null) _load();
     }
   }
 
   Future<void> _load() async {
+    final BudsPart part = widget.part;
+    final String? model = widget.model;
     final Uint8List? bytes =
-        await LiveBridgePlatform.getBudsPartIcon(_nativePart, widget.model);
-    if (mounted && bytes != null) {
+        await LiveBridgePlatform.getBudsPartIcon(_nativePart, model);
+    // Round 434: a slow lookup for the previous model
+    // must not overwrite the current model's icon.
+    if (bytes != null) {
+      _cache['${part.name}|$model'] = bytes;
+    }
+    if (mounted && bytes != null && widget.part == part &&
+        widget.model == model) {
       setState(() => _bytes = bytes);
     }
   }

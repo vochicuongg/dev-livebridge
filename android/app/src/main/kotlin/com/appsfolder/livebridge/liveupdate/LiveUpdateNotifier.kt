@@ -140,7 +140,7 @@ object LiveUpdateNotifier {
     // Round 430: flat train ends tucked into each
     // station, Buds Live L/R un-swapped and nub
     // removed; repost once for the new icons/bar.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 430
+    private const val BUDS_CAPSULE_STYLE_VERSION = 434
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -3369,8 +3369,12 @@ object LiveUpdateNotifier {
                 val partIcon = SamsungDeviceIcons.budsPartIconBitmap(
                     context, part, device.budsModel, primaryText
                 )
-                if (partIcon != null) {
-                    setImageViewBitmap(iconId, partIcon)
+                val shownIcon = partIcon ?: SamsungDeviceIcons
+                    .solidFallbackPartIconBitmap(
+                        context, iconRes, primaryText
+                    )
+                if (shownIcon != null) {
+                    setImageViewBitmap(iconId, shownIcon)
                 } else {
                     setImageViewResource(iconId, iconRes)
                 }
