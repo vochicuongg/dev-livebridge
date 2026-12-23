@@ -59,9 +59,10 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
         // therefore rides chronometerRemoteView (the
         // slot Samsung inflates for the card) at the
         // source's position — Buds uses position 2,
-        // below the standard secondary line — and
-        // additionally expandedRemoteView on modern
-        // builds for chip/sub-screen surfaces. The body
+        // below the standard secondary line. Round 440:
+        // do not duplicate that same RemoteViews into
+        // expanded/sub-screen slots; on device that left
+        // the card stuck open over home/shade. The body
         // carries no duplicate head, so pill title/
         // content stay at Samsung's standard position,
         // exactly like media, maps and charging cards.

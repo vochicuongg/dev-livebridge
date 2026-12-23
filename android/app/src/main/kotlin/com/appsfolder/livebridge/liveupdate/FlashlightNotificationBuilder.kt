@@ -274,18 +274,13 @@ internal class FlashlightNotificationBuilder(
             // card body on device (Buds evidence). The
             // headless slider rides chronometer position
             // 2 below Samsung's standard head on every
-            // release, plus expanded/sub-screen slots
-            // on modern builds.
+            // release. Round 440: exactly one slot; the
+            // same RemoteViews duplicated into expanded/
+            // sub-screen left Buds card stuck open.
             putParcelable(KEY_REMOTE_VIEW, remoteView)
             putInt(KEY_REMOTE_VIEW_POSITION, 2)
             putString(KEY_REMOTE_VIEW_TAG, REMOTE_VIEW_TAG)
             putInt(KEY_NOWBAR_CHRONOMETER_POSITION, 2)
-            if (Build.VERSION.SDK_INT >= 35) {
-                putParcelable(KEY_EXPANDED_REMOTE_VIEW, remoteView)
-                putParcelable(
-                    KEY_SUB_SCREEN_EXPANDED_REMOTE_VIEW, remoteView
-                )
-            }
         }
     }
 
@@ -383,10 +378,6 @@ internal class FlashlightNotificationBuilder(
         private const val KEY_SECONDARY_INFO = "${ONGOING_PREFIX}secondaryInfo"
         private const val KEY_NOWBAR_SECONDARY_INFO =
             "${ONGOING_PREFIX}nowbarSecondaryInfo"
-        private const val KEY_EXPANDED_REMOTE_VIEW =
-            "${ONGOING_PREFIX}expandedRemoteView"
-        private const val KEY_SUB_SCREEN_EXPANDED_REMOTE_VIEW =
-            "${ONGOING_PREFIX}subScreenExpandedRemoteView"
         private const val KEY_REMOTE_VIEW = "${ONGOING_PREFIX}chronometerRemoteView"
         private const val KEY_REMOTE_VIEW_POSITION = "${ONGOING_PREFIX}chronometerRemoteViewPosition"
         private const val KEY_REMOTE_VIEW_TAG = "${ONGOING_PREFIX}chronometerRemoteViewTag"

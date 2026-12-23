@@ -9,9 +9,11 @@ package com.kakao.taxi.liveupdate
  * The proven card-body slot is chronometerRemoteView.
  * A full custom body therefore rides chronometer at
  * position 2 (below Samsung's standard secondary line)
- * on every release, and additionally expandedRemoteView
- * on Android 15 / One UI 7+ for surfaces that do use it
- * (chip/sub-screen expansion). The body itself carries
+ * on every release. Round 440 device video: also placing
+ * the same RemoteViews in expanded/sub-screen slots left
+ * the expanded card stuck as a home/shade overlay that
+ * swipe-up could not collapse, so a fallback body now
+ * occupies exactly one slot. The body itself carries
  * no duplicate head on modern builds, so the pill keeps
  * Samsung's standard title/content position while the
  * expanded card keeps its full interface.
@@ -30,11 +32,8 @@ internal object SamsungNowBarRemoteViewRouting {
         fullCustomBody: Boolean = false
     ): Routing {
         if (suppressed) return Routing(Source.NONE, Source.NONE)
-        val structural = sdkInt >= 35
         val expanded = when {
             hasExplicitExpanded -> Source.EXPLICIT_EXPANDED
-            structural && fullCustomBody && hasFallback ->
-                Source.FALLBACK
             else -> Source.NONE
         }
         val chronometer = when {

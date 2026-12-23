@@ -151,8 +151,10 @@ object LiveUpdateNotifier {
     // pill head is the standard title/content layout.
     // Round 439: expanded slot alone lost the card body;
     // headless body returns to chronometer position 2
-    // under Samsung's standard head. Repost once.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 439
+    // under Samsung's standard head.
+    // Round 440: remove duplicate expanded/sub-screen
+    // copies that left the card stuck open. Repost once.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 440
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does

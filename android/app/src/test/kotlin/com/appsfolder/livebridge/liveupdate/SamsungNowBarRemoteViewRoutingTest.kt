@@ -6,7 +6,7 @@ import org.junit.Test
 
 class SamsungNowBarRemoteViewRoutingTest {
     @Test
-    fun fullBodyKeepsCardBodyOnEveryModernRelease() {
+    fun fullBodyUsesExactlyOneSlotOnEveryModernRelease() {
         for (sdk in listOf(35, 36, 37, 38, 40)) {
             val routing = SamsungNowBarRemoteViewRouting.decide(
                 sdkInt = sdk,
@@ -17,7 +17,9 @@ class SamsungNowBarRemoteViewRoutingTest {
                 fullCustomBody = true
             )
             assertEquals(Source.FALLBACK, routing.chronometer)
-            assertEquals(Source.FALLBACK, routing.expanded)
+            // Round 440: duplicating the body into the
+            // expanded slot left the card stuck open.
+            assertEquals(Source.NONE, routing.expanded)
         }
     }
 
