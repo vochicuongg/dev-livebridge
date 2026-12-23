@@ -37,11 +37,12 @@ internal object BudsNowBarLayoutProfile {
         val contentHorizontalPaddingDp: Float = 0f,
         val subtitleStartMarginDp: Float = 0f,
         val bodyInsetDp: Float = 0f,
-        // Round 465: subtitle geometry stays at the
-        // proven Round 461 depth; its font is the
-        // standard Samsung/Muse secondary text
-        // (12sp regular, default font padding), with
-        // no span or dynamic size adjustment.
+        // Round 466: subtitle sits directly under the
+        // title at the standard Samsung/Muse gap
+        // (zero top margin, 12sp regular); the 6dp
+        // Round 461 margin moves below the subtitle
+        // into row clearance so battery rows keep
+        // their proven depth below the pill clip.
         val subtitleTopMarginDp: Float = 0f
     )
 
@@ -71,14 +72,14 @@ internal object BudsNowBarLayoutProfile {
                 // its secondary line at chronometer
                 // position 2); clearance is the gap
                 // from that line to the first row.
-                rowClearanceDp = (16f + fontExtra).coerceAtMost(30f),
+                rowClearanceDp = (22f + fontExtra).coerceAtMost(36f),
                 fixedHead = false,
                 titleHeightDp = titleHeight,
                 subtitleHeightDp = subtitleHeight,
                 contentHorizontalPaddingDp = 0f,
                 subtitleStartMarginDp = 0f,
                 bodyInsetDp = 16f,
-                subtitleTopMarginDp = 6f
+                subtitleTopMarginDp = 0f
             )
         }
 

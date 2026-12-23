@@ -54,11 +54,11 @@ class BudsNowBarLayoutProfileTest {
             assertEquals(
                 profile.name, 16f, profile.bodyInsetDp, 0.001f
             )
-            // Round 465: subtitle geometry remains the
-            // proven Round 461 value; only its font is
-            // standardized to Samsung/Muse 12sp.
+            // Round 466: standard Muse gap — subtitle
+            // directly under title, clearance below it
+            // keeps rows at the proven depth.
             assertEquals(
-                profile.name, 6f,
+                profile.name, 0f,
                 profile.subtitleTopMarginDp, 0.001f
             )
             assertTrue(

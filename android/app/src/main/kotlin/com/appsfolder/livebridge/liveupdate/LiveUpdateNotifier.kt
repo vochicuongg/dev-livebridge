@@ -228,7 +228,11 @@ object LiveUpdateNotifier {
     // brought back a small thừa chân; restore the
     // Round 461 subtitle margin, lower only the
     // Title baseline. Repost.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 465
+    // Round 466: Title-Subtitle gap still wider than
+    // Muse's standard two-line pill; subtitle margin
+    // moves below it into row clearance, rows keep
+    // depth, no thừa chân. Repost.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 466
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
