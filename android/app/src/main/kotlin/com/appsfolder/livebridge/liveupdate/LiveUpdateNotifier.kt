@@ -154,7 +154,7 @@ object LiveUpdateNotifier {
     // under Samsung's standard head.
     // Round 440: remove duplicate expanded/sub-screen
     // copies that left the card stuck open. Repost once.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 442
+    private const val BUDS_CAPSULE_STYLE_VERSION = 443
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -2946,6 +2946,14 @@ object LiveUpdateNotifier {
             nowBarPrimaryText = nowBarPrimary,
             nowBarSecondaryText = nowBarSecondary,
             chipText = chipText,
+            // Round 443: chipExpandedText made the
+            // lock-screen capsule a single truncated
+            // battery line with no device subtitle.
+            // Suppress it for the Buds card so Samsung
+            // draws primary + secondary (battery title
+            // over "Tên thiết bị · Tai nghe"); the
+            // small chip still rides shortCriticalText.
+            suppressChipExpandedText = budsExpandedView != null,
             chipIcon = chipIcon,
             nowBarIcon = icon,
             rightIcon = null,
@@ -3351,9 +3359,16 @@ object LiveUpdateNotifier {
             // itself, pulled back to the standard title
             // start; icon/title stay Samsung's.
             setViewVisibility(R.id.buds_subtitle, View.VISIBLE)
+            // Round 443: no negative start margin.
+            // Samsung clips the chronometer body at
+            // its secondary-container edge, so pulling
+            // the line left hid the head of the device
+            // name ("Galaxy" clipped on device). The
+            // line starts at the container edge, fully
+            // visible, and shrinks to fit when long.
             setViewLayoutMargin(
                 R.id.buds_subtitle, RemoteViews.MARGIN_START,
-                -24f, dip
+                0f, dip
             )
             setViewLayoutMargin(
                 R.id.buds_subtitle, RemoteViews.MARGIN_TOP,
@@ -3463,6 +3478,18 @@ object LiveUpdateNotifier {
             )
             setTextViewText(R.id.buds_subtitle, subtitle)
             setTextColor(R.id.buds_subtitle, secondaryText)
+            // Round 443: long device names shrink to
+            // fit the card instead of clipping.
+            val subtitleAvailableDp =
+                context.resources.displayMetrics.widthPixels /
+                    context.resources.displayMetrics.density - 150f
+            setTextViewTextSize(
+                R.id.buds_subtitle,
+                TypedValue.COMPLEX_UNIT_SP,
+                BudsNowBarLayoutProfile.subtitleTextSizeSp(
+                    subtitle, subtitleAvailableDp
+                )
+            )
             // Round 442: structural head hides the card
             // icon; do not parcel its bitmap on every
             // animation post.

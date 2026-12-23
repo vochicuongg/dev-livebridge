@@ -27,6 +27,26 @@ internal object BudsNowBarLayoutProfile {
         val subtitleHeightDp: Float
     )
 
+    /**
+     * Round 443: card subtitle shrinks to fit one line
+     * instead of losing its head under Samsung's
+     * secondary-container clip. 13sp is the standard
+     * content size; long device names scale down to a
+     * 9sp floor, then ellipsize at the end only.
+     */
+    fun subtitleTextSizeSp(
+        text: String,
+        availableWidthDp: Float
+    ): Float {
+        if (text.isEmpty() || availableWidthDp <= 0f) return 13f
+        // Average glyph advance for the Samsung UI font
+        // at this size, with headroom for wide capitals.
+        val estimatedWidthAt13 = text.length * 13f * 0.54f
+        if (estimatedWidthAt13 <= availableWidthDp) return 13f
+        return (13f * availableWidthDp / estimatedWidthAt13)
+            .coerceIn(9f, 13f)
+    }
+
     fun resolve(
         manufacturer: String?,
         brand: String?,

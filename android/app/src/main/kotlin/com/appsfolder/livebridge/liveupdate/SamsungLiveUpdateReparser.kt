@@ -135,7 +135,13 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
             putCharSequence(KEY_NOWBAR_PRIMARY_INFO, normalizedNowBarPrimary)
             if (showSecondaryInNowBar) {
                 normalizedNowBarSecondary?.let {
-                    putCharSequence(KEY_NOWBAR_SECONDARY_INFO, it)
+                    // Round 443: SystemUI reads these two
+                    // with getString; store real Strings.
+                    // description is the secondary line's
+                    // other source when the body occupies
+                    // chronometer position 2.
+                    putString(KEY_NOWBAR_SECONDARY_INFO, it)
+                    putString(KEY_DESCRIPTION, it)
                 }
             }
             putInt(
@@ -272,6 +278,7 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
         private const val KEY_PROGRESS_MAX = "${ONGOING_PREFIX}progressMax"
         private const val KEY_NOWBAR_PRIMARY_INFO = "${ONGOING_PREFIX}nowbarPrimaryInfo"
         private const val KEY_NOWBAR_SECONDARY_INFO = "${ONGOING_PREFIX}nowbarSecondaryInfo"
+        private const val KEY_DESCRIPTION = "${ONGOING_PREFIX}description"
         private const val KEY_NOWBAR_ICON = "${ONGOING_PREFIX}nowbarIcon"
         private const val KEY_SECOND_ICON = "${ONGOING_PREFIX}secondIcon"
         private const val KEY_SHOW_SMALL_ICON = "android.showSmallIcon"

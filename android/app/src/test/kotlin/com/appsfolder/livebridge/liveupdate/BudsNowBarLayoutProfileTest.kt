@@ -43,6 +43,30 @@ class BudsNowBarLayoutProfileTest {
     }
 
     @Test
+    fun longSubtitleShrinksToFit() {
+        assertEquals(
+            13f,
+            BudsNowBarLayoutProfile.subtitleTextSizeSp(
+                "Buds3 · Tai nghe", 240f
+            ),
+            0.001f
+        )
+        val shrunk = BudsNowBarLayoutProfile.subtitleTextSizeSp(
+            "Galaxy Buds3 Pro (Giả lập) · Tai nghe", 210f
+        )
+        assertTrue(shrunk < 13f)
+        assertTrue(shrunk >= 9f)
+        assertEquals(
+            9f,
+            BudsNowBarLayoutProfile.subtitleTextSizeSp(
+                "A very long device name that cannot fit · Tai nghe",
+                120f
+            ),
+            0.001f
+        )
+    }
+
+    @Test
     fun legacyInterfaceKeepsGuardedChronometerProfile() {
         val profile = profile("SM-S918B", "dm3q", 34, 60_000)
         assertFalse(profile.structuralExpandedSlot)
