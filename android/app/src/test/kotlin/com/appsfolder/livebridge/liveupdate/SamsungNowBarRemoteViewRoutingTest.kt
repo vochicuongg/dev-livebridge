@@ -6,7 +6,7 @@ import org.junit.Test
 
 class SamsungNowBarRemoteViewRoutingTest {
     @Test
-    fun fullBodyUsesExpandedSlotOnlyOnEveryModernRelease() {
+    fun fullBodyUsesChronometerSlotOnlyOnEveryModernRelease() {
         for (sdk in listOf(35, 36, 37, 38, 40)) {
             val routing = SamsungNowBarRemoteViewRouting.decide(
                 sdkInt = sdk,
@@ -16,12 +16,13 @@ class SamsungNowBarRemoteViewRoutingTest {
                 suppressed = false,
                 fullCustomBody = true
             )
-            // Round 456: no chronometer body (position
-            // 2 kills the pill subtitle, position 0
-            // drops the body from the opened card);
-            // expanded slots carry the card body.
-            assertEquals(Source.NONE, routing.chronometer)
-            assertEquals(Source.FALLBACK, routing.expanded)
+            // Round 458: chronometer-only body
+            // (Round 447 card); expanded copies left
+            // the standby card head-only and stuck
+            // the card open in Round 440. Pill keeps
+            // its subtitle via split position keys.
+            assertEquals(Source.FALLBACK, routing.chronometer)
+            assertEquals(Source.NONE, routing.expanded)
         }
     }
 
