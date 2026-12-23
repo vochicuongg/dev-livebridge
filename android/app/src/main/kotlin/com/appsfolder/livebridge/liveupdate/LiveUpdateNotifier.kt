@@ -66,7 +66,7 @@ import kotlin.math.roundToInt
 import kotlin.random.Random
 
 object LiveUpdateNotifier {
-    const val CHANNEL_ID = "livebridge_promoted_updates"
+    const val CHANNEL_ID = "livebridge_promoted_updates_v2"
     private const val TWO_GIS_PACKAGE = "ru.dublgis.dgismobile"
     private const val YANDEX_MAPS_PACKAGE = "ru.yandex.yandexmaps"
     private const val YANGO_MAPS_PACKAGE = "com.yango.maps.android"
@@ -187,29 +187,53 @@ object LiveUpdateNotifier {
     internal fun alertsChannelImportance(): Int =
         NotificationManager.IMPORTANCE_DEFAULT
 
-    // Round 403: Buds + charging reached the shade but Samsung
-    // stopped drawing their Now Bar pills. A channel whose
-    // importance was lowered (user/system) cannot be raised by
-    // the app, and a low-importance ongoing notification is not
-    // Now Bar eligible. Move both capsule channels to fresh v2
-    // ids created IMPORTANCE_HIGH, like the Alerts v4 move.
+    // Round 432 (user feedback): Round 398 only moved Alerts
+    // to IMPORTANCE_DEFAULT. Every other converted-app route
+    // (progress, media, calls, smart, OTP, bypass, misc and
+    // the notification capsule) still used an IMPORTANCE_HIGH
+    // channel, so whether the Now Bar auto-opened depended on
+    // which app/route produced the mirror. DEFAULT does not
+    // peek, while promoted-ongoing eligibility only excludes
+    // IMPORTANCE_MIN. Existing HIGH channels cannot be lowered
+    // by the app, so every affected id moves to a fresh DEFAULT
+    // id and the legacy HIGH ids are deleted on ensure. The
+    // silent Buds capsule is deliberately untouched: its MAX
+    // channel is the Round 421 ranking mechanism and the
+    // Tắt/ANC golden path must not change.
     internal const val CHARGING_INFO_CHANNEL_ID =
-        "livebridge_charging_info_v3"
+        "livebridge_charging_info_v4"
     internal const val CONNECTED_DEVICES_CHANNEL_ID =
-        "livebridge_connected_devices_v3"
+        "livebridge_connected_devices_v4"
+    internal val LEGACY_HIGH_IMPORTANCE_CHANNEL_IDS = listOf(
+        "livebridge_promoted_updates",
+        "livebridge_progress_notifications",
+        "livebridge_otp_codes",
+        "livebridge_smart_conversions",
+        "livebridge_media_playback",
+        "livebridge_calls",
+        "livebridge_network_connections",
+        "livebridge_miscellaneous_conversions",
+        "livebridge_notification_capsule",
+        "livebridge_charging_info",
+        "livebridge_charging_info_v2",
+        "livebridge_charging_info_v3",
+        "livebridge_connected_devices",
+        "livebridge_connected_devices_v2",
+        "livebridge_connected_devices_v3",
+        "livebridge_bypass_applications"
+    )
     // Round 421 (owner request): Buds first in the shade,
     // before charging. Priority/sortKey alone cannot do
-    // that on Android O+: ranking uses channel importance,
-    // and both capsules shared IMPORTANCE_HIGH, so a later
-    // charging tick could sit above Buds. The Buds capsule
-    // therefore gets its own silent IMPORTANCE_MAX channel
-    // while charging stays IMPORTANCE_HIGH. The capsule
-    // itself stays silent + onlyAlertOnce, so no heads-up,
-    // sound, or vibration is introduced.
+    // that on Android O+: ranking uses channel importance.
+    // The Buds capsule therefore keeps its own silent
+    // IMPORTANCE_MAX channel. Round 432 moves charging and
+    // every other mirror/capsule channel to DEFAULT so a
+    // first post cannot peek/auto-open the Now Bar; sortKey
+    // still orders LiveBridge's own capsules below Buds.
     internal const val BUDS_CAPSULE_CHANNEL_ID =
         "livebridge_buds_nowbar_v1"
     internal fun capsuleChannelImportance(): Int =
-        NotificationManager.IMPORTANCE_HIGH
+        NotificationManager.IMPORTANCE_DEFAULT
     internal fun budsCapsuleChannelImportance(): Int =
         NotificationManager.IMPORTANCE_MAX
 
@@ -1289,9 +1313,19 @@ object LiveUpdateNotifier {
                 runCatching { manager.deleteNotificationChannel(legacyId) }
             }
         }
-        // Round 405: drop pre-v3 capsule channels so no
-        // surviving notification stays bound to a channel
-        // Samsung stopped promoting to the Now Bar.
+        // Round 432: drop this route's legacy HIGH-importance
+        // channel (and its sound/vibration variants). Android
+        // will not lower an existing channel, so deleting the
+        // old id is what makes an over-the-top install pick up
+        // the no-peek DEFAULT channel below.
+        channel.legacyId?.let { legacyId ->
+            listOf("", "_sound", "_vibration", "_sound_vibration")
+                .forEach { suffix ->
+                    runCatching {
+                        manager.deleteNotificationChannel(legacyId + suffix)
+                    }
+                }
+        }
         if (channel == MirrorNotificationChannel.CONNECTED_DEVICES ||
             channel == MirrorNotificationChannel.CHARGING_INFO
         ) {
@@ -1345,12 +1379,12 @@ object LiveUpdateNotifier {
         return NotificationChannel(
             channel.id(audible, vibrating),
             channelText.name,
-            when (channel) {
-                MirrorNotificationChannel.ALERTS ->
-                    alertsChannelImportance()
-                MirrorNotificationChannel.BUDS_CAPSULE ->
-                    budsCapsuleChannelImportance()
-                else -> capsuleChannelImportance()
+            if (channel == MirrorNotificationChannel.BUDS_CAPSULE) {
+                budsCapsuleChannelImportance()
+            } else {
+                // Alerts and every other converted/capsule route:
+                // DEFAULT, never HIGH, so no app route can peek.
+                capsuleChannelImportance()
             }
         ).apply {
             description = channelText.description
@@ -2743,7 +2777,7 @@ object LiveUpdateNotifier {
                 if (budsCapsule) {
                     NotificationCompat.PRIORITY_MAX
                 } else {
-                    NotificationCompat.PRIORITY_HIGH
+                    NotificationCompat.PRIORITY_DEFAULT
                 }
             )
             .setSortKey(
@@ -4760,7 +4794,7 @@ object LiveUpdateNotifier {
             .setShowWhen(false)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setCategory(Notification.CATEGORY_PROGRESS)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setSortKey(NOWBAR_SORT_KEY_CHARGING)
             .setRequestPromotedOngoing(true)
             .setShortCriticalText(capsuleChipText)
@@ -7993,7 +8027,7 @@ object LiveUpdateNotifier {
             .setColor(NOTIFICATION_CAPSULE_CHIP_COLOR)
             .setCategory(Notification.CATEGORY_STATUS)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setSortKey(NOWBAR_SORT_KEY_NOTIFICATION)
             .setRequestPromotedOngoing(true)
             .setSmallIcon(smallIcon)
@@ -8675,13 +8709,7 @@ object LiveUpdateNotifier {
                 }
             )
             .setVisibility(visibility)
-            .setPriority(
-                if (effectiveChannel == MirrorNotificationChannel.ALERTS) {
-                    NotificationCompat.PRIORITY_DEFAULT
-                } else {
-                    NotificationCompat.PRIORITY_HIGH
-                }
-            )
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
         var deterministicMessagingThreadKey: String? = null
 
         // When the user turns BOTH sound and vibration off in the app,
@@ -8720,13 +8748,7 @@ object LiveUpdateNotifier {
                 .setColor(builderAccentColor)
                 .setCategory(Notification.CATEGORY_STATUS)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .setPriority(
-                    if (effectiveChannel == MirrorNotificationChannel.ALERTS) {
-                        NotificationCompat.PRIORITY_DEFAULT
-                    } else {
-                        NotificationCompat.PRIORITY_HIGH
-                    }
-                )
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             applySmallIcon(context, publicBuilder, preferredPrimaryIcon)
             if (samsungBridge.enabled) {
                 val hiddenTexts = hiddenSamsungBridgeTexts()
@@ -14255,28 +14277,70 @@ object LiveUpdateNotifier {
         VI
     }
 
-    private enum class MirrorNotificationChannel(val id: String) {
-        LEGACY("livebridge_promoted_updates"),
-        PROGRESS_NOTIFICATIONS("livebridge_progress_notifications"),
-        OTP_CODES("livebridge_otp_codes"),
-        SMART_CONVERSIONS("livebridge_smart_conversions"),
-        MEDIA_PLAYBACK("livebridge_media_playback"),
-        CALLS("livebridge_calls"),
-        NETWORK_CONNECTIONS("livebridge_network_connections"),
-        MISCELLANEOUS("livebridge_miscellaneous_conversions"),
-        NOTIFICATION_CAPSULE("livebridge_notification_capsule"),
-        CHARGING_INFO("livebridge_charging_info_v3"),
-        CONNECTED_DEVICES("livebridge_connected_devices_v3"),
+    private enum class MirrorNotificationChannel(
+        val id: String,
+        val legacyId: String? = null
+    ) {
+        LEGACY(
+            "livebridge_promoted_updates_v2",
+            "livebridge_promoted_updates"
+        ),
+        PROGRESS_NOTIFICATIONS(
+            "livebridge_progress_notifications_v2",
+            "livebridge_progress_notifications"
+        ),
+        OTP_CODES("livebridge_otp_codes_v2", "livebridge_otp_codes"),
+        SMART_CONVERSIONS(
+            "livebridge_smart_conversions_v2",
+            "livebridge_smart_conversions"
+        ),
+        MEDIA_PLAYBACK(
+            "livebridge_media_playback_v2",
+            "livebridge_media_playback"
+        ),
+        CALLS("livebridge_calls_v2", "livebridge_calls"),
+        NETWORK_CONNECTIONS(
+            "livebridge_network_connections_v2",
+            "livebridge_network_connections"
+        ),
+        MISCELLANEOUS(
+            "livebridge_miscellaneous_conversions_v2",
+            "livebridge_miscellaneous_conversions"
+        ),
+        NOTIFICATION_CAPSULE(
+            "livebridge_notification_capsule_v2",
+            "livebridge_notification_capsule"
+        ),
+        CHARGING_INFO(
+            "livebridge_charging_info_v4",
+            "livebridge_charging_info_v3"
+        ),
+        CONNECTED_DEVICES(
+            "livebridge_connected_devices_v4",
+            "livebridge_connected_devices_v3"
+        ),
         BUDS_CAPSULE("livebridge_buds_nowbar_v1"),
         ALERTS("livebridge_alerts_v4"),
-        BYPASS("livebridge_bypass_applications");
+        BYPASS(
+            "livebridge_bypass_applications_v2",
+            "livebridge_bypass_applications"
+        );
 
         fun id(audible: Boolean, vibrating: Boolean = false): String =
             id + (if (audible) "_sound" else "") + (if (vibrating) "_vibration" else "")
 
-        fun matches(channelId: String?): Boolean =
-            channelId == id(false) || channelId == id(true) ||
+        fun matches(channelId: String?): Boolean {
+            if (channelId == id(false) || channelId == id(true) ||
                 channelId == id(false, true) || channelId == id(true, true)
+            ) {
+                return true
+            }
+            val legacy = legacyId ?: return false
+            return channelId == legacy ||
+                channelId == legacy + "_sound" ||
+                channelId == legacy + "_vibration" ||
+                channelId == legacy + "_sound_vibration"
+        }
     }
 
     private data class MirrorChannelText(

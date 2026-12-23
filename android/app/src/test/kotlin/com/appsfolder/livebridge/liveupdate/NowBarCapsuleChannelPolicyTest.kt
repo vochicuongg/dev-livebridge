@@ -1,23 +1,69 @@
-package com.appsfolder.livebridge.liveupdate
+package com.kakao.taxi.liveupdate
 
 import android.app.NotificationManager
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NowBarCapsuleChannelPolicyTest {
     @Test
-    fun capsuleChannelsAreFreshHighImportance() {
+    fun nonBudsChannelsAreFreshDefaultImportanceSoTheyDoNotPeek() {
+        // Round 432: only Alerts was DEFAULT; progress/media/
+        // calls/smart/OTP/bypass/misc/notification-capsule and
+        // charging/devices were HIGH, so auto-open depended on
+        // the source app's route. Fresh ids are required because
+        // Android will not lower an existing HIGH channel.
         assertEquals(
-            "livebridge_charging_info_v3",
+            "livebridge_charging_info_v4",
             LiveUpdateNotifier.CHARGING_INFO_CHANNEL_ID
         )
         assertEquals(
-            "livebridge_connected_devices_v3",
+            "livebridge_connected_devices_v4",
             LiveUpdateNotifier.CONNECTED_DEVICES_CHANNEL_ID
         )
         assertEquals(
-            NotificationManager.IMPORTANCE_HIGH,
+            NotificationManager.IMPORTANCE_DEFAULT,
             LiveUpdateNotifier.capsuleChannelImportance()
+        )
+        assertEquals(
+            NotificationManager.IMPORTANCE_DEFAULT,
+            LiveUpdateNotifier.alertsChannelImportance()
+        )
+    }
+
+    @Test
+    fun everyLegacyHighImportanceRouteIsMigrated() {
+        val legacy = LiveUpdateNotifier.LEGACY_HIGH_IMPORTANCE_CHANNEL_IDS
+        listOf(
+            "livebridge_promoted_updates",
+            "livebridge_progress_notifications",
+            "livebridge_otp_codes",
+            "livebridge_smart_conversions",
+            "livebridge_media_playback",
+            "livebridge_calls",
+            "livebridge_network_connections",
+            "livebridge_miscellaneous_conversions",
+            "livebridge_notification_capsule",
+            "livebridge_charging_info_v3",
+            "livebridge_connected_devices_v3",
+            "livebridge_bypass_applications"
+        ).forEach { assertTrue("missing $it", legacy.contains(it)) }
+        assertEquals(legacy.size, legacy.toSet().size)
+        assertFalse(legacy.contains(LiveUpdateNotifier.CHARGING_INFO_CHANNEL_ID))
+        assertFalse(legacy.contains(LiveUpdateNotifier.CONNECTED_DEVICES_CHANNEL_ID))
+        assertFalse(legacy.contains(LiveUpdateNotifier.BUDS_CAPSULE_CHANNEL_ID))
+    }
+
+    @Test
+    fun budsCapsuleChannelIsUntouched() {
+        assertEquals(
+            "livebridge_buds_nowbar_v1",
+            LiveUpdateNotifier.BUDS_CAPSULE_CHANNEL_ID
+        )
+        assertEquals(
+            NotificationManager.IMPORTANCE_MAX,
+            LiveUpdateNotifier.budsCapsuleChannelImportance()
         )
     }
 }
