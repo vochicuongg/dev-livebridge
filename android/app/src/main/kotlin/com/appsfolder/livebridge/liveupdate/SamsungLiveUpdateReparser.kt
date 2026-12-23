@@ -116,47 +116,85 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
             )
         }
 
+        // Round 469: dump-driven Muse-standard extras
+        // for the Buds full custom body. The Muse Now
+        // Bar carries primaryInfo, secondaryInfo,
+        // description and EXTRA_TEXT as plain Strings,
+        // chipExpandedText equal to its title, and no
+        // chronometer. Buds differed on every text
+        // extra: primary arrived as a Spannable (the
+        // Round 467 baseline span, removed in 468 but
+        // still written via putCharSequence), EXTRA_TEXT
+        // was empty and description was suppressed.
+        // Buds now mirrors the Muse text extras as real
+        // Strings (EXTRA_TEXT is set by the caller),
+        // while keeping the one slot Muse does not
+        // need: chronometerRemoteView at position 2
+        // with nowbarChronometerPosition -1, so the
+        // tapped-open and standby cards keep the full
+        // battery/slider body. Body geometry is
+        // untouched (Round 468 profile), so this round
+        // is a single-variable extras change: if the
+        // description/text lines reappear as a foot
+        // duplicate (the Round 444/408 failure at the
+        // old position-2 pill), the device shot
+        // attributes it to these extras alone and the
+        // revert point is Round 468. Non-Buds capsules
+        // keep their exact previous extras.
+        val textExtras = resolveTextExtras(
+            primary = normalizedPrimary,
+            secondary = normalizedSecondary,
+            nowBarPrimary = normalizedNowBarPrimary,
+            nowBarSecondary = normalizedNowBarSecondary,
+            chipText = normalizedChipText,
+            suppressChipExpandedText = suppressChipExpandedText,
+            showSecondaryInNowBar = showSecondaryInNowBar,
+            hasChronometerRemoteView = hasChronometerRemoteView,
+            fullCustomBody = fullCustomBody
+        )
         val extras = Bundle().apply {
             putInt(KEY_STYLE, if (lockscreenOnly) STYLE_NOW_BAR_ONLY else STYLE_DEFAULT)
-            // Round 465: plain primary/secondary text,
-            // exactly like the Muse Now Bar. Samsung
-            // applies its standard Title/Subtitle font;
-            // no baseline or size span is attached.
-            putCharSequence(KEY_PRIMARY_INFO, normalizedPrimary)
-            // Round 445: secondaryInfo is the collapsed /
-            // lock pill's second line. REA
-            // createOngoingView binds it to
-            // ongoing_activity_collapsed_secondary_text,
-            // and convertOngoingActivityData copies it to
-            // NowBarItem.secondaryInfo. Round 444
-            // suppressed it with description and the lock
-            // pill lost "Tên thiết bị · Tai nghe".
-            // It cannot duplicate in the expanded Buds
-            // card: REA createExpandView, chronometer
-            // position 2, removes and hides
-            // ongoing_activity_expand_secondary_text_container
-            // before adding the body into the secondary
-            // container. Description stays suppressed
-            // below; that separate view is drawn under
-            // the body and was the bottom duplicate.
-            if (showSecondaryInNowBar &&
-                normalizedSecondary.isNotEmpty() &&
-                (!hasChronometerRemoteView || fullCustomBody)
-            ) {
-                putCharSequence(KEY_SECONDARY_INFO, normalizedSecondary)
-            }
-            if (!suppressChipExpandedText) {
-                putCharSequence(KEY_CHIP_EXPANDED_TEXT, normalizedChipText)
+            // Round 465/469: plain primary/secondary
+            // text, exactly like the Muse Now Bar.
+            // Samsung applies its standard
+            // Title/Subtitle font; no baseline or size
+            // span is attached, and the Buds body
+            // stores real Strings, not CharSequences,
+            // so getString readers (REA
+            // OngoingActivityData) see the same values
+            // the dump showed for Muse. Round 445:
+            // secondaryInfo is the collapsed / lock
+            // pill's second line; at chronometer
+            // position 2 REA createExpandView hides
+            // the expand secondary container before
+            // adding the body, so it cannot duplicate
+            // inside the expanded Buds card.
+            if (textExtras.plainStrings) {
+                putString(KEY_PRIMARY_INFO, textExtras.primary)
+                textExtras.secondary?.let {
+                    putString(KEY_SECONDARY_INFO, it)
+                }
+                textExtras.chipExpandedText?.let {
+                    putString(KEY_CHIP_EXPANDED_TEXT, it)
+                }
+            } else {
+                putCharSequence(KEY_PRIMARY_INFO, textExtras.primary)
+                textExtras.secondary?.let {
+                    putCharSequence(KEY_SECONDARY_INFO, it)
+                }
+                textExtras.chipExpandedText?.let {
+                    putCharSequence(KEY_CHIP_EXPANDED_TEXT, it)
+                }
             }
             // Round 448: no chipExpandedView. Round 447
             // device evidence: its presence made the
             // standby pill icon-only (plugin prefers the
             // view over chipExpandedText, then draws
             // neither) and the lock pill stayed one line.
-            // Round 449: chipExpandedText returns to the
-            // proven one-line percent for standby; the
-            // lock pill's second line rides the separate
-            // nowbarRemoteView below instead.
+            // Round 449: chipExpandedText is the proven
+            // one-line percent for standby; Round 469
+            // pins it to the primary/title text for
+            // Buds, exactly like Muse.
             // REA OngoingActivityData constructor reads
             // nowbarPrimaryInfo/nowbarSecondaryInfo with
             // Bundle.getString. Store real Strings for
@@ -164,22 +202,17 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
             // after parceling and the lock pill falls
             // back to one truncated battery line with no
             // device subtitle (Round 443 device shot).
-            putString(KEY_NOWBAR_PRIMARY_INFO, normalizedNowBarPrimary)
-            if (showSecondaryInNowBar) {
-                normalizedNowBarSecondary?.let {
-                    putString(KEY_NOWBAR_SECONDARY_INFO, it)
-                    // Round 444: no description for a full
-                    // custom body. REA createOngoingView
-                    // binds description below the
-                    // chronometer body and hides the
-                    // secondary container for it — that was
-                    // the duplicate subtitle at the card
-                    // bottom. Pill secondary rides
-                    // nowbarSecondaryInfo only.
-                    if (!fullCustomBody) {
-                        putString(KEY_DESCRIPTION, it)
-                    }
-                }
+            putString(KEY_NOWBAR_PRIMARY_INFO, textExtras.nowBarPrimary)
+            textExtras.nowBarSecondary?.let {
+                putString(KEY_NOWBAR_SECONDARY_INFO, it)
+            }
+            // Round 469: description mirrors Muse
+            // (plain String, same line as secondary)
+            // for the Buds body too; it was suppressed
+            // since Round 444. See the single-variable
+            // note above resolveTextExtras.
+            textExtras.description?.let {
+                putString(KEY_DESCRIPTION, it)
             }
             putInt(
                 KEY_CHIP_BG_COLOR,
@@ -362,6 +395,63 @@ internal class SamsungLiveUpdateReparser(private val context: Context) {
         private const val DEFAULT_CHIP_BG_COLOR = 0xFF0F766E.toInt()
         private const val STYLE_DEFAULT = 1
         private const val STYLE_NOW_BAR_ONLY = 2
+
+        /**
+         * Round 469: the Samsung text extras, resolved
+         * as plain values so the Buds/Muse contract is
+         * unit-testable without a Bundle. Inputs are
+         * already trimmed by the caller.
+         *
+         * A full custom body (Buds) mirrors the Muse
+         * dump: [plainStrings] stores primary,
+         * secondary and chipExpandedText via
+         * Bundle.putString, chipExpandedText is pinned
+         * to the primary/title text, and description
+         * carries the same line as nowbarSecondary.
+         * Every other capsule resolves exactly as
+         * before Round 469, including secondary
+         * suppression beside a chronometer body.
+         */
+        internal data class TextExtras(
+            val primary: String,
+            val secondary: String?,
+            val chipExpandedText: String?,
+            val nowBarPrimary: String,
+            val nowBarSecondary: String?,
+            val description: String?,
+            val plainStrings: Boolean
+        )
+
+        internal fun resolveTextExtras(
+            primary: String,
+            secondary: String,
+            nowBarPrimary: String,
+            nowBarSecondary: String?,
+            chipText: String,
+            suppressChipExpandedText: Boolean,
+            showSecondaryInNowBar: Boolean,
+            hasChronometerRemoteView: Boolean,
+            fullCustomBody: Boolean
+        ): TextExtras {
+            val shownNowBarSecondary =
+                if (showSecondaryInNowBar) nowBarSecondary else null
+            return TextExtras(
+                primary = primary,
+                secondary = secondary.takeIf {
+                    showSecondaryInNowBar && it.isNotEmpty() &&
+                        (!hasChronometerRemoteView || fullCustomBody)
+                },
+                chipExpandedText = when {
+                    suppressChipExpandedText -> null
+                    fullCustomBody -> primary
+                    else -> chipText
+                },
+                nowBarPrimary = nowBarPrimary,
+                nowBarSecondary = shownNowBarSecondary,
+                description = shownNowBarSecondary,
+                plainStrings = fullCustomBody
+            )
+        }
 
         internal fun resolveChipBackgroundColor(source: Notification): Int {
             val sourceColor = source.color

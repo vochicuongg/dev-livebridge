@@ -233,8 +233,17 @@ object LiveUpdateNotifier {
     // moves below it into row clearance, rows keep
     // depth, no thừa chân. Round 468 settles on
     // this geometry: full standby card first,
-    // Title-Subtitle close, no thừa chân. Repost.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 468
+    // Title-Subtitle close, no thừa chân.
+    // Round 469: owner confirms the card's
+    // Title-Subtitle position/gap is exactly
+    // standard; apply that same standard head to
+    // the lock pill via the Muse text extras
+    // (plain-String primary/secondary/description/
+    // EXTRA_TEXT, chipExpandedText = title), keeping
+    // chronometer position 2 / nowbar position -1
+    // and the Round 468 card geometry untouched.
+    // Repost.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 469
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -2940,13 +2949,21 @@ object LiveUpdateNotifier {
             // still rides in the Samsung chronometerRemoteView
             // extra for the Now Bar card; the framework style
             // is promotable ProgressStyle.
-            // Round 408: ProgressStyle renders the framework
-            // content text under that card, duplicating the
-            // device-name/kind subtitle already inside the
-            // expanded RemoteViews. Clear only the framework
-            // text; bridge primary/secondary extras keep the
-            // capsule pill text unchanged.
-            builder.setContentText("")
+            // Round 408: ProgressStyle rendered the
+            // framework content text under that card,
+            // duplicating the subtitle inside the
+            // expanded RemoteViews, so it was cleared.
+            // Round 469: the Muse dump carries
+            // EXTRA_TEXT as a plain String (the same
+            // line as secondary/description) and its
+            // Title-Subtitle head is the standard the
+            // owner wants on the lock pill exactly as
+            // on the card. Restore EXTRA_TEXT to the
+            // subtitle line; card geometry, body and
+            // slider are untouched, so a returning
+            // foot duplicate is attributable to the
+            // extras alone (revert point Round 468).
+            builder.setContentText(collapsedText)
             builder.setStyle(
                 NotificationCompat.ProgressStyle()
                     .setProgress(capsuleProgress)
@@ -2984,9 +3001,13 @@ object LiveUpdateNotifier {
             // rides chronometer position 2 below
             // Samsung's head (Round 447, proven on
             // lock and standby cards); the Now Bar
-            // pill position stays 0, selecting the
-            // plugin default two-line layout (Round
-            // 454). Rounds 443-448 set both to 2 and
+            // pill position stays -1 (Round 464),
+            // selecting the plugin default two-line
+            // layout with no chronometer in the pill,
+            // so the lock pill head is Samsung's
+            // standard Title-Subtitle exactly like the
+            // card head (Round 469). Rounds 443-448
+            // set both to 2 and
             // lost the pill subtitle; Rounds 454-457
             // used expanded slots and the standby
             // card rendered head-only.
@@ -3451,7 +3472,7 @@ object LiveUpdateNotifier {
             // Round 458: Round 447 headless body under
             // Samsung's standard head, restored with
             // split chronometer positions (card 2,
-            // pill 0). Icon/title stay Samsung's; the
+            // pill -1). Icon/title stay Samsung's; the
             // body carries only the subtitle line
             // flush with the title (zero parent
             // padding, zero margin — Round 444's
