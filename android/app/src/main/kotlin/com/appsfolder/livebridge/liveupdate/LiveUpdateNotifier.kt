@@ -232,7 +232,12 @@ object LiveUpdateNotifier {
     // Muse's standard two-line pill; subtitle margin
     // moves below it into row clearance, rows keep
     // depth, no thừa chân. Repost.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 466
+    // Round 467: measured against the Muse icon disc,
+    // the whole Buds Title/Subtitle block sat high.
+    // Lower both lines 7dp to the disc reference;
+    // row clearance absorbs it, card/standby keep
+    // depth, no thừa chân. Repost.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 467
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does

@@ -54,11 +54,12 @@ class BudsNowBarLayoutProfileTest {
             assertEquals(
                 profile.name, 16f, profile.bodyInsetDp, 0.001f
             )
-            // Round 466: standard Muse gap — subtitle
-            // directly under title, clearance below it
-            // keeps rows at the proven depth.
+            // Round 467: whole Title/Subtitle block
+            // lowered 7dp to the Muse icon-disc
+            // reference; clearance below absorbs it
+            // so rows keep the proven depth.
             assertEquals(
-                profile.name, 0f,
+                profile.name, 7f,
                 profile.subtitleTopMarginDp, 0.001f
             )
             assertTrue(

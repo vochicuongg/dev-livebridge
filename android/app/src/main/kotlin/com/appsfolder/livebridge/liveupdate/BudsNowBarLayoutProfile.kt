@@ -37,12 +37,16 @@ internal object BudsNowBarLayoutProfile {
         val contentHorizontalPaddingDp: Float = 0f,
         val subtitleStartMarginDp: Float = 0f,
         val bodyInsetDp: Float = 0f,
-        // Round 466: subtitle sits directly under the
-        // title at the standard Samsung/Muse gap
-        // (zero top margin, 12sp regular); the 6dp
-        // Round 461 margin moves below the subtitle
-        // into row clearance so battery rows keep
-        // their proven depth below the pill clip.
+        // Round 467: measured against the Muse pill
+        // icon disc (red lines in owner shots), the
+        // whole Buds Title/Subtitle block sat high:
+        // Title top above the disc top, Subtitle
+        // baseline above the disc bottom. Lower the
+        // block by 7dp — subtitle margin here, Title
+        // baseline in the reparser — and take the
+        // same 7dp out of row clearance so battery
+        // rows, slider and card depth do not move
+        // and no thừa chân returns.
         val subtitleTopMarginDp: Float = 0f
     )
 
@@ -72,14 +76,14 @@ internal object BudsNowBarLayoutProfile {
                 // its secondary line at chronometer
                 // position 2); clearance is the gap
                 // from that line to the first row.
-                rowClearanceDp = (22f + fontExtra).coerceAtMost(36f),
+                rowClearanceDp = (15f + fontExtra).coerceAtMost(29f),
                 fixedHead = false,
                 titleHeightDp = titleHeight,
                 subtitleHeightDp = subtitleHeight,
                 contentHorizontalPaddingDp = 0f,
                 subtitleStartMarginDp = 0f,
                 bodyInsetDp = 16f,
-                subtitleTopMarginDp = 0f
+                subtitleTopMarginDp = 7f
             )
         }
 
