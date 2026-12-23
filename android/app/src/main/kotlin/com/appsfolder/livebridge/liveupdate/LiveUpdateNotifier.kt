@@ -249,7 +249,7 @@ object LiveUpdateNotifier {
     // head metrics (58dp text start, 14sp Title,
     // 12sp Subtitle 2dp below). Card body, standby
     // percent and icon disc are unchanged. Repost.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 471
+    private const val BUDS_CAPSULE_STYLE_VERSION = 472
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -3093,21 +3093,18 @@ object LiveUpdateNotifier {
             reuseNotificationRemoteViews = false,
             lockscreenOnly = false,
             fullCustomBody = budsExpandedView != null,
-            // Round 471: lock-pill Title/Subtitle at the
-            // expanded card's exact head metrics. The
-            // bridge omits its duplicate nowbar text
-            // lines when this view is present.
-            customNowBarRemoteView = if (budsCapsule &&
-                budsExpandedView != null
-            ) {
-                buildBudsNowBarRemoteViews(
-                    context = context,
-                    title = standbyTitle ?: title,
-                    subtitle = collapsedText
-                )
-            } else {
-                null
-            }
+            // Round 472: no custom lock-pill view.
+            // Dump notif-nowbar-471 proved the Flip5
+            // plugin draws primaryInfo/secondaryInfo
+            // AND nowbarRemoteView together (double
+            // Title/Subtitle) and skips icon binding
+            // (black disc), even with nowbarPrimaryInfo/
+            // nowbarSecondaryInfo omitted. The proven
+            // Round 468 geometry stands: tight
+            // Title-Subtitle, no foot, full standby
+            // card, no duplicate subtitle at the card
+            // bottom (description stays suppressed).
+            customNowBarRemoteView = null
         )
         val notification = SamsungOneUi7NowBarCompat.markEligible(builder.build())
         // Rounds 81–82: every One UI surface that draws this
@@ -3139,25 +3136,6 @@ object LiveUpdateNotifier {
         return notification
     }
 
-    // Round 471: lock-pill Title/Subtitle only, at the
-    // expanded card's exact head metrics (layout:
-    // 58dp text start, 14sp bold Title, 12sp Subtitle
-    // 2dp below). Samsung's plugin keeps drawing the
-    // Buds icon disc; the card body and standby percent
-    // ride their existing slots unchanged.
-    private fun buildBudsNowBarRemoteViews(
-        context: Context,
-        title: String,
-        subtitle: String
-    ): RemoteViews {
-        return RemoteViews(
-            context.packageName,
-            R.layout.notification_buds_nowbar
-        ).apply {
-            setTextViewText(R.id.buds_nowbar_title, title)
-            setTextViewText(R.id.buds_nowbar_subtitle, subtitle)
-        }
-    }
 
     // Round 151/152: pill text for a Galaxy Buds pair with an SPP
     // snapshot, e.g. "L 82% · R 79% · Hộp 64% · Thích ứng".
