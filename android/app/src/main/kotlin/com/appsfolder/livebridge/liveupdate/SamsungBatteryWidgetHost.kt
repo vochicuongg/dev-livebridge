@@ -64,13 +64,13 @@ internal object SamsungBatteryWidgetHost {
     // slower drain rate pushed the through-zero ETA
     // further from Wearable, not closer.
     private const val KEY_DRAIN_POINTS_SUM =
-        "drain_points_sum_v2"
+        "drain_points_sum_v3"
     private const val KEY_DRAIN_MINUTES_SUM =
-        "drain_minutes_sum_v2"
+        "drain_minutes_sum_v3"
     private const val KEY_DRAIN_SUM_AT_MS =
-        "drain_sum_at_ms_v2"
+        "drain_sum_at_ms_v3"
     private const val KEY_DRAIN_SLOPE =
-        "drain_minutes_per_percent_v1"
+        "drain_minutes_per_percent_v2"
     private const val KEY_SAMPLE_ANCHORED =
         "sample_anchored_v1"
     private const val KEY_WATCH_PROFILE = "watch_profile_v1"
@@ -134,8 +134,8 @@ internal object SamsungBatteryWidgetHost {
     // learned from multi-point drops below (carrying
     // AOD/usage/aging); the reserve stays fixed so a
     // slope change scales ETA the way Wearable's does.
-    private const val PRIOR_DRAIN_MINUTES_PER_PERCENT = 10.8
-    private const val DRAIN_RESERVE_PERCENT = 5.3
+    private const val PRIOR_DRAIN_MINUTES_PER_PERCENT = 10.93
+    private const val DRAIN_RESERVE_PERCENT = 6.36
 
     // Round 540: ETA is per Watch model, not locked to
     // Watch FE. Every Galaxy Watch model carries its
@@ -293,10 +293,12 @@ internal object SamsungBatteryWidgetHost {
         var minutes = 0.0
         for (percent in level until 100) {
             minutes += when {
-                percent >= 90 -> 1.8
-                percent >= 80 -> 1.2
-                percent >= 50 -> 0.9
-                else -> 0.75
+                percent >= 98 -> 2.1
+                percent >= 95 -> 1.6
+                percent >= 90 -> 1.05
+                percent >= 80 -> 0.95
+                percent >= 50 -> 0.8
+                else -> 0.85
             }
         }
         return minutes
@@ -356,13 +358,13 @@ internal object SamsungBatteryWidgetHost {
     private fun chargeScaleKey(kind: ConnectedDeviceKind) =
         if (kind == ConnectedDeviceKind.BAND) {
             "band_charge_scale_v2"
-        } else "watch_charge_scale_v4"
+        } else "watch_charge_scale_v5"
     private const val KEY_CHARGE_ACTUAL_SUM =
-        "watch_charge_actual_minutes_sum_v2"
+        "watch_charge_actual_minutes_sum_v3"
     private const val KEY_CHARGE_EXPECTED_SUM =
-        "watch_charge_expected_minutes_sum_v2"
+        "watch_charge_expected_minutes_sum_v3"
     private const val KEY_CHARGE_SUM_AT_MS =
-        "watch_charge_sum_at_ms_v2"
+        "watch_charge_sum_at_ms_v3"
     private const val KEY_CHARGE_SAMPLE_ANCHORED =
         "watch_charge_sample_anchored_v1"
     private fun chargeSampleLevelKey(kind: ConnectedDeviceKind) =
@@ -1481,8 +1483,9 @@ internal object SamsungBatteryWidgetHost {
                 }
             }
         } else {
-            // Round 539: learn the affine slope only from
-            // a >=3-point drop measured between two real
+            // Round 542: reset learned sums; short segments
+            // moved ETA 5p from Wearable. Learn only from
+            // a >=5-point drop measured between two real
             // percent crossings. The first drop after a
             // reset only anchors (its start time was not a
             // crossing, so its duration can be off by a
@@ -1505,8 +1508,8 @@ internal object SamsungBatteryWidgetHost {
                         .putLong(sampleAtKey(kind), nowMs)
                         .putBoolean(KEY_SAMPLE_ANCHORED, true)
                 }
-                level <= sampleLevel - 3 &&
-                    elapsedMs >= 10L * 60L * 1000L -> {
+                level <= sampleLevel - 5 &&
+                    elapsedMs >= 30L * 60L * 1000L -> {
                     if (elapsedMs <=
                         24L * 60L * 60L * 1000L
                     ) {
@@ -1523,12 +1526,15 @@ internal object SamsungBatteryWidgetHost {
                         val minutes = store.getFloat(
                             KEY_DRAIN_MINUTES_SUM + "_" + profile.id, 0f
                         ) * decay + elapsedMs / 60_000.0
-                        val pseudoPoints = 10.0
+                        val pseudoPoints = 60.0
                         val learnedSlope = (
                             (minutes + pseudoPoints *
                                 profile.priorSlope) /
                                 (points + pseudoPoints)
-                            ).coerceIn(4.0, 30.0)
+                            ).coerceIn(
+                                profile.priorSlope * 0.75,
+                                profile.priorSlope * 1.35
+                            )
                         editor.putFloat(
                             KEY_DRAIN_POINTS_SUM + "_" +
                                 profile.id,
@@ -1562,7 +1568,8 @@ internal object SamsungBatteryWidgetHost {
         }
         // Round 527: learn charge rate from rising level
         // while charging, for time-to-full ETA.
-        // Round 539: owner device charge ETA was off by
+        // Round 542: reset charge scale; learned drift
+        // still left 3p error. Owner charge ETA was off by
         // 3p. Same quantization flaw as drain: the first
         // rise after plug-in starts mid-point, so one
         // step's duration can be off by a whole point
@@ -1592,7 +1599,7 @@ internal object SamsungBatteryWidgetHost {
                     .putLong(chargeSampleAtKey(kind), nowMs)
                     .putBoolean(KEY_CHARGE_SAMPLE_ANCHORED, true)
             }
-            level >= chargeSampleLevel + 3 &&
+            level >= chargeSampleLevel + 5 &&
                 nowMs - chargeSampleAtMs >= 60_000L -> {
                 if (kind != ConnectedDeviceKind.BAND) {
                     val expectedMinutes =
@@ -1616,12 +1623,15 @@ internal object SamsungBatteryWidgetHost {
                         val expectedSum = store.getFloat(
                             KEY_CHARGE_EXPECTED_SUM + "_" + profile.id, 0f
                         ) * decay + expectedMinutes
-                        val pseudoMinutes = 30.0
+                        val pseudoMinutes = 120.0
                         val learnedScale = (
                             (actualSum + pseudoMinutes *
                                 profile.priorChargeScale) /
                                 (expectedSum + pseudoMinutes)
-                            ).coerceIn(0.5, 2.0)
+                            ).coerceIn(
+                                profile.priorChargeScale * 0.75,
+                                profile.priorChargeScale * 1.35
+                            )
                         editor.putFloat(
                             KEY_CHARGE_ACTUAL_SUM + "_" +
                                 profile.id,
