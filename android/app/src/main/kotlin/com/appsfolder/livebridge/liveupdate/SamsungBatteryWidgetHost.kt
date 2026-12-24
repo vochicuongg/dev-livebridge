@@ -46,7 +46,7 @@ internal object SamsungBatteryWidgetHost {
     // showed 97% ~= 33h57p while Galaxy Wearable showed
     // 97% = 16h32p remaining on the same watch.
     private const val KEY_DRAIN_RATE_PER_HOUR =
-        "drain_rate_per_hour_v2"
+        "drain_rate_per_hour_v3"
     private const val KEY_CHARGING = "watch_charging"
     private const val KEY_CHARGING_AT_MS = "watch_charging_at_ms"
     private const val KEY_CHARGING_KEYWORD_SEEN = "watch_charging_keyword_seen"
@@ -68,7 +68,25 @@ internal object SamsungBatteryWidgetHost {
     // this watch's settings/usage). Seed from that proven
     // Wearable estimate instead; measured drain then
     // replaces it quickly (see captureKind weighting).
-    private const val PRIOR_DRAIN_RATE_PER_HOUR = 100f / 17f
+    // Round 527: REA watchmanager 2.2.72.26092361 proves
+    // no legal exact ETA source: DashboardContentProvider
+    // dashboard_table has only battery_info INTEGER (no
+    // remaining-time column), query() is signature-gated
+    // (ACCESS_UNIFIED_HOST_MANAGER), and the remaining
+    // time shown in Galaxy Wearable is computed inside
+    // the separate watch plugin, not exposed to outside
+    // apps. Calibrate to the owner's proven Wearable
+    // points instead: 98% = 16h41p remaining implies
+    // ~17.03h full life; 97% = 16h32p implies ~17.05h.
+    // 17.03h + rounding matches 98% exactly and lands
+    // within 1 minute at 97%; measured drain then takes
+    // over. Exact-to-the-minute forever is not claimable
+    // without Samsung's own number.
+    private const val PRIOR_DRAIN_RATE_PER_HOUR = 100f / 17.03f
+    // Round 527: time-to-full prior while charging, in
+    // percent per hour, replaced by measured charge rate.
+    private const val PRIOR_CHARGE_RATE_PER_HOUR = 50f
+    private const val PRIOR_FIT_CHARGE_RATE_PER_HOUR = 20f
     // Round 525: Samsung Battery widget "Devices to show"
     // includes Galaxy Fit as its own entry, so Fit can use
     // the same hidden-host route as Watch. Fit3 is rated up
@@ -104,6 +122,27 @@ internal object SamsungBatteryWidgetHost {
             "band_charging_keyword_seen"
         } else KEY_CHARGING_KEYWORD_SEEN
 
+    private fun chargeRateKey(kind: ConnectedDeviceKind) =
+        if (kind == ConnectedDeviceKind.BAND) {
+            "band_charge_rate_per_hour"
+        } else "watch_charge_rate_per_hour"
+    private fun chargeSampleLevelKey(kind: ConnectedDeviceKind) =
+        if (kind == ConnectedDeviceKind.BAND) {
+            "band_charge_sample_level"
+        } else "watch_charge_sample_level"
+    private fun chargeSampleAtKey(kind: ConnectedDeviceKind) =
+        if (kind == ConnectedDeviceKind.BAND) {
+            "band_charge_sample_at_ms"
+        } else "watch_charge_sample_at_ms"
+    private fun chargingSignatureKey(kind: ConnectedDeviceKind) =
+        if (kind == ConnectedDeviceKind.BAND) {
+            "band_charging_signature"
+        } else "watch_charging_signature"
+    private fun dischargingSignatureKey(kind: ConnectedDeviceKind) =
+        if (kind == ConnectedDeviceKind.BAND) {
+            "band_discharging_signature"
+        } else "watch_discharging_signature"
+
     @Volatile
     var onBatteryChanged: (() -> Unit)? = null
 
@@ -128,6 +167,20 @@ internal object SamsungBatteryWidgetHost {
     private var refreshScheduled = false
     @Volatile
     private var refreshWide = false
+
+    // Round 527: device logs never contained a charging
+    // keyword (keyword=false in every capture), so the
+    // bolt only appeared when the percent rose. The
+    // provider does send setVisibility actions (Round 516
+    // action dump); a charging bolt icon toggling
+    // visibility changes that signature. Learn the
+    // signature while charging is proven by a rising
+    // level and while discharge is proven by a falling
+    // level, then recognise charging within one refresh
+    // (~2s) from the signature alone. Nothing is guessed
+    // before both signatures are learned and differ.
+    @Volatile
+    private var lastVisibilitySignature: String? = null
 
     private class HiddenHost(context: Context) :
         AppWidgetHost(context, HOST_ID) {
@@ -596,6 +649,24 @@ internal object SamsungBatteryWidgetHost {
     ): Int? {
         val level = level(context, kind) ?: return null
         if (level >= 100) return null
+        // Round 527: while charging the estimate is time
+        // until full (owner request on plug-in); while
+        // discharging it stays time until 0% (Round 523).
+        if (charging(context, kind)) {
+            val measuredCharge = prefs(context)
+                .getFloat(chargeRateKey(kind), 0f)
+            val chargePrior = if (
+                kind == ConnectedDeviceKind.BAND
+            ) {
+                PRIOR_FIT_CHARGE_RATE_PER_HOUR
+            } else PRIOR_CHARGE_RATE_PER_HOUR
+            val chargeRate = if (measuredCharge in 5f..200f) {
+                measuredCharge
+            } else chargePrior
+            return Math.round(
+                (100 - level) / chargeRate * 60f
+            ).coerceIn(1, 24 * 60)
+        }
         val measured = prefs(context)
             .getFloat(drainRateKey(kind), 0f)
         val prior = if (kind == ConnectedDeviceKind.BAND) {
@@ -613,7 +684,7 @@ internal object SamsungBatteryWidgetHost {
         val cap = if (kind == ConnectedDeviceKind.BAND) {
             14 * 24 * 60
         } else 7 * 24 * 60
-        return (level / ratePerHour * 60f).toInt()
+        return Math.round(level / ratePerHour * 60f)
             .coerceIn(1, cap)
     }
 
@@ -791,12 +862,41 @@ internal object SamsungBatteryWidgetHost {
         val evidenceFresh = previousCharging &&
             nowMs - store.getLong(chargingAtKey(kind), 0L) <=
             CHARGING_EVIDENCE_MS
+        val signature = lastVisibilitySignature
+        if (signature != null && rising) {
+            editor.putString(chargingSignatureKey(kind), signature)
+        }
+        if (signature != null && previous in 0..100 &&
+            level < previous
+        ) {
+            editor.putString(
+                dischargingSignatureKey(kind), signature
+            )
+        }
+        val learnedChargingSignature =
+            store.getString(chargingSignatureKey(kind), null)
+        val learnedDischargingSignature =
+            store.getString(dischargingSignatureKey(kind), null)
+        val signatureCharging = signature != null &&
+            signature == learnedChargingSignature &&
+            signature != learnedDischargingSignature
+        val signatureDischarging = signature != null &&
+            signature == learnedDischargingSignature &&
+            signature != learnedChargingSignature
+        Log.i(
+            TAG,
+            "Battery widget $kind visibilitySignature=" +
+                signature + " signatureCharging=" +
+                signatureCharging
+        )
         val charging = chargingKeyword || rising ||
+            signatureCharging ||
             (evidenceFresh && !keywordSeen &&
+                !signatureDischarging &&
                 !(previous in 0..100 && level < previous))
         if (charging) {
             editor.putBoolean(chargingKey(kind), true)
-            if (chargingKeyword || rising) {
+            if (chargingKeyword || rising || signatureCharging) {
                 editor.putLong(chargingAtKey(kind), nowMs)
             }
         } else {
@@ -865,6 +965,46 @@ internal object SamsungBatteryWidgetHost {
                 }
                 editor.putInt(sampleLevelKey(kind), level)
                     .putLong(sampleAtKey(kind), nowMs)
+            }
+        }
+        // Round 527: learn charge rate from rising level
+        // while charging, for time-to-full ETA.
+        val chargeSampleLevel =
+            store.getInt(chargeSampleLevelKey(kind), -1)
+        val chargeSampleAtMs =
+            store.getLong(chargeSampleAtKey(kind), 0L)
+        when {
+            !charging || chargeSampleLevel !in 0..100 ||
+                level < chargeSampleLevel -> {
+                editor.putInt(chargeSampleLevelKey(kind), level)
+                    .putLong(chargeSampleAtKey(kind), nowMs)
+            }
+            level > chargeSampleLevel &&
+                nowMs - chargeSampleAtMs >= 60_000L -> {
+                val measuredChargeRate =
+                    (level - chargeSampleLevel) * 3_600_000.0 /
+                        (nowMs - chargeSampleAtMs)
+                if (measuredChargeRate in 5.0..200.0) {
+                    val previousChargeRate = store.getFloat(
+                        chargeRateKey(kind), 0f
+                    )
+                    val chargePrior = if (
+                        kind == ConnectedDeviceKind.BAND
+                    ) {
+                        PRIOR_FIT_CHARGE_RATE_PER_HOUR
+                    } else PRIOR_CHARGE_RATE_PER_HOUR
+                    val base = if (
+                        previousChargeRate in 5f..200f
+                    ) previousChargeRate.toDouble()
+                    else chargePrior.toDouble()
+                    editor.putFloat(
+                        chargeRateKey(kind),
+                        (measuredChargeRate * 0.75 + base * 0.25)
+                            .toFloat()
+                    )
+                }
+                editor.putInt(chargeSampleLevelKey(kind), level)
+                    .putLong(chargeSampleAtKey(kind), nowMs)
             }
         }
         // Drop the pre-523 stored ETA so a stale time-to-full
@@ -1017,6 +1157,7 @@ internal object SamsungBatteryWidgetHost {
      */
     private fun extractTexts(remoteViews: RemoteViews): List<String> {
         val texts = mutableListOf<String>()
+        val visibility = sortedMapOf<String, String>()
         fun fieldValue(target: Any, name: String): Any? {
             var cls: Class<*>? = target.javaClass
             while (cls != null) {
@@ -1070,6 +1211,11 @@ internal object SamsungBatteryWidgetHost {
                         } +
                         " viewId=" + fieldValue(action, "mViewId")
                 )
+                if (method == "setVisibility") {
+                    visibility[
+                        fieldValue(action, "mViewId").toString()
+                    ] = rawValue.toString()
+                }
                 if (method == null) continue
                 val value = (rawValue as? CharSequence)
                     ?.toString()?.trim()
@@ -1085,6 +1231,10 @@ internal object SamsungBatteryWidgetHost {
             .onFailure { error ->
                 Log.w(TAG, "Battery widget text extraction failed", error)
             }
+        if (visibility.isNotEmpty()) {
+            lastVisibilitySignature = visibility.entries
+                .joinToString(",") { it.key + "=" + it.value }
+        }
         return texts
     }
 }
