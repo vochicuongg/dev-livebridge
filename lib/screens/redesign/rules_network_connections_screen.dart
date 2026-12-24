@@ -650,10 +650,12 @@ class _RulesNetworkConnectionsScreenState
           _ => 'Máy này không có widget Pin Samsung',
         },
         showChevron: false,
+        // Round 515: bound-but-no-percent must stay tappable so
+        // a tap relistens / re-asks consent instead of greying out.
         enabled: _externalDevicesEnabled &&
-            _batteryWidgetStatus == 'unbound',
+            _batteryWidgetStatus != 'unavailable',
         onTap: _externalDevicesEnabled &&
-                _batteryWidgetStatus == 'unbound'
+                _batteryWidgetStatus != 'unavailable'
             ? () {
                 unawaited(
                   LiveBridgePlatform.requestSamsungBatteryWidgetBind(),

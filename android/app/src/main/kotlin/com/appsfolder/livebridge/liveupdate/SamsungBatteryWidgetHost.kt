@@ -50,6 +50,10 @@ internal object SamsungBatteryWidgetHost {
     @Volatile
     private var hostView: AppWidgetHostView? = null
 
+    @Volatile
+    private var hostViewWidgetId: Int =
+        AppWidgetManager.INVALID_APPWIDGET_ID
+
     private class HiddenHost(context: Context) :
         AppWidgetHost(context, HOST_ID) {
         override fun onCreateView(
@@ -180,6 +184,7 @@ internal object SamsungBatteryWidgetHost {
                     .also { host = it }).deleteAppWidgetId(id)
             }
             hostView = null
+            hostViewWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
             prefs(context).edit()
                 .remove(KEY_WIDGET_ID)
                 .remove(KEY_PROVIDER)
@@ -202,18 +207,33 @@ internal object SamsungBatteryWidgetHost {
         val appContext = context.applicationContext
         val activeHost = host ?: HiddenHost(appContext).also { host = it }
         runCatching { activeHost.startListening() }
-        if (hostView == null) {
-            val id = prefs(context).getInt(
-                KEY_WIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID
-            )
+            .onFailure { error ->
+                Log.w(TAG, "Battery widget startListening failed", error)
+            }
+        val id = prefs(context).getInt(
+            KEY_WIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID
+        )
+        // Round 515: a host view created for the old fridaymgr
+        // bind must not block listening to the ListType bind.
+        // Recreate whenever the bound id changes.
+        if (hostView == null || hostViewWidgetId != id) {
             val info = AppWidgetManager.getInstance(context)
-                .getAppWidgetInfo(id) ?: return
+                .getAppWidgetInfo(id) ?: run {
+                    Log.w(TAG, "Battery widget bound info missing id=$id")
+                    return
+                }
             hostView = runCatching {
                 activeHost.createView(appContext, id, info)
             }.onFailure { error ->
                 Log.w(TAG, "Battery widget host view failed", error)
             }.getOrNull()
-            Log.i(TAG, "Battery widget hidden host listening id=$id")
+            hostViewWidgetId = if (hostView != null) id
+                else AppWidgetManager.INVALID_APPWIDGET_ID
+            Log.i(
+                TAG,
+                "Battery widget hidden host listening id=$id " +
+                    "provider=" + info.provider.flattenToString()
+            )
         }
     }
 
@@ -222,6 +242,7 @@ internal object SamsungBatteryWidgetHost {
      * or the consent dialog was launched from [activity].
      */
     fun requestBind(activity: Activity): Boolean {
+        Log.i(TAG, "Battery widget bind tap received")
         val provider = findProvider(activity) ?: run {
             Log.w(TAG, "Battery widget provider not found")
             return false
@@ -232,6 +253,7 @@ internal object SamsungBatteryWidgetHost {
                 provider.provider.flattenToString()
         )
         if (isBound(activity)) {
+            Log.i(TAG, "Battery widget already bound, relistening")
             ensureListening(activity)
             return true
         }
@@ -245,10 +267,14 @@ internal object SamsungBatteryWidgetHost {
             putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 250)
             putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 110)
         }
-        if (manager.bindAppWidgetIdIfAllowed(
-                widgetId, provider.provider, options
-            )
-        ) {
+        val allowed = manager.bindAppWidgetIdIfAllowed(
+            widgetId, provider.provider, options
+        )
+        Log.i(
+            TAG,
+            "Battery widget bindAppWidgetIdIfAllowed=$allowed id=$widgetId"
+        )
+        if (allowed) {
             saveBinding(activity, widgetId, provider.provider)
             ensureListening(activity)
             return true
@@ -262,6 +288,7 @@ internal object SamsungBatteryWidgetHost {
             putExtra(AppWidgetManager.EXTRA_APPWIDGET_OPTIONS, options)
         }
         return runCatching {
+            Log.i(TAG, "Battery widget launching consent dialog")
             activity.startActivityForResult(intent, REQUEST_BIND)
             // Remember the pending id so onActivityResult can
             // save it only after real consent.
@@ -279,6 +306,7 @@ internal object SamsungBatteryWidgetHost {
     }
 
     fun onBindResult(context: Context, resultCode: Int) {
+        Log.i(TAG, "Battery widget bind result=$resultCode")
         if (resultCode == Activity.RESULT_OK && isBound(context)) {
             Log.i(TAG, "Battery widget bind consented")
             ensureListening(context)
@@ -327,10 +355,20 @@ internal object SamsungBatteryWidgetHost {
     }
 
     fun status(context: Context): String {
-        if (findProvider(context) == null) return "unavailable"
-        if (!isBound(context)) return "unbound"
+        val provider = findProvider(context)
+        if (provider == null) {
+            Log.w(TAG, "Battery widget status=unavailable")
+            return "unavailable"
+        }
+        if (!isBound(context)) {
+            Log.i(TAG, "Battery widget status=unbound")
+            return "unbound"
+        }
         ensureListening(context)
-        return if (watchLevel(context) != null) "ready" else "bound"
+        val status =
+            if (watchLevel(context) != null) "ready" else "bound"
+        Log.i(TAG, "Battery widget status=$status")
+        return status
     }
 
     private fun capture(context: Context, remoteViews: RemoteViews) {
