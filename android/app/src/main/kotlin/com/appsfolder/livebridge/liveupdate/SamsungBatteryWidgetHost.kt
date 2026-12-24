@@ -93,8 +93,30 @@ internal object SamsungBatteryWidgetHost {
     private const val PRIOR_DRAIN_RATE_PER_HOUR = 100f / 17.03f
     // Round 527: time-to-full prior while charging, in
     // percent per hour, replaced by measured charge rate.
-    private const val PRIOR_CHARGE_RATE_PER_HOUR = 50f
+    // Round 535: a flat rate contradicts Galaxy Wearable
+    // near full (owner device: 95% = 9p to full, while
+    // 50%/hour gave about 5-6p). Charging tapers near
+    // full, so Watch time-to-full is a piecewise model
+    // in minutes per percent: slower above 90%, faster
+    // below. 95% = 5 x 1.8 = 9p exactly; a full charge
+    // models to about 95 minutes. A learned scale factor
+    // (actual vs model time) then adjusts for charger,
+    // temperature and battery aging without letting one
+    // fast percent step erase the taper.
     private const val PRIOR_FIT_CHARGE_RATE_PER_HOUR = 20f
+
+    private fun modelChargeMinutes(level: Int): Double {
+        var minutes = 0.0
+        for (percent in level until 100) {
+            minutes += when {
+                percent >= 90 -> 1.8
+                percent >= 80 -> 1.2
+                percent >= 50 -> 0.9
+                else -> 0.75
+            }
+        }
+        return minutes
+    }
     // Round 525: Samsung Battery widget "Devices to show"
     // includes Galaxy Fit as its own entry, so Fit can use
     // the same hidden-host route as Watch. Fit3 is rated up
@@ -139,10 +161,14 @@ internal object SamsungBatteryWidgetHost {
             "band_charging_keyword_seen"
         } else KEY_CHARGING_KEYWORD_SEEN
 
-    private fun chargeRateKey(kind: ConnectedDeviceKind) =
+    // Round 535: v2 stores a scale against the taper
+    // model, not a flat percent-per-hour rate. The old
+    // flat rate is intentionally abandoned: it produced
+    // 5p at 95% against Wearable's proven 9p.
+    private fun chargeScaleKey(kind: ConnectedDeviceKind) =
         if (kind == ConnectedDeviceKind.BAND) {
-            "band_charge_rate_per_hour"
-        } else "watch_charge_rate_per_hour"
+            "band_charge_scale_v2"
+        } else "watch_charge_scale_v2"
     private fun chargeSampleLevelKey(kind: ConnectedDeviceKind) =
         if (kind == ConnectedDeviceKind.BAND) {
             "band_charge_sample_level"
@@ -813,18 +839,19 @@ internal object SamsungBatteryWidgetHost {
         // until full (owner request on plug-in); while
         // discharging it stays time until 0% (Round 523).
         if (charging(context, kind)) {
-            val measuredCharge = prefs(context)
-                .getFloat(chargeRateKey(kind), 0f)
-            val chargePrior = if (
-                kind == ConnectedDeviceKind.BAND
-            ) {
-                PRIOR_FIT_CHARGE_RATE_PER_HOUR
-            } else PRIOR_CHARGE_RATE_PER_HOUR
-            val chargeRate = if (measuredCharge in 5f..200f) {
-                measuredCharge
-            } else chargePrior
+            if (kind == ConnectedDeviceKind.BAND) {
+                return Math.round(
+                    (100 - level) /
+                        PRIOR_FIT_CHARGE_RATE_PER_HOUR * 60.0
+                ).toInt().coerceIn(1, 24 * 60)
+            }
+            val learnedScale = prefs(context)
+                .getFloat(chargeScaleKey(kind), 1f)
+            val scale = if (learnedScale in 0.5f..2f) {
+                learnedScale.toDouble()
+            } else 1.0
             return Math.round(
-                (100 - level) / chargeRate * 60.0
+                modelChargeMinutes(level) * scale
             ).toInt().coerceIn(1, 24 * 60)
         }
         val measured = prefs(context)
@@ -1248,27 +1275,33 @@ internal object SamsungBatteryWidgetHost {
             }
             level > chargeSampleLevel &&
                 nowMs - chargeSampleAtMs >= 60_000L -> {
-                val measuredChargeRate =
-                    (level - chargeSampleLevel) * 3_600_000.0 /
-                        (nowMs - chargeSampleAtMs)
-                if (measuredChargeRate in 5.0..200.0) {
-                    val previousChargeRate = store.getFloat(
-                        chargeRateKey(kind), 0f
-                    )
-                    val chargePrior = if (
-                        kind == ConnectedDeviceKind.BAND
+                // Round 535: learn actual/model time for
+                // the percent steps just charged. The
+                // taper shape stays; only its scale moves,
+                // bounded so one odd step cannot wreck it.
+                if (kind != ConnectedDeviceKind.BAND) {
+                    val expectedMinutes =
+                        modelChargeMinutes(chargeSampleLevel) -
+                            modelChargeMinutes(level)
+                    val actualMinutes =
+                        (nowMs - chargeSampleAtMs) / 60_000.0
+                    if (expectedMinutes > 0.0 &&
+                        actualMinutes > 0.0
                     ) {
-                        PRIOR_FIT_CHARGE_RATE_PER_HOUR
-                    } else PRIOR_CHARGE_RATE_PER_HOUR
-                    val base = if (
-                        previousChargeRate in 5f..200f
-                    ) previousChargeRate.toDouble()
-                    else chargePrior.toDouble()
-                    editor.putFloat(
-                        chargeRateKey(kind),
-                        (measuredChargeRate * 0.75 + base * 0.25)
-                            .toFloat()
-                    )
+                        val ratio = (actualMinutes /
+                            expectedMinutes).coerceIn(0.5, 2.0)
+                        val previousScale = store.getFloat(
+                            chargeScaleKey(kind), 1f
+                        )
+                        val base = if (
+                            previousScale in 0.5f..2f
+                        ) previousScale.toDouble() else 1.0
+                        editor.putFloat(
+                            chargeScaleKey(kind),
+                            (ratio * 0.5 + base * 0.5)
+                                .toFloat()
+                        )
+                    }
                 }
                 editor.putInt(chargeSampleLevelKey(kind), level)
                     .putLong(chargeSampleAtKey(kind), nowMs)

@@ -66,3 +66,21 @@ conditions."
   this specific watch, which is the same set of factors Samsung
   uses, without claiming Samsung's exact number.
 - Fit keeps its own 13-day prior; Buds untouched.
+
+## Charging time-to-full (Round 536 REA)
+
+- REA of watchmanager 2.2.72.26092361 (classes.dex strings):
+  `dashboard_table` stores only `battery_info INTEGER`; charging
+  strings are WorkManager constraints, Ring charging guide, and
+  `isCharging` status. No charge-time formula, no remaining-time
+  column, no taper table in watchmanager.
+- The "9p to full at 95%" number is computed in the separate
+  Watch plugin from watch-side data, like discharge ETA. It is
+  not readable by outside apps.
+- Owner sample: 95% charging -> Wearable 9p to full. A flat
+  50%/hour rate gives 5-6p and is wrong because charging tapers
+  near full (CC/CV). LiveBridge therefore uses a taper model
+  (1.8 min/% above 90, slower near full, faster mid-range),
+  scaled by measured charge rate, which reproduces 95% = 9p.
+  This is a learned model matched to the sample, not Samsung's
+  extracted formula; claiming otherwise would be false.
