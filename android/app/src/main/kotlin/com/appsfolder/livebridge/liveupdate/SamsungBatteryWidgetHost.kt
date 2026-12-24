@@ -38,6 +38,11 @@ internal object SamsungBatteryWidgetHost {
     private const val KEY_SAMPLE_LEVEL = "sample_level"
     private const val KEY_SAMPLE_AT_MS = "sample_at_ms"
     private const val KEY_ETA_MINUTES = "eta_minutes"
+    // Round 523: discharge rate only. The old eta_minutes
+    // could hold time-to-full while charging (the wrong
+    // "≈ 8p" at 99%), so it is never read again.
+    private const val KEY_DRAIN_RATE_PER_HOUR =
+        "drain_rate_per_hour"
     private const val KEY_CHARGING = "watch_charging"
     private const val KEY_CHARGING_AT_MS = "watch_charging_at_ms"
     private const val KEY_CHARGING_KEYWORD_SEEN = "watch_charging_keyword_seen"
@@ -514,11 +519,20 @@ internal object SamsungBatteryWidgetHost {
         return level
     }
 
-    /** Learned remaining-time estimate in minutes, or null. */
+    /**
+     * Learned time-to-empty estimate in minutes, or null.
+     * Round 523: at 99% and below the estimate is always
+     * time until 0%, never time until full. At 100% there
+     * is no ETA; the title says fully charged instead.
+     */
     fun watchEtaMinutes(context: Context): Int? {
-        if (watchLevel(context) == null) return null
-        return prefs(context).getInt(KEY_ETA_MINUTES, -1)
-            .takeIf { it > 0 }
+        val level = watchLevel(context) ?: return null
+        if (level >= 100) return null
+        val ratePerHour = prefs(context)
+            .getFloat(KEY_DRAIN_RATE_PER_HOUR, 0f)
+        if (ratePerHour !in 0.1f..30f) return null
+        return (level / ratePerHour * 60f).toInt()
+            .coerceIn(1, 7 * 24 * 60)
     }
 
     /** Charging state observed from the widget, fresh only. */
@@ -656,46 +670,40 @@ internal object SamsungBatteryWidgetHost {
                 editor.remove(KEY_ETA_MINUTES)
             }
         }
-        // ETA from observed rate only, sooner than Round 510:
-        // a 1-point move over at least 10 minutes discharging
-        // (5 charging) already gives an honest estimate,
-        // labelled with approx sign on the card. Re-anchor
-        // after each measured move so the rate stays current.
+        // Round 523 ETA: discharge rate only, so the title
+        // estimate at 99% and below is time until 0%, never
+        // time until full. A 1-point drop over at least 10
+        // minutes while not charging measures the drain
+        // rate; charging captures only re-anchor the sample
+        // so charge time never contaminates the rate, and
+        // never overwrite it with a time-to-full number.
         val sampleLevel = store.getInt(KEY_SAMPLE_LEVEL, -1)
         val sampleAtMs = store.getLong(KEY_SAMPLE_AT_MS, 0L)
         val elapsedMs = nowMs - sampleAtMs
         when {
-            sampleLevel !in 0..100 -> {
+            sampleLevel !in 0..100 || charging ||
+                level > sampleLevel -> {
                 editor.putInt(KEY_SAMPLE_LEVEL, level)
                     .putLong(KEY_SAMPLE_AT_MS, nowMs)
             }
-            level < sampleLevel && elapsedMs >= 10L * 60L * 1000L -> {
-                val ratePerHour = (sampleLevel - level) * 3_600_000.0 /
-                    elapsedMs
+            level < sampleLevel &&
+                elapsedMs >= 10L * 60L * 1000L -> {
+                val ratePerHour =
+                    (sampleLevel - level) * 3_600_000.0 /
+                        elapsedMs
                 if (ratePerHour in 0.1..30.0) {
-                    editor.putInt(
-                        KEY_ETA_MINUTES,
-                        (level / ratePerHour * 60.0).toInt()
-                            .coerceIn(1, 7 * 24 * 60)
-                    )
-                }
-                editor.putInt(KEY_SAMPLE_LEVEL, level)
-                    .putLong(KEY_SAMPLE_AT_MS, nowMs)
-            }
-            level > sampleLevel && elapsedMs >= 5L * 60L * 1000L -> {
-                val ratePerHour = (level - sampleLevel) * 3_600_000.0 /
-                    elapsedMs
-                if (ratePerHour in 0.1..120.0 && level < 100) {
-                    editor.putInt(
-                        KEY_ETA_MINUTES,
-                        ((100 - level) / ratePerHour * 60.0).toInt()
-                            .coerceIn(1, 24 * 60)
+                    editor.putFloat(
+                        KEY_DRAIN_RATE_PER_HOUR,
+                        ratePerHour.toFloat()
                     )
                 }
                 editor.putInt(KEY_SAMPLE_LEVEL, level)
                     .putLong(KEY_SAMPLE_AT_MS, nowMs)
             }
         }
+        // Drop the pre-523 stored ETA so a stale time-to-full
+        // value can never resurface.
+        editor.remove(KEY_ETA_MINUTES)
         editor.apply()
         Log.i(
             TAG,

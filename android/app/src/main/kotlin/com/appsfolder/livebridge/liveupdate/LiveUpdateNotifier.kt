@@ -3016,6 +3016,8 @@ object LiveUpdateNotifier {
     ): String {
         val level = device.batteryLevel ?: return ""
         val bolt = if (device.watchCharging) "⚡︎ " else ""
+        // Round 523: full means no ETA, title says so.
+        if (level >= 100) return "$bolt$level% · Đã sạc đầy"
         val eta = device.watchEtaMinutes ?: return "$bolt$level%"
         val hours = eta / 60
         val minutes = eta % 60
