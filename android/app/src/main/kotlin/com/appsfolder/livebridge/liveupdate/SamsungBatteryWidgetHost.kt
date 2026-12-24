@@ -482,9 +482,15 @@ internal object SamsungBatteryWidgetHost {
                 view is android.widget.ImageView
             ) {
                 val drawable = view.drawable
+                // No constantState hash: it changes on every
+                // provider push/recreate, so a learned
+                // charging signature could never match again.
+                // Class + intrinsic size + alpha are stable
+                // across pushes and still change when a bolt
+                // drawable swaps in or out.
                 (drawable?.javaClass?.simpleName ?: "none") +
-                    "@" + (drawable?.constantState
-                        ?.hashCode()?.toString() ?: "0") +
+                    "@" + (drawable?.intrinsicWidth ?: 0) +
+                    "x" + (drawable?.intrinsicHeight ?: 0) +
                     ":a" + view.imageAlpha
             } else ""
             val compound = if (
@@ -574,12 +580,38 @@ internal object SamsungBatteryWidgetHost {
         }.onFailure { error ->
             Log.w(TAG, "Battery widget relisten failed", error)
         }
-        // Round 531: do NOT recreate the host view every
-        // cycle. Recreating resets the Glance session and
-        // the rendered tree, so the bolt state/signature
-        // never stabilises and provider pushes land on a
-        // fresh empty tree. Keep one host view; relisten
-        // and options nudges above/below are enough.
+        // Round 532: device log proved the opposite of the
+        // Round 531 assumption. With one stable host view,
+        // relisten + options nudges only ever rendered the
+        // widget title [Trang thai pin (danh sach)] — every
+        // device entry, percent and bolt vanished. Creating
+        // a fresh host view is what makes the provider push
+        // the full entry list (that is how Rounds 516-530
+        // read [phone, %, Watch, %]). Recreate every cycle,
+        // measure/layout large, then reread below; charging
+        // signatures are learned in prefs, so they survive
+        // recreation, and the rich Round 531 view signature
+        // (drawable/alpha/selected) is compared across
+        // recreates to catch plug/unplug within one cycle.
+        runCatching {
+            val info = AppWidgetManager.getInstance(appContext)
+                .getAppWidgetInfo(id)
+            if (info != null) {
+                hostView = host?.createView(appContext, id, info)
+                hostViewWidgetId = id
+                hostView?.measure(
+                    android.view.View.MeasureSpec.makeMeasureSpec(
+                        1200, android.view.View.MeasureSpec.EXACTLY
+                    ),
+                    android.view.View.MeasureSpec.makeMeasureSpec(
+                        900, android.view.View.MeasureSpec.EXACTLY
+                    )
+                )
+                hostView?.layout(0, 0, 1200, 900)
+            }
+        }.onFailure { error ->
+            Log.w(TAG, "Battery widget host recreate failed", error)
+        }
         // Expire rising-level charging evidence so unplugging
         // clears the bolt without waiting for a percent drop.
         run {
@@ -894,6 +926,13 @@ internal object SamsungBatteryWidgetHost {
     }
 
     private fun captureTexts(context: Context, texts: List<String>) {
+        // Title-only placeholder pushes carry no percent;
+        // parsing them only spams reject logs and rescans
+        // connected devices. The next full push captures.
+        if (texts.none { Regex("""\d{1,3}\s*%""").containsMatchIn(it) }) {
+            Log.i(TAG, "Battery widget texts placeholder=$texts")
+            return
+        }
         Log.i(TAG, "Battery widget texts=$texts")
         var captured = false
         for (kind in listOf(
