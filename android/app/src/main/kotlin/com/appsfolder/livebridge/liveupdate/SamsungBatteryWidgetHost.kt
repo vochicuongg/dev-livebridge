@@ -229,6 +229,38 @@ internal object SamsungBatteryWidgetHost {
             }.getOrNull()
             hostViewWidgetId = if (hostView != null) id
                 else AppWidgetManager.INVALID_APPWIDGET_ID
+            // Round 516: ListType sent RemoteViews with no text
+            // at 250x110 unattached. Give the hidden host a real
+            // large size and tell the provider, so list entries
+            // are not collapsed away.
+            runCatching {
+                val options = Bundle().apply {
+                    putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 400)
+                    putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 300)
+                    putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 400)
+                    putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 300)
+                }
+                AppWidgetManager.getInstance(context)
+                    .updateAppWidgetOptions(id, options)
+                hostView?.measure(
+                    android.view.View.MeasureSpec.makeMeasureSpec(
+                        1200, android.view.View.MeasureSpec.EXACTLY
+                    ),
+                    android.view.View.MeasureSpec.makeMeasureSpec(
+                        900, android.view.View.MeasureSpec.EXACTLY
+                    )
+                )
+                hostView?.layout(0, 0, 1200, 900)
+            }.onFailure { error ->
+                Log.w(TAG, "Battery widget sizing failed", error)
+            }
+            Log.i(
+                TAG,
+                "Battery widget configure=" + info.configure +
+                    " minWidth=" + info.minWidth +
+                    " minHeight=" + info.minHeight +
+                    " resizeMode=" + info.resizeMode
+            )
             Log.i(
                 TAG,
                 "Battery widget hidden host listening id=$id " +
@@ -262,10 +294,10 @@ internal object SamsungBatteryWidgetHost {
             .also { host = it }
         val widgetId = activeHost.allocateAppWidgetId()
         val options = Bundle().apply {
-            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250)
-            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110)
-            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 250)
-            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 110)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 400)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 300)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 400)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 300)
         }
         val allowed = manager.bindAppWidgetIdIfAllowed(
             widgetId, provider.provider, options
@@ -372,7 +404,29 @@ internal object SamsungBatteryWidgetHost {
     }
 
     private fun capture(context: Context, remoteViews: RemoteViews) {
-        val texts = extractTexts(remoteViews)
+        val actionTexts = extractTexts(remoteViews)
+        // Round 516: percent may come from layout resources or
+        // Glance composition, not reflective actions. Read the
+        // rendered hidden host view tree as second source.
+        val viewTexts = mutableListOf<String>()
+        fun walk(view: android.view.View) {
+            if (view is android.widget.TextView) {
+                view.text?.toString()?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { viewTexts.add(it) }
+            }
+            view.contentDescription?.toString()?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { viewTexts.add(it) }
+            if (view is android.view.ViewGroup) {
+                for (index in 0 until view.childCount) {
+                    walk(view.getChildAt(index))
+                }
+            }
+        }
+        runCatching { hostView?.let { walk(it) } }
+        Log.i(TAG, "Battery widget viewTexts=$viewTexts")
+        val texts = actionTexts.ifEmpty { viewTexts }
         Log.i(TAG, "Battery widget texts=$texts")
         val level = parseWatchLevel(texts) ?: run {
             Log.w(TAG, "Battery widget no watch percent in texts")
@@ -503,9 +557,26 @@ internal object SamsungBatteryWidgetHost {
                     cls = cls.superclass
                 }
                 val method = fieldValue(action, "mMethodName")
-                    as? String ?: continue
-                val value = (fieldValue(action, "mValue")
-                    as? CharSequence)?.toString()?.trim()
+                    as? String
+                val rawValue = fieldValue(action, "mValue")
+                // Round 516: ListType texts=[] on device. Log
+                // every action method and value type so the next
+                // log proves whether percent is text, progress,
+                // bitmap, or absent entirely.
+                Log.i(
+                    TAG,
+                    "Battery widget action method=" + method +
+                        " valueType=" + rawValue?.javaClass?.simpleName +
+                        " value=" + when (rawValue) {
+                            is CharSequence -> rawValue.toString()
+                            is Number, is Boolean -> rawValue.toString()
+                            else -> ""
+                        } +
+                        " viewId=" + fieldValue(action, "mViewId")
+                )
+                if (method == null) continue
+                val value = (rawValue as? CharSequence)
+                    ?.toString()?.trim()
                 if (value.isNullOrEmpty()) continue
                 if (method == "setText" ||
                     method == "setContentDescription"
