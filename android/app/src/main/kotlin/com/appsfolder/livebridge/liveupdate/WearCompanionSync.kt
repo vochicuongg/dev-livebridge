@@ -202,9 +202,17 @@ internal object WearCompanionSync {
                                     ConverterPrefs(app)
                                         .getWatchCompanionBattery()
                             )
-                            ConverterPrefs(app).setWearCompanionStatus(
-                                nodeConnected, installed
-                            )
+                            // Round 495: ready flip must reach
+                            // the capsule path at once; status
+                            // polling alone never reposted it.
+                            if (ConverterPrefs(app)
+                                    .setWearCompanionStatus(
+                                        nodeConnected, installed
+                                    ) && installed
+                            ) {
+                                LiveUpdateNotificationListenerService
+                                    .requestSnapshotSync()
+                            }
                             callback(nodeConnected, installed)
                         }
                         .addOnFailureListener { error ->

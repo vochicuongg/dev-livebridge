@@ -629,6 +629,8 @@ object LiveUpdateNotifier {
     // start, and a style-version change re-arms it through
     // lastPostedBudsCapsuleStyleVersions.
     private val cleanRepostedBudsCapsuleIds = mutableSetOf<Int>()
+    // Round 495: same one-clean-repost-per-start for Watch.
+    private val cleanRepostedWatchCapsuleIds = mutableSetOf<Int>()
     private val lastPostedBudsCapsuleStyleVersions =
         mutableMapOf<Int, Int>()
     // Round 319: capsule refreshes arrive on several threads
@@ -1849,6 +1851,7 @@ object LiveUpdateNotifier {
     internal fun requestBudsCapsuleCleanRepost() {
         synchronized(capsulePostLock) {
             cleanRepostedBudsCapsuleIds.clear()
+            cleanRepostedWatchCapsuleIds.clear()
             lastPostedBudsCapsuleStyleVersions.clear()
         }
     }
@@ -2101,6 +2104,19 @@ object LiveUpdateNotifier {
                 }
             }
         if (watchDevices.isEmpty()) {
+            if (devices.any {
+                    it.kind == ConnectedDeviceKind.WATCH
+                }
+            ) {
+                Log.i(
+                    TAG,
+                    "Watch capsule skipped: watch present but " +
+                        "not enabled/visible keys=" +
+                        devices.filter {
+                            it.kind == ConnectedDeviceKind.WATCH
+                        }.map { it.capsuleKey }
+                )
+            }
             WearCompanionSync.deleteAll(context)
         } else {
             // Round 488: keep the cached companion state (and
@@ -2149,8 +2165,25 @@ object LiveUpdateNotifier {
                     currentStyleVersion =
                         BUDS_CAPSULE_STYLE_VERSION
                 )
-            val force = budsCapsule &&
-                (forceBudsRepost || cleanRepost)
+            // Round 495: owner log — companion ready, battery
+            // cache 87%, yet no Watch capsule post line and no
+            // pill. The Watch notification already existed
+            // PROMOTED_ONGOING (42379) with an unchanged
+            // signature, so every refresh DEDUPED silently
+            // while Samsung was not drawing it — exactly the
+            // Round 370 Buds failure, but Watch had no clean
+            // repost. First Watch post of a start cancels the
+            // surviving id and posts again, once; later
+            // refreshes dedupe normally (no badge flicker).
+            val watchCapsule = !budsCapsule && devices.any {
+                it.kind == ConnectedDeviceKind.WATCH
+            }
+            val watchCleanRepost = watchCapsule &&
+                id in activeIds &&
+                id !in cleanRepostedWatchCapsuleIds
+            val force = (budsCapsule &&
+                (forceBudsRepost || cleanRepost)) ||
+                watchCleanRepost
             val nowElapsedMs = SystemClock.elapsedRealtime()
             // Round 380: pending noise animation frames post
             // at 50ms so the blue bar is actually visible on
@@ -2261,6 +2294,15 @@ object LiveUpdateNotifier {
                 )
             ) {
                 GalaxyBudsCapsulePostPolicy.Decision.DEDUPE -> {
+                    if (watchCapsule) {
+                        Log.i(
+                            TAG,
+                            "Watch capsule dedupe id=$id " +
+                                "battery=" +
+                                devices.firstOrNull()?.batteryLevel +
+                                " active=${id in activeIds}"
+                        )
+                    }
                     // Round 381: signature cache may believe
                     // the settled frame posted while Android
                     // dropped it. If the last posted frame
@@ -2301,8 +2343,8 @@ object LiveUpdateNotifier {
                     )
                     Log.i(
                         TAG,
-                        "Buds capsule post deferred id=$id " +
-                            "buds=$budsCapsule"
+                        "Capsule post deferred id=$id " +
+                            "buds=$budsCapsule watch=$watchCapsule"
                     )
                     return true
                 }
@@ -2330,11 +2372,11 @@ object LiveUpdateNotifier {
                             (noiseSettling || isTrailingVerification ||
                                 (hostTrain && trainArriving))
                     )
-                if (cleanRepost) {
+                if (cleanRepost || watchCleanRepost) {
                     Log.i(
                         TAG,
-                        "Buds capsule clean repost id=$id " +
-                            "style=$BUDS_CAPSULE_STYLE_VERSION"
+                        "Capsule clean repost id=$id " +
+                            "buds=$budsCapsule watch=$watchCapsule"
                     )
                     manager.cancel(id)
                 }
@@ -2408,6 +2450,9 @@ object LiveUpdateNotifier {
                             "buildMs=${postedAtElapsedMs - buildStartedAtElapsedMs} " +
                             "capsulePosts10s=${capsuleNotifyTimesMs.size}"
                     )
+                }
+                if (watchCapsule) {
+                    cleanRepostedWatchCapsuleIds.add(id)
                 }
                 if (budsCapsule) {
                     cleanRepostedBudsCapsuleIds.add(id)
