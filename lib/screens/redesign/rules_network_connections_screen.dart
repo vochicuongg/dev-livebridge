@@ -434,6 +434,47 @@ class _RulesNetworkConnectionsScreenState
     );
   }
 
+  // Round 488: step-by-step companion install, opened from
+  // inside the Watch item. Wireless ADB pairing is one-time;
+  // no Shizuku. Once installed, polling flips the item to
+  // ready and the percent pill appears by itself.
+  Future<void> _openWearCompanionInstallSheet(AppStrings strings) async {
+    await showLbModalBottomSheet<void>(
+      context: context,
+      builder: (BuildContext context) {
+        final LbPalette palette = LbPalette.of(context);
+        return LbModalBottomSheetSurface(
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(
+                  strings.wearCompanionInstallTitle,
+                  style: TextStyle(
+                    color: palette.textPrimary,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SelectableText(
+                  strings.wearCompanionInstallSteps,
+                  style: TextStyle(
+                    color: palette.textSecondary,
+                    fontSize: 14,
+                    height: 1.5,
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Future<void> _openDisplayModeSheet(AppStrings strings) async {
     final NetworkSpeedDisplayMode? selected =
         await showLbModalBottomSheet<NetworkSpeedDisplayMode>(
@@ -656,6 +697,20 @@ class _RulesNetworkConnectionsScreenState
                   unawaited(_setNowBarDeviceEnabled(device, nextValue));
                 }
               : null,
+        ),
+      // Round 488: enabled Watch without the companion gets
+      // the install guide right here, not a silent setup card.
+      if (_nowBarDevices.any(
+            (NowBarDevice d) => d.kind == 'WATCH' && d.enabled,
+          ) &&
+          !_wearCompanionStatus.$2)
+        LbListItemData(
+          title: strings.wearCompanionInstallTitle,
+          description: strings.wearCompanionInstallDescription,
+          showChevron: true,
+          enabled: _externalDevicesEnabled,
+          onTap: () =>
+              unawaited(_openWearCompanionInstallSheet(strings)),
         ),
     ];
 

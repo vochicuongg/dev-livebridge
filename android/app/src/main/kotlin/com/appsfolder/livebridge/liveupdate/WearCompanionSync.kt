@@ -142,6 +142,25 @@ internal object WearCompanionSync {
      * and nothing ever appears, which read as "bật lên chẳng
      * có gì xảy ra".
      */
+    @Volatile
+    private var lastStatusRefreshAtMs = 0L
+
+    /**
+     * Round 488: throttled status refresh from the capsule
+     * path. Caches reachability for the Watch subtitle and,
+     * the moment the companion answers, asks it for the
+     * battery so the pill flips from setup to percent
+     * without waiting for the next unrelated refresh.
+     */
+    fun refreshStatus(context: Context) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastStatusRefreshAtMs < 15_000L) return
+        lastStatusRefreshAtMs = now
+        status(context) { _, installed ->
+            if (installed) requestWatchBattery(context, force = true)
+        }
+    }
+
     fun status(context: Context, callback: (Boolean, Boolean) -> Unit) {
         val app = context.applicationContext
         runCatching {
@@ -154,16 +173,23 @@ internal object WearCompanionSync {
                             CapabilityClient.FILTER_REACHABLE
                         )
                         .addOnSuccessListener { info ->
-                            callback(
-                                nodeConnected,
-                                info.nodes.isNotEmpty()
+                            val installed = info.nodes.isNotEmpty()
+                            ConverterPrefs(app).setWearCompanionStatus(
+                                nodeConnected, installed
                             )
+                            callback(nodeConnected, installed)
                         }
                         .addOnFailureListener {
+                            ConverterPrefs(app).setWearCompanionStatus(
+                                nodeConnected, false
+                            )
                             callback(nodeConnected, false)
                         }
                 }
-                .addOnFailureListener { callback(false, false) }
+                .addOnFailureListener {
+                    ConverterPrefs(app).setWearCompanionStatus(false, false)
+                    callback(false, false)
+                }
         }.onFailure { callback(false, false) }
     }
 

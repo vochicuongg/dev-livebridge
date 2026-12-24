@@ -2103,6 +2103,10 @@ object LiveUpdateNotifier {
         if (watchDevices.isEmpty()) {
             WearCompanionSync.deleteAll(context)
         } else {
+            // Round 488: keep the cached companion state (and
+            // therefore the Watch subtitle) truthful, and pull
+            // the battery the moment the companion answers.
+            WearCompanionSync.refreshStatus(context)
             WearCompanionSync.requestWatchBattery(context)
         }
         val otherDevices = visibleDevices.filter {
@@ -2124,7 +2128,7 @@ object LiveUpdateNotifier {
             devices: List<ConnectedDeviceInfo>,
             budsCapsule: Boolean
         ): Boolean {
-            val signature = capsuleSignature(devices)
+            val signature = capsuleSignature(context, devices)
             val signatureChanged = synchronized(stateLock) {
                 postedCapsuleSignatures[id] != signature ||
                     id !in activeIds
@@ -2575,8 +2579,17 @@ object LiveUpdateNotifier {
     }
 
     private fun capsuleSignature(
+        context: Context,
         devices: List<ConnectedDeviceInfo>
     ): String = (
+        // Round 488: Watch setup subtitle follows companion
+        // state; a state flip must repost the pill.
+        if (devices.any { it.kind == ConnectedDeviceKind.WATCH }) {
+            "wear=${ConverterPrefs(context).getWearCompanionStatus()}|"
+        } else {
+            ""
+        }
+        ) + (
         if (devices.any { it.budsModel != null }) {
             "budsStyle=$BUDS_CAPSULE_STYLE_VERSION|"
         } else {
@@ -2770,6 +2783,13 @@ object LiveUpdateNotifier {
             // percent and mode live in the title.
             pairName + " · " +
                 connectedDevicesKindLabel(context, first.kind)
+        } else if (watchCapsule) {
+            // Round 488: no companion battery yet — say why,
+            // never sit on the generic setup line unexplained.
+            // The percent pill takes over the moment the
+            // companion reports (WearDismissListenerService).
+            connectedDevicesKindLabel(context, first.kind) +
+                " · " + watchSetupText(context)
         } else if (budsDetail != null) {
             budsDetail
         } else if (single) {
@@ -2924,9 +2944,13 @@ object LiveUpdateNotifier {
         // view. Android caps actions at three, so a four-mode
         // model drops the already-active mode from the fallback.
         // Everything else keeps the text expansion.
-        if (watchCapsule && first.batteryLevel != null) {
-            // Round 487: tapped-open Watch card on the Buds
-            // head geometry (Round 481), one battery row.
+        if (watchCapsule) {
+            // Round 487/488: tapped-open Watch card on the Buds
+            // head geometry (Round 481), one battery row when
+            // the companion has reported; setup state keeps
+            // the same head (two-line lock pill, no foot) with
+            // the battery row hidden and the reason in the
+            // subtitle.
             // Framework text cleared like Buds (Round 408) so
             // ProgressStyle does not duplicate the subtitle.
             watchExpandedView = buildWatchExpandedRemoteViews(
@@ -3062,8 +3086,7 @@ object LiveUpdateNotifier {
             // arc showed 96 while the card showed L 97 / R 98.
             // Feed the arc the same snapshot: the lower earbud
             // level, so chip and card always agree.
-            hasProgress = budsCapsule ||
-                (watchCapsule && first.batteryLevel != null),
+            hasProgress = budsCapsule || watchCapsule,
             progressValue = listOfNotNull(
                 first.budsBatteryLeft, first.budsBatteryRight
             ).minOrNull() ?: first.batteryLevel ?: 0,
@@ -3343,7 +3366,7 @@ object LiveUpdateNotifier {
         } else {
             0xFF5A6472.toInt()
         }
-        val level = device.batteryLevel ?: 0
+        val level = device.batteryLevel
         return RemoteViews(
             context.packageName,
             R.layout.notification_watch_expanded
@@ -3352,6 +3375,13 @@ object LiveUpdateNotifier {
             setTextColor(R.id.watch_title, primaryText)
             setTextViewText(R.id.watch_subtitle, subtitle)
             setTextColor(R.id.watch_subtitle, secondaryText)
+            // Round 488: setup state — no invented percent,
+            // battery row hidden, head geometry unchanged.
+            setViewVisibility(
+                R.id.watch_row_battery,
+                if (level != null) View.VISIBLE else View.GONE
+            )
+            if (level == null) return@apply
             val watchIcon = SamsungDeviceIcons.iconBitmap(
                 context, ConnectedDeviceKind.WATCH
             )
@@ -4756,6 +4786,33 @@ object LiveUpdateNotifier {
             AppLocale.KO -> "Now Bar 설정 중..."
             AppLocale.VI -> "Đang thiết lập Now Bar..."
             AppLocale.EN -> "Setting up Now Bar..."
+        }
+    }
+
+    // Round 488: why the Watch pill has no percent yet,
+    // from the cached companion state. Battery only ever
+    // comes from the companion: the Bluetooth stack reports
+    // unknown for the Watch FE (proven rounds 83-84) and no
+    // Galaxy Wearable notification carries the level.
+    private fun watchSetupText(context: Context): String {
+        val (nodeConnected, installed) =
+            ConverterPrefs(context).getWearCompanionStatus()
+        return when {
+            installed -> when (appLocale(context)) {
+                AppLocale.VI -> "Đang lấy % pin từ đồng hồ..."
+                AppLocale.RU -> "Получение заряда с часов..."
+                else -> "Getting battery from the watch..."
+            }
+            nodeConnected -> when (appLocale(context)) {
+                AppLocale.VI -> "Chưa cài companion trên đồng hồ"
+                AppLocale.RU -> "Компаньон не установлен на часах"
+                else -> "Companion not installed on the watch"
+            }
+            else -> when (appLocale(context)) {
+                AppLocale.VI -> "Chưa thấy đồng hồ"
+                AppLocale.RU -> "Часы недоступны"
+                else -> "Watch not reachable"
+            }
         }
     }
 

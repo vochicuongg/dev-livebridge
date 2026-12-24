@@ -29,6 +29,16 @@ Accessibility, no root — "Chỉ mỗi LiveBridge là đủ".
   `com.locnall.KimGiSa`) renders each update as an ongoing notification so
   it appears in the watch Now Bar / ongoing-activity area.
 
+Round 488: the percent only ever comes from the companion — Bluetooth
+stack battery is proven unknown for the Watch FE (rounds 83-84,
+DeviceBatteryReader) and no Galaxy Wearable notification carries the
+level. Until the companion reports, the Watch card keeps the full
+Buds form (two-line lock pill, no foot) with the reason in the
+subtitle (not installed / watch unreachable / fetching percent), and
+the Watch item in Thiết bị ngoài offers the install guide in-app.
+The moment the companion answers, the pill flips to percent +
+standby percent + charging bolt by itself.
+
 ## Build and install on Watch FE (one-time Wireless ADB pairing)
 
 Phone APK is built as usual; the watch APK is a separate module:

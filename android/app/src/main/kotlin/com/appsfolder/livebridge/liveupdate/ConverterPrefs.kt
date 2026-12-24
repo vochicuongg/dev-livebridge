@@ -817,6 +817,21 @@ class ConverterPrefs(context: Context) {
             .apply()
     }
 
+    // Round 488: last known companion reachability, cached so
+    // the Watch capsule subtitle can explain itself ("chưa cài
+    // companion...") instead of sitting on the generic setup
+    // line forever. Updated by WearCompanionSync.status().
+    fun setWearCompanionStatus(nodeConnected: Boolean, installed: Boolean) {
+        prefs.edit()
+            .putBoolean(KEY_WEAR_NODE_CONNECTED, nodeConnected)
+            .putBoolean(KEY_WEAR_COMPANION_INSTALLED, installed)
+            .apply()
+    }
+
+    fun getWearCompanionStatus(): Pair<Boolean, Boolean> =
+        prefs.getBoolean(KEY_WEAR_NODE_CONNECTED, false) to
+            prefs.getBoolean(KEY_WEAR_COMPANION_INSTALLED, false)
+
     fun getWatchCompanionBattery(): Pair<Int, Boolean>? {
         val atMs = prefs.getLong(KEY_WATCH_BATTERY_AT_MS, 0L)
         if (atMs <= 0L ||
@@ -1812,6 +1827,9 @@ class ConverterPrefs(context: Context) {
         private const val KEY_WATCH_BATTERY_LEVEL = "watch_battery_level"
         private const val KEY_WATCH_BATTERY_CHARGING = "watch_battery_charging"
         private const val KEY_WATCH_BATTERY_AT_MS = "watch_battery_at_ms"
+        private const val KEY_WEAR_NODE_CONNECTED = "wear_node_connected"
+        private const val KEY_WEAR_COMPANION_INSTALLED =
+            "wear_companion_installed"
         private const val KEY_SMART_EXTERNAL_DEVICES_IGNORE_DEBUGGING =
             "smart_external_devices_ignore_debugging"
         private const val KEY_DISABLED_DEVICE_CAPSULE_KEYS =
