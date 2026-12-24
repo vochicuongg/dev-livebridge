@@ -292,16 +292,23 @@ internal object SamsungBatteryWidgetHost {
     private fun modelChargeMinutes(level: Int): Double {
         var minutes = 0.0
         for (percent in level until 100) {
-            minutes += when {
-                percent >= 98 -> 2.1
-                percent >= 95 -> 1.6
-                percent >= 90 -> 1.05
-                percent >= 80 -> 0.95
-                percent >= 50 -> 0.8
-                else -> 0.85
-            }
+            minutes += taperMinutesAt(percent)
         }
         return minutes
+    }
+
+    // Round 544: time-to-full from a fractional level:
+    // the partial current point plus every whole point
+    // above it, so charging ETA ticks smoothly and
+    // plugging in mid-point does not jump.
+    private fun modelChargeMinutesFrac(
+        fracLevel: Double
+    ): Double {
+        val whole = fracLevel.toInt().coerceIn(0, 99)
+        val partial = (whole + 1 - fracLevel)
+            .coerceIn(0.0, 1.0)
+        return partial * taperMinutesAt(whole) +
+            modelChargeMinutes(whole + 1)
     }
     // Round 525: Samsung Battery widget "Devices to show"
     // includes Galaxy Fit as its own entry, so Fit can use
@@ -346,6 +353,183 @@ internal object SamsungBatteryWidgetHost {
         if (kind == ConnectedDeviceKind.BAND) {
             "band_charging_keyword_seen"
         } else KEY_CHARGING_KEYWORD_SEEN
+
+    // Round 544: fractional level inside the displayed
+    // percent point. Owner device: Round 543 discharge
+    // error 3p and charge error 1p, but unplugging made
+    // discharge ETA jump to ~6p error, because the tick
+    // anchor reset at unplug and the fraction of the
+    // current point already charged was thrown away.
+    // The fraction is continuous across plug/unplug and
+    // across percent steps, so ETA only ever ticks down
+    // smoothly in either state and never jumps.
+    private fun fracLevelKey(kind: ConnectedDeviceKind) =
+        if (kind == ConnectedDeviceKind.BAND) {
+            "band_frac_level_v1"
+        } else "watch_frac_level_v1"
+    private fun fracAtKey(kind: ConnectedDeviceKind) =
+        if (kind == ConnectedDeviceKind.BAND) {
+            "band_frac_at_ms_v1"
+        } else "watch_frac_at_ms_v1"
+    private fun fracChargingKey(kind: ConnectedDeviceKind) =
+        if (kind == ConnectedDeviceKind.BAND) {
+            "band_frac_charging_v1"
+        } else "watch_frac_charging_v1"
+    // Round 545: fraction at the moment charging began.
+    // Owner device: discharge ETA 14h47p, charge briefly,
+    // unplug and it read 14h52p. Round 544 credited the
+    // fractional charge (about 30s of charging is worth
+    // ~5 minutes of runtime at the drain slope), but
+    // Wearable's estimate follows the displayed integer
+    // percent and does not credit a partial point, so
+    // the discharge ETA jumped +5p on unplug. Restoring
+    // the pre-charge fraction on unplug (same percent)
+    // returns discharge ETA to exactly its pre-plug
+    // value; a real percent step during charging still
+    // resyncs to the new integer and keeps the gain.
+    private fun fracBeforeChargeKey(
+        kind: ConnectedDeviceKind
+    ) = if (kind == ConnectedDeviceKind.BAND) {
+        "band_frac_before_charge_v1"
+    } else "watch_frac_before_charge_v1"
+    // Round 546: the mirror direction. Round 545 alone
+    // made charge -> unplug -> charge jump back up:
+    // unplug restored the pre-charge fraction, so the
+    // next plug-in recomputed time-to-full from that
+    // lower fraction and lost the minutes already
+    // charged. Remember the charge fraction at unplug
+    // (with its percent and time) and resume from it
+    // on the next plug-in at the same percent, drained
+    // by however long the device was unplugged. A
+    // quick toggle therefore resumes charge ETA
+    // exactly where it left off, and both directions
+    // stay fixed with no jump.
+    private fun fracChargeResumeKey(
+        kind: ConnectedDeviceKind
+    ) = if (kind == ConnectedDeviceKind.BAND) {
+        "band_frac_charge_resume_v1"
+    } else "watch_frac_charge_resume_v1"
+    private fun fracChargeResumeAtKey(
+        kind: ConnectedDeviceKind
+    ) = if (kind == ConnectedDeviceKind.BAND) {
+        "band_frac_charge_resume_at_ms_v1"
+    } else "watch_frac_charge_resume_at_ms_v1"
+    private fun fracChargeResumeLevelKey(
+        kind: ConnectedDeviceKind
+    ) = if (kind == ConnectedDeviceKind.BAND) {
+        "band_frac_charge_resume_level_v1"
+    } else "watch_frac_charge_resume_level_v1"
+
+    private fun taperMinutesAt(percent: Int): Double =
+        when {
+            percent >= 98 -> 2.1
+            percent >= 95 -> 1.6
+            percent >= 90 -> 1.05
+            percent >= 80 -> 0.95
+            percent >= 50 -> 0.8
+            else -> 0.85
+        }
+
+    // Minutes of charging per percent point at the
+    // current fractional level, per model/Fit.
+    private fun chargeMinutesPerPoint(
+        context: Context,
+        kind: ConnectedDeviceKind,
+        fracLevel: Double
+    ): Double {
+        if (kind == ConnectedDeviceKind.BAND) {
+            return 60.0 / PRIOR_FIT_CHARGE_RATE_PER_HOUR
+        }
+        val profile = watchProfile(
+            prefs(context).getString(KEY_WATCH_PROFILE, null)
+        )
+        val learnedScale = prefs(context).getFloat(
+            chargeScaleKey(kind) + "_" + profile.id, 0f
+        )
+        val scale = if (learnedScale in 0.5f..2f) {
+            learnedScale.toDouble()
+        } else profile.priorChargeScale
+        return taperMinutesAt(
+            fracLevel.toInt().coerceIn(0, 99)
+        ) * scale
+    }
+
+    // Minutes of discharge per percent point, per
+    // model/Fit.
+    private fun drainMinutesPerPoint(
+        context: Context,
+        kind: ConnectedDeviceKind
+    ): Double {
+        if (kind == ConnectedDeviceKind.BAND) {
+            val measured = prefs(context)
+                .getFloat(drainRateKey(kind), 0f)
+            val ratePerHour = if (measured in 0.05f..1.5f) {
+                measured
+            } else PRIOR_FIT_DRAIN_RATE_PER_HOUR
+            return 60.0 / ratePerHour
+        }
+        val profile = watchProfile(
+            prefs(context).getString(KEY_WATCH_PROFILE, null)
+        )
+        val learnedSlope = prefs(context).getFloat(
+            KEY_DRAIN_SLOPE + "_" + profile.id, 0f
+        ).toDouble()
+        return if (learnedSlope in 4.0..30.0) {
+            learnedSlope
+        } else profile.priorSlope
+    }
+
+    // Advance a fractional level to nowMs in the given
+    // state, capped inside the displayed point so a
+    // stalled percent holds ETA fixed instead of
+    // drifting past the next step's value.
+    private fun advanceFracLevel(
+        context: Context,
+        kind: ConnectedDeviceKind,
+        level: Int,
+        fracLevel: Double,
+        fracAtMs: Long,
+        charging: Boolean,
+        nowMs: Long
+    ): Double {
+        if (fracAtMs <= 0L || nowMs <= fracAtMs) {
+            return fracLevel
+        }
+        val elapsedMinutes = (nowMs - fracAtMs) / 60_000.0
+        return if (charging) {
+            val perPoint = chargeMinutesPerPoint(
+                context, kind, fracLevel
+            )
+            (fracLevel + elapsedMinutes / perPoint)
+                .coerceAtMost(level + 0.99)
+                .coerceAtLeast(fracLevel)
+        } else {
+            val perPoint = drainMinutesPerPoint(context, kind)
+            (fracLevel - elapsedMinutes / perPoint)
+                .coerceAtLeast(level - 0.99)
+                .coerceAtMost(fracLevel)
+        }
+    }
+
+    private fun currentFracLevel(
+        context: Context,
+        kind: ConnectedDeviceKind,
+        level: Int,
+        charging: Boolean
+    ): Double {
+        val store = prefs(context)
+        val stored = store.getFloat(fracLevelKey(kind), -1f)
+        if (stored !in 0f..100f) return level.toDouble()
+        val advanced = advanceFracLevel(
+            context, kind, level, stored.toDouble(),
+            store.getLong(fracAtKey(kind), 0L),
+            store.getBoolean(fracChargingKey(kind), charging),
+            System.currentTimeMillis()
+        )
+        return advanced.coerceIn(
+            level - 0.99, level + 0.99
+        )
+    }
 
     // Round 535: v2 stores a scale against the taper
     // model, not a flat percent-per-hour rate. The old
@@ -1024,31 +1208,29 @@ internal object SamsungBatteryWidgetHost {
         // Round 527: while charging the estimate is time
         // until full (owner request on plug-in); while
         // discharging it stays time until 0% (Round 523).
-        // Round 543: the percent formula gives ETA at the
-        // moment the percent last crossed; Wearable's
-        // remaining time is a real duration and ticks
-        // down between percent steps. A static percent
-        // ETA therefore sits high by however long the
-        // current point has lasted: up to ~11 minutes
-        // discharging (one point of slope) and ~2 minutes
-        // charging near full (one taper point), matching
-        // the owner's remaining 4p/2p error after
-        // Round 542. Subtract the elapsed time since the
-        // crossing, capped at one point's worth so ETA
-        // never drifts below the next percent step's
-        // value if the percent stalls. The cap is the
-        // per-model slope/taper, so every Watch model
-        // ticks at its own rate.
-        var baseMinutes: Double
-        var capMinutes: Double
+        // Round 544: both estimates are computed from
+        // the continuous fractional level, not the
+        // displayed integer percent. The fraction ticks
+        // at the per-model drain slope / charge taper,
+        // is capped inside the displayed point (ETA
+        // holds fixed if the percent stalls), and is
+        // carried across plug/unplug and percent steps,
+        // so ETA never jumps in either state: unplugging
+        // at the same percent returns discharge ETA to
+        // its pre-plug value (Round 545), and plugging
+        // back in resumes charge ETA where it left off
+        // (Round 546).
+        val charging = charging(context, kind)
+        val frac = currentFracLevel(
+            context, kind, level, charging
+        )
+        var minutes: Double
         var maxMinutes: Int
-        if (charging(context, kind)) {
+        if (charging) {
             maxMinutes = 24 * 60
-            if (kind == ConnectedDeviceKind.BAND) {
-                val perPoint =
-                    60.0 / PRIOR_FIT_CHARGE_RATE_PER_HOUR
-                baseMinutes = (100 - level) * perPoint
-                capMinutes = perPoint
+            minutes = if (kind == ConnectedDeviceKind.BAND) {
+                (100.0 - frac) *
+                    (60.0 / PRIOR_FIT_CHARGE_RATE_PER_HOUR)
             } else {
                 val profile = watchProfile(
                     prefs(context)
@@ -1060,44 +1242,20 @@ internal object SamsungBatteryWidgetHost {
                 val scale = if (learnedScale in 0.5f..2f) {
                     learnedScale.toDouble()
                 } else profile.priorChargeScale
-                baseMinutes = modelChargeMinutes(level) * scale
-                capMinutes = (modelChargeMinutes(level) -
-                    modelChargeMinutes(level + 1)) * scale
+                modelChargeMinutesFrac(frac) * scale
             }
         } else if (kind != ConnectedDeviceKind.BAND) {
             maxMinutes = 7 * 24 * 60
-            val profile = watchProfile(
-                prefs(context).getString(KEY_WATCH_PROFILE, null)
-            )
-            val learnedSlope = prefs(context).getFloat(
-                KEY_DRAIN_SLOPE + "_" + profile.id, 0f
-            ).toDouble()
-            val slope = if (learnedSlope in 4.0..30.0) {
-                learnedSlope
-            } else profile.priorSlope
-            val usable = (level - DRAIN_RESERVE_PERCENT)
-                .coerceAtLeast(level * 0.25)
-            baseMinutes = usable * slope
-            capMinutes = slope
+            val slope = drainMinutesPerPoint(context, kind)
+            val usable = (frac - DRAIN_RESERVE_PERCENT)
+                .coerceAtLeast(frac * 0.25)
+            minutes = usable * slope
         } else {
             maxMinutes = 14 * 24 * 60
-            val measured = prefs(context)
-                .getFloat(drainRateKey(kind), 0f)
-            val ratePerHour = if (measured in 0.05f..1.5f) {
-                measured
-            } else PRIOR_FIT_DRAIN_RATE_PER_HOUR
-            baseMinutes = level / ratePerHour * 60.0
-            capMinutes = 60.0 / ratePerHour
+            minutes = frac *
+                drainMinutesPerPoint(context, kind)
         }
-        val levelAtMs = prefs(context)
-            .getLong(levelAtKey(kind), 0L)
-        val elapsedMinutes = if (levelAtMs > 0L) {
-            (System.currentTimeMillis() - levelAtMs) /
-                60_000.0
-        } else 0.0
-        val ticked = baseMinutes -
-            elapsedMinutes.coerceIn(0.0, capMinutes)
-        return Math.round(ticked)
+        return Math.round(minutes)
             .toInt().coerceIn(1, maxMinutes)
     }
 
@@ -1700,10 +1858,94 @@ internal object SamsungBatteryWidgetHost {
                     .putBoolean(KEY_CHARGE_SAMPLE_ANCHORED, true)
             }
         }
-        // Round 529: plug/unplug flips ETA meaning
-        // (to-full vs to-empty), so re-anchor countdown.
-        if (charging != previousCharging) {
-            editor.putLong(levelAtKey(kind), nowMs)
+        // Round 544: keep the fractional level continuous.
+        // A percent step resyncs to the new integer (the
+        // fraction had ticked to its cap, so this is not
+        // a jump); the same percent advances the fraction
+        // in the previous state up to now, then the new
+        // state takes over from exactly that fraction.
+        // Plug/unplug therefore never resets or jumps
+        // ETA in either state.
+        run {
+            val storedFrac = store.getFloat(
+                fracLevelKey(kind), -1f
+            )
+            var frac = when {
+                storedFrac !in 0f..100f ||
+                    level != previous -> level.toDouble()
+                else -> advanceFracLevel(
+                    context, kind, level,
+                    storedFrac.toDouble(),
+                    store.getLong(fracAtKey(kind), 0L),
+                    previousCharging, nowMs
+                )
+            }
+            if (!previousCharging && charging) {
+                // Plug-in: remember the discharge fraction
+                // so unplug can return to it (Round 545).
+                editor.putFloat(
+                    fracBeforeChargeKey(kind), frac.toFloat()
+                )
+                // Round 546: resume the charge fraction
+                // from the last unplug at this percent,
+                // drained over the unplugged interval, so
+                // charge -> unplug -> charge continues
+                // time-to-full where it left off instead
+                // of jumping back up.
+                val resume = store.getFloat(
+                    fracChargeResumeKey(kind), -1f
+                )
+                if (resume in 0f..100f &&
+                    store.getInt(
+                        fracChargeResumeLevelKey(kind), -1
+                    ) == level
+                ) {
+                    val drained = advanceFracLevel(
+                        context, kind, level,
+                        resume.toDouble(),
+                        store.getLong(
+                            fracChargeResumeAtKey(kind), 0L
+                        ),
+                        false, nowMs
+                    )
+                    frac = maxOf(frac, drained).coerceIn(
+                        level - 0.99, level + 0.99
+                    )
+                }
+            } else if (previousCharging && !charging) {
+                // Round 546: remember where charging left
+                // off, for the next plug-in.
+                editor.putFloat(
+                    fracChargeResumeKey(kind), frac.toFloat()
+                ).putLong(
+                    fracChargeResumeAtKey(kind), nowMs
+                ).putInt(
+                    fracChargeResumeLevelKey(kind), level
+                )
+                if (level == previous) {
+                    // Unplug at the same percent: no
+                    // partial charge credit, discharge
+                    // ETA resumes exactly where it was
+                    // before plug-in. The > level - 1
+                    // guard keeps a pre-charge fraction
+                    // from an older, lower percent (the
+                    // percent stepped up while charging)
+                    // from dragging discharge ETA down.
+                    val before = store.getFloat(
+                        fracBeforeChargeKey(kind), -1f
+                    )
+                    if (before in 0f..100f &&
+                        before > level - 1.0f
+                    ) {
+                        frac = before.toDouble().coerceIn(
+                            level - 0.99, level + 0.99
+                        )
+                    }
+                }
+            }
+            editor.putFloat(fracLevelKey(kind), frac.toFloat())
+                .putLong(fracAtKey(kind), nowMs)
+                .putBoolean(fracChargingKey(kind), charging)
         }
         // Drop the pre-523 stored ETA so a stale time-to-full
         // value can never resurface.
