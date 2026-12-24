@@ -210,6 +210,10 @@ internal object WearCompanionSync {
                                         nodeConnected, installed
                                     ) && installed
                             ) {
+                                LiveUpdateNotifier
+                                    .refreshWatchCapsuleCached(
+                                        app, "status-ready"
+                                    )
                                 LiveUpdateNotificationListenerService
                                     .requestSnapshotSync()
                             }
@@ -356,6 +360,10 @@ internal object WearCompanionSync {
                         )
                     }
                     if (changed) {
+                        LiveUpdateNotifier
+                            .refreshWatchCapsuleCached(
+                                app, "battery-pull"
+                            )
                         LiveUpdateNotificationListenerService
                             .requestSnapshotSync()
                     }

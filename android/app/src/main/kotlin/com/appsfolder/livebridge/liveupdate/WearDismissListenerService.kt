@@ -78,7 +78,19 @@ class WearDismissListenerService : WearableListenerService() {
             }
         }
         if (batteryChanged) {
+            // Round 496: post the capsule directly; the
+            // snapshot sync alone died at the scan-change
+            // gate because battery is not part of the scan.
+            LiveUpdateNotifier.refreshWatchCapsuleCached(
+                applicationContext, "battery-event"
+            )
             LiveUpdateNotificationListenerService.requestSnapshotSync()
+        } else {
+            Log.i(
+                TAG,
+                "Watch capsule refresh skipped: " +
+                    "battery event unchanged"
+            )
         }
     }
 

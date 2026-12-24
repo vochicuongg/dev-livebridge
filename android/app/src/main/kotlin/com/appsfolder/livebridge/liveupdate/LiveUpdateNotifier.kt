@@ -1833,6 +1833,44 @@ object LiveUpdateNotifier {
         )
     }
 
+    /**
+     * Round 496: a Watch battery/status event must reach the
+     * capsule directly. Routing it only through the listener
+     * snapshot sync left it behind the scan-change gate:
+     * battery lives in prefs, the scan did not change, the
+     * capsule already existed, so nothing posted and nothing
+     * logged (owner Round 495 log). Cached devices carry the
+     * Watch entry; the battery is folded in at render time.
+     */
+    internal fun refreshWatchCapsuleCached(
+        context: Context,
+        reason: String
+    ): Boolean {
+        val devices = lastConnectedDevices
+        val watch = devices.firstOrNull {
+            it.kind == ConnectedDeviceKind.WATCH
+        }
+        if (watch == null) {
+            Log.i(
+                TAG,
+                "Watch capsule refresh skipped ($reason): " +
+                    "no watch in cached devices=" +
+                    devices.map { it.kind }
+            )
+            return false
+        }
+        Log.i(
+            TAG,
+            "Watch capsule refresh ($reason) key=" +
+                watch.capsuleKey + " batteryCache=" +
+                ConverterPrefs(context)
+                    .getWatchCompanionBattery()
+        )
+        return refreshConnectedDevicesCapsule(
+            context, ConverterPrefs(context), devices
+        )
+    }
+
     internal fun refreshConnectedDevicesCapsule(
         context: Context,
         prefs: ConverterPrefs,
@@ -2178,7 +2216,12 @@ object LiveUpdateNotifier {
             val watchCapsule = !budsCapsule && devices.any {
                 it.kind == ConnectedDeviceKind.WATCH
             }
+            // Round 496: do not spend the one clean repost on
+            // the setup card before any battery report; the
+            // first percent post is the one Samsung must
+            // rebuild the pill for.
             val watchCleanRepost = watchCapsule &&
+                devices.any { it.batteryLevel != null } &&
                 id in activeIds &&
                 id !in cleanRepostedWatchCapsuleIds
             val force = (budsCapsule &&
@@ -2451,7 +2494,9 @@ object LiveUpdateNotifier {
                             "capsulePosts10s=${capsuleNotifyTimesMs.size}"
                     )
                 }
-                if (watchCapsule) {
+                if (watchCapsule &&
+                    devices.any { it.batteryLevel != null }
+                ) {
                     cleanRepostedWatchCapsuleIds.add(id)
                 }
                 if (budsCapsule) {

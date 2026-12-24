@@ -104,6 +104,13 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             }
         }
     @Volatile private var budsFastPathRegistered = false
+    // Round 496: last Watch companion state the capsule gate
+    // saw. Battery/status live in prefs, not in the Bluetooth
+    // scan, so a battery event (86 -> 85 on the owner's log)
+    // left merged == connectedDevices, the capsule already
+    // existed, and the refresh gate stayed shut silently —
+    // no post/dedupe/clean-repost line at all.
+    @Volatile private var lastWatchCapsuleState: String? = null
     private val budsFastPathListener: (GalaxyBudsSnapshot?) -> Unit = {
         // Fast path: SPP frame -> merge into last scan ->
         // notify, on the SPP thread. No main-handler hop, no
@@ -1555,11 +1562,34 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             // the bar at the hold. The merge still lands
             // here, and settled verification reposts the
             // latest state once the switch completes.
+            // Round 496: Watch battery/companion state is part
+            // of the rendered capsule but not of the scan, so
+            // it must open this gate on its own.
+            val watchCapsuleState =
+                "${prefs.getWatchCompanionBattery()}|" +
+                    "${prefs.getWearCompanionStatus()}|" +
+                    prefs.isWearCompanionLeaseActive()
+            val watchStateChanged =
+                watchCapsuleState != lastWatchCapsuleState
+            if (watchStateChanged) {
+                lastWatchCapsuleState = watchCapsuleState
+                if (merged.any {
+                        it.kind == ConnectedDeviceKind.WATCH
+                    }
+                ) {
+                    Log.i(
+                        TAG,
+                        "Watch capsule gate open: state=" +
+                            watchCapsuleState
+                    )
+                }
+            }
             if (
                 merged.map { it.copy(budsEventAtElapsedMs = 0L) } !=
                     connectedDevices.map {
                         it.copy(budsEventAtElapsedMs = 0L)
                     } ||
+                watchStateChanged ||
                 LiveUpdateNotifier.connectedDevicesCapsulesMissing(
                     applicationContext,
                     prefs,
@@ -2657,7 +2687,19 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         }
 
         fun requestSnapshotSync() {
-            activeInstance?.requestImmediateSnapshotSync()
+            val listener = activeInstance
+            if (listener == null) {
+                // Round 496: never swallow this silently; a
+                // battery event landing here looked exactly
+                // like a dead capsule path in the owner log.
+                Log.w(
+                    TAG,
+                    "Watch capsule sync skipped: " +
+                        "listener not active"
+                )
+                return
+            }
+            listener.requestImmediateSnapshotSync()
         }
 
         fun requestChargingInfoSync() {
