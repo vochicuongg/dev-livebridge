@@ -465,10 +465,45 @@ internal object SamsungBatteryWidgetHost {
             // change that matters.
             val description = view.contentDescription
                 ?.toString()?.trim().orEmpty()
+            // Round 531: REA of the rendered tree. A charging
+            // bolt may swap drawable/alpha/selected state
+            // instead of visibility, and keyword logs proved
+            // no charging text exists. Capture every visual
+            // state that can carry the bolt: resource name,
+            // alpha, selected/activated, ImageView drawable
+            // identity, compound drawables. Percent values
+            // stay excluded so only state changes matter.
+            val resourceName = runCatching {
+                if (view.id != android.view.View.NO_ID) {
+                    view.resources.getResourceEntryName(view.id)
+                } else ""
+            }.getOrDefault("")
+            val drawableState = if (
+                view is android.widget.ImageView
+            ) {
+                val drawable = view.drawable
+                (drawable?.javaClass?.simpleName ?: "none") +
+                    "@" + (drawable?.constantState
+                        ?.hashCode()?.toString() ?: "0") +
+                    ":a" + view.imageAlpha
+            } else ""
+            val compound = if (
+                view is android.widget.TextView
+            ) {
+                view.compoundDrawables.joinToString("/") {
+                    it?.javaClass?.simpleName ?: "-"
+                }
+            } else ""
             states.add(
                 view.javaClass.simpleName + ":" + view.id +
-                    ":" + view.visibility + ":" +
-                    description.replace(Regex("\\d+"), "#")
+                    ":" + resourceName +
+                    ":" + view.visibility +
+                    ":alpha" + view.alpha +
+                    ":sel" + view.isSelected +
+                    ":act" + view.isActivated +
+                    ":" + drawableState +
+                    ":" + compound +
+                    ":" + description.replace(Regex("\\d+"), "#")
             )
             if (view is android.widget.TextView) {
                 view.text?.toString()?.trim()
@@ -484,7 +519,15 @@ internal object SamsungBatteryWidgetHost {
         }
         runCatching { hostView?.let { walk(it) } }
         if (states.isNotEmpty() && texts.isNotEmpty()) {
-            lastViewSignature = states.joinToString(",")
+            val signature = states.joinToString(",")
+            if (signature != lastViewSignature) {
+                Log.i(
+                    TAG,
+                    "Battery widget viewNodes=" +
+                        states.joinToString(" | ")
+                )
+            }
+            lastViewSignature = signature
         }
         return texts
     }
@@ -531,25 +574,12 @@ internal object SamsungBatteryWidgetHost {
         }.onFailure { error ->
             Log.w(TAG, "Battery widget relisten failed", error)
         }
-        runCatching {
-            val info = AppWidgetManager.getInstance(appContext)
-                .getAppWidgetInfo(id)
-            if (info != null) {
-                hostView = host?.createView(appContext, id, info)
-                hostViewWidgetId = id
-                hostView?.measure(
-                    android.view.View.MeasureSpec.makeMeasureSpec(
-                        1200, android.view.View.MeasureSpec.EXACTLY
-                    ),
-                    android.view.View.MeasureSpec.makeMeasureSpec(
-                        900, android.view.View.MeasureSpec.EXACTLY
-                    )
-                )
-                hostView?.layout(0, 0, 1200, 900)
-            }
-        }.onFailure { error ->
-            Log.w(TAG, "Battery widget host recreate failed", error)
-        }
+        // Round 531: do NOT recreate the host view every
+        // cycle. Recreating resets the Glance session and
+        // the rendered tree, so the bolt state/signature
+        // never stabilises and provider pushes land on a
+        // fresh empty tree. Keep one host view; relisten
+        // and options nudges above/below are enough.
         // Expire rising-level charging evidence so unplugging
         // clears the bolt without waiting for a percent drop.
         run {
