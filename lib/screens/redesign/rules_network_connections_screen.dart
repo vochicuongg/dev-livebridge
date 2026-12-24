@@ -1098,6 +1098,7 @@ class _WearCompanionInstallSheetState
       'pairing' => strings.wearInstallStagePairing,
       'connecting' => strings.wearInstallStageConnecting,
       'installing' => strings.wearInstallStageInstalling,
+      'launching' => strings.wearInstallStageLaunching,
       'done' => strings.wearInstallDone,
       _ => strings.wearInstallStageDiscovering,
     };

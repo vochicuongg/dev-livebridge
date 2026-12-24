@@ -51,10 +51,22 @@ class WearDismissListenerService : WearableListenerService() {
             val map = DataMapItem.fromDataItem(event.dataItem).dataMap
             val level = map.getInt("level", -1)
             if (level !in 0..100) continue
-            ConverterPrefs(applicationContext).setWatchCompanionBattery(
+            val prefs = ConverterPrefs(applicationContext)
+            // Round 493: the companion re-reports on every
+            // Data Layer event with a fresh timestamp; only a
+            // real level/charging/status change may repost
+            // the capsule, otherwise the Watch pill re-notifies
+            // in a loop and the app badge blinks "1" (the old
+            // Buds flicker). A battery report also proves the
+            // companion is alive, flipping the cached status
+            // so the subtitle leaves the setup state.
+            val levelChanged = prefs.setWatchCompanionBattery(
                 level, map.getBoolean("charging", false)
             )
-            batteryChanged = true
+            val statusChanged = prefs.setWearCompanionStatus(true, true)
+            if (levelChanged || statusChanged) {
+                batteryChanged = true
+            }
         }
         if (batteryChanged) {
             LiveUpdateNotificationListenerService.requestSnapshotSync()

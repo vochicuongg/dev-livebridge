@@ -809,23 +809,37 @@ class ConverterPrefs(context: Context) {
     // level for the BR/EDR watch (DeviceBatteryReader), so
     // the watch itself is the only honest source. Fresh for
     // 30 minutes; older reads as unknown, never stale-shown.
-    fun setWatchCompanionBattery(level: Int, charging: Boolean) {
+    /** Returns true only when the visible value changed. */
+    fun setWatchCompanionBattery(level: Int, charging: Boolean): Boolean {
+        val clamped = level.coerceIn(0, 100)
+        val changed = prefs.getInt(KEY_WATCH_BATTERY_LEVEL, -1) != clamped ||
+            prefs.getBoolean(KEY_WATCH_BATTERY_CHARGING, false) != charging
         prefs.edit()
-            .putInt(KEY_WATCH_BATTERY_LEVEL, level.coerceIn(0, 100))
+            .putInt(KEY_WATCH_BATTERY_LEVEL, clamped)
             .putBoolean(KEY_WATCH_BATTERY_CHARGING, charging)
             .putLong(KEY_WATCH_BATTERY_AT_MS, System.currentTimeMillis())
             .apply()
+        return changed
     }
 
     // Round 488: last known companion reachability, cached so
     // the Watch capsule subtitle can explain itself ("chưa cài
     // companion...") instead of sitting on the generic setup
     // line forever. Updated by WearCompanionSync.status().
-    fun setWearCompanionStatus(nodeConnected: Boolean, installed: Boolean) {
-        prefs.edit()
-            .putBoolean(KEY_WEAR_NODE_CONNECTED, nodeConnected)
-            .putBoolean(KEY_WEAR_COMPANION_INSTALLED, installed)
-            .apply()
+    /** Returns true only when the visible state changed. */
+    fun setWearCompanionStatus(
+        nodeConnected: Boolean,
+        installed: Boolean
+    ): Boolean {
+        val changed = getWearCompanionStatus() !=
+            (nodeConnected to installed)
+        if (changed) {
+            prefs.edit()
+                .putBoolean(KEY_WEAR_NODE_CONNECTED, nodeConnected)
+                .putBoolean(KEY_WEAR_COMPANION_INSTALLED, installed)
+                .apply()
+        }
+        return changed
     }
 
     fun getWearCompanionStatus(): Pair<Boolean, Boolean> =

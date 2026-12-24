@@ -35,9 +35,22 @@ object WearBatteryReporter {
         return percent to charging
     }
 
-    fun publish(context: Context) {
+    fun publish(context: Context, force: Boolean = false) {
         val (level, charging) = read(context) ?: return
         val app = context.applicationContext
+        // Round 493: identical re-reports (fresh timestamp
+        // only) made the phone repost the Watch capsule in a
+        // loop — badge blinking "1". Publish on real change,
+        // or when the phone explicitly asks / app opens.
+        val prefs = app.getSharedPreferences("wear_battery", 0)
+        if (!force &&
+            prefs.getInt("level", -1) == level &&
+            prefs.getBoolean("charging", false) == charging
+        ) {
+            return
+        }
+        prefs.edit().putInt("level", level)
+            .putBoolean("charging", charging).apply()
         runCatching {
             val request = PutDataMapRequest.create(PATH_WATCH_BATTERY).apply {
                 dataMap.putInt("level", level)

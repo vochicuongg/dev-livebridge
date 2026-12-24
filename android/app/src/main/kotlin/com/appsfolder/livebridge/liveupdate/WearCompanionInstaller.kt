@@ -99,6 +99,28 @@ object WearCompanionInstaller {
                     check(output.contains("Success")) {
                         "install_failed:" + output.trim()
                     }
+                    // Round 493: a freshly installed companion sits
+                    // in the stopped state — its Wearable listener
+                    // never runs and no battery is ever reported,
+                    // which left the Watch Now Bar stuck after a
+                    // successful Pair. Grant its notification
+                    // permission and launch it once over the same
+                    // ADB session so it reports battery at once.
+                    onStage("launching")
+                    runCatching {
+                        shell(
+                            manager,
+                            "pm grant com.locnall.KimGiSa " +
+                                "android.permission.POST_NOTIFICATIONS"
+                        )
+                    }
+                    runCatching {
+                        shell(
+                            manager,
+                            "am start -n com.locnall.KimGiSa/" +
+                                "com.locnall.kimgisa.wear.MainActivity"
+                        )
+                    }
                 } finally {
                     runCatching { manager.disconnect() }
                 }
@@ -188,6 +210,11 @@ object WearCompanionInstaller {
             out.outputStream().use { input.copyTo(it) }
         }
         return out
+    }
+
+    private fun shell(manager: AdbManager, command: String): String {
+        val stream = manager.openStream("exec:$command")
+        return stream.openInputStream().bufferedReader().readText()
     }
 
     /** `cmd package install -S` streaming, same as `adb install`. */

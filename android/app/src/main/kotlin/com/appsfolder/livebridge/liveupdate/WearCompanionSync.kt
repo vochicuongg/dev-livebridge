@@ -3,6 +3,8 @@ package com.kakao.taxi.liveupdate
 import android.app.Notification
 import android.content.Context
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import com.google.android.gms.wearable.CapabilityClient
@@ -152,12 +154,18 @@ internal object WearCompanionSync {
      * battery so the pill flips from setup to percent
      * without waiting for the next unrelated refresh.
      */
-    fun refreshStatus(context: Context) {
+    fun refreshStatus(context: Context, force: Boolean = false) {
         val now = SystemClock.elapsedRealtime()
-        if (now - lastStatusRefreshAtMs < 15_000L) return
+        if (!force && now - lastStatusRefreshAtMs < 15_000L) return
         lastStatusRefreshAtMs = now
         status(context) { _, installed ->
-            if (installed) requestWatchBattery(context, force = true)
+            // Only pull when no fresh report is cached; forcing
+            // a request on every refresh fed the repost loop.
+            if (installed &&
+                ConverterPrefs(context).getWatchCompanionBattery() == null
+            ) {
+                requestWatchBattery(context, force = true)
+            }
         }
     }
 
@@ -198,6 +206,26 @@ internal object WearCompanionSync {
      * battery now (it answers on /livebridge/watch/battery).
      * Throttled; best-effort like everything here.
      */
+    /**
+     * Round 493: right after the companion install the watch
+     * app needs a moment to start and join the Data Layer, so
+     * poll status + battery a few times instead of waiting for
+     * the next capsule refresh (which the 15s throttle could
+     * also swallow). Each answer reposts the Watch pill.
+     */
+    fun pollAfterInstall(context: Context) {
+        val app = context.applicationContext
+        val handler = Handler(Looper.getMainLooper())
+        listOf(1_000L, 3_000L, 6_000L, 12_000L).forEach { delay ->
+            handler.postDelayed({
+                refreshStatus(app, force = true)
+                requestWatchBattery(app, force = true)
+                LiveUpdateNotificationListenerService
+                    .requestSnapshotSync()
+            }, delay)
+        }
+    }
+
     fun requestWatchBattery(context: Context, force: Boolean = false) {
         val app = context.applicationContext
         appContext = app

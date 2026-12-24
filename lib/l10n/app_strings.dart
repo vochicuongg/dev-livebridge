@@ -3867,10 +3867,16 @@ class AppStrings {
     vi: 'Đang cài LiveBridge lên đồng hồ…',
   );
 
+  String get wearInstallStageLaunching => tr(
+    en: 'Opening LiveBridge on the watch…',
+    ru: 'Открываем LiveBridge на часах…',
+    vi: 'Đang mở LiveBridge trên đồng hồ…',
+  );
+
   String get wearInstallDone => tr(
-    en: 'Installed. Open LiveBridge on the watch once — the percent pill appears by itself.',
+    en: 'Installed and opened on the watch. If it asks, allow notifications there — the percent pill appears by itself.',
     ru: 'Установлено. Откройте LiveBridge на часах один раз.',
-    vi: 'Đã cài xong. Mở LiveBridge trên đồng hồ một lần — pill % pin tự hiện.',
+    vi: 'Đã cài và mở LiveBridge trên đồng hồ. Nếu đồng hồ hỏi, cho phép thông báo — pill % pin tự hiện.',
   );
 
   String get wearInstallErrorNotFound => tr(

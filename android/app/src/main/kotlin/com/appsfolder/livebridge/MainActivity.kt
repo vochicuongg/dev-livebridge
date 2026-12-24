@@ -1545,6 +1545,15 @@ class MainActivity : FlutterActivity() {
                             }
                         },
                         onDone = { result ->
+                            if (result.ok) {
+                                // Round 493: companion was just
+                                // launched on the watch; poll
+                                // status/battery until the pill
+                                // flips to percent by itself.
+                                com.kakao.taxi.liveupdate
+                                    .WearCompanionSync
+                                    .pollAfterInstall(applicationContext)
+                            }
                             runOnUiThread {
                                 res.success(
                                     mapOf(

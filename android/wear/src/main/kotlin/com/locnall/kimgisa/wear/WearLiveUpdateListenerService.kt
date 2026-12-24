@@ -26,7 +26,7 @@ class WearLiveUpdateListenerService : WearableListenerService() {
     // Watch item is enabled / the capsule refreshes.
     override fun onMessageReceived(messageEvent: MessageEvent) {
         if (messageEvent.path == WearBatteryReporter.PATH_BATTERY_REQUEST) {
-            WearBatteryReporter.publish(this)
+            WearBatteryReporter.publish(this, force = true)
             return
         }
         super.onMessageReceived(messageEvent)

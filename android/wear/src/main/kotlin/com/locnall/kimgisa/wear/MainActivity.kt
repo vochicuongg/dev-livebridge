@@ -19,7 +19,7 @@ class MainActivity : Activity() {
         ) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 484)
         }
-        WearBatteryReporter.publish(this)
+        WearBatteryReporter.publish(this, force = true)
         val battery = WearBatteryReporter.read(this)
         setContentView(
             TextView(this).apply {
@@ -34,5 +34,11 @@ class MainActivity : Activity() {
                 setPadding(32, 32, 32, 32)
             }
         )
+    }
+    override fun onResume() {
+        super.onResume()
+        // Round 493: every open re-reports battery so the
+        // phone pill flips to percent immediately.
+        WearBatteryReporter.publish(this, force = true)
     }
 }
