@@ -399,10 +399,20 @@
          endpoint colours, so no stuck effect can remain.
          Transparent tap areas cover each mode across the
          full slider height. -->
+    <!-- Round 482: slider layers share one exact
+         330x84dp bounds, centred in the card. The bitmap
+         (icons/labels/track) previously scaled uniformly
+         to the card width while the vector layers
+         (circles/train/liquid) stretched to the frame, so
+         on cards wider/narrower than 330dp the interface
+         sat slightly offset from the round buttons.
+         Fixed bounds keep every centre exact for 2/3/4
+         modes at any card width. -->
     <FrameLayout
         android:id="@+id/buds_mode_segment"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_width="330dp"
+        android:layout_height="84dp"
+        android:layout_gravity="center_horizontal"
         android:layout_marginTop="0dp">
 
         <!-- Round 391: liquid button levels run in the host
@@ -1395,9 +1405,8 @@
 <ImageView
             android:id="@+id/buds_mode_slider_image"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:adjustViewBounds="true"
-            android:scaleType="fitCenter" />
+            android:layout_height="match_parent"
+            android:scaleType="fitXY" />
 
         <!-- Round 382: host-animated blue train overlays.
              Exactly one is visible while a two-mode switch is

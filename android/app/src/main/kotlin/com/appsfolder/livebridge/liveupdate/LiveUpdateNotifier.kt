@@ -3616,6 +3616,30 @@ object LiveUpdateNotifier {
                     arriving -> targetIndex.toFloat()
                     else -> fromIndex.toFloat()
                 }
+                // Round 482: label blue fades with the
+                // liquid like Galaxy Buds home (source
+                // drains, destination fills from head
+                // contact to its cap, then post-fills to
+                // full at settle), stepped at the existing
+                // travel/arrival/settled posts only. No
+                // extra notify: a same-phase repost would
+                // restart the host AVD train/liquid.
+                // Timing/cooldown unchanged.
+                val labelWeights = if (!hostTrain) {
+                    null
+                } else {
+                    val cap = GalaxyBudsNoiseSliderGeometry
+                        .liquidCapFraction(modes.size)
+                        .coerceAtMost(0.5f)
+                    List(modes.size) { index ->
+                        when {
+                            arriving && index == targetIndex -> cap
+                            arriving && index == fromIndex -> 0.25f
+                            !arriving && index == fromIndex -> 0.75f
+                            else -> 0f
+                        }
+                    }
+                }
                 setImageViewBitmap(
                     R.id.buds_mode_slider_image,
                     budsNoiseSliderBitmap(
@@ -3652,7 +3676,8 @@ object LiveUpdateNotifier {
                         // bitmap at rest (settled layer) as
                         // while sliding (AVD); two modes keep
                         // the bitmap track exactly as golden.
-                        hostTrack = modes.size > 2
+                        hostTrack = modes.size > 2,
+                        labelWeights = labelWeights
                     )
                 )
                 // Round 391: each train overlay has a liquid
@@ -3914,7 +3939,8 @@ object LiveUpdateNotifier {
         trainTargetIndex: Int = -1,
         trainProgress: Float = 0f,
         hostLiquid: Boolean = false,
-        hostTrack: Boolean = false
+        hostTrack: Boolean = false,
+        labelWeights: List<Float>? = null
     ): Bitmap {
         // Round 318/329/336: Galaxy Buds home slider with
         // 48dp circles, exact Samsung noise-mode icons, 6dp
@@ -3942,6 +3968,9 @@ object LiveUpdateNotifier {
             (trainProgress * 1000f).toInt(),
             hostLiquid,
             hostTrack,
+            labelWeights?.joinToString("-") {
+                (it * 1000f).toInt().toString()
+            },
             scale,
             // Round 414: labels follow the app language
             // (incl. es/de), so the cache key must too.
@@ -4193,9 +4222,15 @@ object LiveUpdateNotifier {
         paint.style = Paint.Style.FILL
         paint.textAlign = Paint.Align.LEFT
         modes.forEachIndexed { index, mode ->
-            val weight = selectionWeight(index)
+            // Round 482: host label fade weights when
+            // sliding; selection weight otherwise.
+            val weight = labelWeights?.getOrNull(index)
+                ?: selectionWeight(index)
             val lines = budsNoiseSliderLabelLines(context, mode, modes.size)
-            paint.isFakeBoldText = weight > 0.5f
+            // Home turns semibold only near full blue;
+            // matching it keeps label width (and centre)
+            // stable through the fade.
+            paint.isFakeBoldText = weight > 0.9f
             paint.textSize = 12f * scale
             val spacing = if (centers.size > 1) {
                 centers[1] - centers[0]
