@@ -40,11 +40,17 @@ internal object SamsungBatteryWidgetHost {
     private const val KEY_ETA_MINUTES = "eta_minutes"
     private const val KEY_CHARGING = "watch_charging"
     private const val KEY_CHARGING_AT_MS = "watch_charging_at_ms"
+    private const val KEY_CHARGING_KEYWORD_SEEN = "watch_charging_keyword_seen"
     const val REQUEST_BIND = 51051
 
     // A widget percent older than this is not shown as current.
     private const val FRESH_MS = 60L * 60L * 1000L
-    private const val CHARGING_EVIDENCE_MS = 7L * 60L * 1000L
+    // Round 522: device log 99% charging=false yet bolt stayed,
+    // because rising evidence lived 7 minutes. Two minutes is
+    // the honest bound: widget gives no unplug signal, so the
+    // bolt clears within ~2 minutes of unplugging (refresh
+    // cycle reposts), instead of waiting for a percent drop.
+    private const val CHARGING_EVIDENCE_MS = 2L * 60L * 1000L
 
     @Volatile
     var onBatteryChanged: (() -> Unit)? = null
@@ -620,12 +626,35 @@ internal object SamsungBatteryWidgetHost {
                 status == android.os.BatteryManager.BATTERY_STATUS_FULL
         }.getOrDefault(false)
         val rising = previous in 0..100 && level > previous
-        val charging = rising || chargingKeyword
+        // Round 522: if this widget format has ever shown a
+        // charging keyword, its absence now is real evidence
+        // of unplug and clears the bolt in this same capture.
+        // Without a keyword format, rising evidence expires
+        // after CHARGING_EVIDENCE_MS and capture clears it.
+        val keywordSeen = store.getBoolean(
+            KEY_CHARGING_KEYWORD_SEEN, false
+        )
+        if (chargingKeyword) {
+            editor.putBoolean(KEY_CHARGING_KEYWORD_SEEN, true)
+        }
+        val evidenceFresh = previousCharging &&
+            nowMs - store.getLong(KEY_CHARGING_AT_MS, 0L) <=
+            CHARGING_EVIDENCE_MS
+        val charging = chargingKeyword || rising ||
+            (evidenceFresh && !keywordSeen &&
+                !(previous in 0..100 && level < previous))
         if (charging) {
             editor.putBoolean(KEY_CHARGING, true)
-                .putLong(KEY_CHARGING_AT_MS, nowMs)
-        } else if (previous in 0..100 && level < previous) {
+            if (chargingKeyword || rising) {
+                editor.putLong(KEY_CHARGING_AT_MS, nowMs)
+            }
+        } else {
             editor.putBoolean(KEY_CHARGING, false)
+            if (previousCharging) {
+                // Charging ETA (time to full) is wrong once
+                // unplugged; drop it until discharge is learned.
+                editor.remove(KEY_ETA_MINUTES)
+            }
         }
         // ETA from observed rate only, sooner than Round 510:
         // a 1-point move over at least 10 minutes discharging
