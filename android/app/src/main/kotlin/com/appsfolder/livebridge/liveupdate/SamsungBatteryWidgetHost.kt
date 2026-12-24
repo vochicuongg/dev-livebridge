@@ -428,7 +428,7 @@ internal object SamsungBatteryWidgetHost {
         Log.i(TAG, "Battery widget viewTexts=$viewTexts")
         val texts = actionTexts.ifEmpty { viewTexts }
         Log.i(TAG, "Battery widget texts=$texts")
-        val level = parseWatchLevel(texts) ?: run {
+        val level = parseWatchLevel(context, texts) ?: run {
             Log.w(TAG, "Battery widget no watch percent in texts")
             return
         }
@@ -475,7 +475,29 @@ internal object SamsungBatteryWidgetHost {
      * percent in the whole widget. Anything ambiguous returns
      * null instead of guessing another device's number.
      */
-    internal fun parseWatchLevel(texts: List<String>): Int? {
+    private fun phoneLevel(context: Context): Int? {
+        val intent = runCatching {
+            context.registerReceiver(
+                null,
+                android.content.IntentFilter(
+                    android.content.Intent.ACTION_BATTERY_CHANGED
+                )
+            )
+        }.getOrNull() ?: return null
+        val level = intent.getIntExtra(
+            android.os.BatteryManager.EXTRA_LEVEL, -1
+        )
+        val scale = intent.getIntExtra(
+            android.os.BatteryManager.EXTRA_SCALE, -1
+        )
+        if (level < 0 || scale <= 0) return null
+        return Math.round(level * 100f / scale)
+    }
+
+    internal fun parseWatchLevel(
+        context: Context,
+        texts: List<String>
+    ): Int? {
         val percent = Regex("""(\d{1,3})\s*%""")
         fun levelOf(text: String): Int? =
             percent.find(text)?.groupValues?.get(1)?.toIntOrNull()
@@ -500,8 +522,61 @@ internal object SamsungBatteryWidgetHost {
             }
             return null
         }
+        // Round 517: device log viewTexts=[Trang thai pin
+        // (danh sach), 14%, 85%] — real percents, no device
+        // labels at all. Samsung list order puts the phone
+        // first. Identify safely: drop the entry equal to
+        // this phone's own level, then accept the single
+        // remaining percent only when a Watch is connected
+        // and no other battery device (Buds/band/ring/
+        // headphones) is connected that the number could
+        // belong to. Anything else stays ambiguous.
         val levels = texts.mapNotNull { levelOf(it) }
-        return levels.singleOrNull()
+        val phone = phoneLevel(context)
+        val kinds = runCatching {
+            ConnectedDeviceScanner.scan(context).map { it.kind }
+        }.getOrDefault(emptyList())
+        val watchConnected =
+            ConnectedDeviceKind.WATCH in kinds
+        val othersConnected = kinds.any {
+            it != ConnectedDeviceKind.WATCH &&
+                it != ConnectedDeviceKind.PHONE &&
+                it != ConnectedDeviceKind.GENERIC &&
+                it != ConnectedDeviceKind.SPEAKER
+        }
+        fun reject(reason: String): Int? {
+            Log.w(
+                TAG,
+                "Battery widget parse reject: $reason " +
+                    "levels=$levels phone=$phone kinds=$kinds"
+            )
+            return null
+        }
+        if (!watchConnected) return reject("no watch connected")
+        if (phone == null) return reject("phone level unknown")
+        val remaining = levels.toMutableList()
+        // Phone entry is first; only fall back to a unique
+        // match elsewhere so a Watch sharing the phone's
+        // percent is not dropped by mistake.
+        when {
+            remaining.firstOrNull() == phone ->
+                remaining.removeAt(0)
+            remaining.count { it == phone } == 1 ->
+                remaining.remove(phone)
+            else -> return reject("phone entry not identified")
+        }
+        if (othersConnected) {
+            return reject("other battery device connected")
+        }
+        val chosen = remaining.singleOrNull()
+            ?: return reject("remaining not single")
+        Log.i(
+            TAG,
+            "Battery widget parse chosen=$chosen reason=" +
+                "phone entry $phone dropped, watch connected, " +
+                "no other battery device, levels=$levels"
+        )
+        return chosen
     }
 
     /**
