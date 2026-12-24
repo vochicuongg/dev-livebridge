@@ -44,6 +44,7 @@ internal object SamsungBatteryWidgetHost {
 
     // A widget percent older than this is not shown as current.
     private const val FRESH_MS = 60L * 60L * 1000L
+    private const val CHARGING_EVIDENCE_MS = 7L * 60L * 1000L
 
     @Volatile
     var onBatteryChanged: (() -> Unit)? = null
@@ -326,44 +327,48 @@ internal object SamsungBatteryWidgetHost {
             KEY_WIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID
         )
         if (id == AppWidgetManager.INVALID_APPWIDGET_ID) return
-        // Round 519: options toggle alone did not move the
-        // percent on device (Round 518: still stale after
-        // 30s). Samsung's provider ignores
-        // onAppWidgetOptionsChanged for data reload, so ask
-        // it directly: an explicit ACTION_APPWIDGET_UPDATE
-        // broadcast to the provider component with our
-        // widget id runs its onUpdate, which re-reads the
-        // Watch percent and pushes fresh RemoteViews to
-        // every host, including this hidden one. Also
-        // restart listening so a push the unattached host
-        // view missed is replayed, and keep the options
-        // toggle as a redraw nudge.
-        val provider = prefs(appContext)
-            .getString(KEY_PROVIDER, null)
-            ?.let { ComponentName.unflattenFromString(it) }
+        // Round 521: device log proved ACTION_APPWIDGET_UPDATE
+        // is a protected broadcast third parties may not send
+        // (SecurityException every 30s). Legal nudges only:
+        // relisten above, options change below, recreate the
+        // host view so Glance session restarts, then re-read.
         runCatching {
             host?.stopListening()
             host?.startListening()
         }.onFailure { error ->
             Log.w(TAG, "Battery widget relisten failed", error)
         }
-        if (provider != null) {
-            runCatching {
-                appContext.sendBroadcast(
-                    Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
-                        .setComponent(provider)
-                        .putExtra(
-                            AppWidgetManager.EXTRA_APPWIDGET_IDS,
-                            intArrayOf(id)
-                        )
+        runCatching {
+            val info = AppWidgetManager.getInstance(appContext)
+                .getAppWidgetInfo(id)
+            if (info != null) {
+                hostView = host?.createView(appContext, id, info)
+                hostViewWidgetId = id
+                hostView?.measure(
+                    android.view.View.MeasureSpec.makeMeasureSpec(
+                        1200, android.view.View.MeasureSpec.EXACTLY
+                    ),
+                    android.view.View.MeasureSpec.makeMeasureSpec(
+                        900, android.view.View.MeasureSpec.EXACTLY
+                    )
                 )
-                Log.i(
-                    TAG,
-                    "Battery widget refresh broadcast id=$id " +
-                        "provider=" + provider.flattenToString()
-                )
-            }.onFailure { error ->
-                Log.w(TAG, "Battery widget refresh broadcast failed", error)
+                hostView?.layout(0, 0, 1200, 900)
+            }
+        }.onFailure { error ->
+            Log.w(TAG, "Battery widget host recreate failed", error)
+        }
+        // Expire rising-level charging evidence so unplugging
+        // clears the bolt without waiting for a percent drop.
+        run {
+            val store = prefs(appContext)
+            val chargingAt = store.getLong(KEY_CHARGING_AT_MS, 0L)
+            if (store.getBoolean(KEY_CHARGING, false) &&
+                System.currentTimeMillis() - chargingAt >
+                CHARGING_EVIDENCE_MS
+            ) {
+                store.edit().putBoolean(KEY_CHARGING, false).apply()
+                Log.i(TAG, "Battery widget charging evidence expired")
+                onBatteryChanged?.invoke()
             }
         }
         refreshWide = !refreshWide
@@ -383,7 +388,7 @@ internal object SamsungBatteryWidgetHost {
         }
         // Provider push lands in capture() directly; also
         // re-read the rendered tree now and again after the
-        // provider has had time to answer the broadcast.
+        // provider has had time to answer the nudge.
         val texts = readHostViewTexts()
         if (texts.isNotEmpty()) captureTexts(appContext, texts)
         refreshHandler.postDelayed({
@@ -518,7 +523,7 @@ internal object SamsungBatteryWidgetHost {
         val atMs = store.getLong(KEY_CHARGING_AT_MS, 0L)
         // Rising-level evidence expires; a keyword capture
         // refreshes the timestamp every refresh cycle.
-        return System.currentTimeMillis() - atMs <= 20L * 60L * 1000L
+        return System.currentTimeMillis() - atMs <= CHARGING_EVIDENCE_MS
     }
 
     fun status(context: Context): String {
@@ -584,7 +589,20 @@ internal object SamsungBatteryWidgetHost {
         // not charging, so a phone entry cannot lend its
         // bolt), or a rising level between captures.
         val lowerTexts = texts.map { it.lowercase(Locale.ROOT) }
-        val chargingKeyword = lowerTexts.any { text ->
+        // Round 521: texts are labeled per entry
+        // [phone label, 22%, Watch label, 98%], so only a
+        // charging keyword inside the Watch entry counts;
+        // the phone entry can never lend its bolt.
+        val watchIndex = lowerTexts.indexOfFirst { text ->
+            "watch" in text || "đồng hồ" in text
+        }
+        val watchEntry = if (watchIndex >= 0) {
+            lowerTexts.subList(
+                watchIndex,
+                minOf(watchIndex + 3, lowerTexts.size)
+            )
+        } else lowerTexts
+        val chargingKeyword = watchEntry.any { text ->
             "đang sạc" in text || "charging" in text ||
                 "⚡" in text
         }
@@ -602,8 +620,7 @@ internal object SamsungBatteryWidgetHost {
                 status == android.os.BatteryManager.BATTERY_STATUS_FULL
         }.getOrDefault(false)
         val rising = previous in 0..100 && level > previous
-        val charging = rising ||
-            (chargingKeyword && !phoneCharging)
+        val charging = rising || chargingKeyword
         if (charging) {
             editor.putBoolean(KEY_CHARGING, true)
                 .putLong(KEY_CHARGING_AT_MS, nowMs)
