@@ -19,14 +19,18 @@ val hasReleaseSigning = keystorePropertiesFile.exists()
 
 android {
     namespace = "com.locnall.kimgisa.wear"
-    compileSdk = 35
+    // Round 486: androidx.core 1.17.0 requires compiling against API 36+
+    // (same core-ktx the phone app already builds with via
+    // flutter.compileSdkVersion). compileSdk only — minSdk 30 / targetSdk 35
+    // unchanged, so Watch FE runtime behaviour does not change.
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.locnall.KimGiSa"
         minSdk = 30
         targetSdk = 35
-        versionCode = 484
-        versionName = "1.0.484"
+        versionCode = 486
+        versionName = "1.0.486"
     }
 
     compileOptions {
