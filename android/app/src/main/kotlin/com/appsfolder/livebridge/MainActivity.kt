@@ -71,6 +71,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : FlutterActivity() {
     private var platformChannel: MethodChannel? = null
+    private var wearInstallSink: EventChannel.EventSink? = null
     private var pendingDestination: String? = null
     private var notificationPermissionResult: MethodChannel.Result? = null
     private var bluetoothConnectPermissionResult: MethodChannel.Result? = null
@@ -615,6 +616,22 @@ class MainActivity : FlutterActivity() {
                 handleMethodCall(call, result)
             }
         }
+
+        EventChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "livebridge/wear_install_events"
+        ).setStreamHandler(object : EventChannel.StreamHandler {
+            override fun onListen(
+                arguments: Any?,
+                events: EventChannel.EventSink?
+            ) {
+                wearInstallSink = events
+            }
+
+            override fun onCancel(arguments: Any?) {
+                wearInstallSink = null
+            }
+        })
 
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, "livebridge/buds_events")
             .setStreamHandler(object : EventChannel.StreamHandler {
@@ -1512,23 +1529,21 @@ class MainActivity : FlutterActivity() {
                     }
                 }
             }
-            // Round 490: mainstream install = Play Store on the
-            // watch; sideload fallback = Wireless ADB in-app.
-            "openWearPlayStore" -> {
-                com.kakao.taxi.liveupdate.WearCompanionInstaller
-                    .openPlayStoreOnWatch(applicationContext) { ok ->
-                        runOnUiThread { res.success(ok) }
-                    }
-            }
+            // Round 491: LiveBridge is not on Play Store, so the
+            // default companion install is Wireless ADB in-app:
+            // the watch is auto-discovered over mDNS, the user
+            // only types the 6-digit pairing code. Stage keys
+            // stream to the sheet over wear_install_events.
             "installWearCompanionAdb" -> {
                 com.kakao.taxi.liveupdate.WearCompanionInstaller
                     .installViaWirelessAdb(
                         applicationContext,
-                        call.argument<String>("host") ?: "",
-                        call.argument<Int>("pairingPort") ?: 0,
                         call.argument<String>("pairingCode") ?: "",
-                        call.argument<Int>("connectPort") ?: 0,
-                        onStage = { },
+                        onStage = { stage ->
+                            runOnUiThread {
+                                wearInstallSink?.success(stage)
+                            }
+                        },
                         onDone = { result ->
                             runOnUiThread {
                                 res.success(

@@ -1,10 +1,10 @@
 package com.kakao.taxi.liveupdate
 
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import android.net.wifi.WifiManager
 import android.os.Build
-import androidx.wear.remote.interactions.RemoteActivityHelper
 import io.github.muntashirakon.adb.AbsAdbConnectionManager
 import java.io.File
 import java.math.BigInteger
@@ -14,7 +14,10 @@ import java.security.PrivateKey
 import java.security.SecureRandom
 import java.security.cert.Certificate
 import java.util.Date
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import org.bouncycastle.asn1.x500.X500Name
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
@@ -22,49 +25,36 @@ import org.bouncycastle.jce.provider.BouncyCastleProvider
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 
 /**
- * Round 490: companion install without a PC.
- *
- * Mainstream path (non-technical users): the wear module ships in the
- * same Play Store listing as the phone app, so Play offers/installs it
- * on the watch like any normal Wear OS app. [openPlayStoreOnWatch]
- * opens that listing on the watch itself — one tap to install, no
- * pairing code, no Developer options.
- *
- * Sideload fallback (GitHub build): Wireless ADB pairing inside the
- * app via libadb-android (Apache-2.0/GPL-3.0 dual license), installing
- * the wear APK embedded in this app's assets at build time. No
- * Shizuku, no Accessibility, no root either way.
+ * Round 491: companion install without a PC, easiest for
+ * non-technical users. LiveBridge is not on Play Store, so the
+ * default (only) path is Wireless ADB entirely inside the app:
+ * the watch is auto-discovered over mDNS/NSD
+ * (_adb-tls-pairing / _adb-tls-connect), the user only types the
+ * 6-digit pairing code shown on the watch, and the app pairs,
+ * connects and installs the wear APK embedded in its assets via
+ * libadb-android (Apache-2.0/GPL-3.0). No IP/port entry, no
+ * Shizuku, no Accessibility, no root. If the app is ever listed
+ * on Play Store, the wear module can ship in that listing and
+ * this flow becomes the fallback.
  */
 object WearCompanionInstaller {
 
-    /** Open the Play Store listing on the watch for one-tap install. */
-    fun openPlayStoreOnWatch(context: Context, onResult: (Boolean) -> Unit) {
-        val helper = RemoteActivityHelper(context)
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            data = Uri.parse("market://details?id=${context.packageName}")
-            addCategory(Intent.CATEGORY_BROWSABLE)
-        }
-        val future = helper.startRemoteActivity(intent)
-        future.addListener(
-            { onResult(runCatching { future.get() }.isSuccess) },
-            { it.run() }
-        )
-    }
-
     data class InstallResult(val ok: Boolean, val message: String)
 
+    private data class Endpoint(val host: String, val port: Int)
+
     /**
-     * Pair + connect + install the embedded companion APK over
-     * Wireless ADB. Runs on a background thread; [onStage] reports
-     * human-readable progress ("pairing", "connecting", "installing",
-     * "done" or an error message).
+     * Discover the watch, pair with [pairingCode], connect and
+     * install the embedded companion APK. [onStage] reports
+     * progress keys ("discovering", "pairing", "connecting",
+     * "installing", "done"); failures return a stable error key
+     * in [InstallResult.message] for the UI to localize:
+     * "watch_not_found", "pairing_failed", "connect_failed",
+     * "install_failed:<detail>" or the raw exception message.
      */
     fun installViaWirelessAdb(
         context: Context,
-        host: String,
-        pairingPort: Int,
         pairingCode: String,
-        connectPort: Int,
         onStage: (String) -> Unit,
         onDone: (InstallResult) -> Unit
     ) {
@@ -72,18 +62,43 @@ object WearCompanionInstaller {
             val result = runCatching {
                 val apk = extractEmbeddedApk(context)
                 val manager = AdbManager.get(context)
-                if (pairingCode.isNotBlank() && pairingPort > 0) {
+                onStage("discovering")
+                val pairing = discover(context, "_adb-tls-pairing._tcp", 15)
+                    .firstOrNull()
+                val pairedHost: String? = if (pairing != null) {
                     onStage("pairing")
-                    check(manager.pair(host, pairingPort, pairingCode)) {
-                        "pairing failed"
-                    }
+                    check(
+                        runCatching {
+                            manager.pair(pairing.host, pairing.port, pairingCode)
+                        }.getOrDefault(false)
+                    ) { "pairing_failed" }
+                    pairing.host
+                } else {
+                    // No pairing service: the watch may already be
+                    // paired from an earlier install; the connect
+                    // service below decides.
+                    null
                 }
                 onStage("connecting")
-                check(manager.connect(host, connectPort)) { "connect failed" }
+                val connect = discover(context, "_adb-tls-connect._tcp", 20)
+                    .let { found ->
+                        found.firstOrNull { it.host == pairedHost }
+                            ?: found.firstOrNull()
+                    }
+                    ?: throw IllegalStateException(
+                        if (pairedHost == null) "watch_not_found"
+                        else "connect_failed"
+                    )
+                check(
+                    runCatching { manager.connect(connect.host, connect.port) }
+                        .getOrDefault(false)
+                ) { "connect_failed" }
                 try {
                     onStage("installing")
                     val output = streamInstall(manager, apk)
-                    check(output.contains("Success")) { output.trim() }
+                    check(output.contains("Success")) {
+                        "install_failed:" + output.trim()
+                    }
                 } finally {
                     runCatching { manager.disconnect() }
                 }
@@ -93,6 +108,77 @@ object WearCompanionInstaller {
                 InstallResult(false, e.message ?: e.javaClass.simpleName)
             }
             onDone(result)
+        }
+    }
+
+    /**
+     * Browse one mDNS service type for up to [timeoutSeconds],
+     * returning resolved IPv4 endpoints. A Wi-Fi multicast lock
+     * is held while browsing so mDNS answers are not filtered.
+     */
+    private fun discover(
+        context: Context,
+        serviceType: String,
+        timeoutSeconds: Long
+    ): List<Endpoint> {
+        val nsd = context.getSystemService(Context.NSD_SERVICE) as NsdManager
+        val wifi = context.applicationContext
+            .getSystemService(Context.WIFI_SERVICE) as WifiManager
+        val lock = wifi.createMulticastLock("livebridge-adb-discovery")
+        lock.setReferenceCounted(false)
+        val found = ConcurrentHashMap.newKeySet<Endpoint>()
+        val firstFound = CountDownLatch(1)
+        val listener = object : NsdManager.DiscoveryListener {
+            override fun onDiscoveryStarted(regType: String) {}
+            override fun onDiscoveryStopped(serviceType: String) {}
+            override fun onStartDiscoveryFailed(
+                serviceType: String,
+                errorCode: Int
+            ) {
+                firstFound.countDown()
+            }
+            override fun onStopDiscoveryFailed(
+                serviceType: String,
+                errorCode: Int
+            ) {}
+            override fun onServiceLost(serviceInfo: NsdServiceInfo) {}
+            override fun onServiceFound(serviceInfo: NsdServiceInfo) {
+                nsd.resolveService(
+                    serviceInfo,
+                    object : NsdManager.ResolveListener {
+                        override fun onResolveFailed(
+                            info: NsdServiceInfo,
+                            errorCode: Int
+                        ) {}
+                        override fun onServiceResolved(info: NsdServiceInfo) {
+                            val host = info.host?.hostAddress ?: return
+                            if (info.port > 0) {
+                                found.add(Endpoint(host, info.port))
+                                firstFound.countDown()
+                            }
+                        }
+                    }
+                )
+            }
+        }
+        return try {
+            runCatching { lock.acquire() }
+            nsd.discoverServices(
+                serviceType,
+                NsdManager.PROTOCOL_DNS_SD,
+                listener
+            )
+            // Wait for the first answer, then a short grace period
+            // so a second watch on the network can also appear.
+            if (firstFound.await(timeoutSeconds, TimeUnit.SECONDS)) {
+                Thread.sleep(800)
+            }
+            found.toList()
+        } catch (e: Exception) {
+            found.toList()
+        } finally {
+            runCatching { nsd.stopServiceDiscovery(listener) }
+            runCatching { if (lock.isHeld) lock.release() }
         }
     }
 

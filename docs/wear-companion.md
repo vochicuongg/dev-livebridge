@@ -39,36 +39,41 @@ the Watch item in Thiết bị ngoài offers the install guide in-app.
 The moment the companion answers, the pill flips to percent +
 standby percent + charging bolt by itself.
 
-## Installing the companion — easiest path first (Round 490)
+## Installing the companion — Wireless ADB in-app (Round 491)
 
 The companion is mandatory for the Watch percent (REA Round 489:
 Samsung locks the level behind signature permissions, Bluetooth stack
-battery is unknown), so installing it must feel like installing any
-normal app. Paths compared, easiest first:
+battery is unknown). LiveBridge is **not on Play Store**, so a store
+install path does not exist today; the default — only — path is
+Wireless ADB entirely inside the phone app, made as easy as possible
+for non-technical users, no PC:
 
-1. **Play Store (default, mainstream)** — the wear module ships in the
-   same Play listing as the phone app (same applicationId, version
-   synced from pubspec). Play offers the watch app during phone
-   install / in the watch Play Store. In-app, the Watch item's
-   "Cài companion lên đồng hồ" button opens the listing **on the
-   watch** via RemoteActivityHelper — one tap on Install there. No
-   pairing code, no Developer options, no PC. This is the UI default.
-2. **Galaxy Store** — same idea if a Galaxy Store listing exists;
-   Wear OS watches install third-party apps through Play, Galaxy
-   Store does not distribute Wear OS companion APKs the same way, so
-   Play is the store path. Not implemented as a separate button.
-3. **Phone → watch via Data Layer** — Data Layer cannot install apps;
-   it only syncs data between already-installed apps. No install path.
-4. **Wireless ADB in-app (sideload/GitHub fallback)** — for builds
-   outside Play: the wear APK is embedded in the phone APK at build
-   time (`copyWearCompanionApk`, assets/wear/companion.apk) and the
-   sheet's fallback form pairs (6-digit code) + connects + installs
-   entirely in-app via libadb-android (Apache-2.0/GPL-3.0). Still
-   needs Developer options + Wireless debugging on the watch, so it
-   is never the default for non-technical users.
+1. In the Watch item (Thiết bị ngoài), tap "Cài companion lên đồng
+   hồ". The sheet shows short steps: enable Developer options on the
+   watch (tap Software version 7 times), turn on Wireless debugging,
+   open "Pair new device".
+2. The user types only the 6-digit pairing code shown on the watch.
+   The phone auto-discovers the watch over mDNS/NSD
+   (`_adb-tls-pairing._tcp`, then `_adb-tls-connect._tcp`, multicast
+   lock held while browsing) — no IP or port entry.
+3. The app pairs, connects and installs the wear APK embedded in the
+   phone APK at build time (`copyWearCompanionApk`,
+   assets/wear/companion.apk) via libadb-android
+   (Apache-2.0/GPL-3.0), streaming stage progress
+   (discovering/pairing/connecting/installing) to the sheet with
+   clear localized errors and retry. If no pairing service answers
+   but a connect service does (already paired earlier), it connects
+   directly. No Shizuku, no Accessibility, no root.
 
-After install by any path, the Watch item polling flips to ready and
-the percent pill appears by itself.
+Future note only: if LiveBridge is ever listed on Play Store, the
+wear module (same applicationId, version synced from pubspec) can
+ship in that listing and Play will offer it on the watch; the
+in-app Wireless ADB flow then becomes the sideload fallback. Galaxy
+Store does not distribute Wear OS companion APKs the same way, and
+Data Layer cannot install apps.
+
+After install, the Watch item polling flips to ready and the percent
+pill appears by itself.
 
 ## Build and install on Watch FE (one-time Wireless ADB pairing)
 

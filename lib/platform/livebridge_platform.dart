@@ -762,28 +762,22 @@ class LiveBridgePlatform {
     } catch (_) {}
     return (false, false);
   }
-  /// Round 490: open the Play Store listing on the watch —
-  /// mainstream one-tap companion install, no pairing code.
-  static Future<bool> openWearPlayStore() =>
-      _askBool('openWearPlayStore');
+  /// Round 491: companion install entirely inside the app —
+  /// the watch is auto-discovered over mDNS, the user only
+  /// types the 6-digit pairing code shown on the watch.
+  /// Stage keys stream on [wearInstallStages].
+  static Stream<String> get wearInstallStages =>
+      const EventChannel('livebridge/wear_install_events')
+          .receiveBroadcastStream()
+          .map((Object? e) => e is String ? e : '');
 
-  /// Sideload fallback: Wireless ADB pairing + install of the
-  /// embedded companion APK, entirely inside the app.
   static Future<(bool, String)> installWearCompanionAdb({
-    required String host,
-    required int pairingPort,
     required String pairingCode,
-    required int connectPort,
   }) async {
     try {
       final Object? res = await _channel.invokeMethod<Object?>(
         'installWearCompanionAdb',
-        <String, Object?>{
-          'host': host,
-          'pairingPort': pairingPort,
-          'pairingCode': pairingCode,
-          'connectPort': connectPort,
-        },
+        <String, Object?>{'pairingCode': pairingCode},
       );
       if (res is Map) {
         return (res['ok'] as bool? ?? false, res['message'] as String? ?? '');

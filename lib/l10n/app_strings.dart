@@ -3815,54 +3815,86 @@ class AppStrings {
     vi: 'cần để hiện % pin và đồng bộ Wear OS — chạm để cài một chạm',
   );
 
-  String get wearCompanionInstallSteps => tr(
-    en: '1. On the watch: Settings → About watch → tap Software version 7 times.\n2. Developer options → turn on ADB debugging and Wireless debugging → Pair new device.\n3. On the PC (same Wi-Fi), in D:\\livebridge:\ncd android\ngradlew.bat :wear:assembleRelease\nadb pair <watch-ip>:<pairing-port>\nadb connect <watch-ip>:<debug-port>\nadb -s <watch-ip>:<debug-port> install -r wear\\build\\outputs\\apk\\release\\wear-release.apk\n4. Open LiveBridge on the watch once and allow notifications. The percent pill appears by itself.',
-    ru: '1. На часах: Настройки → О часах → нажмите версию ПО 7 раз.\n2. Параметры разработчика → включите отладку ADB и беспроводную отладку → Сопряжение.\n3. На ПК (тот же Wi-Fi), в D:\\livebridge:\ncd android\ngradlew.bat :wear:assembleRelease\nadb pair <ip-часов>:<порт-сопряжения>\nadb connect <ip-часов>:<порт-отладки>\nadb -s <ip-часов>:<порт-отладки> install -r wear\\build\\outputs\\apk\\release\\wear-release.apk\n4. Откройте LiveBridge на часах один раз и разрешите уведомления.',
-    vi: '1. Trên đồng hồ: Cài đặt → Giới thiệu về đồng hồ → chạm Phiên bản phần mềm 7 lần.\n2. Tùy chọn nhà phát triển → bật Gỡ lỗi ADB và Gỡ lỗi không dây → Ghép nối thiết bị mới.\n3. Trên PC (cùng Wi-Fi), tại D:\\livebridge:\ncd android\ngradlew.bat :wear:assembleRelease\nadb pair <ip-đồng-hồ>:<cổng-ghép-nối>\nadb connect <ip-đồng-hồ>:<cổng-gỡ-lỗi>\nadb -s <ip-đồng-hồ>:<cổng-gỡ-lỗi> install -r wear\\build\\outputs\\apk\\release\\wear-release.apk\n4. Mở LiveBridge trên đồng hồ một lần, cho phép thông báo. Pill % pin sẽ tự hiện.',
+  // Round 491: LiveBridge is not on Play Store, so the
+  // default companion install is Wireless ADB inside the app:
+  // the watch is auto-discovered, only the 6-digit code is
+  // typed. Short steps, stage-by-stage progress, clear errors.
+  String get wearInstallSteps => tr(
+    en: 'On the watch:\n1. Settings → About watch → tap Software version 7 times.\n2. Developer options → turn on Wireless debugging → Pair new device.\n3. Type the 6-digit code shown on the watch below. Keep phone and watch on the same Wi-Fi.',
+    ru: 'На часах:\n1. Настройки → О часах → нажмите версию ПО 7 раз.\n2. Параметры разработчика → Беспроводная отладка → Сопряжение.\n3. Введите 6-значный код с часов. Телефон и часы — в одном Wi-Fi.',
+    vi: 'Trên đồng hồ:\n1. Cài đặt → Giới thiệu về đồng hồ → chạm Phiên bản phần mềm 7 lần.\n2. Tùy chọn nhà phát triển → bật Gỡ lỗi không dây → Ghép nối thiết bị mới.\n3. Nhập mã 6 số hiện trên đồng hồ vào ô dưới. Điện thoại và đồng hồ cùng Wi-Fi.',
   );
 
-  // Round 490: two install paths — Play Store (mainstream,
-  // one tap on the watch) and Wireless ADB (sideload fallback).
-  String get wearInstallPlayButton => tr(
-    en: 'Install from Play Store on the watch',
-    ru: 'Установить из Play Store на часах',
-    vi: 'Cài từ Play Store trên đồng hồ',
+  String get wearInstallCodeLabel => tr(
+    en: '6-digit code on the watch',
+    ru: '6-значный код на часах',
+    vi: 'Mã 6 số trên đồng hồ',
   );
 
-  String get wearInstallPlayHint => tr(
-    en: 'Opens LiveBridge in Play Store on your watch — tap Install there. No pairing code, no PC.',
-    ru: 'Откроет LiveBridge в Play Store на часах — нажмите «Установить». Без кода и ПК.',
-    vi: 'Mở LiveBridge trong Play Store trên đồng hồ — chạm Cài đặt ở đó. Không mã ghép nối, không cần PC.',
+  String get wearInstallButton => tr(
+    en: 'Install on the watch',
+    ru: 'Установить на часы',
+    vi: 'Cài lên đồng hồ',
   );
 
-  String get wearInstallAdbTitle => tr(
-    en: 'Sideload build? Install via Wireless debugging',
-    ru: 'Sideload? Установка через беспроводную отладку',
-    vi: 'Bản sideload? Cài qua Gỡ lỗi không dây',
+  String get wearInstallRetryButton => tr(
+    en: 'Try again',
+    ru: 'Повторить',
+    vi: 'Thử lại',
   );
 
-  String get wearInstallAdbHint => tr(
-    en: 'On the watch: Developer options → Wireless debugging → Pair new device. Enter the IP, pairing port and 6-digit code, plus the connect port on the Wireless debugging screen. Same Wi-Fi as the phone.',
-    ru: 'На часах: Параметры разработчика → Беспроводная отладка → Сопряжение. Введите IP, порт сопряжения, 6-значный код и порт подключения. Тот же Wi-Fi.',
-    vi: 'Trên đồng hồ: Tùy chọn nhà phát triển → Gỡ lỗi không dây → Ghép nối thiết bị mới. Nhập IP, cổng ghép nối, mã 6 số và cổng kết nối ở màn hình Gỡ lỗi không dây. Cùng Wi-Fi với điện thoại.',
+  String get wearInstallStageDiscovering => tr(
+    en: 'Looking for your watch on Wi-Fi…',
+    ru: 'Ищем часы в Wi-Fi…',
+    vi: 'Đang tìm đồng hồ trên Wi-Fi…',
   );
 
-  String get wearInstallAdbButton => tr(
-    en: 'Pair and install',
-    ru: 'Сопрячь и установить',
-    vi: 'Ghép nối và cài đặt',
+  String get wearInstallStagePairing => tr(
+    en: 'Pairing with the watch…',
+    ru: 'Сопряжение с часами…',
+    vi: 'Đang ghép nối với đồng hồ…',
   );
 
-  String get wearInstallWorking => tr(
-    en: 'Working… keep the watch awake on the same Wi-Fi.',
-    ru: 'Выполняется… держите часы включёнными в том же Wi-Fi.',
-    vi: 'Đang xử lý… giữ đồng hồ sáng màn hình, cùng Wi-Fi.',
+  String get wearInstallStageConnecting => tr(
+    en: 'Connecting to the watch…',
+    ru: 'Подключение к часам…',
+    vi: 'Đang kết nối tới đồng hồ…',
+  );
+
+  String get wearInstallStageInstalling => tr(
+    en: 'Installing LiveBridge on the watch…',
+    ru: 'Установка LiveBridge на часы…',
+    vi: 'Đang cài LiveBridge lên đồng hồ…',
   );
 
   String get wearInstallDone => tr(
     en: 'Installed. Open LiveBridge on the watch once — the percent pill appears by itself.',
     ru: 'Установлено. Откройте LiveBridge на часах один раз.',
     vi: 'Đã cài xong. Mở LiveBridge trên đồng hồ một lần — pill % pin tự hiện.',
+  );
+
+  String get wearInstallErrorNotFound => tr(
+    en: 'Watch not found. Check: same Wi-Fi, Wireless debugging on, Pair new device screen open on the watch.',
+    ru: 'Часы не найдены. Проверьте: тот же Wi-Fi, беспроводная отладка включена, экран сопряжения открыт.',
+    vi: 'Chưa thấy đồng hồ. Kiểm tra: cùng Wi-Fi, đã bật Gỡ lỗi không dây, đồng hồ đang mở màn hình Ghép nối thiết bị mới.',
+  );
+
+  String get wearInstallErrorPairing => tr(
+    en: 'Pairing failed. The code changes each time — type the current 6-digit code on the watch and try again.',
+    ru: 'Сопряжение не удалось. Код меняется — введите текущий код с часов.',
+    vi: 'Ghép nối chưa được. Mã thay đổi mỗi lần — nhập mã 6 số hiện tại trên đồng hồ rồi thử lại.',
+  );
+
+  String get wearInstallErrorConnect => tr(
+    en: 'Paired, but connecting failed. Keep the watch awake on the same Wi-Fi and try again.',
+    ru: 'Сопряжено, но подключение не удалось. Держите часы включёнными в том же Wi-Fi.',
+    vi: 'Đã ghép nối nhưng kết nối chưa được. Giữ đồng hồ sáng màn hình, cùng Wi-Fi rồi thử lại.',
+  );
+
+  String get wearInstallErrorGeneric => tr(
+    en: 'Install failed. Keep the watch awake on the same Wi-Fi and try again.',
+    ru: 'Установка не удалась. Держите часы включёнными в том же Wi-Fi.',
+    vi: 'Cài chưa được. Giữ đồng hồ sáng màn hình, cùng Wi-Fi rồi thử lại.',
   );
 
   String get nowBarDevicesEmpty => tr(

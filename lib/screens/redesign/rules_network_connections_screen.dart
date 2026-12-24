@@ -434,10 +434,10 @@ class _RulesNetworkConnectionsScreenState
     );
   }
 
-  // Round 490: companion install inside the Watch item.
-  // Mainstream path first: Play Store on the watch, one tap,
-  // no pairing code. Wireless ADB below is the sideload
-  // fallback. Polling flips the item to ready by itself.
+  // Round 491: companion install inside the Watch item —
+  // Wireless ADB in-app is the default (not on Play Store);
+  // the watch is auto-discovered, only the 6-digit code is
+  // typed. Polling flips the item to ready by itself.
   Future<void> _openWearCompanionInstallSheet(AppStrings strings) async {
     await showLbModalBottomSheet<void>(
       context: context,
@@ -1062,7 +1062,10 @@ class _SingleSelectSheet<T> extends StatelessWidget {
 }
 
 
-// Round 490: two-path companion install sheet.
+// Round 491: companion install sheet — Wireless ADB inside
+// the app is the default (LiveBridge is not on Play Store).
+// The watch is auto-discovered over mDNS; the user only types
+// the 6-digit pairing code. Stage progress + clear errors.
 class _WearCompanionInstallSheet extends StatefulWidget {
   const _WearCompanionInstallSheet({required this.strings});
 
@@ -1075,65 +1078,76 @@ class _WearCompanionInstallSheet extends StatefulWidget {
 
 class _WearCompanionInstallSheetState
     extends State<_WearCompanionInstallSheet> {
-  final TextEditingController _host = TextEditingController();
-  final TextEditingController _pairingPort = TextEditingController();
   final TextEditingController _pairingCode = TextEditingController();
-  final TextEditingController _connectPort = TextEditingController();
+  StreamSubscription<String>? _stageSub;
   bool _busy = false;
+  bool _failed = false;
   String? _status;
 
   @override
   void dispose() {
-    _host.dispose();
-    _pairingPort.dispose();
+    _stageSub?.cancel();
     _pairingCode.dispose();
-    _connectPort.dispose();
     super.dispose();
   }
 
-  Future<void> _installViaAdb() async {
+  String _stageText(String stage) {
+    final AppStrings strings = widget.strings;
+    return switch (stage) {
+      'discovering' => strings.wearInstallStageDiscovering,
+      'pairing' => strings.wearInstallStagePairing,
+      'connecting' => strings.wearInstallStageConnecting,
+      'installing' => strings.wearInstallStageInstalling,
+      'done' => strings.wearInstallDone,
+      _ => strings.wearInstallStageDiscovering,
+    };
+  }
+
+  String _errorText(String message) {
+    final AppStrings strings = widget.strings;
+    if (message == 'watch_not_found') {
+      return strings.wearInstallErrorNotFound;
+    }
+    if (message == 'pairing_failed') {
+      return strings.wearInstallErrorPairing;
+    }
+    if (message == 'connect_failed') {
+      return strings.wearInstallErrorConnect;
+    }
+    return strings.wearInstallErrorGeneric;
+  }
+
+  Future<void> _install() async {
     setState(() {
       _busy = true;
-      _status = widget.strings.wearInstallWorking;
+      _failed = false;
+      _status = widget.strings.wearInstallStageDiscovering;
+    });
+    await _stageSub?.cancel();
+    _stageSub = LiveBridgePlatform.wearInstallStages.listen((String stage) {
+      if (mounted && _busy) {
+        setState(() => _status = _stageText(stage));
+      }
     });
     final (bool ok, String message) =
         await LiveBridgePlatform.installWearCompanionAdb(
-      host: _host.text.trim(),
-      pairingPort: int.tryParse(_pairingPort.text.trim()) ?? 0,
       pairingCode: _pairingCode.text.trim(),
-      connectPort: int.tryParse(_connectPort.text.trim()) ?? 0,
     );
+    await _stageSub?.cancel();
+    _stageSub = null;
     if (!mounted) return;
     setState(() {
       _busy = false;
-      _status = ok ? widget.strings.wearInstallDone : message;
+      _failed = !ok;
+      _status = ok ? widget.strings.wearInstallDone : _errorText(message);
     });
-  }
-
-  Widget _field(
-    LbPalette palette,
-    TextEditingController controller,
-    String label, {
-    TextInputType keyboard = TextInputType.number,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 10),
-      child: TextField(
-        controller: controller,
-        keyboardType: keyboard,
-        style: TextStyle(color: palette.textPrimary),
-        decoration: InputDecoration(
-          labelText: label,
-          labelStyle: TextStyle(color: palette.textSecondary),
-        ),
-      ),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
     final LbPalette palette = LbPalette.of(context);
     final AppStrings strings = widget.strings;
+    final bool codeReady = _pairingCode.text.trim().length == 6;
     return LbModalBottomSheetSurface(
       child: SingleChildScrollView(
         child: Column(
@@ -1149,55 +1163,60 @@ class _WearCompanionInstallSheetState
               ),
             ),
             const SizedBox(height: 12),
-            FilledButton(
-              onPressed: _busy
-                  ? null
-                  : () async {
-                      final bool ok =
-                          await LiveBridgePlatform.openWearPlayStore();
-                      if (!mounted) return;
-                      setState(() {
-                        _status = ok
-                            ? strings.wearInstallPlayHint
-                            : strings.wearCompanionNoNode;
-                      });
-                    },
-              child: Text(strings.wearInstallPlayButton),
-            ),
-            const SizedBox(height: 8),
             Text(
-              strings.wearInstallPlayHint,
+              strings.wearInstallSteps,
               style: TextStyle(color: palette.textSecondary, fontSize: 14),
             ),
-            const SizedBox(height: 20),
-            Text(
-              strings.wearInstallAdbTitle,
+            const SizedBox(height: 14),
+            TextField(
+              controller: _pairingCode,
+              keyboardType: TextInputType.number,
+              maxLength: 6,
+              enabled: !_busy,
+              onChanged: (_) => setState(() {}),
               style: TextStyle(
                 color: palette.textPrimary,
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
+                fontSize: 22,
+                letterSpacing: 6,
+              ),
+              decoration: InputDecoration(
+                labelText: strings.wearInstallCodeLabel,
+                labelStyle: TextStyle(color: palette.textSecondary),
+                counterText: '',
               ),
             ),
-            const SizedBox(height: 8),
-            Text(
-              strings.wearInstallAdbHint,
-              style: TextStyle(color: palette.textSecondary, fontSize: 14),
-            ),
-            _field(palette, _host, 'IP',
-                keyboard: TextInputType.numberWithOptions(decimal: true)),
-            _field(palette, _pairingPort, 'Pairing port'),
-            _field(palette, _pairingCode, 'Pairing code'),
-            _field(palette, _connectPort, 'Connect port'),
             const SizedBox(height: 14),
-            FilledButton.tonal(
-              onPressed: _busy ? null : _installViaAdb,
-              child: Text(strings.wearInstallAdbButton),
+            FilledButton(
+              onPressed: (_busy || !codeReady) ? null : _install,
+              child: Text(
+                _failed
+                    ? strings.wearInstallRetryButton
+                    : strings.wearInstallButton,
+              ),
             ),
             if (_status != null) ...<Widget>[
               const SizedBox(height: 12),
-              SelectableText(
-                _status!,
-                style: TextStyle(color: palette.textSecondary, fontSize: 14),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  if (_busy) ...<Widget>[
+                    const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+                  Expanded(
+                    child: Text(
+                      _status!,
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 14,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
             const SizedBox(height: 16),
