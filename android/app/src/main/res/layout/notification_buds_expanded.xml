@@ -11,7 +11,7 @@
     android:layout_height="wrap_content"
     android:layoutDirection="ltr"
     android:orientation="vertical"
-    android:paddingTop="6dp"
+    android:paddingTop="11dp"
     android:paddingBottom="0dp">
 
     <!-- Round 346: battery bars at maximum safe length.
@@ -36,7 +36,16 @@
          system font) and the clearance before the first
          row is 22sp (the spacer carries the same 22sp
          when the left row is hidden), putting the row
-         below the deepest clip on every interface. Compact
+         below the deepest clip on every interface.
+         Round 481: on device the fixed line boxes sat
+         higher than the Round 432 head, so the whole
+         title+subtitle block drops 5dp together (root
+         top padding 6->11dp; the 19sp/16sp boxes and
+         their spacing are unchanged) and the clearance
+         below the subtitle drops by the same 5sp
+         (22->17sp, spacer included), keeping the first
+         battery row at exactly the Round 480 depth so
+         the anti-foot clearance is preserved. Compact
          only below the head: 20dp rows (Round 412,
          another 9dp shorter; button size unchanged),
          0dp slider gap (Round 410; title/content and
@@ -167,14 +176,14 @@
     <TextView
         android:id="@+id/buds_row_spacer"
         android:layout_width="match_parent"
-        android:layout_height="22sp"
+        android:layout_height="17sp"
         android:visibility="gone" />
 
     <LinearLayout
         android:id="@+id/buds_row_left"
         android:layout_width="match_parent"
         android:layout_height="20dp"
-        android:layout_marginTop="22sp"
+        android:layout_marginTop="17sp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
