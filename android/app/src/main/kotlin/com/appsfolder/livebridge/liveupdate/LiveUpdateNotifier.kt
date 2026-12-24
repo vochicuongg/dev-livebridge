@@ -145,6 +145,10 @@ object LiveUpdateNotifier {
     // station, Buds Live L/R un-swapped and nub
     // removed; repost once for the new icons/bar.
     private const val BUDS_CAPSULE_STYLE_VERSION = 430
+    // Round 498: Watch capsule style version, same clean-repost
+    // policy as Buds. Bump forces one cancel+repost of the
+    // surviving Watch notification Samsung stopped drawing.
+    private const val WATCH_CAPSULE_STYLE_VERSION = 498
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -632,6 +636,8 @@ object LiveUpdateNotifier {
     // Round 495: same one-clean-repost-per-start for Watch.
     private val cleanRepostedWatchCapsuleIds = mutableSetOf<Int>()
     private val lastPostedBudsCapsuleStyleVersions =
+        mutableMapOf<Int, Int>()
+    private val lastPostedWatchCapsuleStyleVersions =
         mutableMapOf<Int, Int>()
     // Round 319: capsule refreshes arrive on several threads
     // (SPP fast path, 60-120Hz animation driver, confirmation
@@ -1354,10 +1360,17 @@ object LiveUpdateNotifier {
         }
 
         val channelText = mirrorChannelText(context, channel, audible, vibrating)
+        // Round 498: capsule channels never badge. Owner
+        // dump: livebridge_watch_nowbar_v1 mShowBadge=true
+        // kept a permanent "1" on the app icon for the
+        // ongoing Watch capsule. Existing channels are
+        // updated in place, not just newly created ones.
+        val badgeOff = isCapsuleChannel(channel) && current.canShowBadge()
         val shouldUpdate =
             current.name?.toString() != channelText.name ||
                     current.description != channelText.description ||
-                    current.lockscreenVisibility != lockscreenVisibility
+                    current.lockscreenVisibility != lockscreenVisibility ||
+                    badgeOff
         if (!shouldUpdate) {
             return
         }
@@ -1365,6 +1378,7 @@ object LiveUpdateNotifier {
         current.name = channelText.name
         current.description = channelText.description
         current.lockscreenVisibility = lockscreenVisibility
+        if (badgeOff) current.setShowBadge(false)
         manager.createNotificationChannel(current)
     }
 
@@ -1412,8 +1426,18 @@ object LiveUpdateNotifier {
                 setSound(null, null)
             }
             lockscreenVisibility = mirrorChannelLockscreenVisibility(context)
+            // Round 498: ongoing capsules are not unread
+            // mail; no launcher badge from any capsule channel.
+            if (isCapsuleChannel(channel)) setShowBadge(false)
         }
     }
+
+    private fun isCapsuleChannel(
+        channel: MirrorNotificationChannel
+    ): Boolean = channel == MirrorNotificationChannel.BUDS_CAPSULE ||
+        channel == MirrorNotificationChannel.WATCH_CAPSULE ||
+        channel == MirrorNotificationChannel.CONNECTED_DEVICES ||
+        channel == MirrorNotificationChannel.CHARGING_INFO
 
     private fun mirrorChannelLockscreenVisibility(context: Context): Int {
         return if (ConverterPrefs(context).getHideLockscreenContentEnabled()) {
@@ -1892,6 +1916,7 @@ object LiveUpdateNotifier {
             cleanRepostedBudsCapsuleIds.clear()
             cleanRepostedWatchCapsuleIds.clear()
             lastPostedBudsCapsuleStyleVersions.clear()
+            lastPostedWatchCapsuleStyleVersions.clear()
         }
     }
 
@@ -2221,10 +2246,21 @@ object LiveUpdateNotifier {
             // the setup card before any battery report; the
             // first percent post is the one Samsung must
             // rebuild the pill for.
+            // Round 498: Watch and Buds are both External
+            // devices and rank equal — same clean-repost
+            // policy, same style-version re-arm, only the
+            // battery content differs.
             val watchCleanRepost = watchCapsule &&
                 devices.any { it.batteryLevel != null } &&
-                id in activeIds &&
-                id !in cleanRepostedWatchCapsuleIds
+                GalaxyBudsCapsuleCleanRepostPolicy.needsCleanRepost(
+                    notificationActive = id in activeIds,
+                    alreadyCleanedThisStart =
+                        id in cleanRepostedWatchCapsuleIds,
+                    lastPostedStyleVersion =
+                        lastPostedWatchCapsuleStyleVersions[id],
+                    currentStyleVersion =
+                        WATCH_CAPSULE_STYLE_VERSION
+                )
             val force = (budsCapsule &&
                 (forceBudsRepost || cleanRepost)) ||
                 watchCleanRepost
@@ -2507,6 +2543,8 @@ object LiveUpdateNotifier {
                     devices.any { it.batteryLevel != null }
                 ) {
                     cleanRepostedWatchCapsuleIds.add(id)
+                    lastPostedWatchCapsuleStyleVersions[id] =
+                        WATCH_CAPSULE_STYLE_VERSION
                 }
                 if (budsCapsule) {
                     cleanRepostedBudsCapsuleIds.add(id)
@@ -2710,7 +2748,8 @@ object LiveUpdateNotifier {
         // Round 488: Watch setup subtitle follows companion
         // state; a state flip must repost the pill.
         if (devices.any { it.kind == ConnectedDeviceKind.WATCH }) {
-            "wear=${ConverterPrefs(context).getWearCompanionStatus()}|"
+            "wear=${ConverterPrefs(context).getWearCompanionStatus()}|" +
+                "watchStyle=$WATCH_CAPSULE_STYLE_VERSION|"
         } else {
             ""
         }
@@ -3040,7 +3079,14 @@ object LiveUpdateNotifier {
                 }
             )
             .setSortKey(
-                if (budsCapsule) {
+                // Round 498 REA: Buds sortKey 000, charging
+                // 001, Watch 002 — Samsung drew the pill for
+                // the top-ranked card and Watch, ranked last,
+                // never got its pill while Buds/charging were
+                // up. Watch and Buds are both External
+                // devices: same top rank, order between them
+                // by post time, charging still below both.
+                if (budsCapsule || watchCapsule) {
                     NOWBAR_SORT_KEY_BUDS
                 } else {
                     NOWBAR_SORT_KEY_DEVICES
