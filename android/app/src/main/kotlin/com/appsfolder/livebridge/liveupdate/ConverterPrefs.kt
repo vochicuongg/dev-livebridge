@@ -767,6 +767,19 @@ class ConverterPrefs(context: Context) {
         prefs.edit().putBoolean(KEY_SMART_EXTERNAL_DEVICES_ENABLED, value).apply()
     }
 
+    // Round 485: Wear OS companion sync lives under External
+    // devices, per-device lease like the Connected items:
+    // default OFF, the user enables Watch FE sync themselves;
+    // turning it off stops companion sync only, Buds and the
+    // phone-side Watch Now Bar keep their own toggles.
+    fun getWearCompanionEnabled(): Boolean {
+        return prefs.getBoolean(KEY_WEAR_COMPANION_ENABLED, false)
+    }
+
+    fun setWearCompanionEnabled(value: Boolean) {
+        prefs.edit().putBoolean(KEY_WEAR_COMPANION_ENABLED, value).apply()
+    }
+
     // Round 401: per-device Now Bar toggles default OFF.
     // Stored as the set of explicitly enabled capsule keys
     // (see ConnectedDeviceInfo.capsuleKey): a Connected item
@@ -1266,6 +1279,7 @@ class ConverterPrefs(context: Context) {
                 getNotificationCapsuleClearActionEnabled()
             )
             .put("smart_external_devices_enabled", getSmartExternalDevicesEnabled())
+            .put("wear_companion_enabled", getWearCompanionEnabled())
             .put(
                 "smart_external_devices_ignore_debugging",
                 getSmartExternalDevicesIgnoreDebugging()
@@ -1414,6 +1428,8 @@ class ConverterPrefs(context: Context) {
             ?.let(::setNotificationCapsuleClearActionEnabled)
         bool(settings, "smart_external_devices_enabled")
             ?.let(::setSmartExternalDevicesEnabled)
+        bool(settings, "wear_companion_enabled")
+            ?.let(::setWearCompanionEnabled)
         bool(settings, "smart_external_devices_ignore_debugging")
             ?.let(::setSmartExternalDevicesIgnoreDebugging)
         bool(settings, "smart_vpn_enabled")?.let(::setSmartVpnEnabled)
@@ -1742,6 +1758,7 @@ class ConverterPrefs(context: Context) {
         private const val KEY_NOTIFICATION_CAPSULE_EXCLUDED_PACKAGE_RULES =
             "notification_capsule_excluded_package_rules"
         private const val KEY_SMART_EXTERNAL_DEVICES_ENABLED = "smart_external_devices_enabled"
+        private const val KEY_WEAR_COMPANION_ENABLED = "wear_companion_enabled"
         private const val KEY_SMART_EXTERNAL_DEVICES_IGNORE_DEBUGGING =
             "smart_external_devices_ignore_debugging"
         private const val KEY_DISABLED_DEVICE_CAPSULE_KEYS =

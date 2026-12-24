@@ -746,6 +746,10 @@ class LiveBridgePlatform {
   static Future<bool> setNotificationCapsuleExcludedPackageRules(
     String value,
   ) => _askBool('setNotificationCapsuleExcludedPackageRules', {'value': value});
+  static Future<bool> getWearCompanionEnabled() =>
+      _askBool('getWearCompanionEnabled');
+  static Future<bool> setWearCompanionEnabled(bool value) =>
+      _askBool('setWearCompanionEnabled', {'value': value});
   static Future<bool> getSmartExternalDevicesEnabled() =>
       _askBool('getSmartExternalDevicesEnabled');
   static Future<bool> setSmartExternalDevicesEnabled(bool value) =>

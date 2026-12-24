@@ -11,6 +11,11 @@ Accessibility, no root — "Chỉ mỗi LiveBridge là đủ".
 - Watch → phone: swiping the update away on the watch sends
   `/livebridge/dismiss` (payload = mirrorKey); `WearDismissListenerService`
   dismisses the mirrored notification and its source on the phone.
+- Control (Round 485): Quy tắc → Mạng & Kết nối → Thiết bị ngoài →
+  "Đồng bộ đồng hồ (Wear OS)" toggle, default OFF like the Connected
+  items. Sync runs only while External devices and this toggle are both
+  on; turning either off stops sync and clears what the watch shows,
+  without touching Buds or the phone-side Watch Now Bar toggles.
 - The watch app (`android/wear`, same applicationId
   `com.locnall.KimGiSa`) renders each update as an ongoing notification so
   it appears in the watch Now Bar / ongoing-activity area.

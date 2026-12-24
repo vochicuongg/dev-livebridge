@@ -54,6 +54,15 @@ internal object WearCompanionSync {
         runCatching {
             val app = context.applicationContext
             appContext = app
+            // Round 485 lease: companion sync runs only while
+            // External devices AND the Watch FE companion toggle
+            // under it are both on (default OFF).
+            val prefs = ConverterPrefs(app)
+            if (!prefs.getSmartExternalDevicesEnabled() ||
+                !prefs.getWearCompanionEnabled()
+            ) {
+                return
+            }
             val extras = notification.extras
             val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
             val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()

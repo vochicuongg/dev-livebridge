@@ -21,6 +21,14 @@ class WearDismissListenerService : WearableListenerService() {
         }
         val mirrorKey = String(messageEvent.data, StandardCharsets.UTF_8).trim()
         if (mirrorKey.isBlank()) return
+        // Round 485 lease: a dismissed companion toggle means
+        // watch swipes no longer reach the phone either.
+        val prefs = ConverterPrefs(applicationContext)
+        if (!prefs.getSmartExternalDevicesEnabled() ||
+            !prefs.getWearCompanionEnabled()
+        ) {
+            return
+        }
         Log.d(TAG, "Wear companion dismiss mirrorKey=$mirrorKey")
         runCatching {
             LiveUpdateNotifier.cancelMirroredForReply(applicationContext, mirrorKey)

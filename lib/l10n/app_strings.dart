@@ -3774,6 +3774,18 @@ class AppStrings {
     vi: 'chọn thiết bị đã kết nối nào được hiện trên Now Bar',
   );
 
+  String get wearCompanionTitle => tr(
+    en: 'Watch sync (Wear OS)',
+    ru: 'Синхронизация с часами (Wear OS)',
+    vi: 'Đồng bộ đồng hồ (Wear OS)',
+  );
+
+  String get wearCompanionDescription => tr(
+    en: 'send Live Updates to your Galaxy Watch; swipe to dismiss on either device',
+    ru: 'отправлять Live Updates на Galaxy Watch; смахивание убирает на обоих устройствах',
+    vi: 'gửi Live Updates lên Galaxy Watch; vuốt tắt ở máy nào cũng đồng bộ',
+  );
+
   String get nowBarDevicesEmpty => tr(
     en: 'No connected devices right now',
     ru: 'Сейчас нет подключённых устройств',

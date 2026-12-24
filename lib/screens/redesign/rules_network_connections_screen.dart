@@ -37,6 +37,9 @@ class _RulesNetworkConnectionsScreenState
   // stored value replaces this as soon as state loads.
   bool _externalDevicesEnabled = false;
   bool _ignoreDebuggingDevices = false;
+  // Round 485: Wear OS companion sync, default OFF like the
+  // Connected items; stored value replaces this on load.
+  bool _wearCompanionEnabled = false;
   List<NowBarDevice> _nowBarDevices = const <NowBarDevice>[];
   int _nowBarDeviceRefreshGeneration = 0;
   Timer? _nowBarDevicePollTimer;
@@ -118,6 +121,8 @@ class _RulesNetworkConnectionsScreenState
           LiveBridgePlatform.getSmartExternalDevicesEnabled();
       final Future<bool> ignoreDebuggingFuture =
           LiveBridgePlatform.getSmartExternalDevicesIgnoreDebugging();
+      final Future<bool> wearCompanionFuture =
+          LiveBridgePlatform.getWearCompanionEnabled();
       final Future<List<NowBarDevice>> nowBarDevicesFuture =
           LiveBridgePlatform.getNowBarDevices();
       final Future<bool> networkSpeedEnabledFuture =
@@ -143,6 +148,7 @@ class _RulesNetworkConnectionsScreenState
       final bool vpnLockscreenOnly = await vpnLockscreenOnlyFuture;
       final bool externalDevicesEnabled = await externalDevicesEnabledFuture;
       final bool ignoreDebuggingDevices = await ignoreDebuggingFuture;
+      final bool wearCompanionEnabled = await wearCompanionFuture;
       final List<NowBarDevice> nowBarDevices = await nowBarDevicesFuture;
       final bool networkSpeedEnabled = await networkSpeedEnabledFuture;
       final hideWhenLocked = await hideWhenLockedFuture;
@@ -175,6 +181,7 @@ class _RulesNetworkConnectionsScreenState
         _vpnLockscreenOnly = vpnLockscreenOnly;
         _externalDevicesEnabled = externalDevicesEnabled;
         _ignoreDebuggingDevices = ignoreDebuggingDevices;
+        _wearCompanionEnabled = wearCompanionEnabled;
         _nowBarDevices = nowBarDevices;
         _networkSpeedEnabled = networkSpeedEnabled;
         _networkSpeedHideWhenLocked = hideWhenLocked;
@@ -287,6 +294,14 @@ class _RulesNetworkConnectionsScreenState
     }
     setState(() => _ignoreDebuggingDevices = value);
     await LiveBridgePlatform.setSmartExternalDevicesIgnoreDebugging(value);
+  }
+
+  Future<void> _setWearCompanionEnabled(bool value) async {
+    if (value == _wearCompanionEnabled) {
+      return;
+    }
+    setState(() => _wearCompanionEnabled = value);
+    await LiveBridgePlatform.setWearCompanionEnabled(value);
   }
 
   Future<void> _setNowBarDeviceEnabled(
@@ -628,6 +643,28 @@ class _RulesNetworkConnectionsScreenState
                 }
               : null,
         ),
+      // Round 485: Wear OS companion control lives here, under
+      // External devices. Galaxy Fit/Band run RTOS and cannot
+      // install a companion, so no Band toggle is shown.
+      LbListItemData(
+        title: strings.wearCompanionTitle,
+        description: strings.wearCompanionDescription,
+        showChevron: false,
+        enabled: _externalDevicesEnabled,
+        toggleValue: _wearCompanionEnabled,
+        onToggle: _externalDevicesEnabled
+            ? (bool value) {
+                unawaited(_setWearCompanionEnabled(value));
+              }
+            : null,
+        onTap: _externalDevicesEnabled
+            ? () {
+                final bool nextValue = !_wearCompanionEnabled;
+                unawaited(LiveBridgeHaptics.toggle(nextValue));
+                unawaited(_setWearCompanionEnabled(nextValue));
+              }
+            : null,
+      ),
     ];
 
     final List<LbListItemData> networkSpeedItems = <LbListItemData>[

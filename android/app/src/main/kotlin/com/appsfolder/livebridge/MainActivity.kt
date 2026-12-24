@@ -1494,9 +1494,28 @@ class MainActivity : FlutterActivity() {
                 res.success(true)
             }
 
+            "getWearCompanionEnabled" -> res.success(prefs.getWearCompanionEnabled())
+            "setWearCompanionEnabled" -> {
+                val enabled = call.argument<Boolean>("value") ?: false
+                prefs.setWearCompanionEnabled(enabled)
+                if (!enabled) {
+                    // Lease released: clear whatever the watch
+                    // is still showing right away.
+                    com.kakao.taxi.liveupdate.WearCompanionSync
+                        .deleteAll(applicationContext)
+                }
+                res.success(true)
+            }
             "getSmartExternalDevicesEnabled" -> res.success(prefs.getSmartExternalDevicesEnabled())
             "setSmartExternalDevicesEnabled" -> {
-                prefs.setSmartExternalDevicesEnabled(call.argument<Boolean>("value") ?: false)
+                val externalEnabled = call.argument<Boolean>("value") ?: false
+                prefs.setSmartExternalDevicesEnabled(externalEnabled)
+                if (!externalEnabled) {
+                    // Master lease released: stop Watch companion
+                    // sync and clear what the watch is showing.
+                    com.kakao.taxi.liveupdate.WearCompanionSync
+                        .deleteAll(applicationContext)
+                }
                 // Round 397: turning external devices on must
                 // start the device scan/capsule sync at once
                 // (fresh install: nothing has scanned yet),
