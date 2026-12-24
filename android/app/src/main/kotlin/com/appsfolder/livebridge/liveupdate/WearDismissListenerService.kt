@@ -60,6 +60,15 @@ class WearDismissListenerService : WearableListenerService() {
             // Buds flicker). A battery report also proves the
             // companion is alive, flipping the cached status
             // so the subtitle leaves the setup state.
+            // Round 494: Info level — the owner's
+            // `logcat -s LiveUpdateListener:I` filter showed
+            // nothing for the whole Watch path because these
+            // lines were debug-only or missing.
+            Log.i(
+                TAG,
+                "Watch companion battery event level=$level " +
+                    "charging=${map.getBoolean("charging", false)}"
+            )
             val levelChanged = prefs.setWatchCompanionBattery(
                 level, map.getBoolean("charging", false)
             )

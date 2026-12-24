@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
+import android.util.Log
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
 
@@ -58,6 +59,26 @@ object WearBatteryReporter {
                 dataMap.putLong("updatedAt", System.currentTimeMillis())
             }.asPutDataRequest().setUrgent()
             Wearable.getDataClient(app).putDataItem(request)
+                .addOnSuccessListener {
+                    Log.i(
+                        "LiveUpdateListener",
+                        "Watch companion battery published " +
+                            "level=$level charging=$charging"
+                    )
+                }
+                .addOnFailureListener { error ->
+                    Log.w(
+                        "LiveUpdateListener",
+                        "Watch companion battery publish failed",
+                        error
+                    )
+                }
+        }.onFailure { error ->
+            Log.w(
+                "LiveUpdateListener",
+                "Watch companion battery publish error",
+                error
+            )
         }
     }
 }

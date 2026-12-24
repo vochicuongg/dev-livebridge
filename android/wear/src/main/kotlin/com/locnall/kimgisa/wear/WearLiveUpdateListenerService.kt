@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.google.android.gms.wearable.DataEvent
@@ -26,6 +27,10 @@ class WearLiveUpdateListenerService : WearableListenerService() {
     // Watch item is enabled / the capsule refreshes.
     override fun onMessageReceived(messageEvent: MessageEvent) {
         if (messageEvent.path == WearBatteryReporter.PATH_BATTERY_REQUEST) {
+            Log.i(
+                "LiveUpdateListener",
+                "Watch companion battery request received"
+            )
             WearBatteryReporter.publish(this, force = true)
             return
         }

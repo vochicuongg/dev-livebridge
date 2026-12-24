@@ -2351,6 +2351,32 @@ object LiveUpdateNotifier {
                     )
                 }
                 manager.notify(id, notification)
+                // Round 494: Watch capsule diagnostic at Info
+                // so `logcat -s LiveUpdateListener:I` shows
+                // exactly what the Watch pill posted (owner
+                // adb: capsule 42379 promoted, no percent,
+                // empty log). Buds path untouched.
+                if (!budsCapsule &&
+                    devices.any {
+                        it.kind == ConnectedDeviceKind.WATCH
+                    }
+                ) {
+                    val watch = devices.first {
+                        it.kind == ConnectedDeviceKind.WATCH
+                    }
+                    Log.i(
+                        TAG,
+                        "Watch capsule post id=$id " +
+                            "battery=${watch.batteryLevel} " +
+                            "charging=${watch.deviceCharging} " +
+                            "companion=" +
+                            ConverterPrefs(context)
+                                .getWearCompanionStatus() +
+                            " batteryCache=" +
+                            ConverterPrefs(context)
+                                .getWatchCompanionBattery()
+                    )
+                }
                 true
             }.onFailure { error ->
                 Log.e(TAG, "Failed to post devices capsule", error)

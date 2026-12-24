@@ -8,6 +8,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import com.google.android.gms.wearable.CapabilityClient
+import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
 import java.util.concurrent.ConcurrentHashMap
@@ -164,6 +165,16 @@ internal object WearCompanionSync {
             if (installed &&
                 ConverterPrefs(context).getWatchCompanionBattery() == null
             ) {
+                // Round 494: read the battery data item that
+                // may already exist on the Data Layer instead
+                // of only waiting for onDataChanged — a report
+                // published before this phone build/listener
+                // existed never re-fires an event while the
+                // level is unchanged, so the pill sat in the
+                // setup state forever (owner adb evidence:
+                // companion installed, capsule 42379 promoted,
+                // no percent).
+                pullWatchBattery(context)
                 requestWatchBattery(context, force = true)
             }
         }
@@ -182,23 +193,42 @@ internal object WearCompanionSync {
                         )
                         .addOnSuccessListener { info ->
                             val installed = info.nodes.isNotEmpty()
+                            Log.i(
+                                TAG,
+                                "Watch companion status " +
+                                    "nodeConnected=$nodeConnected " +
+                                    "installed=$installed " +
+                                    "batteryCache=" +
+                                    ConverterPrefs(app)
+                                        .getWatchCompanionBattery()
+                            )
                             ConverterPrefs(app).setWearCompanionStatus(
                                 nodeConnected, installed
                             )
                             callback(nodeConnected, installed)
                         }
-                        .addOnFailureListener {
+                        .addOnFailureListener { error ->
+                            Log.w(
+                                TAG,
+                                "Watch companion capability failed " +
+                                    "nodeConnected=$nodeConnected",
+                                error
+                            )
                             ConverterPrefs(app).setWearCompanionStatus(
                                 nodeConnected, false
                             )
                             callback(nodeConnected, false)
                         }
                 }
-                .addOnFailureListener {
+                .addOnFailureListener { error ->
+                    Log.w(TAG, "Watch companion nodes failed", error)
                     ConverterPrefs(app).setWearCompanionStatus(false, false)
                     callback(false, false)
                 }
-        }.onFailure { callback(false, false) }
+        }.onFailure { error ->
+            Log.w(TAG, "Watch companion status error", error)
+            callback(false, false)
+        }
     }
 
     /**
@@ -219,6 +249,7 @@ internal object WearCompanionSync {
         listOf(1_000L, 3_000L, 6_000L, 12_000L).forEach { delay ->
             handler.postDelayed({
                 refreshStatus(app, force = true)
+                pullWatchBattery(app)
                 requestWatchBattery(app, force = true)
                 LiveUpdateNotificationListenerService
                     .requestSnapshotSync()
@@ -229,7 +260,10 @@ internal object WearCompanionSync {
     fun requestWatchBattery(context: Context, force: Boolean = false) {
         val app = context.applicationContext
         appContext = app
-        if (!ConverterPrefs(app).isWearCompanionLeaseActive()) return
+        if (!ConverterPrefs(app).isWearCompanionLeaseActive()) {
+            Log.i(TAG, "Watch battery request skipped: lease inactive")
+            return
+        }
         val now = SystemClock.elapsedRealtime()
         if (!force && now - lastBatteryRequestAtMs < BATTERY_REQUEST_INTERVAL_MS) {
             return
@@ -238,14 +272,91 @@ internal object WearCompanionSync {
         runCatching {
             Wearable.getNodeClient(app).connectedNodes
                 .addOnSuccessListener { nodes ->
+                    Log.i(
+                        TAG,
+                        "Watch battery request to ${nodes.size} node(s)"
+                    )
                     nodes.forEach { node ->
                         Wearable.getMessageClient(app).sendMessage(
                             node.id, PATH_BATTERY_REQUEST, ByteArray(0)
-                        )
+                        ).addOnFailureListener { error ->
+                            Log.w(
+                                TAG,
+                                "Watch battery request send failed",
+                                error
+                            )
+                        }
                     }
+                }
+                .addOnFailureListener { error ->
+                    Log.w(TAG, "Watch battery request nodes failed", error)
                 }
         }.onFailure { error ->
             Log.w(TAG, "Wear battery request failed", error)
+        }
+    }
+
+    /**
+     * Round 494: pull the existing /livebridge/watch/battery
+     * data item directly. onDataChanged only fires on change,
+     * so a companion report published before this listener
+     * existed (install/update order) was invisible until the
+     * watch level moved — the pill stayed in setup state with
+     * a promoted capsule. Reading the item makes the percent
+     * appear on the next refresh regardless of event history.
+     */
+    fun pullWatchBattery(context: Context) {
+        val app = context.applicationContext
+        runCatching {
+            val uri = Uri.Builder()
+                .scheme("wear")
+                .authority("*")
+                .path(WearDismissListenerService.PATH_WATCH_BATTERY)
+                .build()
+            Wearable.getDataClient(app).getDataItems(uri)
+                .addOnSuccessListener { buffer ->
+                    var changed = false
+                    var found = false
+                    for (item in buffer) {
+                        val map = DataMapItem.fromDataItem(item).dataMap
+                        val level = map.getInt("level", -1)
+                        if (level !in 0..100) continue
+                        found = true
+                        val prefs = ConverterPrefs(app)
+                        if (prefs.setWatchCompanionBattery(
+                                level,
+                                map.getBoolean("charging", false)
+                            )
+                        ) {
+                            changed = true
+                        }
+                        if (prefs.setWearCompanionStatus(true, true)) {
+                            changed = true
+                        }
+                        Log.i(
+                            TAG,
+                            "Watch companion battery pull " +
+                                "level=$level charging=" +
+                                map.getBoolean("charging", false)
+                        )
+                    }
+                    buffer.release()
+                    if (!found) {
+                        Log.i(
+                            TAG,
+                            "Watch companion battery pull: no item yet"
+                        )
+                    }
+                    if (changed) {
+                        LiveUpdateNotificationListenerService
+                            .requestSnapshotSync()
+                    }
+                }
+                .addOnFailureListener { error ->
+                    Log.w(TAG, "Watch companion battery pull failed", error)
+                }
+        }.onFailure { error ->
+            Log.w(TAG, "Watch companion battery pull error", error)
         }
     }
 }
