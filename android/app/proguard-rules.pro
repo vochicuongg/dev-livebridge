@@ -29,8 +29,3 @@
 # deferred components). R8's missing-class check fails the release
 # build on those references; -dontwarn is the standard Flutter fix.
 -dontwarn com.google.android.play.core.**
-# Round 490: Wireless ADB companion installer (sideload fallback).
--keep class io.github.muntashirakon.adb.** { *; }
--keep class org.bouncycastle.** { *; }
--dontwarn org.bouncycastle.**
--dontwarn org.conscrypt.**

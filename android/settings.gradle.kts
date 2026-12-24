@@ -24,6 +24,3 @@ plugins {
 }
 
 include(":app")
-// Round 484: Wear OS companion module (Galaxy Watch FE). Built separately
-// with :wear:assembleRelease; the phone APK build is unchanged.
-include(":wear")

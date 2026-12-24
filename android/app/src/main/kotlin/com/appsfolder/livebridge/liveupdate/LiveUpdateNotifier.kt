@@ -91,10 +91,6 @@ object LiveUpdateNotifier {
     // per-pair id is this base plus a hash of the Bluetooth
     // address, so two pairs never share a notification.
     private const val BUDS_CAPSULE_ID_BASE = 41245
-    // Round 487: each Galaxy Watch gets its own capsule like
-    // a Buds pair (percent pill, lock pill, standby percent),
-    // clear of the Buds id range (41245..42268).
-    private const val WATCH_CAPSULE_ID_BASE = 42300
     // Round 370: bump when the Buds capsule's bridge/style
     // shape changes. A surviving notification from an older
     // shape is cancelled and reposted once so Samsung
@@ -145,37 +141,23 @@ object LiveUpdateNotifier {
     // station, Buds Live L/R un-swapped and nub
     // removed; repost once for the new icons/bar.
     private const val BUDS_CAPSULE_STYLE_VERSION = 430
-    // Round 498: Watch capsule style version, same clean-repost
-    // policy as Buds. Bump forces one cancel+repost of the
-    // surviving Watch notification Samsung stopped drawing.
-    private const val WATCH_CAPSULE_STYLE_VERSION = 509
-    // Round 395/498/499 (owner request): shade order for
-    // LiveBridge's own Now Bar capsules. Buds and Watch are
-    // both External devices and share the top rank: they may
-    // swap places with each other by post time, but charging
-    // and every other LiveBridge capsule rank below both, so
-    // nothing of ours can sit between them. Android documents
-    // sortKey as ordering notifications from the same package;
-    // it does not let one app outrank another app. Buds/Watch
-    // therefore also carry PRIORITY_MAX on silent
-    // IMPORTANCE_MAX channels while everything else stays
-    // DEFAULT/LOW, and charging's ranking time is anchored
-    // 1ms below the earlier of the Buds/Watch posts (see
-    // chargingInfoRankingWhenMs), so a later charging tick
-    // cannot jump above or between them. Samsung/Android
-    // still own the final cross-app rank: a call, system
-    // alert, or a higher-ranked ongoing activity from another
-    // app can sit above both.
-    // Value kept from Round 395 so surviving Buds/Watch
-    // notifications never split across two top keys.
-    internal const val NOWBAR_SORT_KEY_EXTERNAL_DEVICES =
-        "000_livebridge_buds"
+    // Round 395 (owner request): shade order for LiveBridge's
+    // own Now Bar capsules. Android documents sortKey as
+    // ordering notifications from the same package; it does
+    // not let one app outrank another app. Buds therefore
+    // also carries PRIORITY_MAX while charging stays HIGH,
+    // and charging's ranking time is anchored 1ms below the
+    // latest Buds post (see chargingInfoRankingWhenMs), so
+    // a later charging tick cannot jump above Buds and an
+    // intervening post is not left between the pair after
+    // the next charging refresh. Samsung/Android still own
+    // the final cross-app rank: a call, system alert, or a
+    // higher-ranked ongoing activity can sit above both.
+    internal const val NOWBAR_SORT_KEY_BUDS = "000_livebridge_buds"
     internal const val NOWBAR_SORT_KEY_CHARGING = "001_livebridge_charging"
     internal const val NOWBAR_SORT_KEY_DEVICES = "002_livebridge_devices"
     internal const val NOWBAR_SORT_KEY_NOTIFICATION =
         "003_livebridge_notification"
-    internal const val NOWBAR_SORT_KEY_MIRROR = "004_livebridge_mirror"
-    internal const val NOWBAR_SORT_KEY_UTILITY = "005_livebridge_utility"
 
     // Round 398 (owner request): Alerts must not pop up / auto-open
     // the Now Bar. IMPORTANCE_HIGH is what makes Samsung show the
@@ -314,19 +296,12 @@ object LiveUpdateNotifier {
     @Volatile
     private var lastBudsCapsuleRankingWhenMs: Long = 0L
 
-    @Volatile
-    private var lastWatchCapsuleRankingWhenMs: Long = 0L
-
-    // Round 499: charging anchors below BOTH External-device
-    // capsules. externalRankingWhenMs is the earlier of the
-    // active Buds/Watch ranking times, so the charging card
-    // can never land between the pair.
     internal fun chargingInfoRankingWhenMs(
         nowMs: Long,
-        externalRankingWhenMs: Long,
-        externalCapsuleActive: Boolean
-    ): Long = if (externalCapsuleActive && externalRankingWhenMs > 1L) {
-        minOf(nowMs, externalRankingWhenMs - 1L)
+        budsRankingWhenMs: Long,
+        budsCapsuleActive: Boolean
+    ): Long = if (budsCapsuleActive && budsRankingWhenMs > 1L) {
+        minOf(nowMs, budsRankingWhenMs - 1L)
     } else {
         nowMs
     }
@@ -642,7 +617,6 @@ object LiveUpdateNotifier {
     // currently posted, so a pair that disconnects (or the whole
     // feature being switched off) cancels exactly its own pill.
     private val postedBudsCapsuleIds = mutableSetOf<Int>()
-    private val postedWatchCapsuleIds = mutableSetOf<Int>()
     private val postedCapsuleSignatures = mutableMapOf<Int, String>()
     // Round 370: guarded by capsulePostLock. One clean
     // cancel+repost per Buds pair per service/process start;
@@ -650,11 +624,7 @@ object LiveUpdateNotifier {
     // start, and a style-version change re-arms it through
     // lastPostedBudsCapsuleStyleVersions.
     private val cleanRepostedBudsCapsuleIds = mutableSetOf<Int>()
-    // Round 495: same one-clean-repost-per-start for Watch.
-    private val cleanRepostedWatchCapsuleIds = mutableSetOf<Int>()
     private val lastPostedBudsCapsuleStyleVersions =
-        mutableMapOf<Int, Int>()
-    private val lastPostedWatchCapsuleStyleVersions =
         mutableMapOf<Int, Int>()
     // Round 319: capsule refreshes arrive on several threads
     // (SPP fast path, 60-120Hz animation driver, confirmation
@@ -1377,17 +1347,10 @@ object LiveUpdateNotifier {
         }
 
         val channelText = mirrorChannelText(context, channel, audible, vibrating)
-        // Round 498: capsule channels never badge. Owner
-        // dump: livebridge_watch_nowbar_v1 mShowBadge=true
-        // kept a permanent "1" on the app icon for the
-        // ongoing Watch capsule. Existing channels are
-        // updated in place, not just newly created ones.
-        val badgeOff = isCapsuleChannel(channel) && current.canShowBadge()
         val shouldUpdate =
             current.name?.toString() != channelText.name ||
                     current.description != channelText.description ||
-                    current.lockscreenVisibility != lockscreenVisibility ||
-                    badgeOff
+                    current.lockscreenVisibility != lockscreenVisibility
         if (!shouldUpdate) {
             return
         }
@@ -1395,7 +1358,6 @@ object LiveUpdateNotifier {
         current.name = channelText.name
         current.description = channelText.description
         current.lockscreenVisibility = lockscreenVisibility
-        if (badgeOff) current.setShowBadge(false)
         manager.createNotificationChannel(current)
     }
 
@@ -1417,8 +1379,7 @@ object LiveUpdateNotifier {
         return NotificationChannel(
             channel.id(audible, vibrating),
             channelText.name,
-            if (channel == MirrorNotificationChannel.BUDS_CAPSULE ||
-                channel == MirrorNotificationChannel.WATCH_CAPSULE) {
+            if (channel == MirrorNotificationChannel.BUDS_CAPSULE) {
                 budsCapsuleChannelImportance()
             } else {
                 // Alerts and every other converted/capsule route:
@@ -1443,18 +1404,8 @@ object LiveUpdateNotifier {
                 setSound(null, null)
             }
             lockscreenVisibility = mirrorChannelLockscreenVisibility(context)
-            // Round 498: ongoing capsules are not unread
-            // mail; no launcher badge from any capsule channel.
-            if (isCapsuleChannel(channel)) setShowBadge(false)
         }
     }
-
-    private fun isCapsuleChannel(
-        channel: MirrorNotificationChannel
-    ): Boolean = channel == MirrorNotificationChannel.BUDS_CAPSULE ||
-        channel == MirrorNotificationChannel.WATCH_CAPSULE ||
-        channel == MirrorNotificationChannel.CONNECTED_DEVICES ||
-        channel == MirrorNotificationChannel.CHARGING_INFO
 
     private fun mirrorChannelLockscreenVisibility(context: Context): Int {
         return if (ConverterPrefs(context).getHideLockscreenContentEnabled()) {
@@ -1505,7 +1456,6 @@ object LiveUpdateNotifier {
     }
 
     fun cancelAllMirrored(context: Context) {
-        WearCompanionSync.deleteAll(context)
         clearRuntimeState()
         val notificationManager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
@@ -1875,44 +1825,6 @@ object LiveUpdateNotifier {
         )
     }
 
-    /**
-     * Round 496: a Watch battery/status event must reach the
-     * capsule directly. Routing it only through the listener
-     * snapshot sync left it behind the scan-change gate:
-     * battery lives in prefs, the scan did not change, the
-     * capsule already existed, so nothing posted and nothing
-     * logged (owner Round 495 log). Cached devices carry the
-     * Watch entry; the battery is folded in at render time.
-     */
-    internal fun refreshWatchCapsuleCached(
-        context: Context,
-        reason: String
-    ): Boolean {
-        val devices = lastConnectedDevices
-        val watch = devices.firstOrNull {
-            it.kind == ConnectedDeviceKind.WATCH
-        }
-        if (watch == null) {
-            Log.i(
-                TAG,
-                "Watch capsule refresh skipped ($reason): " +
-                    "no watch in cached devices=" +
-                    devices.map { it.kind }
-            )
-            return false
-        }
-        Log.i(
-            TAG,
-            "Watch capsule refresh ($reason) key=" +
-                watch.capsuleKey + " batteryCache=" +
-                ConverterPrefs(context)
-                    .getWatchCompanionBattery()
-        )
-        return refreshConnectedDevicesCapsule(
-            context, ConverterPrefs(context), devices
-        )
-    }
-
     internal fun refreshConnectedDevicesCapsule(
         context: Context,
         prefs: ConverterPrefs,
@@ -1931,9 +1843,7 @@ object LiveUpdateNotifier {
     internal fun requestBudsCapsuleCleanRepost() {
         synchronized(capsulePostLock) {
             cleanRepostedBudsCapsuleIds.clear()
-            cleanRepostedWatchCapsuleIds.clear()
             lastPostedBudsCapsuleStyleVersions.clear()
-            lastPostedWatchCapsuleStyleVersions.clear()
         }
     }
 
@@ -2157,61 +2067,7 @@ object LiveUpdateNotifier {
         // building/logging the full state string every time
         // added log I/O under capsulePostLock. Noise-phase
         // posts carry the minimal timing diagnostic below.
-        // Round 487: Watch devices leave the shared capsule
-        // and each get a Buds-standard pill of their own. The
-        // percent/charging come from the companion report
-        // (Bluetooth stack has no Watch FE level); enabling
-        // the Watch item is also the companion sync lease, so
-        // learn its key and clear the watch when no Watch
-        // item is enabled any more.
-        prefs.learnWatchCapsuleKeys(
-            devices.filter { it.kind == ConnectedDeviceKind.WATCH }
-                .map { it.capsuleKey }
-        )
-        val watchBattery = prefs.getWatchCompanionBattery()
-        val watchDevices = visibleDevices
-            .filter {
-                it.budsModel == null &&
-                    it.kind == ConnectedDeviceKind.WATCH
-            }
-            .map { device ->
-                if (watchBattery != null) {
-                    device.copy(
-                        batteryLevel = watchBattery.first,
-                        deviceCharging = watchBattery.second
-                    )
-                } else {
-                    // Round 506: expired companion cache must
-                    // show no percent, never a stack/old one.
-                    device.copy(batteryLevel = null)
-                }
-            }
-        if (watchDevices.isEmpty()) {
-            if (devices.any {
-                    it.kind == ConnectedDeviceKind.WATCH
-                }
-            ) {
-                Log.i(
-                    TAG,
-                    "Watch capsule skipped: watch present but " +
-                        "not enabled/visible keys=" +
-                        devices.filter {
-                            it.kind == ConnectedDeviceKind.WATCH
-                        }.map { it.capsuleKey }
-                )
-            }
-            WearCompanionSync.deleteAll(context)
-        } else {
-            // Round 488: keep the cached companion state (and
-            // therefore the Watch subtitle) truthful, and pull
-            // the battery the moment the companion answers.
-            WearCompanionSync.refreshStatus(context)
-            WearCompanionSync.requestWatchBattery(context)
-        }
-        val otherDevices = visibleDevices.filter {
-            it.budsModel == null &&
-                it.kind != ConnectedDeviceKind.WATCH
-        }
+        val otherDevices = visibleDevices.filter { it.budsModel == null }
         val manager = NotificationManagerCompat.from(context)
         var posted = false
         // Rendered-content dedupe: Samsung re-animates the pill
@@ -2227,7 +2083,7 @@ object LiveUpdateNotifier {
             devices: List<ConnectedDeviceInfo>,
             budsCapsule: Boolean
         ): Boolean {
-            val signature = capsuleSignature(context, devices)
+            val signature = capsuleSignature(devices)
             val signatureChanged = synchronized(stateLock) {
                 postedCapsuleSignatures[id] != signature ||
                     id !in activeIds
@@ -2248,46 +2104,8 @@ object LiveUpdateNotifier {
                     currentStyleVersion =
                         BUDS_CAPSULE_STYLE_VERSION
                 )
-            // Round 495: owner log — companion ready, battery
-            // cache 87%, yet no Watch capsule post line and no
-            // pill. The Watch notification already existed
-            // PROMOTED_ONGOING (42379) with an unchanged
-            // signature, so every refresh DEDUPED silently
-            // while Samsung was not drawing it — exactly the
-            // Round 370 Buds failure, but Watch had no clean
-            // repost. First Watch post of a start cancels the
-            // surviving id and posts again, once; later
-            // refreshes dedupe normally (no badge flicker).
-            val watchCapsule = !budsCapsule && devices.any {
-                it.kind == ConnectedDeviceKind.WATCH
-            }
-            // Round 496: do not spend the one clean repost on
-            // the setup card before any battery report; the
-            // first percent post is the one Samsung must
-            // rebuild the pill for.
-            // Round 498: Watch and Buds are both External
-            // devices and rank equal — same clean-repost
-            // policy, same style-version re-arm, only the
-            // battery content differs.
-            // Round 507: clean-repost even for the setup
-            // card. Round 505 moved Watch to channel v2 and
-            // 506 expires stale battery to null; requiring a
-            // percent here meant the surviving v1 capsule
-            // was cancelled with its channel and the setup
-            // card deduped forever — no Watch Now Bar.
-            val watchCleanRepost = watchCapsule &&
-                GalaxyBudsCapsuleCleanRepostPolicy.needsCleanRepost(
-                    notificationActive = id in activeIds,
-                    alreadyCleanedThisStart =
-                        id in cleanRepostedWatchCapsuleIds,
-                    lastPostedStyleVersion =
-                        lastPostedWatchCapsuleStyleVersions[id],
-                    currentStyleVersion =
-                        WATCH_CAPSULE_STYLE_VERSION
-                )
-            val force = (budsCapsule &&
-                (forceBudsRepost || cleanRepost)) ||
-                watchCleanRepost
+            val force = budsCapsule &&
+                (forceBudsRepost || cleanRepost)
             val nowElapsedMs = SystemClock.elapsedRealtime()
             // Round 380: pending noise animation frames post
             // at 50ms so the blue bar is actually visible on
@@ -2304,18 +2122,10 @@ object LiveUpdateNotifier {
             // battery-driven ones, so the host animation is
             // never restarted and the notify rate stays at
             // ~3 posts per switch instead of 20/sec.
-            // Round 497: pendingMode(address, null) matches
-            // ANY Buds overlay, so a Buds switch silently
-            // suppressed the Watch post (hostTrain return
-            // below, no log). Only Buds capsules consult it.
-            val pendingDevice = if (budsCapsule) {
-                devices.firstOrNull {
-                    GalaxyBudsSppClient.pendingMode(
-                        it.address, it.budsModel
-                    ) != null
-                }
-            } else {
-                null
+            val pendingDevice = devices.firstOrNull {
+                GalaxyBudsSppClient.pendingMode(
+                    it.address, it.budsModel
+                ) != null
             }
             // Round 414: 3/4-mode sliders host-animate too.
             val hostTrain = pendingDevice != null &&
@@ -2406,15 +2216,6 @@ object LiveUpdateNotifier {
                 )
             ) {
                 GalaxyBudsCapsulePostPolicy.Decision.DEDUPE -> {
-                    if (watchCapsule) {
-                        Log.i(
-                            TAG,
-                            "Watch capsule dedupe id=$id " +
-                                "battery=" +
-                                devices.firstOrNull()?.batteryLevel +
-                                " active=${id in activeIds}"
-                        )
-                    }
                     // Round 381: signature cache may believe
                     // the settled frame posted while Android
                     // dropped it. If the last posted frame
@@ -2455,8 +2256,8 @@ object LiveUpdateNotifier {
                     )
                     Log.i(
                         TAG,
-                        "Capsule post deferred id=$id " +
-                            "buds=$budsCapsule watch=$watchCapsule"
+                        "Buds capsule post deferred id=$id " +
+                            "buds=$budsCapsule"
                     )
                     return true
                 }
@@ -2484,11 +2285,11 @@ object LiveUpdateNotifier {
                             (noiseSettling || isTrailingVerification ||
                                 (hostTrain && trainArriving))
                     )
-                if (cleanRepost || watchCleanRepost) {
+                if (cleanRepost) {
                     Log.i(
                         TAG,
-                        "Capsule clean repost id=$id " +
-                            "buds=$budsCapsule watch=$watchCapsule"
+                        "Buds capsule clean repost id=$id " +
+                            "style=$BUDS_CAPSULE_STYLE_VERSION"
                     )
                     manager.cancel(id)
                 }
@@ -2505,32 +2306,6 @@ object LiveUpdateNotifier {
                     )
                 }
                 manager.notify(id, notification)
-                // Round 494: Watch capsule diagnostic at Info
-                // so `logcat -s LiveUpdateListener:I` shows
-                // exactly what the Watch pill posted (owner
-                // adb: capsule 42379 promoted, no percent,
-                // empty log). Buds path untouched.
-                if (!budsCapsule &&
-                    devices.any {
-                        it.kind == ConnectedDeviceKind.WATCH
-                    }
-                ) {
-                    val watch = devices.first {
-                        it.kind == ConnectedDeviceKind.WATCH
-                    }
-                    Log.i(
-                        TAG,
-                        "Watch capsule post id=$id " +
-                            "battery=${watch.batteryLevel} " +
-                            "charging=${watch.deviceCharging} " +
-                            "companion=" +
-                            ConverterPrefs(context)
-                                .getWearCompanionStatus() +
-                            " batteryCache=" +
-                            ConverterPrefs(context)
-                                .getWatchCompanionBattery()
-                    )
-                }
                 true
             }.onFailure { error ->
                 Log.e(TAG, "Failed to post devices capsule", error)
@@ -2562,11 +2337,6 @@ object LiveUpdateNotifier {
                             "buildMs=${postedAtElapsedMs - buildStartedAtElapsedMs} " +
                             "capsulePosts10s=${capsuleNotifyTimesMs.size}"
                     )
-                }
-                if (watchCapsule) {
-                    cleanRepostedWatchCapsuleIds.add(id)
-                    lastPostedWatchCapsuleStyleVersions[id] =
-                        WATCH_CAPSULE_STYLE_VERSION
                 }
                 if (budsCapsule) {
                     cleanRepostedBudsCapsuleIds.add(id)
@@ -2653,24 +2423,6 @@ object LiveUpdateNotifier {
             posted = postIfChanged(
                 capsuleId, listOf(buds), budsCapsule = true
             ) || posted
-        }
-        val desiredWatchIds = mutableSetOf<Int>()
-        for (watch in watchDevices) {
-            val capsuleId = watchCapsuleId(watch)
-            desiredWatchIds.add(capsuleId)
-            posted = postIfChanged(
-                capsuleId, listOf(watch), budsCapsule = false
-            ) || posted
-        }
-        synchronized(stateLock) {
-            val staleWatchIds =
-                postedWatchCapsuleIds - desiredWatchIds
-            for (staleId in staleWatchIds) {
-                runCatching { manager.cancel(staleId) }
-                postedCapsuleSignatures.remove(staleId)
-            }
-            postedWatchCapsuleIds.clear()
-            postedWatchCapsuleIds.addAll(desiredWatchIds)
         }
         // Cancel pills of pairs that are no longer connected.
         // Active notifications are included because the posted-id
@@ -2764,18 +2516,8 @@ object LiveUpdateNotifier {
     }
 
     private fun capsuleSignature(
-        context: Context,
         devices: List<ConnectedDeviceInfo>
     ): String = (
-        // Round 488: Watch setup subtitle follows companion
-        // state; a state flip must repost the pill.
-        if (devices.any { it.kind == ConnectedDeviceKind.WATCH }) {
-            "wear=${ConverterPrefs(context).getWearCompanionStatus()}|" +
-                "watchStyle=$WATCH_CAPSULE_STYLE_VERSION|"
-        } else {
-            ""
-        }
-        ) + (
         if (devices.any { it.budsModel != null }) {
             "budsStyle=$BUDS_CAPSULE_STYLE_VERSION|"
         } else {
@@ -2783,8 +2525,7 @@ object LiveUpdateNotifier {
         }
         ) + devices.joinToString("|") { d ->
         listOf(
-            d.name, d.kind, d.batteryLevel, d.deviceCharging,
-            d.budsModel,
+            d.name, d.kind, d.batteryLevel, d.watchEtaMinutes, d.budsModel,
             d.budsBatteryLeft, d.budsBatteryRight, d.budsBatteryCase,
             d.budsNoiseMode,
             GalaxyBudsSppClient.confirmedNoiseMode(d.address, d.budsModel),
@@ -2808,35 +2549,16 @@ object LiveUpdateNotifier {
             (budsGroupKey(device).hashCode() and 0x3FF)
     }
 
-    private fun watchCapsuleId(device: ConnectedDeviceInfo): Int {
-        return WATCH_CAPSULE_ID_BASE +
-            (device.capsuleKey.hashCode() and 0xFF)
-    }
-
-    // Round 499: earlier ranking time across active Buds and
-    // Watch capsules; charging anchors 1ms below it.
-    private fun activeExternalCapsuleRankingWhenMs(context: Context): Long {
+    private fun activeBudsCapsuleRankingWhenMs(context: Context): Long {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE)
             as? NotificationManager ?: return 0L
         return runCatching {
             manager.activeNotifications
                 .filter {
-                    it.id in BUDS_CAPSULE_ID_BASE..BUDS_CAPSULE_ID_BASE + 0x3FF ||
-                        it.id in WATCH_CAPSULE_ID_BASE..WATCH_CAPSULE_ID_BASE + 0xFF
+                    it.id in BUDS_CAPSULE_ID_BASE..BUDS_CAPSULE_ID_BASE + 0x3FF
                 }
-                .minOfOrNull { it.notification.`when` } ?: 0L
+                .maxOfOrNull { it.notification.`when` } ?: 0L
         }.getOrDefault(0L)
-    }
-
-    private fun activeWatchCapsuleIds(context: Context): Set<Int> {
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE)
-            as? NotificationManager ?: return emptySet()
-        return runCatching {
-            manager.activeNotifications
-                .map { it.id }
-                .filter { it in WATCH_CAPSULE_ID_BASE..WATCH_CAPSULE_ID_BASE + 0xFF }
-                .toSet()
-        }.getOrDefault(emptySet())
     }
 
     private fun activeBudsCapsuleIds(context: Context): Set<Int> {
@@ -2872,10 +2594,6 @@ object LiveUpdateNotifier {
                 runCatching { manager.cancel(capsuleId) }
             }
             postedBudsCapsuleIds.clear()
-            for (capsuleId in postedWatchCapsuleIds) {
-                runCatching { manager.cancel(capsuleId) }
-            }
-            postedWatchCapsuleIds.clear()
             postedCapsuleSignatures.clear()
         }
     }
@@ -2910,19 +2628,9 @@ object LiveUpdateNotifier {
             manager.activeNotifications.map { it.id }.toSet()
         }.getOrDefault(emptySet())
         val desiredIds = mutableSetOf<Int>()
-        if (visibleDevices.any {
-                it.budsModel == null &&
-                    it.kind != ConnectedDeviceKind.WATCH
-            }
-        ) {
+        if (visibleDevices.any { it.budsModel == null }) {
             desiredIds.add(DEVICES_CAPSULE_ID)
         }
-        visibleDevices
-            .filter {
-                it.budsModel == null &&
-                    it.kind == ConnectedDeviceKind.WATCH
-            }
-            .mapTo(desiredIds) { watchCapsuleId(it) }
         // Round 296: only pills that would actually show are
         // desired; a hidden (disconnected / closed-case) pair
         // must not read as "missing" and force a re-post loop.
@@ -2950,16 +2658,15 @@ object LiveUpdateNotifier {
         } else {
             null
         }
-        // Round 487: Watch capsule follows the Buds form —
-        // percent title (bolt while charging), name · Đồng hồ
-        // subtitle. No companion report yet: name title and
-        // the setup subtitle, no invented percent.
-        val watchCapsule = single && !budsCapsule &&
-            first.kind == ConnectedDeviceKind.WATCH
-        val watchBatteryTitle = if (watchCapsule) {
-            first.batteryLevel?.let { level ->
-                "${if (first.deviceCharging) "⚡︎ " else ""}$level%"
-            }
+        // Round 510: Watch with a real percent (Samsung
+        // Battery widget) titles itself "% ~ ETA" like Buds;
+        // without one the Round 483 setup card is unchanged.
+        val watchBatteryTitle = if (
+            single && !budsCapsule &&
+            first.kind == ConnectedDeviceKind.WATCH &&
+            first.batteryLevel != null
+        ) {
+            watchBatteryTitleText(first)
         } else {
             null
         }
@@ -2971,27 +2678,19 @@ object LiveUpdateNotifier {
         // Round 151: a Galaxy Buds pair with an SPP snapshot shows
         // L/R/case battery and the noise mode right in the pill.
         val budsDetail = if (single) budsDetailText(context, first) else null
-        val collapsedText = if (watchBatteryTitle != null) {
-            val watchName = first.name
-                ?: connectedDevicesKindLabel(context, first.kind)
-            watchName + " · " +
-                connectedDevicesKindLabel(context, first.kind)
-        } else if (budsBatteryTitle != null) {
+        val collapsedText = if (budsBatteryTitle != null) {
             val pairName = first.name
                 ?: connectedDevicesKindLabel(context, first.kind)
             // Round 200: pill content is the device name only;
             // percent and mode live in the title.
             pairName + " · " +
                 connectedDevicesKindLabel(context, first.kind)
-        } else if (watchCapsule) {
-            // Round 488: no companion battery yet — say why,
-            // never sit on the generic setup line unexplained.
-            // The percent pill takes over the moment the
-            // companion reports (WearDismissListenerService).
-            connectedDevicesKindLabel(context, first.kind) +
-                " · " + watchSetupText(context)
         } else if (budsDetail != null) {
             budsDetail
+        } else if (watchBatteryTitle != null) {
+            (first.name
+                ?: connectedDevicesKindLabel(context, first.kind)) +
+                " · " + connectedDevicesKindLabel(context, first.kind)
         } else if (single) {
             // Round 393/394 (owner request): the default device
             // subtitle is kind + Now Bar setup state only;
@@ -3008,6 +2707,14 @@ object LiveUpdateNotifier {
             if (detail != null) {
                 "${device.name ?: connectedDevicesKindLabel(context, device.kind)}\n" +
                     budsExpandedText(context, device)
+            } else if (
+                device.kind == ConnectedDeviceKind.WATCH &&
+                device.batteryLevel != null
+            ) {
+                watchBatteryTitleText(device) + "\n" +
+                    (device.name
+                        ?: connectedDevicesKindLabel(context, device.kind)) +
+                    " · ${connectedDevicesKindLabel(context, device.kind)}"
             } else {
                 "${device.name ?: connectedDevicesKindLabel(context, device.kind)}" +
                     " · ${connectedDevicesKindLabel(context, device.kind)}" +
@@ -3022,19 +2729,13 @@ object LiveUpdateNotifier {
         // the default nowbar text together after tap/dismiss.
         val standbyTitle = if (budsCapsule && budsBatteryTitle != null) {
             budsStandbyChipPlainText(budsBatteryTitleSegments(context, first))
-        } else if (watchBatteryTitle != null) {
-            // Standby/AOD keeps the percent, bolt as the
-            // Samsung-font-safe glyph like Buds (Round 379).
-            first.batteryLevel?.let { level ->
-                "${if (first.deviceCharging) "⚡︎\u2009" else ""}$level%"
-            }
         } else {
             null
         }
-        val chipText = if (budsBatteryTitle != null ||
-            watchBatteryTitle != null
-        ) {
-            standbyTitle ?: budsBatteryTitle ?: watchBatteryTitle!!
+        val chipText = if (budsBatteryTitle != null) {
+            standbyTitle ?: budsBatteryTitle
+        } else if (watchBatteryTitle != null) {
+            watchBatteryTitle
         } else if (single) {
             first.name ?: connectedDevicesKindLabel(context, first.kind)
         } else {
@@ -3056,13 +2757,8 @@ object LiveUpdateNotifier {
         } else {
             SamsungDeviceIcons.iconBitmap(context, first.kind)
         }
-        val icon = if (watchCapsule) {
-            IconCompat.createWithResource(context, iconRes)
-        } else {
-            samsungBitmap?.let { bitmap ->
-                IconCompat.createWithBitmap(bitmap)
-            } ?: IconCompat.createWithResource(context, iconRes)
-        }
+        val icon = samsungBitmap?.let { bitmap -> IconCompat.createWithBitmap(bitmap) }
+            ?: IconCompat.createWithResource(context, iconRes)
         // Round 430: only the small-size pill (standby
         // chip) gets the enlarged Buds Live pair; the
         // standard Now Bar pill icon above is unchanged.
@@ -3078,21 +2774,11 @@ object LiveUpdateNotifier {
         } ?: icon
         val rankingWhenMs = System.currentTimeMillis().also { nowMs ->
             if (budsCapsule) lastBudsCapsuleRankingWhenMs = nowMs
-            if (watchCapsule) lastWatchCapsuleRankingWhenMs = nowMs
         }
         val builder = NotificationCompat.Builder(
             context,
             if (budsCapsule) {
                 MirrorNotificationChannel.BUDS_CAPSULE.id
-            } else if (watchCapsule) {
-                // Round 497 REA diff vs Buds (pill draws):
-                // Watch rode the DEFAULT connected-devices
-                // channel + PRIORITY_DEFAULT while Buds uses
-                // silent IMPORTANCE_MAX + PRIORITY_MAX.
-                // Samsung promoted the Watch card but did
-                // not draw its pill. Same form as Buds now,
-                // including the shared top sortKey below.
-                MirrorNotificationChannel.WATCH_CAPSULE.id
             } else {
                 MirrorNotificationChannel.CONNECTED_DEVICES.id
             }
@@ -3114,22 +2800,15 @@ object LiveUpdateNotifier {
             // view only reached the lockscreen card.
             .setCategory(Notification.CATEGORY_PROGRESS)
             .setPriority(
-                if (budsCapsule || watchCapsule) {
+                if (budsCapsule) {
                     NotificationCompat.PRIORITY_MAX
                 } else {
                     NotificationCompat.PRIORITY_DEFAULT
                 }
             )
             .setSortKey(
-                // Round 498 REA: Buds sortKey 000, charging
-                // 001, Watch 002 — Samsung drew the pill for
-                // the top-ranked card and Watch, ranked last,
-                // never got its pill while Buds/charging were
-                // up. Watch and Buds are both External
-                // devices: same top rank, order between them
-                // by post time, charging still below both.
-                if (budsCapsule || watchCapsule) {
-                    NOWBAR_SORT_KEY_EXTERNAL_DEVICES
+                if (budsCapsule) {
+                    NOWBAR_SORT_KEY_BUDS
                 } else {
                     NOWBAR_SORT_KEY_DEVICES
                 }
@@ -3145,10 +2824,7 @@ object LiveUpdateNotifier {
             ).minOrNull() ?: first.batteryLevel ?: 0
         }.coerceIn(0, 100)
         builder.setProgress(100, capsuleProgress, false)
-        // Round 505: Watch large icon was the Wearable-app
-        // bitmap while Buds carries its SystemUI glyph;
-        // keep Watch on packaged icons only.
-        if (!watchCapsule) samsungBitmap?.let(builder::setLargeIcon)
+        samsungBitmap?.let(builder::setLargeIcon)
         // Round 289: Buds tap opens LiveBridge Galaxy Buds;
         // Watch/other devices keep their existing destination.
         val contentIntent = if (budsCapsule) {
@@ -3159,7 +2835,6 @@ object LiveUpdateNotifier {
         contentIntent?.let(builder::setContentIntent)
         var budsActionCount = 0
         var budsExpandedView: RemoteViews? = null
-        var watchExpandedView: RemoteViews? = null
 
         // Round 151/152: single Galaxy Buds pair with an SPP
         // snapshot gets the expanded battery rows + noise-mode
@@ -3169,24 +2844,7 @@ object LiveUpdateNotifier {
         // view. Android caps actions at three, so a four-mode
         // model drops the already-active mode from the fallback.
         // Everything else keeps the text expansion.
-        if (watchCapsule) {
-            // Round 487/488: tapped-open Watch card on the Buds
-            // head geometry (Round 481), one battery row when
-            // the companion has reported; setup state keeps
-            // the same head (two-line lock pill, no foot) with
-            // the battery row hidden and the reason in the
-            // subtitle.
-            // Framework text cleared like Buds (Round 408) so
-            // ProgressStyle does not duplicate the subtitle.
-            watchExpandedView = buildWatchExpandedRemoteViews(
-                context, first, title, collapsedText
-            )
-            builder.setContentText("")
-            builder.setStyle(
-                NotificationCompat.ProgressStyle()
-                    .setProgress(capsuleProgress)
-            )
-        } else if (single && first.hasBudsDetail) {
+        if (single && first.hasBudsDetail) {
             // Round 157/161 (owner request): the pill title is
             // the battery split, but the tapped-open card titles
             // itself with the earphone name and puts L/R/case
@@ -3248,23 +2906,11 @@ object LiveUpdateNotifier {
             // Bar card body (name title, battery rows, mode
             // segment) instead of the percent text title.
             budsExpandedView?.let { bigContentView = it }
-            watchExpandedView?.let { bigContentView = it }
             // Round 207: compact Now Bar view carries percent
             // title and device-name content; expanded card
             // keeps its own header in the shade.
             contentView = buildBudsCollapsedRemoteViews(
-                context, first, title, collapsedText,
-                watchSegments = if (watchCapsule) {
-                    first.batteryLevel?.let { level ->
-                        listOf(
-                            BudsTitleSegment(
-                                "$level%", first.deviceCharging
-                            )
-                        )
-                    } ?: emptyList()
-                } else {
-                    null
-                }
+                context, first, title, collapsedText
             )
             if (budsActionCount > 0) {
                 actions = Array(budsActionCount) {
@@ -3305,13 +2951,12 @@ object LiveUpdateNotifier {
             nowBarIcon = icon,
             rightIcon = null,
             suppressSourceRemoteViews = true,
-            suppressSourceNowBarRemoteView =
-                budsExpandedView == null && watchExpandedView == null,
+            suppressSourceNowBarRemoteView = budsExpandedView == null,
             // Round 172 (owner screenshot): the standby chip
             // arc showed 96 while the card showed L 97 / R 98.
             // Feed the arc the same snapshot: the lower earbud
             // level, so chip and card always agree.
-            hasProgress = budsCapsule || watchCapsule,
+            hasProgress = budsCapsule,
             progressValue = listOfNotNull(
                 first.budsBatteryLeft, first.budsBatteryRight
             ).minOrNull() ?: first.batteryLevel ?: 0,
@@ -3319,8 +2964,7 @@ object LiveUpdateNotifier {
             // Round 168: no duplicate secondary line under the
             // expanded Buds card either.
             showSecondaryInNowBar = collapsedText.isNotBlank(),
-            disableNowBarRemoteView =
-                budsExpandedView == null && watchExpandedView == null,
+            disableNowBarRemoteView = budsExpandedView == null,
             reuseNotificationRemoteViews = false,
             lockscreenOnly = false
         )
@@ -3340,13 +2984,7 @@ object LiveUpdateNotifier {
         // extras and all — and its setSmallIcon(Icon) is public
         // API. The resulting icon type is logged so the swap is
         // verifiable (1 = bitmap, 2 = resource).
-        // Round 500 REA: Watch record was promoted on the
-        // MAX channel yet Samsung drew no pill, while Buds
-        // (same builder/extras) draws. Remaining diff: the
-        // Watch small/chip icon is a Wearable-app bitmap
-        // swapped in here; Buds uses a SystemUI glyph.
-        // Keep Watch on the packaged resource icon.
-        if (samsungBitmap != null && !watchCapsule) {
+        if (samsungBitmap != null) {
             val rebuilt = Notification.Builder.recoverBuilder(context, notification)
                 .setSmallIcon(Icon.createWithBitmap(samsungBitmap))
                 .build()
@@ -3364,6 +3002,23 @@ object LiveUpdateNotifier {
     // snapshot, e.g. "L 82% · R 79% · Hộp 64% · Thích ứng".
     // Unknown values are omitted, never shown as a stale or
     // invented number. Null when the device has no Buds detail.
+    // Round 510: "34% ~ 13h" once drain is learned, plain
+    // "34%" before that; never an invented estimate.
+    private fun watchBatteryTitleText(
+        device: ConnectedDeviceInfo
+    ): String {
+        val level = device.batteryLevel ?: return ""
+        val eta = device.watchEtaMinutes ?: return "$level%"
+        val hours = eta / 60
+        val minutes = eta % 60
+        val etaText = when {
+            hours <= 0 -> "${minutes}p"
+            minutes == 0 -> "${hours}h"
+            else -> "${hours}h ${minutes}p"
+        }
+        return "$level% ~ $etaText"
+    }
+
     private fun budsDetailText(context: Context, device: ConnectedDeviceInfo): String? {
         if (!device.hasBudsDetail) return null
         val parts = mutableListOf<String>()
@@ -3529,11 +3184,9 @@ object LiveUpdateNotifier {
         context: Context,
         device: ConnectedDeviceInfo,
         title: String,
-        subtitle: String,
-        watchSegments: List<BudsTitleSegment>? = null
+        subtitle: String
     ): RemoteViews {
-        val segments = watchSegments
-            ?: budsBatteryTitleSegments(context, device)
+        val segments = budsBatteryTitleSegments(context, device)
         val boltIcon = if (segments.any { it.charging }) {
             SamsungDeviceIcons.chargingBoltBitmap(
                 context, 0xFFFFFFFF.toInt()
@@ -3569,101 +3222,6 @@ object LiveUpdateNotifier {
             setTextViewText(
                 R.id.buds_collapsed_subtitle, subtitle
             )
-        }
-    }
-
-    // Round 487: Watch expanded card — same head geometry as
-    // the Buds card (Round 481: 11dp top padding, 19sp/16sp
-    // title/subtitle boxes, 17sp clearance), one battery row
-    // with the Samsung watch glyph, bar blue while charging
-    // (Round 351 colours) and the real Samsung bolt in the
-    // digit-height slot (Round 357), text bolt only as the
-    // no-drawable fallback. Nothing self-drawn.
-    private fun buildWatchExpandedRemoteViews(
-        context: Context,
-        device: ConnectedDeviceInfo,
-        title: String,
-        subtitle: String
-    ): RemoteViews {
-        val nightMode = context.resources.configuration.uiMode and
-            Configuration.UI_MODE_NIGHT_MASK
-        val primaryText = if (nightMode == Configuration.UI_MODE_NIGHT_YES) {
-            0xFFF5F7FA.toInt()
-        } else {
-            0xFF1A1C20.toInt()
-        }
-        val secondaryText = if (nightMode == Configuration.UI_MODE_NIGHT_YES) {
-            0xFFB8C0CC.toInt()
-        } else {
-            0xFF5A6472.toInt()
-        }
-        val level = device.batteryLevel
-        return RemoteViews(
-            context.packageName,
-            R.layout.notification_watch_expanded
-        ).apply {
-            setTextViewText(R.id.watch_title, title)
-            setTextColor(R.id.watch_title, primaryText)
-            setTextViewText(R.id.watch_subtitle, subtitle)
-            setTextColor(R.id.watch_subtitle, secondaryText)
-            // Round 488: setup state — no invented percent,
-            // battery row hidden, head geometry unchanged.
-            setViewVisibility(
-                R.id.watch_row_battery,
-                if (level != null) View.VISIBLE else View.GONE
-            )
-            if (level == null) return@apply
-            val watchIcon = SamsungDeviceIcons.iconBitmap(
-                context, ConnectedDeviceKind.WATCH
-            )
-            if (watchIcon != null) {
-                setImageViewBitmap(R.id.watch_icon_battery, watchIcon)
-            } else {
-                setImageViewResource(
-                    R.id.watch_icon_battery, R.drawable.ic_device_watch
-                )
-            }
-            setTextViewText(
-                R.id.watch_label_battery,
-                connectedDevicesKindLabel(context, device.kind)
-            )
-            setTextColor(R.id.watch_label_battery, primaryText)
-            setProgressBar(R.id.watch_bar_battery, 100, level, false)
-            setColorStateList(
-                R.id.watch_bar_battery, "setProgressTintList",
-                ColorStateList.valueOf(
-                    GalaxyBudsBatteryBarColors.fillColor(
-                        device.deviceCharging
-                    )
-                )
-            )
-            setColorStateList(
-                R.id.watch_bar_battery,
-                "setProgressBackgroundTintList",
-                ColorStateList.valueOf(
-                    GalaxyBudsBatteryBarColors.trackColor(
-                        nightMode == Configuration.UI_MODE_NIGHT_YES
-                    )
-                )
-            )
-            val boltIcon = if (device.deviceCharging) {
-                SamsungDeviceIcons.chargingBoltBitmap(
-                    context, primaryText
-                )
-            } else {
-                null
-            }
-            if (boltIcon != null) {
-                setImageViewBitmap(R.id.watch_bolt_battery, boltIcon)
-                setViewVisibility(R.id.watch_bolt_battery, View.VISIBLE)
-            } else {
-                setViewVisibility(R.id.watch_bolt_battery, View.GONE)
-            }
-            setTextViewText(
-                R.id.watch_value_battery,
-                "${if (device.deviceCharging && boltIcon == null) "⚡︎ " else ""}$level%"
-            )
-            setTextColor(R.id.watch_value_battery, primaryText)
         }
     }
 
@@ -5020,33 +4578,6 @@ object LiveUpdateNotifier {
         }
     }
 
-    // Round 488: why the Watch pill has no percent yet,
-    // from the cached companion state. Battery only ever
-    // comes from the companion: the Bluetooth stack reports
-    // unknown for the Watch FE (proven rounds 83-84) and no
-    // Galaxy Wearable notification carries the level.
-    private fun watchSetupText(context: Context): String {
-        val (nodeConnected, installed) =
-            ConverterPrefs(context).getWearCompanionStatus()
-        return when {
-            installed -> when (appLocale(context)) {
-                AppLocale.VI -> "Đang lấy % pin từ đồng hồ..."
-                AppLocale.RU -> "Получение заряда с часов..."
-                else -> "Getting battery from the watch..."
-            }
-            nodeConnected -> when (appLocale(context)) {
-                AppLocale.VI -> "Chưa cài companion trên đồng hồ"
-                AppLocale.RU -> "Компаньон не установлен на часах"
-                else -> "Companion not installed on the watch"
-            }
-            else -> when (appLocale(context)) {
-                AppLocale.VI -> "Chưa thấy đồng hồ"
-                AppLocale.RU -> "Часы недоступны"
-                else -> "Watch not reachable"
-            }
-        }
-    }
-
     private fun connectedDevicesCountText(context: Context, count: Int): String {
         return when (appLocale(context)) {
             AppLocale.RU -> "Подключено устройств: $count"
@@ -5330,14 +4861,12 @@ object LiveUpdateNotifier {
             .setWhen(
                 chargingInfoRankingWhenMs(
                     nowMs = System.currentTimeMillis(),
-                    externalRankingWhenMs = listOf(
+                    budsRankingWhenMs = maxOf(
                         lastBudsCapsuleRankingWhenMs,
-                        lastWatchCapsuleRankingWhenMs,
-                        activeExternalCapsuleRankingWhenMs(context)
-                    ).filter { it > 0L }.minOrNull() ?: 0L,
-                    externalCapsuleActive =
-                        activeBudsCapsuleIds(context).isNotEmpty() ||
-                            activeWatchCapsuleIds(context).isNotEmpty()
+                        activeBudsCapsuleRankingWhenMs(context)
+                    ),
+                    budsCapsuleActive =
+                        activeBudsCapsuleIds(context).isNotEmpty()
                 )
             )
             .setShowWhen(false)
@@ -7808,12 +7337,6 @@ object LiveUpdateNotifier {
                     description = "Galaxy Buds battery and " +
                         "noise control on the Now Bar"
                 )
-            MirrorNotificationChannel.WATCH_CAPSULE ->
-                MirrorChannelText(
-                    name = "Galaxy Watch",
-                    description = "Galaxy Watch battery " +
-                        "on the Now Bar"
-                )
 
             MirrorNotificationChannel.BYPASS -> {
                 if (isRussian) {
@@ -7857,7 +7380,6 @@ object LiveUpdateNotifier {
             MirrorNotificationChannel.CHARGING_INFO -> chargingInfoChannelText(context)
             MirrorNotificationChannel.CONNECTED_DEVICES -> connectedDevicesChannelText(context)
             MirrorNotificationChannel.BUDS_CAPSULE -> base
-            MirrorNotificationChannel.WATCH_CAPSULE -> base
             MirrorNotificationChannel.ALERTS -> MirrorChannelText(NativeAppStrings.text(context, base.name, base.name, "Alertas", "Warnungen"), NativeAppStrings.text(context, base.description, base.description, "Notificaciones de chat que siempre alertan", "Chat-Benachrichtigungen, die immer alarmieren"))
         }
         val effects = buildList {
@@ -9266,9 +8788,6 @@ object LiveUpdateNotifier {
             )
             .setVisibility(visibility)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            // Round 499: mirrors rank below Buds/Watch and
-            // charging; never between the External pair.
-            .setSortKey(NOWBAR_SORT_KEY_MIRROR)
         var deterministicMessagingThreadKey: String? = null
 
         // When the user turns BOTH sound and vibration off in the app,
@@ -9308,7 +8827,6 @@ object LiveUpdateNotifier {
                 .setCategory(Notification.CATEGORY_STATUS)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-                .setSortKey(NOWBAR_SORT_KEY_MIRROR)
             applySmallIcon(context, publicBuilder, preferredPrimaryIcon)
             if (samsungBridge.enabled) {
                 val hiddenTexts = hiddenSamsungBridgeTexts()
@@ -14880,14 +14398,6 @@ object LiveUpdateNotifier {
             "livebridge_connected_devices_v3"
         ),
         BUDS_CAPSULE("livebridge_buds_nowbar_v1"),
-        // Round 505: v2 channel created with showBadge=false;
-        // Android ignores setShowBadge on the existing v1
-        // channel, so the launcher badge stayed. Legacy id
-        // is deleted by ensureMirrorChannel.
-        WATCH_CAPSULE(
-            "livebridge_watch_nowbar_v2",
-            "livebridge_watch_nowbar_v1"
-        ),
         ALERTS("livebridge_alerts_v4"),
         BYPASS(
             "livebridge_bypass_applications_v2",

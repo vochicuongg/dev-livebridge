@@ -746,48 +746,6 @@ class LiveBridgePlatform {
   static Future<bool> setNotificationCapsuleExcludedPackageRules(
     String value,
   ) => _askBool('setNotificationCapsuleExcludedPackageRules', {'value': value});
-  /// Round 487: companion state for the Watch item —
-  /// (watch node reachable, companion app installed).
-  static Future<(bool, bool)> getWearCompanionStatus() async {
-    try {
-      final Object? res = await _channel.invokeMethod<Object?>(
-        'getWearCompanionStatus',
-      );
-      if (res is Map) {
-        return (
-          res['nodeConnected'] as bool? ?? false,
-          res['companionInstalled'] as bool? ?? false,
-        );
-      }
-    } catch (_) {}
-    return (false, false);
-  }
-  /// Round 491: companion install entirely inside the app —
-  /// the watch is auto-discovered over mDNS, the user only
-  /// types the 6-digit pairing code shown on the watch.
-  /// Stage keys stream on [wearInstallStages].
-  static Stream<String> get wearInstallStages =>
-      const EventChannel('livebridge/wear_install_events')
-          .receiveBroadcastStream()
-          .map((Object? e) => e is String ? e : '');
-
-  static Future<(bool, String)> installWearCompanionAdb({
-    required String pairingCode,
-  }) async {
-    try {
-      final Object? res = await _channel.invokeMethod<Object?>(
-        'installWearCompanionAdb',
-        <String, Object?>{'pairingCode': pairingCode},
-      );
-      if (res is Map) {
-        return (res['ok'] as bool? ?? false, res['message'] as String? ?? '');
-      }
-    } catch (e) {
-      return (false, '$e');
-    }
-    return (false, '');
-  }
-
   static Future<bool> getSmartExternalDevicesEnabled() =>
       _askBool('getSmartExternalDevicesEnabled');
   static Future<bool> setSmartExternalDevicesEnabled(bool value) =>
@@ -817,6 +775,18 @@ class LiveBridgePlatform {
 
   static Future<bool> setNowBarDeviceEnabled(String key, bool value) =>
       _askBool('setNowBarDeviceEnabled', {'key': key, 'value': value});
+
+  // Round 510: hidden Samsung Battery widget host status:
+  // unavailable / unbound / bound / ready.
+  static Future<String> getSamsungBatteryWidgetStatus() async {
+    final Object? res = await _channel.invokeMethod<Object?>(
+      'getSamsungBatteryWidgetStatus',
+    );
+    return res is String ? res : 'unavailable';
+  }
+
+  static Future<bool> requestSamsungBatteryWidgetBind() =>
+      _askBool('requestSamsungBatteryWidgetBind');
 
   static Future<BudsHomeState> _budsHome(
     String method, [

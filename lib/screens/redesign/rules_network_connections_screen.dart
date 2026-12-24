@@ -37,11 +37,8 @@ class _RulesNetworkConnectionsScreenState
   // stored value replaces this as soon as state loads.
   bool _externalDevicesEnabled = false;
   bool _ignoreDebuggingDevices = false;
-  // Round 487: companion state shown inside the Watch item
-  // (node reachable, companion installed); sync itself is
-  // leased by the Watch item toggle, no standalone switch.
-  (bool, bool) _wearCompanionStatus = (false, false);
   List<NowBarDevice> _nowBarDevices = const <NowBarDevice>[];
+  String _batteryWidgetStatus = 'unavailable';
   int _nowBarDeviceRefreshGeneration = 0;
   Timer? _nowBarDevicePollTimer;
   int _nowBarDeviceEmptyScans = 0;
@@ -108,12 +105,13 @@ class _RulesNetworkConnectionsScreenState
       } else {
         _nowBarDeviceEmptyScans = 0;
       }
-      setState(() => _nowBarDevices = devices);
-      final (bool, bool) status =
-          await LiveBridgePlatform.getWearCompanionStatus();
-      if (mounted && status != _wearCompanionStatus) {
-        setState(() => _wearCompanionStatus = status);
-      }
+      final String status =
+          await LiveBridgePlatform.getSamsungBatteryWidgetStatus();
+      if (!mounted) return;
+      setState(() {
+        _nowBarDevices = devices;
+        _batteryWidgetStatus = status;
+      });
     } catch (_) {}
   }
 
@@ -127,10 +125,10 @@ class _RulesNetworkConnectionsScreenState
           LiveBridgePlatform.getSmartExternalDevicesEnabled();
       final Future<bool> ignoreDebuggingFuture =
           LiveBridgePlatform.getSmartExternalDevicesIgnoreDebugging();
-      final Future<(bool, bool)> wearCompanionFuture =
-          LiveBridgePlatform.getWearCompanionStatus();
       final Future<List<NowBarDevice>> nowBarDevicesFuture =
           LiveBridgePlatform.getNowBarDevices();
+      final Future<String> batteryWidgetStatusFuture =
+          LiveBridgePlatform.getSamsungBatteryWidgetStatus();
       final Future<bool> networkSpeedEnabledFuture =
           LiveBridgePlatform.getNetworkSpeedEnabled();
       final hideWhenLockedFuture =
@@ -154,8 +152,8 @@ class _RulesNetworkConnectionsScreenState
       final bool vpnLockscreenOnly = await vpnLockscreenOnlyFuture;
       final bool externalDevicesEnabled = await externalDevicesEnabledFuture;
       final bool ignoreDebuggingDevices = await ignoreDebuggingFuture;
-      final (bool, bool) wearCompanionStatus = await wearCompanionFuture;
       final List<NowBarDevice> nowBarDevices = await nowBarDevicesFuture;
+      final String batteryWidgetStatus = await batteryWidgetStatusFuture;
       final bool networkSpeedEnabled = await networkSpeedEnabledFuture;
       final hideWhenLocked = await hideWhenLockedFuture;
       final int networkSpeedThresholdBytesPerSecond =
@@ -187,8 +185,8 @@ class _RulesNetworkConnectionsScreenState
         _vpnLockscreenOnly = vpnLockscreenOnly;
         _externalDevicesEnabled = externalDevicesEnabled;
         _ignoreDebuggingDevices = ignoreDebuggingDevices;
-        _wearCompanionStatus = wearCompanionStatus;
         _nowBarDevices = nowBarDevices;
+        _batteryWidgetStatus = batteryWidgetStatus;
         _networkSpeedEnabled = networkSpeedEnabled;
         _networkSpeedHideWhenLocked = hideWhenLocked;
         _networkSpeedThresholdBytesPerSecond =
@@ -434,18 +432,6 @@ class _RulesNetworkConnectionsScreenState
     );
   }
 
-  // Round 491: companion install inside the Watch item —
-  // Wireless ADB in-app is the default (not on Play Store);
-  // the watch is auto-discovered, only the 6-digit code is
-  // typed. Polling flips the item to ready by itself.
-  Future<void> _openWearCompanionInstallSheet(AppStrings strings) async {
-    await showLbModalBottomSheet<void>(
-      context: context,
-      builder: (BuildContext context) =>
-          _WearCompanionInstallSheet(strings: strings),
-    );
-  }
-
   Future<void> _openDisplayModeSheet(AppStrings strings) async {
     final NetworkSpeedDisplayMode? selected =
         await showLbModalBottomSheet<NetworkSpeedDisplayMode>(
@@ -634,23 +620,7 @@ class _RulesNetworkConnectionsScreenState
       for (final NowBarDevice device in _nowBarDevices)
         LbListItemData(
           title: device.name ?? device.kind,
-          // Round 487: the Watch item is the Wear OS sync
-          // switch; its line shows percent plus companion
-          // state, so enabling it never fails silently.
-          description: device.kind == 'WATCH'
-              ? <String>[
-                  if (device.batteryLevel != null)
-                    '${device.batteryLevel}%',
-                  if (!device.enabled)
-                    strings.wearCompanionOff
-                  else if (_wearCompanionStatus.$2)
-                    strings.wearCompanionReady
-                  else if (_wearCompanionStatus.$1)
-                    strings.wearCompanionNotInstalled
-                  else
-                    strings.wearCompanionNoNode,
-                ].join(' · ')
-              : device.batteryLevel != null
+          description: device.batteryLevel != null
               ? '${device.kind} · ${device.batteryLevel}%'
               : device.kind,
           showChevron: false,
@@ -669,20 +639,28 @@ class _RulesNetworkConnectionsScreenState
                 }
               : null,
         ),
-      // Round 488: enabled Watch without the companion gets
-      // the install guide right here, not a silent setup card.
-      if (_nowBarDevices.any(
-            (NowBarDevice d) => d.kind == 'WATCH' && d.enabled,
-          ) &&
-          !_wearCompanionStatus.$2)
-        LbListItemData(
-          title: strings.wearCompanionInstallTitle,
-          description: strings.wearCompanionInstallDescription,
-          showChevron: true,
-          enabled: _externalDevicesEnabled,
-          onTap: () =>
-              unawaited(_openWearCompanionInstallSheet(strings)),
-        ),
+      // Round 510: Watch percent via Samsung Battery widget,
+      // hosted hidden; one consent tap, nothing on home screen.
+      LbListItemData(
+        title: 'Pin đồng hồ qua widget Pin Samsung',
+        description: switch (_batteryWidgetStatus) {
+          'ready' => 'Đang nhận % pin đồng hồ',
+          'bound' => 'Đã kết nối widget, đang chờ % pin',
+          'unbound' => 'Bấm để đồng ý một lần, widget chạy ẩn',
+          _ => 'Máy này không có widget Pin Samsung',
+        },
+        showChevron: false,
+        enabled: _externalDevicesEnabled &&
+            _batteryWidgetStatus == 'unbound',
+        onTap: _externalDevicesEnabled &&
+                _batteryWidgetStatus == 'unbound'
+            ? () {
+                unawaited(
+                  LiveBridgePlatform.requestSamsungBatteryWidgetBind(),
+                );
+              }
+            : null,
+      ),
     ];
 
     final List<LbListItemData> networkSpeedItems = <LbListItemData>[
@@ -1057,173 +1035,6 @@ class _SingleSelectSheet<T> extends StatelessWidget {
             ),
         ],
       ],
-    );
-  }
-}
-
-
-// Round 491: companion install sheet — Wireless ADB inside
-// the app is the default (LiveBridge is not on Play Store).
-// The watch is auto-discovered over mDNS; the user only types
-// the 6-digit pairing code. Stage progress + clear errors.
-class _WearCompanionInstallSheet extends StatefulWidget {
-  const _WearCompanionInstallSheet({required this.strings});
-
-  final AppStrings strings;
-
-  @override
-  State<_WearCompanionInstallSheet> createState() =>
-      _WearCompanionInstallSheetState();
-}
-
-class _WearCompanionInstallSheetState
-    extends State<_WearCompanionInstallSheet> {
-  final TextEditingController _pairingCode = TextEditingController();
-  StreamSubscription<String>? _stageSub;
-  bool _busy = false;
-  bool _failed = false;
-  String? _status;
-
-  @override
-  void dispose() {
-    _stageSub?.cancel();
-    _pairingCode.dispose();
-    super.dispose();
-  }
-
-  String _stageText(String stage) {
-    final AppStrings strings = widget.strings;
-    return switch (stage) {
-      'discovering' => strings.wearInstallStageDiscovering,
-      'pairing' => strings.wearInstallStagePairing,
-      'connecting' => strings.wearInstallStageConnecting,
-      'installing' => strings.wearInstallStageInstalling,
-      'launching' => strings.wearInstallStageLaunching,
-      'done' => strings.wearInstallDone,
-      _ => strings.wearInstallStageDiscovering,
-    };
-  }
-
-  String _errorText(String message) {
-    final AppStrings strings = widget.strings;
-    if (message == 'watch_not_found') {
-      return strings.wearInstallErrorNotFound;
-    }
-    if (message == 'pairing_failed') {
-      return strings.wearInstallErrorPairing;
-    }
-    if (message == 'connect_failed') {
-      return strings.wearInstallErrorConnect;
-    }
-    return strings.wearInstallErrorGeneric;
-  }
-
-  Future<void> _install() async {
-    setState(() {
-      _busy = true;
-      _failed = false;
-      _status = widget.strings.wearInstallStageDiscovering;
-    });
-    await _stageSub?.cancel();
-    _stageSub = LiveBridgePlatform.wearInstallStages.listen((String stage) {
-      if (mounted && _busy) {
-        setState(() => _status = _stageText(stage));
-      }
-    });
-    final (bool ok, String message) =
-        await LiveBridgePlatform.installWearCompanionAdb(
-      pairingCode: _pairingCode.text.trim(),
-    );
-    await _stageSub?.cancel();
-    _stageSub = null;
-    if (!mounted) return;
-    setState(() {
-      _busy = false;
-      _failed = !ok;
-      _status = ok ? widget.strings.wearInstallDone : _errorText(message);
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final LbPalette palette = LbPalette.of(context);
-    final AppStrings strings = widget.strings;
-    final bool codeReady = _pairingCode.text.trim().length == 6;
-    return LbModalBottomSheetSurface(
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Text(
-              strings.wearCompanionInstallTitle,
-              style: TextStyle(
-                color: palette.textPrimary,
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              strings.wearInstallSteps,
-              style: TextStyle(color: palette.textSecondary, fontSize: 14),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: _pairingCode,
-              keyboardType: TextInputType.number,
-              maxLength: 6,
-              enabled: !_busy,
-              onChanged: (_) => setState(() {}),
-              style: TextStyle(
-                color: palette.textPrimary,
-                fontSize: 22,
-                letterSpacing: 6,
-              ),
-              decoration: InputDecoration(
-                labelText: strings.wearInstallCodeLabel,
-                labelStyle: TextStyle(color: palette.textSecondary),
-                counterText: '',
-              ),
-            ),
-            const SizedBox(height: 14),
-            FilledButton(
-              onPressed: (_busy || !codeReady) ? null : _install,
-              child: Text(
-                _failed
-                    ? strings.wearInstallRetryButton
-                    : strings.wearInstallButton,
-              ),
-            ),
-            if (_status != null) ...<Widget>[
-              const SizedBox(height: 12),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  if (_busy) ...<Widget>[
-                    const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                    const SizedBox(width: 10),
-                  ],
-                  Expanded(
-                    child: Text(
-                      _status!,
-                      style: TextStyle(
-                        color: palette.textSecondary,
-                        fontSize: 14,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            const SizedBox(height: 16),
-          ],
-        ),
-      ),
     );
   }
 }

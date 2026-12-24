@@ -76,8 +76,6 @@ internal class FlashlightNotificationBuilder(
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-            // Round 499: utility capsules rank below Buds/Watch.
-            .setSortKey(LiveUpdateNotifier.NOWBAR_SORT_KEY_UTILITY)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setCustomBigContentView(expandedView)
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())

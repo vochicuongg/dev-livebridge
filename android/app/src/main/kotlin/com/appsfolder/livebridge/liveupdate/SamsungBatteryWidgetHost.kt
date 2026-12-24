@@ -1,0 +1,349 @@
+package com.kakao.taxi.liveupdate
+
+import android.app.Activity
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetHostView
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.util.Log
+import android.widget.RemoteViews
+import java.util.Locale
+
+/**
+ * Round 510: hidden host for Samsung's own Battery widget.
+ *
+ * The widget already shows Galaxy Watch percent from Samsung's
+ * private companion channel. LiveBridge asks the system to bind
+ * that widget once (user consent dialog), hosts it invisibly
+ * (never on the home screen), and reads the percent text from
+ * the RemoteViews updates Samsung sends. No app is installed on
+ * the watch. If the provider cannot bind, or the percent is
+ * drawn as a bitmap instead of text, no number is invented and
+ * the Round 483 setup card stays.
+ */
+internal object SamsungBatteryWidgetHost {
+    private const val TAG = "LiveUpdateListener"
+    private const val HOST_ID = 510510
+    private const val PREFS = "samsung_battery_widget"
+    private const val KEY_WIDGET_ID = "widget_id"
+    private const val KEY_PROVIDER = "provider"
+    private const val KEY_LEVEL = "watch_level"
+    private const val KEY_LEVEL_AT_MS = "watch_level_at_ms"
+    private const val KEY_SAMPLE_LEVEL = "sample_level"
+    private const val KEY_SAMPLE_AT_MS = "sample_at_ms"
+    private const val KEY_ETA_MINUTES = "eta_minutes"
+    const val REQUEST_BIND = 51051
+
+    // A widget percent older than this is not shown as current.
+    private const val FRESH_MS = 60L * 60L * 1000L
+
+    @Volatile
+    var onBatteryChanged: (() -> Unit)? = null
+
+    @Volatile
+    private var host: HiddenHost? = null
+
+    @Volatile
+    private var hostView: AppWidgetHostView? = null
+
+    private class HiddenHost(context: Context) :
+        AppWidgetHost(context, HOST_ID) {
+        override fun onCreateView(
+            context: Context,
+            appWidgetId: Int,
+            appWidget: AppWidgetProviderInfo?
+        ): AppWidgetHostView {
+            return object : AppWidgetHostView(context) {
+                override fun updateAppWidget(remoteViews: RemoteViews?) {
+                    super.updateAppWidget(remoteViews)
+                    remoteViews?.let { capture(context, it) }
+                }
+            }
+        }
+    }
+
+    private fun prefs(context: Context) =
+        context.applicationContext
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** Samsung Battery widget provider, if this phone has one. */
+    fun findProvider(context: Context): AppWidgetProviderInfo? {
+        val manager = AppWidgetManager.getInstance(context)
+        val candidates = runCatching { manager.installedProviders }
+            .getOrDefault(emptyList())
+            .filter { info ->
+                val pkg = info.provider.packageName.lowercase(Locale.ROOT)
+                val cls = info.provider.className.lowercase(Locale.ROOT)
+                val label = runCatching {
+                    info.loadLabel(context.packageManager)
+                }.getOrNull()?.lowercase(Locale.ROOT).orEmpty()
+                pkg.contains("samsung") &&
+                    (cls.contains("battery") || label.contains("battery") ||
+                        label.contains("pin"))
+            }
+        candidates.forEach { info ->
+            Log.i(
+                TAG,
+                "Battery widget candidate ${info.provider.flattenToString()} " +
+                    "label=${runCatching {
+                        info.loadLabel(context.packageManager)
+                    }.getOrNull()}"
+            )
+        }
+        return candidates.firstOrNull()
+    }
+
+    fun isBound(context: Context): Boolean {
+        val id = prefs(context).getInt(
+            KEY_WIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID
+        )
+        if (id == AppWidgetManager.INVALID_APPWIDGET_ID) return false
+        val info = AppWidgetManager.getInstance(context)
+            .getAppWidgetInfo(id) ?: return false
+        return info.provider.flattenToString() ==
+            prefs(context).getString(KEY_PROVIDER, null)
+    }
+
+    /**
+     * Start listening invisibly when already bound. Safe to call
+     * repeatedly; a no-op without a bound widget.
+     */
+    @Synchronized
+    fun ensureListening(context: Context) {
+        if (!isBound(context)) return
+        val appContext = context.applicationContext
+        val activeHost = host ?: HiddenHost(appContext).also { host = it }
+        runCatching { activeHost.startListening() }
+        if (hostView == null) {
+            val id = prefs(context).getInt(
+                KEY_WIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID
+            )
+            val info = AppWidgetManager.getInstance(context)
+                .getAppWidgetInfo(id) ?: return
+            hostView = runCatching {
+                activeHost.createView(appContext, id, info)
+            }.onFailure { error ->
+                Log.w(TAG, "Battery widget host view failed", error)
+            }.getOrNull()
+            Log.i(TAG, "Battery widget hidden host listening id=$id")
+        }
+    }
+
+    /**
+     * Ask to bind. Returns true when binding is already allowed
+     * or the consent dialog was launched from [activity].
+     */
+    fun requestBind(activity: Activity): Boolean {
+        val provider = findProvider(activity) ?: run {
+            Log.w(TAG, "Battery widget provider not found")
+            return false
+        }
+        if (isBound(activity)) {
+            ensureListening(activity)
+            return true
+        }
+        val manager = AppWidgetManager.getInstance(activity)
+        val activeHost = host ?: HiddenHost(activity.applicationContext)
+            .also { host = it }
+        val widgetId = activeHost.allocateAppWidgetId()
+        val options = Bundle().apply {
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 250)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 110)
+        }
+        if (manager.bindAppWidgetIdIfAllowed(
+                widgetId, provider.provider, options
+            )
+        ) {
+            saveBinding(activity, widgetId, provider.provider)
+            ensureListening(activity)
+            return true
+        }
+        val intent = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND).apply {
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+            putExtra(
+                AppWidgetManager.EXTRA_APPWIDGET_PROVIDER,
+                provider.provider
+            )
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_OPTIONS, options)
+        }
+        return runCatching {
+            activity.startActivityForResult(intent, REQUEST_BIND)
+            // Remember the pending id so onActivityResult can
+            // save it only after real consent.
+            prefs(activity).edit()
+                .putInt(KEY_WIDGET_ID, widgetId)
+                .putString(
+                    KEY_PROVIDER, provider.provider.flattenToString()
+                )
+                .apply()
+            true
+        }.onFailure { error ->
+            Log.w(TAG, "Battery widget bind dialog failed", error)
+            runCatching { activeHost.deleteAppWidgetId(widgetId) }
+        }.getOrDefault(false)
+    }
+
+    fun onBindResult(context: Context, resultCode: Int) {
+        if (resultCode == Activity.RESULT_OK && isBound(context)) {
+            Log.i(TAG, "Battery widget bind consented")
+            ensureListening(context)
+            onBatteryChanged?.invoke()
+        } else {
+            Log.w(TAG, "Battery widget bind declined result=$resultCode")
+            val id = prefs(context).getInt(
+                KEY_WIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID
+            )
+            if (id != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                runCatching { host?.deleteAppWidgetId(id) }
+            }
+            prefs(context).edit()
+                .remove(KEY_WIDGET_ID)
+                .remove(KEY_PROVIDER)
+                .apply()
+        }
+    }
+
+    private fun saveBinding(
+        context: Context,
+        widgetId: Int,
+        provider: ComponentName
+    ) {
+        prefs(context).edit()
+            .putInt(KEY_WIDGET_ID, widgetId)
+            .putString(KEY_PROVIDER, provider.flattenToString())
+            .apply()
+    }
+
+    /** Fresh Watch percent from the widget, or null. */
+    fun watchLevel(context: Context): Int? {
+        val store = prefs(context)
+        val level = store.getInt(KEY_LEVEL, -1)
+        val atMs = store.getLong(KEY_LEVEL_AT_MS, 0L)
+        if (level !in 0..100) return null
+        if (System.currentTimeMillis() - atMs > FRESH_MS) return null
+        return level
+    }
+
+    /** Learned remaining-time estimate in minutes, or null. */
+    fun watchEtaMinutes(context: Context): Int? {
+        if (watchLevel(context) == null) return null
+        return prefs(context).getInt(KEY_ETA_MINUTES, -1)
+            .takeIf { it > 0 }
+    }
+
+    fun status(context: Context): String = when {
+        findProvider(context) == null -> "unavailable"
+        !isBound(context) -> "unbound"
+        watchLevel(context) != null -> "ready"
+        else -> "bound"
+    }
+
+    private fun capture(context: Context, remoteViews: RemoteViews) {
+        val texts = extractTexts(remoteViews)
+        Log.i(TAG, "Battery widget texts=$texts")
+        val level = parseWatchLevel(texts) ?: return
+        val nowMs = System.currentTimeMillis()
+        val store = prefs(context)
+        val previous = store.getInt(KEY_LEVEL, -1)
+        val editor = store.edit()
+            .putInt(KEY_LEVEL, level)
+            .putLong(KEY_LEVEL_AT_MS, nowMs)
+        // ETA from observed drain only: first sample anchors,
+        // a drop of at least 2 points over at least 30 minutes
+        // gives a rate; charging (level rising) re-anchors.
+        val sampleLevel = store.getInt(KEY_SAMPLE_LEVEL, -1)
+        val sampleAtMs = store.getLong(KEY_SAMPLE_AT_MS, 0L)
+        when {
+            sampleLevel !in 0..100 || level > sampleLevel -> {
+                editor.putInt(KEY_SAMPLE_LEVEL, level)
+                    .putLong(KEY_SAMPLE_AT_MS, nowMs)
+                    .remove(KEY_ETA_MINUTES)
+            }
+            sampleLevel - level >= 2 &&
+                nowMs - sampleAtMs >= 30L * 60L * 1000L -> {
+                val ratePerHour = (sampleLevel - level) * 3_600_000.0 /
+                    (nowMs - sampleAtMs)
+                if (ratePerHour > 0.1) {
+                    editor.putInt(
+                        KEY_ETA_MINUTES,
+                        (level / ratePerHour * 60.0).toInt()
+                            .coerceIn(1, 7 * 24 * 60)
+                    )
+                }
+            }
+        }
+        editor.apply()
+        Log.i(TAG, "Battery widget watch level=$level")
+        if (level != previous) onBatteryChanged?.invoke()
+    }
+
+    /**
+     * Percent belonging to the Watch entry. Widget text order
+     * is device label then percent per entry; only a percent
+     * next to a watch label is accepted. A lone percent with
+     * no label at all is accepted only when it is the single
+     * percent in the whole widget. Anything ambiguous returns
+     * null instead of guessing another device's number.
+     */
+    internal fun parseWatchLevel(texts: List<String>): Int? {
+        val percent = Regex("""(\d{1,3})\s*%""")
+        fun levelOf(text: String): Int? =
+            percent.find(text)?.groupValues?.get(1)?.toIntOrNull()
+                ?.takeIf { it in 0..100 }
+        val watchIndex = texts.indexOfFirst { text ->
+            val lower = text.lowercase(Locale.ROOT)
+            "watch" in lower || "đồng hồ" in lower
+        }
+        if (watchIndex >= 0) {
+            // Same text first, then the next two entries.
+            for (index in watchIndex..minOf(watchIndex + 2, texts.lastIndex)) {
+                levelOf(texts[index])?.let { return it }
+            }
+            return null
+        }
+        val levels = texts.mapNotNull { levelOf(it) }
+        return levels.singleOrNull()
+    }
+
+    /** All text values carried by the RemoteViews actions. */
+    private fun extractTexts(remoteViews: RemoteViews): List<String> {
+        val texts = mutableListOf<String>()
+        runCatching {
+            val actionsField = RemoteViews::class.java
+                .getDeclaredField("mActions").apply { isAccessible = true }
+            val actions = actionsField.get(remoteViews) as? List<*>
+                ?: return texts
+            for (action in actions) {
+                if (action == null) continue
+                var cls: Class<*>? = action.javaClass
+                while (cls != null) {
+                    for (field in cls.declaredFields) {
+                        if (CharSequence::class.java
+                                .isAssignableFrom(field.type)
+                        ) {
+                            field.isAccessible = true
+                            val value = runCatching {
+                                field.get(action) as? CharSequence
+                            }.getOrNull()?.toString()?.trim()
+                            if (!value.isNullOrEmpty() &&
+                                value !in texts
+                            ) {
+                                texts.add(value)
+                            }
+                        }
+                    }
+                    cls = cls.superclass
+                }
+            }
+        }.onFailure { error ->
+            Log.w(TAG, "Battery widget text extraction failed", error)
+        }
+        return texts
+    }
+}

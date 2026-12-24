@@ -2,8 +2,6 @@ allprojects {
     repositories {
         google()
         mavenCentral()
-        // Round 490: libadb-android (Wireless ADB companion install fallback)
-        maven { url = uri("https://jitpack.io") }
     }
 }
 

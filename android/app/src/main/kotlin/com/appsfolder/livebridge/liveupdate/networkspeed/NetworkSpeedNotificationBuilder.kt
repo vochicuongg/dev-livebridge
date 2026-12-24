@@ -11,7 +11,6 @@ import androidx.core.app.NotificationCompat
 import com.kakao.taxi.MainActivity
 import com.kakao.taxi.R
 import com.kakao.taxi.liveupdate.ConverterPrefs
-import com.kakao.taxi.liveupdate.LiveUpdateNotifier
 import com.kakao.taxi.liveupdate.WearOsLiveUpdatesPolicy
 import com.kakao.taxi.liveupdate.NativeAppStrings
 
@@ -93,8 +92,6 @@ class NetworkSpeedNotificationBuilder(
             .setShowWhen(false)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-            // Round 499: utility capsules rank below Buds/Watch.
-            .setSortKey(LiveUpdateNotifier.NOWBAR_SORT_KEY_UTILITY)
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
 

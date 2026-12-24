@@ -104,13 +104,6 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             }
         }
     @Volatile private var budsFastPathRegistered = false
-    // Round 496: last Watch companion state the capsule gate
-    // saw. Battery/status live in prefs, not in the Bluetooth
-    // scan, so a battery event (86 -> 85 on the owner's log)
-    // left merged == connectedDevices, the capsule already
-    // existed, and the refresh gate stayed shut silently —
-    // no post/dedupe/clean-repost line at all.
-    @Volatile private var lastWatchCapsuleState: String? = null
     private val budsFastPathListener: (GalaxyBudsSnapshot?) -> Unit = {
         // Fast path: SPP frame -> merge into last scan ->
         // notify, on the SPP thread. No main-handler hop, no
@@ -1493,6 +1486,17 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                 scanned.forEach { GalaxyBudsSppClient.invalidate(it.address) }
             }
             GalaxyBudsSppClient.ensureLoaded(applicationContext)
+            // Round 510: hidden Samsung Battery widget host;
+            // its percent fills the Watch entry the stack
+            // cannot report. Updates re-sync the capsule.
+            SamsungBatteryWidgetHost.onBatteryChanged = {
+                syncConnectedDevicesMonitoring()
+            }
+            SamsungBatteryWidgetHost.ensureListening(applicationContext)
+            val widgetWatchLevel =
+                SamsungBatteryWidgetHost.watchLevel(applicationContext)
+            val widgetWatchEta =
+                SamsungBatteryWidgetHost.watchEtaMinutes(applicationContext)
             val merged = GalaxyBudsSppClient.mergeInto(scanned)
                 .map { device ->
                     val aclDisconnected =
@@ -1505,15 +1509,27 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                                             entry.second ==
                                                 device.capsuleKey))
                         }
-                    if (aclDisconnected) {
+                    val withWidget = if (
+                        device.kind == ConnectedDeviceKind.WATCH &&
+                        device.batteryLevel == null &&
+                        widgetWatchLevel != null
+                    ) {
                         device.copy(
+                            batteryLevel = widgetWatchLevel,
+                            watchEtaMinutes = widgetWatchEta
+                        )
+                    } else {
+                        device
+                    }
+                    if (aclDisconnected) {
+                        withWidget.copy(
                             budsSessionConnected = false,
                             budsDetailKnown = true,
                             budsExplicitDisconnect = true,
                             budsFindRinging = false
                         )
                     } else {
-                        device
+                        withWidget
                     }
                 }
             // Round 186: capture the scan change BEFORE updating
@@ -1562,34 +1578,11 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             // the bar at the hold. The merge still lands
             // here, and settled verification reposts the
             // latest state once the switch completes.
-            // Round 496: Watch battery/companion state is part
-            // of the rendered capsule but not of the scan, so
-            // it must open this gate on its own.
-            val watchCapsuleState =
-                "${prefs.getWatchCompanionBattery()}|" +
-                    "${prefs.getWearCompanionStatus()}|" +
-                    prefs.isWearCompanionLeaseActive()
-            val watchStateChanged =
-                watchCapsuleState != lastWatchCapsuleState
-            if (watchStateChanged) {
-                lastWatchCapsuleState = watchCapsuleState
-                if (merged.any {
-                        it.kind == ConnectedDeviceKind.WATCH
-                    }
-                ) {
-                    Log.i(
-                        TAG,
-                        "Watch capsule gate open: state=" +
-                            watchCapsuleState
-                    )
-                }
-            }
             if (
                 merged.map { it.copy(budsEventAtElapsedMs = 0L) } !=
                     connectedDevices.map {
                         it.copy(budsEventAtElapsedMs = 0L)
                     } ||
-                watchStateChanged ||
                 LiveUpdateNotifier.connectedDevicesCapsulesMissing(
                     applicationContext,
                     prefs,
@@ -1597,13 +1590,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                 )
             ) {
                 connectedDevices = merged
-                // Round 497: a Watch state change must post
-                // even while a Buds noise switch is pending;
-                // the Buds frame itself stays protected by
-                // the host-train suppression in postIfChanged.
-                if (!GalaxyBudsSppClient.hasPendingNoiseMode() ||
-                    watchStateChanged
-                ) {
+                if (!GalaxyBudsSppClient.hasPendingNoiseMode()) {
                     LiveUpdateNotifier
                         .refreshConnectedDevicesCapsule(
                             applicationContext,
@@ -2693,19 +2680,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         }
 
         fun requestSnapshotSync() {
-            val listener = activeInstance
-            if (listener == null) {
-                // Round 496: never swallow this silently; a
-                // battery event landing here looked exactly
-                // like a dead capsule path in the owner log.
-                Log.w(
-                    TAG,
-                    "Watch capsule sync skipped: " +
-                        "listener not active"
-                )
-                return
-            }
-            listener.requestImmediateSnapshotSync()
+            activeInstance?.requestImmediateSnapshotSync()
         }
 
         fun requestChargingInfoSync() {
