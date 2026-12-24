@@ -153,11 +153,19 @@ object LiveUpdateNotifier {
     // the next charging refresh. Samsung/Android still own
     // the final cross-app rank: a call, system alert, or a
     // higher-ranked ongoing activity can sit above both.
+    // Round 533 (owner request): Buds first, Watch
+    // immediately after, and no other LiveBridge Now Bar
+    // between them. Buds keeps its IMPORTANCE_MAX channel;
+    // Watch is the first DEFAULT-importance capsule, ahead
+    // of charging and every other LiveBridge card.
     internal const val NOWBAR_SORT_KEY_BUDS = "000_livebridge_buds"
+    internal const val NOWBAR_SORT_KEY_WATCH = "000_livebridge_watch"
     internal const val NOWBAR_SORT_KEY_CHARGING = "001_livebridge_charging"
     internal const val NOWBAR_SORT_KEY_DEVICES = "002_livebridge_devices"
     internal const val NOWBAR_SORT_KEY_NOTIFICATION =
         "003_livebridge_notification"
+    internal const val NOWBAR_SORT_KEY_MIRROR =
+        "004_livebridge_mirror"
 
     // Round 398 (owner request): Alerts must not pop up / auto-open
     // the Now Bar. IMPORTANCE_HIGH is what makes Samsung show the
@@ -2526,7 +2534,7 @@ object LiveUpdateNotifier {
         ) {
             // Round 520: text bolt restored; style bump
             // forces one repost replacing Round 519 form.
-            "watchStyle=520|"
+            "watchStyle=533|"
         } else {
             ""
         }
@@ -2816,10 +2824,12 @@ object LiveUpdateNotifier {
                 }
             )
             .setSortKey(
-                if (budsCapsule) {
-                    NOWBAR_SORT_KEY_BUDS
-                } else {
-                    NOWBAR_SORT_KEY_DEVICES
+                when {
+                    budsCapsule -> NOWBAR_SORT_KEY_BUDS
+                    devices.any {
+                        it.kind == ConnectedDeviceKind.WATCH
+                    } -> NOWBAR_SORT_KEY_WATCH
+                    else -> NOWBAR_SORT_KEY_DEVICES
                 }
             )
             .setRequestPromotedOngoing(true)
@@ -8802,6 +8812,7 @@ object LiveUpdateNotifier {
             )
             .setVisibility(visibility)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setSortKey(NOWBAR_SORT_KEY_MIRROR)
         var deterministicMessagingThreadKey: String? = null
 
         // When the user turns BOTH sound and vibration off in the app,
@@ -9444,7 +9455,7 @@ object LiveUpdateNotifier {
                 // the mirrored notification a true standalone alert that survives
                 // the original notification's deletion without being dropped by the OS.
                 builder.setGroup(null)
-                builder.setSortKey(null)
+                builder.setSortKey(NOWBAR_SORT_KEY_MIRROR)
                 
                 // Dynamic Alert Inheritance: extract the alert-once flag from
                 // the source notification so LiveBridge only suppresses Heads-Up

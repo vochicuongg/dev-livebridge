@@ -92,6 +92,7 @@ internal class NetworkSpeedNotificationBuilder(
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setSortKey("005_livebridge_utility")
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         if (dailyUsageText != null) {
             builder.setStyle(
