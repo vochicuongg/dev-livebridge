@@ -45,8 +45,20 @@ internal object SamsungBatteryWidgetHost {
     // blended toward the too-optimistic 35h spec prior and
     // showed 97% ~= 33h57p while Galaxy Wearable showed
     // 97% = 16h32p remaining on the same watch.
+    // Round 538: v4 abandons the v3 rate. v3 blended each
+    // single 1-point drop at 75% weight, but integer percent
+    // is quantized: one displayed step can be anywhere from
+    // a fraction of a point to almost two true points, so a
+    // single step swung ETA far from Wearable. v4 is computed
+    // from accumulated evidence (points and hours below).
     private const val KEY_DRAIN_RATE_PER_HOUR =
-        "drain_rate_per_hour_v3"
+        "drain_rate_per_hour_v4"
+    private const val KEY_DRAIN_POINTS_SUM =
+        "drain_points_sum_v1"
+    private const val KEY_DRAIN_HOURS_SUM =
+        "drain_hours_sum_v1"
+    private const val KEY_DRAIN_SUM_AT_MS =
+        "drain_sum_at_ms_v1"
     private const val KEY_CHARGING = "watch_charging"
     private const val KEY_CHARGING_AT_MS = "watch_charging_at_ms"
     private const val KEY_CHARGING_KEYWORD_SEEN = "watch_charging_keyword_seen"
@@ -113,6 +125,25 @@ internal object SamsungBatteryWidgetHost {
     // fast percent step erase the taper.
     private const val PRIOR_FIT_CHARGE_RATE_PER_HOUR = 20f
 
+    // Round 538: accumulated ETA evidence decays so a
+    // settings/usage change (AOD on/off, new charger,
+    // battery aging) is eventually learned instead of
+    // being outvoted forever by old samples. Drain
+    // evidence halves every 3 days; charge evidence
+    // halves every 14 days because charge sessions are
+    // shorter and less frequent.
+    private fun evidenceDecay(
+        nowMs: Long,
+        updatedAtMs: Long,
+        halfLifeMs: Long
+    ): Double {
+        if (updatedAtMs <= 0L || nowMs <= updatedAtMs) {
+            return 1.0
+        }
+        val elapsed = (nowMs - updatedAtMs).toDouble()
+        return Math.pow(0.5, elapsed / halfLifeMs)
+    }
+
     private fun modelChargeMinutes(level: Int): Double {
         var minutes = 0.0
         for (percent in level until 100) {
@@ -173,10 +204,20 @@ internal object SamsungBatteryWidgetHost {
     // model, not a flat percent-per-hour rate. The old
     // flat rate is intentionally abandoned: it produced
     // 5p at 95% against Wearable's proven 9p.
+    // Round 538: v3 abandons the v2 scale for the same
+    // quantization reason as drain v4: v2 moved halfway
+    // toward every single 1-point charge step. v3 is the
+    // ratio of accumulated actual vs model minutes.
     private fun chargeScaleKey(kind: ConnectedDeviceKind) =
         if (kind == ConnectedDeviceKind.BAND) {
             "band_charge_scale_v2"
-        } else "watch_charge_scale_v2"
+        } else "watch_charge_scale_v3"
+    private const val KEY_CHARGE_ACTUAL_SUM =
+        "watch_charge_actual_minutes_sum_v1"
+    private const val KEY_CHARGE_EXPECTED_SUM =
+        "watch_charge_expected_minutes_sum_v1"
+    private const val KEY_CHARGE_SUM_AT_MS =
+        "watch_charge_sum_at_ms_v1"
     private fun chargeSampleLevelKey(kind: ConnectedDeviceKind) =
         if (kind == ConnectedDeviceKind.BAND) {
             "band_charge_sample_level"
@@ -1242,32 +1283,82 @@ internal object SamsungBatteryWidgetHost {
                     kind == ConnectedDeviceKind.BAND
                 ) 1.5 else 8.0
                 if (measuredRate in minRate..maxRate) {
-                    // Blend with the prior/previous rate so a
-                    // single 1-point step cannot swing ETA.
-                    val previousRate = store.getFloat(
-                        drainRateKey(kind), 0f
-                    )
                     val prior = if (
                         kind == ConnectedDeviceKind.BAND
                     ) {
                         PRIOR_FIT_DRAIN_RATE_PER_HOUR
                     } else PRIOR_DRAIN_RATE_PER_HOUR
-                    val base = if (
-                        previousRate in minRate.toFloat()..maxRate.toFloat()
+                    if (kind == ConnectedDeviceKind.BAND) {
+                        // Fit keeps the Round 526 blend; this
+                        // round only changes Watch learning.
+                        val previousRate = store.getFloat(
+                            drainRateKey(kind), 0f
+                        )
+                        val base = if (
+                            previousRate in
+                                minRate.toFloat()..maxRate.toFloat()
+                        ) {
+                            previousRate.toDouble()
+                        } else {
+                            prior.toDouble()
+                        }
+                        editor.putFloat(
+                            drainRateKey(kind),
+                            (measuredRate * 0.75 + base * 0.25)
+                                .toFloat()
+                        )
+                    } else if (
+                        elapsedMs <= 24L * 60L * 60L * 1000L
                     ) {
-                        previousRate.toDouble()
-                    } else {
-                        prior.toDouble()
+                        // Round 538: accumulate real points
+                        // and hours instead of trusting one
+                        // quantized step. The prior enters
+                        // as 5 pseudo-points at the prior
+                        // rate, so the first observed drop
+                        // only nudges ETA and accumulated
+                        // real drain (which carries this
+                        // watch's AOD, usage and aging)
+                        // takes over as evidence grows.
+                        // Segments longer than a day are
+                        // skipped: they can span powered-off
+                        // or uncaptured time.
+                        val decay = evidenceDecay(
+                            nowMs,
+                            store.getLong(
+                                KEY_DRAIN_SUM_AT_MS, 0L
+                            ),
+                            3L * 24L * 60L * 60L * 1000L
+                        )
+                        val points = store.getFloat(
+                            KEY_DRAIN_POINTS_SUM, 0f
+                        ) * decay + (sampleLevel - level)
+                        val hours = store.getFloat(
+                            KEY_DRAIN_HOURS_SUM, 0f
+                        ) * decay + elapsedMs / 3_600_000.0
+                        val pseudoPoints = 5.0
+                        val learnedRate = (
+                            (points + pseudoPoints) /
+                                (hours + pseudoPoints /
+                                    prior.toDouble())
+                            ).coerceIn(minRate, maxRate)
+                        editor.putFloat(
+                            KEY_DRAIN_POINTS_SUM,
+                            points.toFloat()
+                        ).putFloat(
+                            KEY_DRAIN_HOURS_SUM,
+                            hours.toFloat()
+                        ).putLong(KEY_DRAIN_SUM_AT_MS, nowMs)
+                            .putFloat(
+                                drainRateKey(kind),
+                                learnedRate.toFloat()
+                            )
+                        Log.i(
+                            TAG,
+                            "Battery widget WATCH drain " +
+                                "learned rate=$learnedRate " +
+                                "points=$points hours=$hours"
+                        )
                     }
-                    // Round 526: weight the real measured
-                    // drain 3:1 over the prior so ETA
-                    // converges to Wearable-like numbers
-                    // after the first observed drops.
-                    editor.putFloat(
-                        drainRateKey(kind),
-                        (measuredRate * 0.75 + base * 0.25)
-                            .toFloat()
-                    )
                 }
                 editor.putInt(sampleLevelKey(kind), level)
                     .putLong(sampleAtKey(kind), nowMs)
@@ -1300,18 +1391,50 @@ internal object SamsungBatteryWidgetHost {
                     if (expectedMinutes > 0.0 &&
                         actualMinutes > 0.0
                     ) {
-                        val ratio = (actualMinutes /
-                            expectedMinutes).coerceIn(0.5, 2.0)
-                        val previousScale = store.getFloat(
-                            chargeScaleKey(kind), 1f
+                        // Round 538: accumulate actual vs
+                        // model minutes. The taper model
+                        // enters as 10 pseudo-minutes at
+                        // scale 1 (the proven 95% = 9p
+                        // shape), so one fast/slow quantized
+                        // step cannot halve or double the
+                        // estimate; a consistently slower
+                        // charger, heat or aging moves the
+                        // scale as real minutes accumulate.
+                        val decay = evidenceDecay(
+                            nowMs,
+                            store.getLong(
+                                KEY_CHARGE_SUM_AT_MS, 0L
+                            ),
+                            14L * 24L * 60L * 60L * 1000L
                         )
-                        val base = if (
-                            previousScale in 0.5f..2f
-                        ) previousScale.toDouble() else 1.0
+                        val actualSum = store.getFloat(
+                            KEY_CHARGE_ACTUAL_SUM, 0f
+                        ) * decay + actualMinutes
+                        val expectedSum = store.getFloat(
+                            KEY_CHARGE_EXPECTED_SUM, 0f
+                        ) * decay + expectedMinutes
+                        val pseudoMinutes = 10.0
+                        val learnedScale = (
+                            (actualSum + pseudoMinutes) /
+                                (expectedSum + pseudoMinutes)
+                            ).coerceIn(0.5, 2.0)
                         editor.putFloat(
-                            chargeScaleKey(kind),
-                            (ratio * 0.5 + base * 0.5)
-                                .toFloat()
+                            KEY_CHARGE_ACTUAL_SUM,
+                            actualSum.toFloat()
+                        ).putFloat(
+                            KEY_CHARGE_EXPECTED_SUM,
+                            expectedSum.toFloat()
+                        ).putLong(KEY_CHARGE_SUM_AT_MS, nowMs)
+                            .putFloat(
+                                chargeScaleKey(kind),
+                                learnedScale.toFloat()
+                            )
+                        Log.i(
+                            TAG,
+                            "Battery widget WATCH charge " +
+                                "learned scale=$learnedScale " +
+                                "actual=$actualSum " +
+                                "expected=$expectedSum"
                         )
                     }
                 }
