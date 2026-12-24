@@ -148,7 +148,7 @@ object LiveUpdateNotifier {
     // Round 498: Watch capsule style version, same clean-repost
     // policy as Buds. Bump forces one cancel+repost of the
     // surviving Watch notification Samsung stopped drawing.
-    private const val WATCH_CAPSULE_STYLE_VERSION = 498
+    private const val WATCH_CAPSULE_STYLE_VERSION = 505
     // Round 395/498/499 (owner request): shade order for
     // LiveBridge's own Now Bar capsules. Buds and Watch are
     // both External devices and share the top rank: they may
@@ -3140,7 +3140,10 @@ object LiveUpdateNotifier {
             ).minOrNull() ?: first.batteryLevel ?: 0
         }.coerceIn(0, 100)
         builder.setProgress(100, capsuleProgress, false)
-        samsungBitmap?.let(builder::setLargeIcon)
+        // Round 505: Watch large icon was the Wearable-app
+        // bitmap while Buds carries its SystemUI glyph;
+        // keep Watch on packaged icons only.
+        if (!watchCapsule) samsungBitmap?.let(builder::setLargeIcon)
         // Round 289: Buds tap opens LiveBridge Galaxy Buds;
         // Watch/other devices keep their existing destination.
         val contentIntent = if (budsCapsule) {
@@ -14872,7 +14875,14 @@ object LiveUpdateNotifier {
             "livebridge_connected_devices_v3"
         ),
         BUDS_CAPSULE("livebridge_buds_nowbar_v1"),
-        WATCH_CAPSULE("livebridge_watch_nowbar_v1"),
+        // Round 505: v2 channel created with showBadge=false;
+        // Android ignores setShowBadge on the existing v1
+        // channel, so the launcher badge stayed. Legacy id
+        // is deleted by ensureMirrorChannel.
+        WATCH_CAPSULE(
+            "livebridge_watch_nowbar_v2",
+            "livebridge_watch_nowbar_v1"
+        ),
         ALERTS("livebridge_alerts_v4"),
         BYPASS(
             "livebridge_bypass_applications_v2",
