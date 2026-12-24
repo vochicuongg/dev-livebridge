@@ -300,27 +300,7 @@ internal object SamsungBatteryWidgetHost {
         }, 30_000L)
     }
 
-    private fun forceRefresh(appContext: Context) {
-        val id = prefs(appContext).getInt(
-            KEY_WIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID
-        )
-        if (id == AppWidgetManager.INVALID_APPWIDGET_ID) return
-        // Toggling options width asks the provider to redraw
-        // with current data (onAppWidgetOptionsChanged).
-        refreshWide = !refreshWide
-        val width = if (refreshWide) 401 else 400
-        runCatching {
-            val options = Bundle().apply {
-                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, width)
-                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 300)
-                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, width)
-                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 300)
-            }
-            AppWidgetManager.getInstance(appContext)
-                .updateAppWidgetOptions(id, options)
-        }
-        // Re-read whatever the host view currently renders;
-        // a provider push also lands in capture() directly.
+    private fun readHostViewTexts(): List<String> {
         val texts = mutableListOf<String>()
         fun walk(view: android.view.View) {
             if (view is android.widget.TextView) {
@@ -338,7 +318,79 @@ internal object SamsungBatteryWidgetHost {
             }
         }
         runCatching { hostView?.let { walk(it) } }
+        return texts
+    }
+
+    private fun forceRefresh(appContext: Context) {
+        val id = prefs(appContext).getInt(
+            KEY_WIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID
+        )
+        if (id == AppWidgetManager.INVALID_APPWIDGET_ID) return
+        // Round 519: options toggle alone did not move the
+        // percent on device (Round 518: still stale after
+        // 30s). Samsung's provider ignores
+        // onAppWidgetOptionsChanged for data reload, so ask
+        // it directly: an explicit ACTION_APPWIDGET_UPDATE
+        // broadcast to the provider component with our
+        // widget id runs its onUpdate, which re-reads the
+        // Watch percent and pushes fresh RemoteViews to
+        // every host, including this hidden one. Also
+        // restart listening so a push the unattached host
+        // view missed is replayed, and keep the options
+        // toggle as a redraw nudge.
+        val provider = prefs(appContext)
+            .getString(KEY_PROVIDER, null)
+            ?.let { ComponentName.unflattenFromString(it) }
+        runCatching {
+            host?.stopListening()
+            host?.startListening()
+        }.onFailure { error ->
+            Log.w(TAG, "Battery widget relisten failed", error)
+        }
+        if (provider != null) {
+            runCatching {
+                appContext.sendBroadcast(
+                    Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
+                        .setComponent(provider)
+                        .putExtra(
+                            AppWidgetManager.EXTRA_APPWIDGET_IDS,
+                            intArrayOf(id)
+                        )
+                )
+                Log.i(
+                    TAG,
+                    "Battery widget refresh broadcast id=$id " +
+                        "provider=" + provider.flattenToString()
+                )
+            }.onFailure { error ->
+                Log.w(TAG, "Battery widget refresh broadcast failed", error)
+            }
+        }
+        refreshWide = !refreshWide
+        val width = if (refreshWide) 401 else 400
+        runCatching {
+            val options = Bundle().apply {
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, width)
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 300)
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, width)
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 300)
+            }
+            AppWidgetManager.getInstance(appContext)
+                .updateAppWidgetOptions(id, options)
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                hostView?.updateAppWidgetSize(options, width, 300, width, 300)
+            }
+        }
+        // Provider push lands in capture() directly; also
+        // re-read the rendered tree now and again after the
+        // provider has had time to answer the broadcast.
+        val texts = readHostViewTexts()
         if (texts.isNotEmpty()) captureTexts(appContext, texts)
+        refreshHandler.postDelayed({
+            val later = readHostViewTexts()
+            Log.i(TAG, "Battery widget refresh reread texts=$later")
+            if (later.isNotEmpty()) captureTexts(appContext, later)
+        }, 3_000L)
     }
 
     /**
