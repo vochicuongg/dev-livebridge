@@ -300,6 +300,15 @@ internal object SamsungBatteryWidgetHost {
             val lower = text.lowercase(Locale.ROOT)
             "watch" in lower || "đồng hồ" in lower
         }
+        // A Buds battery widget must never pass its percent
+        // off as the Watch percent.
+        if (watchIndex < 0 && texts.any { text ->
+                val lower = text.lowercase(Locale.ROOT)
+                "buds" in lower || "tai nghe" in lower
+            }
+        ) {
+            return null
+        }
         if (watchIndex >= 0) {
             // Same text first, then the next two entries.
             for (index in watchIndex..minOf(watchIndex + 2, texts.lastIndex)) {
@@ -311,39 +320,74 @@ internal object SamsungBatteryWidgetHost {
         return levels.singleOrNull()
     }
 
-    /** All text values carried by the RemoteViews actions. */
+    /**
+     * Text values carried by the RemoteViews actions, in order.
+     *
+     * Android stores each reflective view update as an action
+     * with `mMethodName` (for example "setText") and `mValue`
+     * (the CharSequence actually shown). Round 511 collected
+     * every CharSequence field, so the log only held method
+     * names and no percent could ever parse. Only setText and
+     * setContentDescription values are widget text, kept in
+     * action order because Samsung may put the device label
+     * in a content description. Duplicates are preserved: two
+     * entries showing the same percent are two devices, and
+     * dropping one could make another device's number look
+     * like a lone Watch percent.
+     */
     private fun extractTexts(remoteViews: RemoteViews): List<String> {
         val texts = mutableListOf<String>()
-        runCatching {
-            val actionsField = RemoteViews::class.java
-                .getDeclaredField("mActions").apply { isAccessible = true }
-            val actions = actionsField.get(remoteViews) as? List<*>
-                ?: return texts
+        fun fieldValue(target: Any, name: String): Any? {
+            var cls: Class<*>? = target.javaClass
+            while (cls != null) {
+                val field = cls.declaredFields
+                    .firstOrNull { it.name == name }
+                if (field != null) {
+                    field.isAccessible = true
+                    return runCatching { field.get(target) }.getOrNull()
+                }
+                cls = cls.superclass
+            }
+            return null
+        }
+        fun collect(views: RemoteViews) {
+            val actions = fieldValue(views, "mActions") as? List<*>
+                ?: return
             for (action in actions) {
                 if (action == null) continue
+                // Nested RemoteViews (addView and friends) carry
+                // their own action list; walk into them so text
+                // set on child layouts is not missed.
                 var cls: Class<*>? = action.javaClass
                 while (cls != null) {
                     for (field in cls.declaredFields) {
-                        if (CharSequence::class.java
+                        if (RemoteViews::class.java
                                 .isAssignableFrom(field.type)
                         ) {
                             field.isAccessible = true
-                            val value = runCatching {
-                                field.get(action) as? CharSequence
-                            }.getOrNull()?.toString()?.trim()
-                            if (!value.isNullOrEmpty() &&
-                                value !in texts
-                            ) {
-                                texts.add(value)
-                            }
+                            (runCatching { field.get(action) }
+                                .getOrNull() as? RemoteViews)
+                                ?.let { collect(it) }
                         }
                     }
                     cls = cls.superclass
                 }
+                val method = fieldValue(action, "mMethodName")
+                    as? String ?: continue
+                val value = (fieldValue(action, "mValue")
+                    as? CharSequence)?.toString()?.trim()
+                if (value.isNullOrEmpty()) continue
+                if (method == "setText" ||
+                    method == "setContentDescription"
+                ) {
+                    texts.add(value)
+                }
             }
-        }.onFailure { error ->
-            Log.w(TAG, "Battery widget text extraction failed", error)
         }
+        runCatching { collect(remoteViews) }
+            .onFailure { error ->
+                Log.w(TAG, "Battery widget text extraction failed", error)
+            }
         return texts
     }
 }
