@@ -3812,13 +3812,57 @@ class AppStrings {
   String get wearCompanionInstallDescription => tr(
     en: 'needed for the battery percent and Wear OS sync — tap for steps',
     ru: 'нужен для процента батареи и синхронизации — нажмите для инструкции',
-    vi: 'cần để hiện % pin và đồng bộ Wear OS — chạm để xem các bước',
+    vi: 'cần để hiện % pin và đồng bộ Wear OS — chạm để cài một chạm',
   );
 
   String get wearCompanionInstallSteps => tr(
     en: '1. On the watch: Settings → About watch → tap Software version 7 times.\n2. Developer options → turn on ADB debugging and Wireless debugging → Pair new device.\n3. On the PC (same Wi-Fi), in D:\\livebridge:\ncd android\ngradlew.bat :wear:assembleRelease\nadb pair <watch-ip>:<pairing-port>\nadb connect <watch-ip>:<debug-port>\nadb -s <watch-ip>:<debug-port> install -r wear\\build\\outputs\\apk\\release\\wear-release.apk\n4. Open LiveBridge on the watch once and allow notifications. The percent pill appears by itself.',
     ru: '1. На часах: Настройки → О часах → нажмите версию ПО 7 раз.\n2. Параметры разработчика → включите отладку ADB и беспроводную отладку → Сопряжение.\n3. На ПК (тот же Wi-Fi), в D:\\livebridge:\ncd android\ngradlew.bat :wear:assembleRelease\nadb pair <ip-часов>:<порт-сопряжения>\nadb connect <ip-часов>:<порт-отладки>\nadb -s <ip-часов>:<порт-отладки> install -r wear\\build\\outputs\\apk\\release\\wear-release.apk\n4. Откройте LiveBridge на часах один раз и разрешите уведомления.',
     vi: '1. Trên đồng hồ: Cài đặt → Giới thiệu về đồng hồ → chạm Phiên bản phần mềm 7 lần.\n2. Tùy chọn nhà phát triển → bật Gỡ lỗi ADB và Gỡ lỗi không dây → Ghép nối thiết bị mới.\n3. Trên PC (cùng Wi-Fi), tại D:\\livebridge:\ncd android\ngradlew.bat :wear:assembleRelease\nadb pair <ip-đồng-hồ>:<cổng-ghép-nối>\nadb connect <ip-đồng-hồ>:<cổng-gỡ-lỗi>\nadb -s <ip-đồng-hồ>:<cổng-gỡ-lỗi> install -r wear\\build\\outputs\\apk\\release\\wear-release.apk\n4. Mở LiveBridge trên đồng hồ một lần, cho phép thông báo. Pill % pin sẽ tự hiện.',
+  );
+
+  // Round 490: two install paths — Play Store (mainstream,
+  // one tap on the watch) and Wireless ADB (sideload fallback).
+  String get wearInstallPlayButton => tr(
+    en: 'Install from Play Store on the watch',
+    ru: 'Установить из Play Store на часах',
+    vi: 'Cài từ Play Store trên đồng hồ',
+  );
+
+  String get wearInstallPlayHint => tr(
+    en: 'Opens LiveBridge in Play Store on your watch — tap Install there. No pairing code, no PC.',
+    ru: 'Откроет LiveBridge в Play Store на часах — нажмите «Установить». Без кода и ПК.',
+    vi: 'Mở LiveBridge trong Play Store trên đồng hồ — chạm Cài đặt ở đó. Không mã ghép nối, không cần PC.',
+  );
+
+  String get wearInstallAdbTitle => tr(
+    en: 'Sideload build? Install via Wireless debugging',
+    ru: 'Sideload? Установка через беспроводную отладку',
+    vi: 'Bản sideload? Cài qua Gỡ lỗi không dây',
+  );
+
+  String get wearInstallAdbHint => tr(
+    en: 'On the watch: Developer options → Wireless debugging → Pair new device. Enter the IP, pairing port and 6-digit code, plus the connect port on the Wireless debugging screen. Same Wi-Fi as the phone.',
+    ru: 'На часах: Параметры разработчика → Беспроводная отладка → Сопряжение. Введите IP, порт сопряжения, 6-значный код и порт подключения. Тот же Wi-Fi.',
+    vi: 'Trên đồng hồ: Tùy chọn nhà phát triển → Gỡ lỗi không dây → Ghép nối thiết bị mới. Nhập IP, cổng ghép nối, mã 6 số và cổng kết nối ở màn hình Gỡ lỗi không dây. Cùng Wi-Fi với điện thoại.',
+  );
+
+  String get wearInstallAdbButton => tr(
+    en: 'Pair and install',
+    ru: 'Сопрячь и установить',
+    vi: 'Ghép nối và cài đặt',
+  );
+
+  String get wearInstallWorking => tr(
+    en: 'Working… keep the watch awake on the same Wi-Fi.',
+    ru: 'Выполняется… держите часы включёнными в том же Wi-Fi.',
+    vi: 'Đang xử lý… giữ đồng hồ sáng màn hình, cùng Wi-Fi.',
+  );
+
+  String get wearInstallDone => tr(
+    en: 'Installed. Open LiveBridge on the watch once — the percent pill appears by itself.',
+    ru: 'Установлено. Откройте LiveBridge на часах один раз.',
+    vi: 'Đã cài xong. Mở LiveBridge trên đồng hồ một lần — pill % pin tự hiện.',
   );
 
   String get nowBarDevicesEmpty => tr(

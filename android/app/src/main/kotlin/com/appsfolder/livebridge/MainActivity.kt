@@ -1512,6 +1512,35 @@ class MainActivity : FlutterActivity() {
                     }
                 }
             }
+            // Round 490: mainstream install = Play Store on the
+            // watch; sideload fallback = Wireless ADB in-app.
+            "openWearPlayStore" -> {
+                com.kakao.taxi.liveupdate.WearCompanionInstaller
+                    .openPlayStoreOnWatch(applicationContext) { ok ->
+                        runOnUiThread { res.success(ok) }
+                    }
+            }
+            "installWearCompanionAdb" -> {
+                com.kakao.taxi.liveupdate.WearCompanionInstaller
+                    .installViaWirelessAdb(
+                        applicationContext,
+                        call.argument<String>("host") ?: "",
+                        call.argument<Int>("pairingPort") ?: 0,
+                        call.argument<String>("pairingCode") ?: "",
+                        call.argument<Int>("connectPort") ?: 0,
+                        onStage = { },
+                        onDone = { result ->
+                            runOnUiThread {
+                                res.success(
+                                    mapOf(
+                                        "ok" to result.ok,
+                                        "message" to result.message
+                                    )
+                                )
+                            }
+                        }
+                    )
+            }
             "getSmartExternalDevicesEnabled" -> res.success(prefs.getSmartExternalDevicesEnabled())
             "setSmartExternalDevicesEnabled" -> {
                 val externalEnabled = call.argument<Boolean>("value") ?: false

@@ -123,7 +123,33 @@ dependencies {
     implementation("io.github.d4viddf:hyperisland_kit:0.4.3")
     // Round 484: Wear OS companion sync (Galaxy Watch FE), official Data Layer.
     implementation("com.google.android.gms:play-services-wearable:19.0.0")
+    // Round 490: open Play Store on the watch (mainstream companion
+    // install) + in-app Wireless ADB installer (sideload fallback).
+    implementation("androidx.wear:wear-remote-interactions:1.1.0")
+    implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
+    implementation("org.conscrypt:conscrypt-android:2.5.3")
 }
+
+// Round 490: embed the wear companion APK in the phone APK so the
+// sideload Wireless-ADB installer has something to install. Same
+// variant, same signing, version synced from pubspec via :wear.
+val wearApkDir = layout.buildDirectory.dir("generated/wearCompanionAssets")
+val copyWearCompanionApk = tasks.register<Copy>("copyWearCompanionApk") {
+    dependsOn(":wear:assembleRelease")
+    from(rootProject.layout.projectDirectory.dir("../build/wear/outputs/apk/release")) {
+        include("wear-release.apk")
+        rename { "companion.apk" }
+    }
+    into(wearApkDir.map { it.dir("wear") })
+}
+android {
+    sourceSets {
+        getByName("main") {
+            assets.srcDir(wearApkDir)
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(copyWearCompanionApk) }
 
 flutter {
     source = "../.."

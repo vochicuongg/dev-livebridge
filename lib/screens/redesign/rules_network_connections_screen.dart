@@ -434,44 +434,15 @@ class _RulesNetworkConnectionsScreenState
     );
   }
 
-  // Round 488: step-by-step companion install, opened from
-  // inside the Watch item. Wireless ADB pairing is one-time;
-  // no Shizuku. Once installed, polling flips the item to
-  // ready and the percent pill appears by itself.
+  // Round 490: companion install inside the Watch item.
+  // Mainstream path first: Play Store on the watch, one tap,
+  // no pairing code. Wireless ADB below is the sideload
+  // fallback. Polling flips the item to ready by itself.
   Future<void> _openWearCompanionInstallSheet(AppStrings strings) async {
     await showLbModalBottomSheet<void>(
       context: context,
-      builder: (BuildContext context) {
-        final LbPalette palette = LbPalette.of(context);
-        return LbModalBottomSheetSurface(
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Text(
-                  strings.wearCompanionInstallTitle,
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                SelectableText(
-                  strings.wearCompanionInstallSteps,
-                  style: TextStyle(
-                    color: palette.textSecondary,
-                    fontSize: 14,
-                    height: 1.5,
-                  ),
-                ),
-                const SizedBox(height: 16),
-              ],
-            ),
-          ),
-        );
-      },
+      builder: (BuildContext context) =>
+          _WearCompanionInstallSheet(strings: strings),
     );
   }
 
@@ -1086,6 +1057,153 @@ class _SingleSelectSheet<T> extends StatelessWidget {
             ),
         ],
       ],
+    );
+  }
+}
+
+
+// Round 490: two-path companion install sheet.
+class _WearCompanionInstallSheet extends StatefulWidget {
+  const _WearCompanionInstallSheet({required this.strings});
+
+  final AppStrings strings;
+
+  @override
+  State<_WearCompanionInstallSheet> createState() =>
+      _WearCompanionInstallSheetState();
+}
+
+class _WearCompanionInstallSheetState
+    extends State<_WearCompanionInstallSheet> {
+  final TextEditingController _host = TextEditingController();
+  final TextEditingController _pairingPort = TextEditingController();
+  final TextEditingController _pairingCode = TextEditingController();
+  final TextEditingController _connectPort = TextEditingController();
+  bool _busy = false;
+  String? _status;
+
+  @override
+  void dispose() {
+    _host.dispose();
+    _pairingPort.dispose();
+    _pairingCode.dispose();
+    _connectPort.dispose();
+    super.dispose();
+  }
+
+  Future<void> _installViaAdb() async {
+    setState(() {
+      _busy = true;
+      _status = widget.strings.wearInstallWorking;
+    });
+    final (bool ok, String message) =
+        await LiveBridgePlatform.installWearCompanionAdb(
+      host: _host.text.trim(),
+      pairingPort: int.tryParse(_pairingPort.text.trim()) ?? 0,
+      pairingCode: _pairingCode.text.trim(),
+      connectPort: int.tryParse(_connectPort.text.trim()) ?? 0,
+    );
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _status = ok ? widget.strings.wearInstallDone : message;
+    });
+  }
+
+  Widget _field(
+    LbPalette palette,
+    TextEditingController controller,
+    String label, {
+    TextInputType keyboard = TextInputType.number,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: TextField(
+        controller: controller,
+        keyboardType: keyboard,
+        style: TextStyle(color: palette.textPrimary),
+        decoration: InputDecoration(
+          labelText: label,
+          labelStyle: TextStyle(color: palette.textSecondary),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final LbPalette palette = LbPalette.of(context);
+    final AppStrings strings = widget.strings;
+    return LbModalBottomSheetSurface(
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(
+              strings.wearCompanionInstallTitle,
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: _busy
+                  ? null
+                  : () async {
+                      final bool ok =
+                          await LiveBridgePlatform.openWearPlayStore();
+                      if (!mounted) return;
+                      setState(() {
+                        _status = ok
+                            ? strings.wearInstallPlayHint
+                            : strings.wearCompanionNoNode;
+                      });
+                    },
+              child: Text(strings.wearInstallPlayButton),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              strings.wearInstallPlayHint,
+              style: TextStyle(color: palette.textSecondary, fontSize: 14),
+            ),
+            const SizedBox(height: 20),
+            Text(
+              strings.wearInstallAdbTitle,
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              strings.wearInstallAdbHint,
+              style: TextStyle(color: palette.textSecondary, fontSize: 14),
+            ),
+            _field(palette, _host, 'IP',
+                keyboard: TextInputType.numberWithOptions(decimal: true)),
+            _field(palette, _pairingPort, 'Pairing port'),
+            _field(palette, _pairingCode, 'Pairing code'),
+            _field(palette, _connectPort, 'Connect port'),
+            const SizedBox(height: 14),
+            FilledButton.tonal(
+              onPressed: _busy ? null : _installViaAdb,
+              child: Text(strings.wearInstallAdbButton),
+            ),
+            if (_status != null) ...<Widget>[
+              const SizedBox(height: 12),
+              SelectableText(
+                _status!,
+                style: TextStyle(color: palette.textSecondary, fontSize: 14),
+              ),
+            ],
+            const SizedBox(height: 16),
+          ],
+        ),
+      ),
     );
   }
 }

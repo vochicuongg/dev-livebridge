@@ -762,6 +762,38 @@ class LiveBridgePlatform {
     } catch (_) {}
     return (false, false);
   }
+  /// Round 490: open the Play Store listing on the watch —
+  /// mainstream one-tap companion install, no pairing code.
+  static Future<bool> openWearPlayStore() =>
+      _askBool('openWearPlayStore');
+
+  /// Sideload fallback: Wireless ADB pairing + install of the
+  /// embedded companion APK, entirely inside the app.
+  static Future<(bool, String)> installWearCompanionAdb({
+    required String host,
+    required int pairingPort,
+    required String pairingCode,
+    required int connectPort,
+  }) async {
+    try {
+      final Object? res = await _channel.invokeMethod<Object?>(
+        'installWearCompanionAdb',
+        <String, Object?>{
+          'host': host,
+          'pairingPort': pairingPort,
+          'pairingCode': pairingCode,
+          'connectPort': connectPort,
+        },
+      );
+      if (res is Map) {
+        return (res['ok'] as bool? ?? false, res['message'] as String? ?? '');
+      }
+    } catch (e) {
+      return (false, '$e');
+    }
+    return (false, '');
+  }
+
   static Future<bool> getSmartExternalDevicesEnabled() =>
       _askBool('getSmartExternalDevicesEnabled');
   static Future<bool> setSmartExternalDevicesEnabled(bool value) =>

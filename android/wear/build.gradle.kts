@@ -29,8 +29,13 @@ android {
         applicationId = "com.locnall.KimGiSa"
         minSdk = 30
         targetSdk = 35
-        versionCode = 487
-        versionName = "1.0.487"
+        // Round 490: version synced with the phone app (pubspec),
+        // same Play listing; bumped together every release.
+        val pubspec = rootProject.file("../pubspec.yaml").readText()
+        val version = Regex("version:\\s*(\\S+)").find(pubspec)?.groupValues?.get(1)
+            ?: "1.0.490"
+        versionName = version.substringBefore("+")
+        versionCode = version.substringAfter("+", "490").toIntOrNull() ?: 490
     }
 
     compileOptions {

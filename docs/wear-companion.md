@@ -39,6 +39,37 @@ the Watch item in Thiết bị ngoài offers the install guide in-app.
 The moment the companion answers, the pill flips to percent +
 standby percent + charging bolt by itself.
 
+## Installing the companion — easiest path first (Round 490)
+
+The companion is mandatory for the Watch percent (REA Round 489:
+Samsung locks the level behind signature permissions, Bluetooth stack
+battery is unknown), so installing it must feel like installing any
+normal app. Paths compared, easiest first:
+
+1. **Play Store (default, mainstream)** — the wear module ships in the
+   same Play listing as the phone app (same applicationId, version
+   synced from pubspec). Play offers the watch app during phone
+   install / in the watch Play Store. In-app, the Watch item's
+   "Cài companion lên đồng hồ" button opens the listing **on the
+   watch** via RemoteActivityHelper — one tap on Install there. No
+   pairing code, no Developer options, no PC. This is the UI default.
+2. **Galaxy Store** — same idea if a Galaxy Store listing exists;
+   Wear OS watches install third-party apps through Play, Galaxy
+   Store does not distribute Wear OS companion APKs the same way, so
+   Play is the store path. Not implemented as a separate button.
+3. **Phone → watch via Data Layer** — Data Layer cannot install apps;
+   it only syncs data between already-installed apps. No install path.
+4. **Wireless ADB in-app (sideload/GitHub fallback)** — for builds
+   outside Play: the wear APK is embedded in the phone APK at build
+   time (`copyWearCompanionApk`, assets/wear/companion.apk) and the
+   sheet's fallback form pairs (6-digit code) + connects + installs
+   entirely in-app via libadb-android (Apache-2.0/GPL-3.0). Still
+   needs Developer options + Wireless debugging on the watch, so it
+   is never the default for non-technical users.
+
+After install by any path, the Watch item polling flips to ready and
+the percent pill appears by itself.
+
 ## Build and install on Watch FE (one-time Wireless ADB pairing)
 
 Phone APK is built as usual; the watch APK is a separate module:
