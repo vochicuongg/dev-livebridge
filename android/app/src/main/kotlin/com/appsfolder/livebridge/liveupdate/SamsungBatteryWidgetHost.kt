@@ -70,31 +70,76 @@ internal object SamsungBatteryWidgetHost {
         context.applicationContext
             .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    /** Samsung Battery widget provider, if this phone has one. */
+    /**
+     * One UI Battery widget provider, if this phone has one.
+     *
+     * REA evidence (Round 513): fridaymgr's WidgetBatteryProvider
+     * is the Galaxy Buds (2019) battery widget — its RemoteViews
+     * on device read [Galaxy Buds, L, R, Tai nghe, Đã tắt] with
+     * no Watch entry. watchmanager (Galaxy Wearable) declares no
+     * appwidget provider class at all, and budsunitemgr only
+     * declares Buds controller/cover widgets. The One UI Battery
+     * widget that lists phone/Watch/Buds therefore does not live
+     * in any accessory manager; accessory packages are excluded
+     * outright so a Buds percent can never bind as the Watch
+     * source. Every installed provider is logged with its score
+     * so the real provider on the phone is provable from logcat
+     * instead of guessed.
+     */
     fun findProvider(context: Context): AppWidgetProviderInfo? {
         val manager = AppWidgetManager.getInstance(context)
-        val candidates = runCatching { manager.installedProviders }
+        val all = runCatching { manager.installedProviders }
             .getOrDefault(emptyList())
-            .filter { info ->
-                val pkg = info.provider.packageName.lowercase(Locale.ROOT)
-                val cls = info.provider.className.lowercase(Locale.ROOT)
-                val label = runCatching {
-                    info.loadLabel(context.packageManager)
-                }.getOrNull()?.lowercase(Locale.ROOT).orEmpty()
-                pkg.contains("samsung") &&
-                    (cls.contains("battery") || label.contains("battery") ||
-                        label.contains("pin"))
+        fun textOf(info: AppWidgetProviderInfo): String {
+            val label = runCatching {
+                info.loadLabel(context.packageManager)
+            }.getOrNull().orEmpty()
+            val description = runCatching {
+                info.loadDescription(context)
+            }.getOrNull()?.toString().orEmpty()
+            return (info.provider.flattenToString() + " " + label +
+                " " + description).lowercase(Locale.ROOT)
+        }
+        fun score(info: AppWidgetProviderInfo): Int {
+            val pkg = info.provider.packageName.lowercase(Locale.ROOT)
+            val cls = info.provider.className.lowercase(Locale.ROOT)
+            val text = textOf(info)
+            // Accessory managers only ever show their own device.
+            if ("accessory" in pkg || "friday" in pkg ||
+                "hearable" in pkg || "buds" in cls ||
+                "watchmanager" in pkg
+            ) {
+                return -1
             }
-        candidates.forEach { info ->
+            var value = 0
+            if ("samsung" in pkg) value += 10
+            if ("battery" in cls) value += 40
+            if ("battery" in text || "pin" in text) value += 30
+            if ("watch" in text || "đồng hồ" in text) value += 30
+            // Known One UI homes for the multi-device Battery
+            // widget: Device Care and Settings/smart widgets.
+            if ("lool" in pkg || "settings" in pkg ||
+                "smartwidget" in pkg || "batterywidget" in pkg
+            ) {
+                value += 50
+            }
+            return value
+        }
+        val scored = all.map { it to score(it) }
+            .sortedByDescending { it.second }
+        scored.forEach { (info, value) ->
             Log.i(
                 TAG,
-                "Battery widget candidate ${info.provider.flattenToString()} " +
-                    "label=${runCatching {
+                "Battery widget provider score=$value " +
+                    "${info.provider.flattenToString()} label=" +
+                    runCatching {
                         info.loadLabel(context.packageManager)
-                    }.getOrNull()}"
+                    }.getOrNull()
             )
         }
-        return candidates.firstOrNull()
+        // Require a real battery signal, not just a Samsung
+        // package, so an unrelated widget never binds.
+        return scored.firstOrNull { it.second >= 40 }?.first
     }
 
     fun isBound(context: Context): Boolean {
@@ -104,8 +149,34 @@ internal object SamsungBatteryWidgetHost {
         if (id == AppWidgetManager.INVALID_APPWIDGET_ID) return false
         val info = AppWidgetManager.getInstance(context)
             .getAppWidgetInfo(id) ?: return false
-        return info.provider.flattenToString() ==
-            prefs(context).getString(KEY_PROVIDER, null)
+        val bound = info.provider.flattenToString()
+        if (bound != prefs(context).getString(KEY_PROVIDER, null)) {
+            return false
+        }
+        // Round 510-512 bound the fridaymgr Buds widget. A bound
+        // accessory provider is the wrong source: drop it so the
+        // next bind asks for the One UI Battery widget instead,
+        // and clear any level it may have written.
+        val pkg = info.provider.packageName.lowercase(Locale.ROOT)
+        if ("accessory" in pkg || "friday" in pkg ||
+            "hearable" in pkg || "watchmanager" in pkg
+        ) {
+            Log.w(TAG, "Battery widget unbinding accessory $bound")
+            runCatching {
+                (host ?: HiddenHost(context.applicationContext)
+                    .also { host = it }).deleteAppWidgetId(id)
+            }
+            hostView = null
+            prefs(context).edit()
+                .remove(KEY_WIDGET_ID)
+                .remove(KEY_PROVIDER)
+                .remove(KEY_LEVEL)
+                .remove(KEY_LEVEL_AT_MS)
+                .remove(KEY_ETA_MINUTES)
+                .apply()
+            return false
+        }
+        return true
     }
 
     /**
