@@ -9,6 +9,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.widget.RemoteViews
 import java.util.Locale
@@ -36,6 +38,8 @@ internal object SamsungBatteryWidgetHost {
     private const val KEY_SAMPLE_LEVEL = "sample_level"
     private const val KEY_SAMPLE_AT_MS = "sample_at_ms"
     private const val KEY_ETA_MINUTES = "eta_minutes"
+    private const val KEY_CHARGING = "watch_charging"
+    private const val KEY_CHARGING_AT_MS = "watch_charging_at_ms"
     const val REQUEST_BIND = 51051
 
     // A widget percent older than this is not shown as current.
@@ -53,6 +57,17 @@ internal object SamsungBatteryWidgetHost {
     @Volatile
     private var hostViewWidgetId: Int =
         AppWidgetManager.INVALID_APPWIDGET_ID
+
+    // Round 518: Samsung only pushes RemoteViews on its own
+    // schedule; a hidden host can sit on a stale percent
+    // (90% shown, watch already 92%). A 30s refresh loop
+    // nudges the provider via options change and re-reads
+    // the rendered view tree.
+    private val refreshHandler = Handler(Looper.getMainLooper())
+    @Volatile
+    private var refreshScheduled = false
+    @Volatile
+    private var refreshWide = false
 
     private class HiddenHost(context: Context) :
         AppWidgetHost(context, HOST_ID) {
@@ -204,6 +219,7 @@ internal object SamsungBatteryWidgetHost {
     @Synchronized
     fun ensureListening(context: Context) {
         if (!isBound(context)) return
+        scheduleRefresh(context.applicationContext)
         val appContext = context.applicationContext
         val activeHost = host ?: HiddenHost(appContext).also { host = it }
         runCatching { activeHost.startListening() }
@@ -267,6 +283,62 @@ internal object SamsungBatteryWidgetHost {
                     "provider=" + info.provider.flattenToString()
             )
         }
+    }
+
+    @Synchronized
+    private fun scheduleRefresh(appContext: Context) {
+        if (refreshScheduled) return
+        refreshScheduled = true
+        refreshHandler.postDelayed(object : Runnable {
+            override fun run() {
+                runCatching { forceRefresh(appContext) }
+                    .onFailure { error ->
+                        Log.w(TAG, "Battery widget refresh failed", error)
+                    }
+                refreshHandler.postDelayed(this, 30_000L)
+            }
+        }, 30_000L)
+    }
+
+    private fun forceRefresh(appContext: Context) {
+        val id = prefs(appContext).getInt(
+            KEY_WIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID
+        )
+        if (id == AppWidgetManager.INVALID_APPWIDGET_ID) return
+        // Toggling options width asks the provider to redraw
+        // with current data (onAppWidgetOptionsChanged).
+        refreshWide = !refreshWide
+        val width = if (refreshWide) 401 else 400
+        runCatching {
+            val options = Bundle().apply {
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, width)
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 300)
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, width)
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 300)
+            }
+            AppWidgetManager.getInstance(appContext)
+                .updateAppWidgetOptions(id, options)
+        }
+        // Re-read whatever the host view currently renders;
+        // a provider push also lands in capture() directly.
+        val texts = mutableListOf<String>()
+        fun walk(view: android.view.View) {
+            if (view is android.widget.TextView) {
+                view.text?.toString()?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { texts.add(it) }
+            }
+            view.contentDescription?.toString()?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { texts.add(it) }
+            if (view is android.view.ViewGroup) {
+                for (index in 0 until view.childCount) {
+                    walk(view.getChildAt(index))
+                }
+            }
+        }
+        runCatching { hostView?.let { walk(it) } }
+        if (texts.isNotEmpty()) captureTexts(appContext, texts)
     }
 
     /**
@@ -386,6 +458,17 @@ internal object SamsungBatteryWidgetHost {
             .takeIf { it > 0 }
     }
 
+    /** Charging state observed from the widget, fresh only. */
+    fun watchCharging(context: Context): Boolean {
+        if (watchLevel(context) == null) return false
+        val store = prefs(context)
+        if (!store.getBoolean(KEY_CHARGING, false)) return false
+        val atMs = store.getLong(KEY_CHARGING_AT_MS, 0L)
+        // Rising-level evidence expires; a keyword capture
+        // refreshes the timestamp every refresh cycle.
+        return System.currentTimeMillis() - atMs <= 20L * 60L * 1000L
+    }
+
     fun status(context: Context): String {
         val provider = findProvider(context)
         if (provider == null) {
@@ -427,6 +510,10 @@ internal object SamsungBatteryWidgetHost {
         runCatching { hostView?.let { walk(it) } }
         Log.i(TAG, "Battery widget viewTexts=$viewTexts")
         val texts = actionTexts.ifEmpty { viewTexts }
+        captureTexts(context, texts)
+    }
+
+    private fun captureTexts(context: Context, texts: List<String>) {
         Log.i(TAG, "Battery widget texts=$texts")
         val level = parseWatchLevel(context, texts) ?: run {
             Log.w(TAG, "Battery widget no watch percent in texts")
@@ -435,36 +522,93 @@ internal object SamsungBatteryWidgetHost {
         val nowMs = System.currentTimeMillis()
         val store = prefs(context)
         val previous = store.getInt(KEY_LEVEL, -1)
+        val previousCharging =
+            store.getBoolean(KEY_CHARGING, false)
         val editor = store.edit()
             .putInt(KEY_LEVEL, level)
             .putLong(KEY_LEVEL_AT_MS, nowMs)
-        // ETA from observed drain only: first sample anchors,
-        // a drop of at least 2 points over at least 30 minutes
-        // gives a rate; charging (level rising) re-anchors.
+        // Round 518 charging: keyword in widget text (only
+        // attributed to the Watch when the phone itself is
+        // not charging, so a phone entry cannot lend its
+        // bolt), or a rising level between captures.
+        val lowerTexts = texts.map { it.lowercase(Locale.ROOT) }
+        val chargingKeyword = lowerTexts.any { text ->
+            "đang sạc" in text || "charging" in text ||
+                "⚡" in text
+        }
+        val phoneCharging = runCatching {
+            val intent = context.registerReceiver(
+                null,
+                android.content.IntentFilter(
+                    android.content.Intent.ACTION_BATTERY_CHANGED
+                )
+            )
+            val status = intent?.getIntExtra(
+                android.os.BatteryManager.EXTRA_STATUS, -1
+            )
+            status == android.os.BatteryManager.BATTERY_STATUS_CHARGING ||
+                status == android.os.BatteryManager.BATTERY_STATUS_FULL
+        }.getOrDefault(false)
+        val rising = previous in 0..100 && level > previous
+        val charging = rising ||
+            (chargingKeyword && !phoneCharging)
+        if (charging) {
+            editor.putBoolean(KEY_CHARGING, true)
+                .putLong(KEY_CHARGING_AT_MS, nowMs)
+        } else if (previous in 0..100 && level < previous) {
+            editor.putBoolean(KEY_CHARGING, false)
+        }
+        // ETA from observed rate only, sooner than Round 510:
+        // a 1-point move over at least 10 minutes discharging
+        // (5 charging) already gives an honest estimate,
+        // labelled with approx sign on the card. Re-anchor
+        // after each measured move so the rate stays current.
         val sampleLevel = store.getInt(KEY_SAMPLE_LEVEL, -1)
         val sampleAtMs = store.getLong(KEY_SAMPLE_AT_MS, 0L)
+        val elapsedMs = nowMs - sampleAtMs
         when {
-            sampleLevel !in 0..100 || level > sampleLevel -> {
+            sampleLevel !in 0..100 -> {
                 editor.putInt(KEY_SAMPLE_LEVEL, level)
                     .putLong(KEY_SAMPLE_AT_MS, nowMs)
-                    .remove(KEY_ETA_MINUTES)
             }
-            sampleLevel - level >= 2 &&
-                nowMs - sampleAtMs >= 30L * 60L * 1000L -> {
+            level < sampleLevel && elapsedMs >= 10L * 60L * 1000L -> {
                 val ratePerHour = (sampleLevel - level) * 3_600_000.0 /
-                    (nowMs - sampleAtMs)
-                if (ratePerHour > 0.1) {
+                    elapsedMs
+                if (ratePerHour in 0.1..30.0) {
                     editor.putInt(
                         KEY_ETA_MINUTES,
                         (level / ratePerHour * 60.0).toInt()
                             .coerceIn(1, 7 * 24 * 60)
                     )
                 }
+                editor.putInt(KEY_SAMPLE_LEVEL, level)
+                    .putLong(KEY_SAMPLE_AT_MS, nowMs)
+            }
+            level > sampleLevel && elapsedMs >= 5L * 60L * 1000L -> {
+                val ratePerHour = (level - sampleLevel) * 3_600_000.0 /
+                    elapsedMs
+                if (ratePerHour in 0.1..120.0 && level < 100) {
+                    editor.putInt(
+                        KEY_ETA_MINUTES,
+                        ((100 - level) / ratePerHour * 60.0).toInt()
+                            .coerceIn(1, 24 * 60)
+                    )
+                }
+                editor.putInt(KEY_SAMPLE_LEVEL, level)
+                    .putLong(KEY_SAMPLE_AT_MS, nowMs)
             }
         }
         editor.apply()
-        Log.i(TAG, "Battery widget watch level=$level")
-        if (level != previous) onBatteryChanged?.invoke()
+        Log.i(
+            TAG,
+            "Battery widget watch level=$level charging=$charging " +
+                "keyword=$chargingKeyword phoneCharging=$phoneCharging"
+        )
+        if (level != previous ||
+            charging != previousCharging
+        ) {
+            onBatteryChanged?.invoke()
+        }
     }
 
     /**

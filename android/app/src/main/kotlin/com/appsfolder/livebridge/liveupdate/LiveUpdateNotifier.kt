@@ -2525,7 +2525,7 @@ object LiveUpdateNotifier {
         }
         ) + devices.joinToString("|") { d ->
         listOf(
-            d.name, d.kind, d.batteryLevel, d.watchEtaMinutes, d.budsModel,
+            d.name, d.kind, d.batteryLevel, d.watchEtaMinutes, d.watchCharging, d.budsModel,
             d.budsBatteryLeft, d.budsBatteryRight, d.budsBatteryCase,
             d.budsNoiseMode,
             GalaxyBudsSppClient.confirmedNoiseMode(d.address, d.budsModel),
@@ -3008,7 +3008,8 @@ object LiveUpdateNotifier {
         device: ConnectedDeviceInfo
     ): String {
         val level = device.batteryLevel ?: return ""
-        val eta = device.watchEtaMinutes ?: return "$level%"
+        val bolt = if (device.watchCharging) "⚡︎ " else ""
+        val eta = device.watchEtaMinutes ?: return "$bolt$level%"
         val hours = eta / 60
         val minutes = eta % 60
         val etaText = when {
@@ -3016,7 +3017,7 @@ object LiveUpdateNotifier {
             minutes == 0 -> "${hours}h"
             else -> "${hours}h ${minutes}p"
         }
-        return "$level% ~ $etaText"
+        return "$bolt$level% ≈ $etaText"
     }
 
     private fun budsDetailText(context: Context, device: ConnectedDeviceInfo): String? {

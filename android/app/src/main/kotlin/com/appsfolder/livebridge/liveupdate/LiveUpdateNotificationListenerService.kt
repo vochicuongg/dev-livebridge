@@ -1516,7 +1516,10 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                     ) {
                         device.copy(
                             batteryLevel = widgetWatchLevel,
-                            watchEtaMinutes = widgetWatchEta
+                            watchEtaMinutes = widgetWatchEta,
+                            watchCharging =
+                                SamsungBatteryWidgetHost
+                                    .watchCharging(applicationContext)
                         )
                     } else {
                         device

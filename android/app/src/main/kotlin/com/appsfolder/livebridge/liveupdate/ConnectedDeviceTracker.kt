@@ -109,7 +109,10 @@ internal data class ConnectedDeviceInfo(
     val budsEventAtElapsedMs: Long = 0L,
     // Round 510: Watch remaining-time estimate learned from
     // Samsung Battery widget percent drain; null until learned.
-    val watchEtaMinutes: Int? = null
+    val watchEtaMinutes: Int? = null,
+    // Round 518: Watch charging observed from the Samsung
+    // Battery widget (keyword or rising level).
+    val watchCharging: Boolean = false
 ) {
     val hasBudsDetail: Boolean
         get() = budsBatteryLeft != null || budsBatteryRight != null ||
