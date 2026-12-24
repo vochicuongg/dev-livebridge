@@ -123,11 +123,19 @@ internal object SamsungBatteryWidgetHost {
             ) {
                 value += 50
             }
+            // Round 514: device log proved both One UI types
+            // score 120 (GridTypeBatteryWidget and
+            // ListTypeBatteryWidget, label Trang thai pin).
+            // The list type carries device label + percent text
+            // per entry; the grid type is rings. Prefer list
+            // outright so tie order can never pick grid.
+            if (cls.endsWith("listtypebatterywidget")) value += 200
+            if (cls.endsWith("gridtypebatterywidget")) value -= 20
             return value
         }
         val scored = all.map { it to score(it) }
             .sortedByDescending { it.second }
-        scored.forEach { (info, value) ->
+        scored.filter { it.second >= 40 }.forEach { (info, value) ->
             Log.i(
                 TAG,
                 "Battery widget provider score=$value " +
@@ -153,15 +161,20 @@ internal object SamsungBatteryWidgetHost {
         if (bound != prefs(context).getString(KEY_PROVIDER, null)) {
             return false
         }
-        // Round 510-512 bound the fridaymgr Buds widget. A bound
-        // accessory provider is the wrong source: drop it so the
-        // next bind asks for the One UI Battery widget instead,
-        // and clear any level it may have written.
-        val pkg = info.provider.packageName.lowercase(Locale.ROOT)
-        if ("accessory" in pkg || "friday" in pkg ||
-            "hearable" in pkg || "watchmanager" in pkg
-        ) {
-            Log.w(TAG, "Battery widget unbinding accessory $bound")
+        // Round 510-512 bound the fridaymgr Buds widget, and
+        // Round 513 could tie-pick the grid type. Only the
+        // chosen provider (ListTypeBatteryWidget when present)
+        // counts as bound; anything else is dropped so the UI
+        // returns to tappable unbound and the next bind asks
+        // consent for the right widget, clearing stale level.
+        val chosen = findProvider(context)?.provider
+            ?.flattenToString()
+        if (chosen != null && bound != chosen) {
+            Log.w(
+                TAG,
+                "Battery widget unbinding wrong provider $bound " +
+                    "chosen=$chosen"
+            )
             runCatching {
                 (host ?: HiddenHost(context.applicationContext)
                     .also { host = it }).deleteAppWidgetId(id)
@@ -213,6 +226,11 @@ internal object SamsungBatteryWidgetHost {
             Log.w(TAG, "Battery widget provider not found")
             return false
         }
+        Log.i(
+            TAG,
+            "Battery widget bind requested provider=" +
+                provider.provider.flattenToString()
+        )
         if (isBound(activity)) {
             ensureListening(activity)
             return true
@@ -308,17 +326,20 @@ internal object SamsungBatteryWidgetHost {
             .takeIf { it > 0 }
     }
 
-    fun status(context: Context): String = when {
-        findProvider(context) == null -> "unavailable"
-        !isBound(context) -> "unbound"
-        watchLevel(context) != null -> "ready"
-        else -> "bound"
+    fun status(context: Context): String {
+        if (findProvider(context) == null) return "unavailable"
+        if (!isBound(context)) return "unbound"
+        ensureListening(context)
+        return if (watchLevel(context) != null) "ready" else "bound"
     }
 
     private fun capture(context: Context, remoteViews: RemoteViews) {
         val texts = extractTexts(remoteViews)
         Log.i(TAG, "Battery widget texts=$texts")
-        val level = parseWatchLevel(texts) ?: return
+        val level = parseWatchLevel(texts) ?: run {
+            Log.w(TAG, "Battery widget no watch percent in texts")
+            return
+        }
         val nowMs = System.currentTimeMillis()
         val store = prefs(context)
         val previous = store.getInt(KEY_LEVEL, -1)

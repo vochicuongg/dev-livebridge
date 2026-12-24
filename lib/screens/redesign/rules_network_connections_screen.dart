@@ -645,8 +645,8 @@ class _RulesNetworkConnectionsScreenState
         title: 'Pin đồng hồ qua widget Pin Samsung',
         description: switch (_batteryWidgetStatus) {
           'ready' => 'Đang nhận % pin đồng hồ',
-          'bound' => 'Đã kết nối widget, đang chờ % pin',
-          'unbound' => 'Bấm để đồng ý một lần, widget chạy ẩn',
+          'bound' => 'Đã bind widget Pin danh sách, đang chờ % pin đồng hồ',
+          'unbound' => 'Bấm vào đây để đồng ý bind widget Pin danh sách, chạy ẩn',
           _ => 'Máy này không có widget Pin Samsung',
         },
         showChevron: false,
