@@ -407,13 +407,26 @@
          on cards wider/narrower than 330dp the interface
          sat slightly offset from the round buttons.
          Fixed bounds keep every centre exact for 2/3/4
-         modes at any card width. -->
+         modes at any card width.
+         Round 483: the fixed 330dp bounds made the
+         buttons full 48dp, larger than Round 481 where
+         the whole canvas scaled down to the card body
+         width (measured ~0.75 on the Flip5: ~36dp
+         buttons). Scaling the whole segment 0.75 about
+         its centre restores the Round 481 button size
+         while every layer shrinks together, so the
+         Round 482 centre alignment and the label fade
+         are preserved exactly. Layout bounds stay
+         330x84dp, so card height and tap areas are
+         unchanged. -->
     <FrameLayout
         android:id="@+id/buds_mode_segment"
         android:layout_width="330dp"
         android:layout_height="84dp"
         android:layout_gravity="center_horizontal"
-        android:layout_marginTop="0dp">
+        android:layout_marginTop="0dp"
+        android:scaleX="0.75"
+        android:scaleY="0.75">
 
         <!-- Round 391: liquid button levels run in the host
              under the slider bitmap, so Samsung icons and
