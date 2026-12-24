@@ -3,7 +3,9 @@ package com.kakao.taxi.liveupdate
 import android.util.Log
 import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataEventBuffer
+import com.google.android.gms.wearable.CapabilityInfo
 import com.google.android.gms.wearable.DataMapItem
+import com.google.android.gms.wearable.Node
 import com.google.android.gms.wearable.WearableListenerService
 
 /**
@@ -78,6 +80,38 @@ class WearDismissListenerService : WearableListenerService() {
                     "battery event unchanged"
             )
         }
+    }
+
+    // Round 508: standard Wear OS session lifecycle. The
+    // Data Layer owns connect/disconnect; there is no manual
+    // Disconnect session to tear down. React to peer and
+    // capability events instead of polling alone: on connect
+    // ask for a fresh battery report, on disconnect mark the
+    // companion unreachable so the pill leaves the percent
+    // state honestly, on capability change re-check install.
+    override fun onPeerConnected(peer: Node) {
+        Log.i(TAG, "Watch peer connected nearby=${peer.isNearby}")
+        WearCompanionSync.refreshStatus(applicationContext, force = true)
+        WearCompanionSync.requestWatchBattery(applicationContext, force = true)
+    }
+
+    override fun onPeerDisconnected(peer: Node) {
+        Log.i(TAG, "Watch peer disconnected")
+        if (ConverterPrefs(applicationContext)
+                .setWearCompanionStatus(false, false)
+        ) {
+            LiveUpdateNotifier.refreshWatchCapsuleCached(
+                applicationContext, "peer-disconnected"
+            )
+        }
+    }
+
+    override fun onCapabilityChanged(capabilityInfo: CapabilityInfo) {
+        Log.i(
+            TAG,
+            "Watch capability changed nodes=${capabilityInfo.nodes.size}"
+        )
+        WearCompanionSync.refreshStatus(applicationContext, force = true)
     }
 
     companion object {

@@ -122,3 +122,22 @@ Wi-Fi: once the watch is Connected to the phone, Data Layer
 rides Bluetooth, so watch Wi-Fi can stay off and battery still
 reports. Wi-Fi (same network) is only needed for the first
 Wireless ADB pairing/install of the companion.
+
+## Standard Wear OS lifecycle (Round 508)
+
+Per Android Developers Data Layer guidance: `DataClient` for
+persistent state (battery DataItem, survives disconnect and
+syncs on reconnect), `MessageClient` only for the
+fire-and-forget battery-request command, `CapabilityClient`
+with `FILTER_REACHABLE` to discover the companion, and
+`WearableListenerService` peer/capability callbacks for
+session lifecycle. There is no manual Disconnect session in
+the standard model — the Data Layer owns connect/disconnect;
+the app reacts via `onPeerConnected` (fresh battery report),
+`onPeerDisconnected` (mark unreachable), and
+`onCapabilityChanged` (re-check companion install). Version
+handshake rides the battery DataItem (`companionVersion`)
+plus the capability declaration; stale DataItems are
+rejected by age. Companion updates install over the old
+version with the same applicationId/signing; no session
+teardown is needed before updating.

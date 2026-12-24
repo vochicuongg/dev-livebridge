@@ -81,7 +81,7 @@ object WearBatteryReporter {
                 dataMap.putInt("level", level)
                 dataMap.putBoolean("charging", charging)
                 dataMap.putLong("updatedAt", System.currentTimeMillis())
-                dataMap.putInt("companionVersion", 506)
+                dataMap.putInt("companionVersion", 508)
             }.asPutDataRequest().setUrgent()
             Wearable.getDataClient(app).putDataItem(request)
                 .addOnSuccessListener {

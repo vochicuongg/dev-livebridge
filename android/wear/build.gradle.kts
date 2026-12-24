@@ -35,8 +35,8 @@ android {
         // companion change. It was stuck at pubspec 2.2.1+71,
         // so Pair could not prove the watch actually updated
         // and the phone kept trusting an old reporter.
-        versionName = "2.2.1.506"
-        versionCode = 506
+        versionName = "2.2.1.508"
+        versionCode = 508
     }
 
     compileOptions {

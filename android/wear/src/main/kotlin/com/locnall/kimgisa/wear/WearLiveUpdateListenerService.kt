@@ -5,6 +5,7 @@ import android.content.Context
 import android.util.Log
 import com.google.android.gms.wearable.DataEventBuffer
 import com.google.android.gms.wearable.MessageEvent
+import com.google.android.gms.wearable.Node
 import com.google.android.gms.wearable.WearableListenerService
 
 /**
@@ -39,6 +40,19 @@ class WearLiveUpdateListenerService : WearableListenerService() {
         // the percent the phone pill shows.
         WearBatteryReporter.schedulePeriodic(this)
         WearBatteryReporter.publish(this)
+    }
+
+    // Round 508: standard session lifecycle — reconnect is
+    // the moment to publish a fresh battery DataItem; the
+    // Data Layer persists and syncs it, no manual session.
+    override fun onPeerConnected(peer: Node) {
+        Log.i("LiveUpdateListener", "Watch companion peer connected")
+        WearBatteryReporter.schedulePeriodic(this)
+        WearBatteryReporter.publish(this, force = true)
+    }
+
+    override fun onPeerDisconnected(peer: Node) {
+        Log.i("LiveUpdateListener", "Watch companion peer disconnected")
     }
 
     companion object {
