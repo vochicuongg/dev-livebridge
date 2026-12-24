@@ -7,6 +7,10 @@ import android.os.BatteryManager
 import android.util.Log
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import java.util.concurrent.TimeUnit
 
 /**
  * Round 487: reports this watch's own battery to the phone
@@ -29,11 +33,33 @@ object WearBatteryReporter {
         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
         if (level < 0 || scale <= 0) return null
-        val percent = (level * 100 / scale).coerceIn(0, 100)
+        val percent = kotlin.math.round(level * 100f / scale).toInt().coerceIn(0, 100)
         val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
         val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
             status == BatteryManager.BATTERY_STATUS_FULL
         return percent to charging
+    }
+
+    /**
+     * Round 500: no manifest receiver can hear
+     * ACTION_BATTERY_CHANGED and the listener service only
+     * wakes on Data Layer traffic, so level changes went
+     * unreported until the phone happened to ask. Periodic
+     * work (15 min floor) plus power connected/disconnected
+     * receiver plus phone requests cover it; dedupe below
+     * keeps identical levels off the Data Layer.
+     */
+    fun schedulePeriodic(context: Context) {
+        runCatching {
+            WorkManager.getInstance(context.applicationContext)
+                .enqueueUniquePeriodicWork(
+                    "wear_battery_report",
+                    ExistingPeriodicWorkPolicy.KEEP,
+                    PeriodicWorkRequestBuilder<WearBatteryWorker>(
+                        15, TimeUnit.MINUTES
+                    ).build()
+                )
+        }
     }
 
     fun publish(context: Context, force: Boolean = false) {
@@ -50,8 +76,6 @@ object WearBatteryReporter {
         ) {
             return
         }
-        prefs.edit().putInt("level", level)
-            .putBoolean("charging", charging).apply()
         runCatching {
             val request = PutDataMapRequest.create(PATH_WATCH_BATTERY).apply {
                 dataMap.putInt("level", level)
@@ -60,9 +84,15 @@ object WearBatteryReporter {
             }.asPutDataRequest().setUrgent()
             Wearable.getDataClient(app).putDataItem(request)
                 .addOnSuccessListener {
+                    // Round 502: mark sent only after success;
+                    // marking before the put meant a failed
+                    // send (Bluetooth down) was deduped away
+                    // and never retried at the same level.
+                    prefs.edit().putInt("level", level)
+                        .putBoolean("charging", charging).apply()
                     Log.i(
                         "LiveUpdateListener",
-                        "Watch companion battery published " +
+                        "Watch companion battery sent " +
                             "level=$level charging=$charging"
                     )
                 }

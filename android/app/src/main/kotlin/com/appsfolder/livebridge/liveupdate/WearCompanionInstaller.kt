@@ -103,17 +103,9 @@ object WearCompanionInstaller {
                     // in the stopped state — its Wearable listener
                     // never runs and no battery is ever reported,
                     // which left the Watch Now Bar stuck after a
-                    // successful Pair. Grant its notification
-                    // permission and launch it once over the same
+                    // successful Pair. Launch it once over the same
                     // ADB session so it reports battery at once.
                     onStage("launching")
-                    runCatching {
-                        shell(
-                            manager,
-                            "pm grant com.locnall.KimGiSa " +
-                                "android.permission.POST_NOTIFICATIONS"
-                        )
-                    }
                     runCatching {
                         shell(
                             manager,

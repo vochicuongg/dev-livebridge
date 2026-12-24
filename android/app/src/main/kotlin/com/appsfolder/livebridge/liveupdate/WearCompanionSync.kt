@@ -1,6 +1,5 @@
 package com.kakao.taxi.liveupdate
 
-import android.app.Notification
 import android.content.Context
 import android.net.Uri
 import android.os.Handler
@@ -9,35 +8,21 @@ import android.os.SystemClock
 import android.util.Log
 import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.DataMapItem
-import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
-import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Round 484: phone side of the Wear OS companion (Galaxy Watch FE).
- *
- * Publishes each mirrored Live Update as a Data Layer item
- * (/livebridge/update/<notificationId>) over the official Wearable API —
- * no Shizuku, no Accessibility, no root. The watch companion app
- * (android/wear, same applicationId) renders it as an ongoing
- * notification; deleting the item removes it on the watch, and a swipe
- * on the watch messages back through [WearDismissListenerService].
- *
- * Galaxy Fit/Band devices run RTOS and cannot install a companion app,
- * so they keep the existing phone-side display only — nothing here
- * pretends otherwise.
- *
- * Safety: every call is best-effort and wrapped so a Data Layer failure
- * can never break the phone Now Bar, Buds capsule, or Tắt/ANC paths.
- * Publishes are throttled per notification id and skipped when the
- * visible content is unchanged, so progress bursts cannot flood the
- * Data Layer.
+ * Round 501: phone side of the battery-only Wear companion.
+ * The companion reports watch battery/charging; the phone shows
+ * the Watch Now Bar pill. No Live Updates are sent to the watch
+ * and the companion posts no watch notifications, so nothing
+ * competes with Samsung's own phone-to-watch bridging.
+ * Data Layer rides Bluetooth while the watch is Connected;
+ * Wi-Fi is only needed for first pairing/install.
  */
 internal object WearCompanionSync {
 
     private const val TAG = "LiveUpdateListener"
     private const val PATH_PREFIX = "/livebridge/update/"
-    private const val MIN_PUBLISH_INTERVAL_MS = 1_000L
 
     // Round 487: the wear module declares this capability
     // (res/values/wear.xml), so the phone can tell "watch
@@ -54,86 +39,35 @@ internal object WearCompanionSync {
     @Volatile
     private var appContext: Context? = null
 
-    private data class Published(
-        val signature: String,
-        val atMs: Long
-    )
 
-    private val published = ConcurrentHashMap<Int, Published>()
-
-    fun publish(
-        context: Context,
-        notificationId: Int,
-        mirrorKey: String,
-        notification: Notification
-    ) {
+    /**
+     * Round 501: battery-only companion. The phone no longer
+     * publishes Live Updates to the watch — Samsung bridging
+     * already carries phone notifications there, and the old
+     * companion copy competed with them. This only deletes
+     * legacy /livebridge/update/* items from Rounds 484-500.
+     */
+    fun deleteAll(context: Context) {
+        val app = context.applicationContext
         runCatching {
-            val app = context.applicationContext
-            appContext = app
-            // Round 487 lease: companion sync is embedded in
-            // the Watch item — External devices ON and the
-            // Watch itself enabled in the Now Bar list.
-            val prefs = ConverterPrefs(app)
-            if (!prefs.isWearCompanionLeaseActive()) {
-                return
-            }
-            val extras = notification.extras
-            val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-            val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-            val progress = extras.getInt(Notification.EXTRA_PROGRESS, -1)
-            val progressMax = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
-            val indeterminate = extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false)
-            val signature = "$mirrorKey|$title|$text|$progress/$progressMax|$indeterminate"
-            val now = SystemClock.elapsedRealtime()
-            val previous = published[notificationId]
-            if (previous != null && previous.signature == signature) return
-            if (previous != null && now - previous.atMs < MIN_PUBLISH_INTERVAL_MS) return
-            published[notificationId] = Published(signature, now)
-
-            val request = PutDataMapRequest.create(PATH_PREFIX + notificationId).apply {
-                dataMap.putString("mirrorKey", mirrorKey)
-                dataMap.putString("title", title)
-                dataMap.putString("text", text)
-                dataMap.putInt("progress", progress)
-                dataMap.putInt("progressMax", progressMax)
-                dataMap.putBoolean("indeterminate", indeterminate)
-                // Data Layer only syncs changed items; the timestamp makes
-                // a re-post after dismissal count as a change.
-                dataMap.putLong("updatedAt", System.currentTimeMillis())
-            }.asPutDataRequest().setUrgent()
-            Wearable.getDataClient(app).putDataItem(request)
-                .addOnFailureListener { error ->
-                    Log.w(TAG, "Wear companion publish failed id=$notificationId", error)
+            Wearable.getDataClient(app).dataItems
+                .addOnSuccessListener { buffer ->
+                    val uris = buffer.mapNotNull { item ->
+                        item.uri.takeIf {
+                            it.path?.startsWith(PATH_PREFIX) == true
+                        }
+                    }
+                    buffer.release()
+                    uris.forEach { uri ->
+                        Wearable.getDataClient(app).deleteDataItems(uri)
+                    }
+                    if (uris.isNotEmpty()) {
+                        Log.i(TAG, "Watch legacy update items deleted=${uris.size}")
+                    }
                 }
         }.onFailure { error ->
-            Log.w(TAG, "Wear companion publish error id=$notificationId", error)
+            Log.w(TAG, "Watch legacy cleanup error", error)
         }
-    }
-
-    fun delete(notificationId: Int) {
-        published.remove(notificationId)
-        val app = appContext ?: return
-        delete(app, notificationId)
-    }
-
-    fun delete(context: Context, notificationId: Int) {
-        published.remove(notificationId)
-        runCatching {
-            val uri = Uri.Builder()
-                .scheme("wear")
-                .authority("*")
-                .path(PATH_PREFIX + notificationId)
-                .build()
-            Wearable.getDataClient(context.applicationContext).deleteDataItems(uri)
-        }.onFailure { error ->
-            Log.w(TAG, "Wear companion delete error id=$notificationId", error)
-        }
-    }
-
-    fun deleteAll(context: Context) {
-        val ids = published.keys.toList()
-        published.clear()
-        ids.forEach { delete(context, it) }
     }
 
     /**
@@ -159,11 +93,16 @@ internal object WearCompanionSync {
         val now = SystemClock.elapsedRealtime()
         if (!force && now - lastStatusRefreshAtMs < 15_000L) return
         lastStatusRefreshAtMs = now
+        deleteAll(context)
         status(context) { _, installed ->
             // Only pull when no fresh report is cached; forcing
             // a request on every refresh fed the repost loop.
+            // Round 500: also re-ask when the cached level
+            // is stale (>5 min), not only when missing —
+            // otherwise a once-reported percent froze.
             if (installed &&
-                ConverterPrefs(context).getWatchCompanionBattery() == null
+                ConverterPrefs(context)
+                    .watchCompanionBatteryAgeMs() > 5 * 60 * 1000L
             ) {
                 // Round 494: read the battery data item that
                 // may already exist on the Data Layer instead
@@ -337,7 +276,11 @@ internal object WearCompanionSync {
                         val prefs = ConverterPrefs(app)
                         if (prefs.setWatchCompanionBattery(
                                 level,
-                                map.getBoolean("charging", false)
+                                map.getBoolean("charging", false),
+                                map.getLong(
+                                    "updatedAt",
+                                    System.currentTimeMillis()
+                                )
                             )
                         ) {
                             changed = true

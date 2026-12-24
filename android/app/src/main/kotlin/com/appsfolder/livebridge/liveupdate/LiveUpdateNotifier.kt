@@ -3051,8 +3051,13 @@ object LiveUpdateNotifier {
         } else {
             SamsungDeviceIcons.iconBitmap(context, first.kind)
         }
-        val icon = samsungBitmap?.let { bitmap -> IconCompat.createWithBitmap(bitmap) }
-            ?: IconCompat.createWithResource(context, iconRes)
+        val icon = if (watchCapsule) {
+            IconCompat.createWithResource(context, iconRes)
+        } else {
+            samsungBitmap?.let { bitmap ->
+                IconCompat.createWithBitmap(bitmap)
+            } ?: IconCompat.createWithResource(context, iconRes)
+        }
         // Round 430: only the small-size pill (standby
         // chip) gets the enlarged Buds Live pair; the
         // standard Now Bar pill icon above is unchanged.
@@ -3327,7 +3332,13 @@ object LiveUpdateNotifier {
         // extras and all — and its setSmallIcon(Icon) is public
         // API. The resulting icon type is logged so the swap is
         // verifiable (1 = bitmap, 2 = resource).
-        if (samsungBitmap != null) {
+        // Round 500 REA: Watch record was promoted on the
+        // MAX channel yet Samsung drew no pill, while Buds
+        // (same builder/extras) draws. Remaining diff: the
+        // Watch small/chip icon is a Wearable-app bitmap
+        // swapped in here; Buds uses a SystemUI glyph.
+        // Keep Watch on the packaged resource icon.
+        if (samsungBitmap != null && !watchCapsule) {
             val rebuilt = Notification.Builder.recoverBuilder(context, notification)
                 .setSmallIcon(Icon.createWithBitmap(samsungBitmap))
                 .build()
@@ -14437,8 +14448,6 @@ object LiveUpdateNotifier {
         if (isUserDismissedMirror(mirrorKey)) return
         applyWearOsBridging(notification, prefs)
         manager.notify(notificationId, SamsungOneUi7NowBarCompat.markEligible(notification))
-        // Round 484: mirror the same Live Update to the Watch FE companion.
-        WearCompanionSync.publish(context, notificationId, mirrorKey, notification)
         // Disabling can race with background construction; never leave a late mirror behind.
         if (!prefs.getConverterEnabled() || isUserDismissedMirror(mirrorKey)) {
             cancelMirroredNotification(manager, notificationId)
@@ -14560,8 +14569,6 @@ object LiveUpdateNotifier {
             }
         }
         manager.cancel(notificationId)
-        // Round 484: removing the phone mirror removes it on the watch too.
-        WearCompanionSync.delete(notificationId)
     }
 
     private fun consumeProgrammaticMirrorCancelLocked(

@@ -810,14 +810,30 @@ class ConverterPrefs(context: Context) {
     // the watch itself is the only honest source. Fresh for
     // 30 minutes; older reads as unknown, never stale-shown.
     /** Returns true only when the visible value changed. */
-    fun setWatchCompanionBattery(level: Int, charging: Boolean): Boolean {
+    fun setWatchCompanionBattery(
+        level: Int,
+        charging: Boolean,
+        reportedAtMs: Long = System.currentTimeMillis()
+    ): Boolean {
         val clamped = level.coerceIn(0, 100)
-        val changed = prefs.getInt(KEY_WATCH_BATTERY_LEVEL, -1) != clamped ||
+        // Round 503 audit: a same-level heartbeat after the
+        // cache expired is a visible change too — the pill
+        // had fallen back to setup, and returning false here
+        // left it stuck there despite the fresh report.
+        val wasExpired = getWatchCompanionBattery() == null
+        val changed = wasExpired ||
+            prefs.getInt(KEY_WATCH_BATTERY_LEVEL, -1) != clamped ||
             prefs.getBoolean(KEY_WATCH_BATTERY_CHARGING, false) != charging
         prefs.edit()
             .putInt(KEY_WATCH_BATTERY_LEVEL, clamped)
             .putBoolean(KEY_WATCH_BATTERY_CHARGING, charging)
-            .putLong(KEY_WATCH_BATTERY_AT_MS, System.currentTimeMillis())
+            .putLong(
+                KEY_WATCH_BATTERY_AT_MS,
+                // Round 501: freshness counts from when the
+                // watch measured it, not when the phone pulled
+                // a possibly old Data Layer item.
+                reportedAtMs.coerceAtMost(System.currentTimeMillis())
+            )
             .apply()
         return changed
     }
@@ -845,6 +861,12 @@ class ConverterPrefs(context: Context) {
     fun getWearCompanionStatus(): Pair<Boolean, Boolean> =
         prefs.getBoolean(KEY_WEAR_NODE_CONNECTED, false) to
             prefs.getBoolean(KEY_WEAR_COMPANION_INSTALLED, false)
+
+    fun watchCompanionBatteryAgeMs(): Long {
+        val atMs = prefs.getLong(KEY_WATCH_BATTERY_AT_MS, 0L)
+        return if (atMs <= 0L) Long.MAX_VALUE
+        else System.currentTimeMillis() - atMs
+    }
 
     fun getWatchCompanionBattery(): Pair<Int, Boolean>? {
         val atMs = prefs.getLong(KEY_WATCH_BATTERY_AT_MS, 0L)

@@ -3874,9 +3874,9 @@ class AppStrings {
   );
 
   String get wearInstallDone => tr(
-    en: 'Installed and opened on the watch. If it asks, allow notifications there — the percent pill appears by itself.',
+    en: 'Installed and opened on the watch. It only sends battery percent to the phone — the percent pill appears by itself.',
     ru: 'Установлено. Откройте LiveBridge на часах один раз.',
-    vi: 'Đã cài và mở LiveBridge trên đồng hồ. Nếu đồng hồ hỏi, cho phép thông báo — pill % pin tự hiện.',
+    vi: 'Đã cài và mở LiveBridge trên đồng hồ. Companion chỉ gửi % pin sang điện thoại — pill % pin tự hiện.',
   );
 
   String get wearInstallErrorNotFound => tr(

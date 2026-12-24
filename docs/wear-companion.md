@@ -109,3 +109,16 @@ not Wear OS, and cannot install third-party companion apps. There is no
 honest way to put a LiveBridge companion on a Band, so Band keeps the
 existing phone-side display (connected-device Now Bar capsule) only. No
 fake Band button is added.
+
+## Round 501: battery-only companion
+
+The companion ONLY reports watch battery/charging to the phone;
+the phone shows the Watch Now Bar pill. It posts no watch
+notifications and receives no Live Updates, so it never competes
+with Samsung's own phone-to-watch notification bridging. Legacy
+notifications/items from Rounds 484-500 are cleared on update.
+
+Wi-Fi: once the watch is Connected to the phone, Data Layer
+rides Bluetooth, so watch Wi-Fi can stay off and battery still
+reports. Wi-Fi (same network) is only needed for the first
+Wireless ADB pairing/install of the companion.

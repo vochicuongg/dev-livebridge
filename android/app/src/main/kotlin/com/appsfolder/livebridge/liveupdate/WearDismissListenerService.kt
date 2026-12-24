@@ -4,39 +4,14 @@ import android.util.Log
 import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataEventBuffer
 import com.google.android.gms.wearable.DataMapItem
-import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.WearableListenerService
-import java.nio.charset.StandardCharsets
 
 /**
- * Round 484: receives the watch companion's dismiss message
- * (/livebridge/dismiss, payload = mirrorKey) when the user swipes a
- * Live Update away on the Galaxy Watch FE, and dismisses the mirrored
- * notification (and its source) on the phone — two-way dismiss sync
- * over the official Wearable MessageClient, no Shizuku.
+ * Round 501: receives ONLY the companion battery report
+ * (/livebridge/watch/battery). No dismiss sync: the companion
+ * posts no watch notifications to swipe.
  */
 class WearDismissListenerService : WearableListenerService() {
-
-    override fun onMessageReceived(messageEvent: MessageEvent) {
-        if (messageEvent.path != PATH_DISMISS) {
-            super.onMessageReceived(messageEvent)
-            return
-        }
-        val mirrorKey = String(messageEvent.data, StandardCharsets.UTF_8).trim()
-        if (mirrorKey.isBlank()) return
-        // Round 487 lease: Watch item switched off means
-        // watch swipes no longer reach the phone either.
-        val prefs = ConverterPrefs(applicationContext)
-        if (!prefs.isWearCompanionLeaseActive()) {
-            return
-        }
-        Log.d(TAG, "Wear companion dismiss mirrorKey=$mirrorKey")
-        runCatching {
-            LiveUpdateNotifier.cancelMirroredForReply(applicationContext, mirrorKey)
-        }.onFailure { error ->
-            Log.w(TAG, "Wear companion dismiss failed", error)
-        }
-    }
 
     // Round 487: the companion reports the watch battery on
     // /livebridge/watch/battery (the Bluetooth stack has no
@@ -66,11 +41,12 @@ class WearDismissListenerService : WearableListenerService() {
             // lines were debug-only or missing.
             Log.i(
                 TAG,
-                "Watch companion battery event level=$level " +
+                "Watch companion battery received level=$level " +
                     "charging=${map.getBoolean("charging", false)}"
             )
             val levelChanged = prefs.setWatchCompanionBattery(
-                level, map.getBoolean("charging", false)
+                level, map.getBoolean("charging", false),
+                map.getLong("updatedAt", System.currentTimeMillis())
             )
             val statusChanged = prefs.setWearCompanionStatus(true, true)
             if (levelChanged || statusChanged) {
@@ -96,7 +72,6 @@ class WearDismissListenerService : WearableListenerService() {
 
     companion object {
         private const val TAG = "LiveUpdateListener"
-        const val PATH_DISMISS = "/livebridge/dismiss"
         const val PATH_WATCH_BATTERY = "/livebridge/watch/battery"
     }
 }
