@@ -1597,7 +1597,13 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                 )
             ) {
                 connectedDevices = merged
-                if (!GalaxyBudsSppClient.hasPendingNoiseMode()) {
+                // Round 497: a Watch state change must post
+                // even while a Buds noise switch is pending;
+                // the Buds frame itself stays protected by
+                // the host-train suppression in postIfChanged.
+                if (!GalaxyBudsSppClient.hasPendingNoiseMode() ||
+                    watchStateChanged
+                ) {
                     LiveUpdateNotifier
                         .refreshConnectedDevicesCapsule(
                             applicationContext,

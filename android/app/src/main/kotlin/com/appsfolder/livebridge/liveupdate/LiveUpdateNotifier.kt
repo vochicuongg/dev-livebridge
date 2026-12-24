@@ -1386,7 +1386,8 @@ object LiveUpdateNotifier {
         return NotificationChannel(
             channel.id(audible, vibrating),
             channelText.name,
-            if (channel == MirrorNotificationChannel.BUDS_CAPSULE) {
+            if (channel == MirrorNotificationChannel.BUDS_CAPSULE ||
+                channel == MirrorNotificationChannel.WATCH_CAPSULE) {
                 budsCapsuleChannelImportance()
             } else {
                 // Alerts and every other converted/capsule route:
@@ -2243,10 +2244,18 @@ object LiveUpdateNotifier {
             // battery-driven ones, so the host animation is
             // never restarted and the notify rate stays at
             // ~3 posts per switch instead of 20/sec.
-            val pendingDevice = devices.firstOrNull {
-                GalaxyBudsSppClient.pendingMode(
-                    it.address, it.budsModel
-                ) != null
+            // Round 497: pendingMode(address, null) matches
+            // ANY Buds overlay, so a Buds switch silently
+            // suppressed the Watch post (hostTrain return
+            // below, no log). Only Buds capsules consult it.
+            val pendingDevice = if (budsCapsule) {
+                devices.firstOrNull {
+                    GalaxyBudsSppClient.pendingMode(
+                        it.address, it.budsModel
+                    ) != null
+                }
+            } else {
+                null
             }
             // Round 414: 3/4-mode sliders host-animate too.
             val hostTrain = pendingDevice != null &&
@@ -2994,6 +3003,15 @@ object LiveUpdateNotifier {
             context,
             if (budsCapsule) {
                 MirrorNotificationChannel.BUDS_CAPSULE.id
+            } else if (watchCapsule) {
+                // Round 497 REA diff vs Buds (pill draws):
+                // Watch rode the DEFAULT connected-devices
+                // channel + PRIORITY_DEFAULT while Buds uses
+                // silent IMPORTANCE_MAX + PRIORITY_MAX.
+                // Samsung promoted the Watch card but did
+                // not draw its pill. Same form as Buds now;
+                // sortKey still ranks it below Buds/charging.
+                MirrorNotificationChannel.WATCH_CAPSULE.id
             } else {
                 MirrorNotificationChannel.CONNECTED_DEVICES.id
             }
@@ -3015,7 +3033,7 @@ object LiveUpdateNotifier {
             // view only reached the lockscreen card.
             .setCategory(Notification.CATEGORY_PROGRESS)
             .setPriority(
-                if (budsCapsule) {
+                if (budsCapsule || watchCapsule) {
                     NotificationCompat.PRIORITY_MAX
                 } else {
                     NotificationCompat.PRIORITY_DEFAULT
@@ -7691,6 +7709,12 @@ object LiveUpdateNotifier {
                     description = "Galaxy Buds battery and " +
                         "noise control on the Now Bar"
                 )
+            MirrorNotificationChannel.WATCH_CAPSULE ->
+                MirrorChannelText(
+                    name = "Galaxy Watch",
+                    description = "Galaxy Watch battery " +
+                        "on the Now Bar"
+                )
 
             MirrorNotificationChannel.BYPASS -> {
                 if (isRussian) {
@@ -7734,6 +7758,7 @@ object LiveUpdateNotifier {
             MirrorNotificationChannel.CHARGING_INFO -> chargingInfoChannelText(context)
             MirrorNotificationChannel.CONNECTED_DEVICES -> connectedDevicesChannelText(context)
             MirrorNotificationChannel.BUDS_CAPSULE -> base
+            MirrorNotificationChannel.WATCH_CAPSULE -> base
             MirrorNotificationChannel.ALERTS -> MirrorChannelText(NativeAppStrings.text(context, base.name, base.name, "Alertas", "Warnungen"), NativeAppStrings.text(context, base.description, base.description, "Notificaciones de chat que siempre alertan", "Chat-Benachrichtigungen, die immer alarmieren"))
         }
         val effects = buildList {
@@ -14756,6 +14781,7 @@ object LiveUpdateNotifier {
             "livebridge_connected_devices_v3"
         ),
         BUDS_CAPSULE("livebridge_buds_nowbar_v1"),
+        WATCH_CAPSULE("livebridge_watch_nowbar_v1"),
         ALERTS("livebridge_alerts_v4"),
         BYPASS(
             "livebridge_bypass_applications_v2",
