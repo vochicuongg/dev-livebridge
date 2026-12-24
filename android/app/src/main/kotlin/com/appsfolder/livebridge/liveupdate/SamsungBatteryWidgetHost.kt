@@ -56,6 +56,13 @@ internal object SamsungBatteryWidgetHost {
     // bolt clears within ~2 minutes of unplugging (refresh
     // cycle reposts), instead of waiting for a percent drop.
     private const val CHARGING_EVIDENCE_MS = 2L * 60L * 1000L
+    private const val REFRESH_MS = 5_000L
+    // Round 524: ETA must appear together with the percent,
+    // not after a long drain measurement. Samsung rates the
+    // Galaxy Watch FE up to 40h (AOD off) / 30h (AOD on), so
+    // a 35h spec prior (100/35 %/h) seeds the estimate and
+    // the measured drain rate replaces it once observed.
+    private const val PRIOR_DRAIN_RATE_PER_HOUR = 100f / 35f
 
     @Volatile
     var onBatteryChanged: (() -> Unit)? = null
@@ -72,9 +79,9 @@ internal object SamsungBatteryWidgetHost {
 
     // Round 518: Samsung only pushes RemoteViews on its own
     // schedule; a hidden host can sit on a stale percent
-    // (90% shown, watch already 92%). A 30s refresh loop
-    // nudges the provider via options change and re-reads
-    // the rendered view tree.
+    // (90% shown, watch already 92%). Round 524: Cường asked
+    // for about 5s updates, so the legal refresh loop (no
+    // protected broadcast) runs every 5 seconds.
     private val refreshHandler = Handler(Looper.getMainLooper())
     @Volatile
     private var refreshScheduled = false
@@ -307,9 +314,9 @@ internal object SamsungBatteryWidgetHost {
                     .onFailure { error ->
                         Log.w(TAG, "Battery widget refresh failed", error)
                     }
-                refreshHandler.postDelayed(this, 30_000L)
+                refreshHandler.postDelayed(this, REFRESH_MS)
             }
-        }, 30_000L)
+        }, REFRESH_MS)
     }
 
     private fun readHostViewTexts(): List<String> {
@@ -406,7 +413,7 @@ internal object SamsungBatteryWidgetHost {
             val later = readHostViewTexts()
             Log.i(TAG, "Battery widget refresh reread texts=$later")
             if (later.isNotEmpty()) captureTexts(appContext, later)
-        }, 3_000L)
+        }, 2_000L)
     }
 
     /**
@@ -528,9 +535,10 @@ internal object SamsungBatteryWidgetHost {
     fun watchEtaMinutes(context: Context): Int? {
         val level = watchLevel(context) ?: return null
         if (level >= 100) return null
-        val ratePerHour = prefs(context)
+        val measured = prefs(context)
             .getFloat(KEY_DRAIN_RATE_PER_HOUR, 0f)
-        if (ratePerHour !in 0.1f..30f) return null
+        val ratePerHour = if (measured in 0.5f..8f) measured
+            else PRIOR_DRAIN_RATE_PER_HOUR
         return (level / ratePerHour * 60f).toInt()
             .coerceIn(1, 7 * 24 * 60)
     }
@@ -672,9 +680,10 @@ internal object SamsungBatteryWidgetHost {
         }
         // Round 523 ETA: discharge rate only, so the title
         // estimate at 99% and below is time until 0%, never
-        // time until full. A 1-point drop over at least 10
+        // time until full. A 1-point drop over at least 5
         // minutes while not charging measures the drain
-        // rate; charging captures only re-anchor the sample
+        // rate (5-minute minimum, blended with the spec
+        // prior); charging captures only re-anchor
         // so charge time never contaminates the rate, and
         // never overwrite it with a time-to-full number.
         val sampleLevel = store.getInt(KEY_SAMPLE_LEVEL, -1)
@@ -687,14 +696,24 @@ internal object SamsungBatteryWidgetHost {
                     .putLong(KEY_SAMPLE_AT_MS, nowMs)
             }
             level < sampleLevel &&
-                elapsedMs >= 10L * 60L * 1000L -> {
-                val ratePerHour =
+                elapsedMs >= 5L * 60L * 1000L -> {
+                val measuredRate =
                     (sampleLevel - level) * 3_600_000.0 /
                         elapsedMs
-                if (ratePerHour in 0.1..30.0) {
+                if (measuredRate in 0.5..8.0) {
+                    // Blend with the prior/previous rate so a
+                    // single 1-point step cannot swing ETA.
+                    val previousRate = store.getFloat(
+                        KEY_DRAIN_RATE_PER_HOUR, 0f
+                    )
+                    val base = if (previousRate in 0.5f..8f) {
+                        previousRate.toDouble()
+                    } else {
+                        PRIOR_DRAIN_RATE_PER_HOUR.toDouble()
+                    }
                     editor.putFloat(
                         KEY_DRAIN_RATE_PER_HOUR,
-                        ratePerHour.toFloat()
+                        ((measuredRate + base) / 2.0).toFloat()
                     )
                 }
                 editor.putInt(KEY_SAMPLE_LEVEL, level)
