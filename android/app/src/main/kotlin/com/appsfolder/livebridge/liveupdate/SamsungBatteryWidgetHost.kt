@@ -60,7 +60,15 @@ internal object SamsungBatteryWidgetHost {
     // bolt clears within ~2 minutes of unplugging (refresh
     // cycle reposts), instead of waiting for a percent drop.
     private const val CHARGING_EVIDENCE_MS = 2L * 60L * 1000L
-    private const val REFRESH_MS = 2_000L
+    // Round 537: owner confirmed charging now updates
+    // fast and asked for the fastest possible. The bolt
+    // only appears when the provider pushes, and the
+    // recreate/options nudge is what makes it push, so
+    // nudge cadence is the latency floor: 2s -> 1s.
+    // Battery balance comes from deduping identical
+    // captures below (no parse/scan/log/prefs churn on
+    // unchanged reads), not from slower nudges.
+    private const val REFRESH_MS = 1_000L
     // Round 524: ETA must appear together with the percent.
     // Round 526: the 35h spec prior contradicted Galaxy
     // Wearable on device (97% ~= 33h57p here vs 16h32p in
@@ -210,8 +218,6 @@ internal object SamsungBatteryWidgetHost {
     private var refreshScheduled = false
     @Volatile
     private var refreshWide = false
-    private val lastEtaMinutes =
-        mutableMapOf<ConnectedDeviceKind, Int?>()
 
     // Round 527: device logs never contained a charging
     // keyword (keyword=false in every capture), so the
@@ -238,6 +244,18 @@ internal object SamsungBatteryWidgetHost {
     // of waiting for the percent to move or evidence expiry.
     @Volatile
     private var lastViewSignature: String? = null
+
+    // Round 537: identical consecutive captures (same
+    // texts and same bolt nodes) skip parse/scan/log/
+    // prefs entirely; only a 60s heartbeat capture runs
+    // so the stored level stays fresh. This pays for
+    // the 1s nudge cadence above.
+    @Volatile
+    private var lastCaptureKey: String? = null
+    @Volatile
+    private var lastCaptureAtMs = 0L
+    private val lastEntryCharging =
+        mutableMapOf<ConnectedDeviceKind, Boolean?>()
 
     private fun combinedSignature(): String? {
         val parts = listOfNotNull(
@@ -564,32 +582,6 @@ internal object SamsungBatteryWidgetHost {
         return texts
     }
 
-    // Round 529: ETA counts down in real time between
-    // percent steps; when its displayed minute changes on
-    // a 2s refresh, repost the capsule (signature carries
-    // etaMinutes, so dedupe lets the new minute through).
-    private fun notifyIfEtaChanged(appContext: Context) {
-        var changed = false
-        for (kind in listOf(
-            ConnectedDeviceKind.WATCH,
-            ConnectedDeviceKind.BAND
-        )) {
-            val eta = etaMinutes(appContext, kind)
-            if (lastEtaMinutes.containsKey(kind) &&
-                lastEtaMinutes[kind] != eta
-            ) {
-                changed = true
-                Log.i(
-                    TAG,
-                    "Battery widget $kind eta tick " +
-                        "${lastEtaMinutes[kind]} -> $eta"
-                )
-            }
-            lastEtaMinutes[kind] = eta
-        }
-        if (changed) onBatteryChanged?.invoke()
-    }
-
     private fun forceRefresh(appContext: Context) {
         val id = prefs(appContext).getInt(
             KEY_WIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID
@@ -684,20 +676,18 @@ internal object SamsungBatteryWidgetHost {
         // provider has had time to answer the nudge.
         val texts = readHostViewTexts()
         if (texts.isNotEmpty()) captureTexts(appContext, texts)
-        notifyIfEtaChanged(appContext)
         // Round 530: provider answers the nudge at its own
-        // pace; reread at several points inside the 2s
-        // cycle so a plug/unplug/percent push is caught at
+        // pace; reread at several points inside the cycle
+        // so a plug/unplug/percent push is caught at
         // the earliest legal moment, not the next cycle.
         // Reads are cheap tree walks; capsule reposts still
         // only happen when level/charging actually changes.
-        for (delayMs in longArrayOf(400L, 1_000L, 1_700L)) {
+        for (delayMs in longArrayOf(250L, 500L, 750L)) {
             refreshHandler.postDelayed({
                 val later = readHostViewTexts()
                 if (later.isNotEmpty()) {
                     captureTexts(appContext, later)
                 }
-                notifyIfEtaChanged(appContext)
             }, delayMs)
         }
     }
@@ -1029,11 +1019,14 @@ internal object SamsungBatteryWidgetHost {
                 } ?: continue
             val bolt = (labelIndex + 1 until percentIndex)
                 .any { events[it] == "I" }
-            Log.i(
-                TAG,
-                "Battery widget $kind entryCharging=$bolt " +
-                    "events=$events"
-            )
+            if (lastEntryCharging[kind] != bolt) {
+                lastEntryCharging[kind] = bolt
+                Log.i(
+                    TAG,
+                    "Battery widget $kind entryCharging=$bolt " +
+                        "events=$events"
+                )
+            }
             return bolt
         }
         return null
@@ -1047,6 +1040,23 @@ internal object SamsungBatteryWidgetHost {
             Log.i(TAG, "Battery widget texts placeholder=$texts")
             return
         }
+        // Round 537: bolt state is part of the key, so a
+        // plug/unplug with unchanged percent/texts is
+        // never deduped away; identical reads are.
+        val direct = listOf(
+            ConnectedDeviceKind.WATCH,
+            ConnectedDeviceKind.BAND
+        ).associateWith { entryCharging(it) }
+        val key = texts.joinToString("\u0001") + "|" +
+            direct.values.joinToString(",")
+        val nowMs = System.currentTimeMillis()
+        if (key == lastCaptureKey &&
+            nowMs - lastCaptureAtMs < 60_000L
+        ) {
+            return
+        }
+        lastCaptureKey = key
+        lastCaptureAtMs = nowMs
         Log.i(TAG, "Battery widget texts=$texts")
         var captured = false
         for (kind in listOf(
@@ -1056,7 +1066,9 @@ internal object SamsungBatteryWidgetHost {
             val level = parseLevel(context, texts, kind)
                 ?: continue
             captured = true
-            captureKind(context, texts, kind, level)
+            captureKind(
+                context, texts, kind, level, direct[kind]
+            )
         }
         if (!captured) {
             Log.w(
@@ -1070,7 +1082,8 @@ internal object SamsungBatteryWidgetHost {
         context: Context,
         texts: List<String>,
         kind: ConnectedDeviceKind,
-        level: Int
+        level: Int,
+        directCharging: Boolean?
     ) {
         val nowMs = System.currentTimeMillis()
         val store = prefs(context)
@@ -1180,7 +1193,6 @@ internal object SamsungBatteryWidgetHost {
         // direct signal and overrides every inference. Only
         // when the entry cannot be read do keyword/rising/
         // signature fallbacks apply.
-        val directCharging = entryCharging(kind)
         val charging = directCharging ?: (chargingKeyword ||
             rising || signatureCharging ||
             (evidenceFresh && !keywordSeen &&
