@@ -41,8 +41,12 @@ internal object SamsungBatteryWidgetHost {
     // Round 523: discharge rate only. The old eta_minutes
     // could hold time-to-full while charging (the wrong
     // "≈ 8p" at 99%), so it is never read again.
+    // Round 526: v2 resets the Round 524 rate, which was
+    // blended toward the too-optimistic 35h spec prior and
+    // showed 97% ~= 33h57p while Galaxy Wearable showed
+    // 97% = 16h32p remaining on the same watch.
     private const val KEY_DRAIN_RATE_PER_HOUR =
-        "drain_rate_per_hour"
+        "drain_rate_per_hour_v2"
     private const val KEY_CHARGING = "watch_charging"
     private const val KEY_CHARGING_AT_MS = "watch_charging_at_ms"
     private const val KEY_CHARGING_KEYWORD_SEEN = "watch_charging_keyword_seen"
@@ -56,13 +60,15 @@ internal object SamsungBatteryWidgetHost {
     // bolt clears within ~2 minutes of unplugging (refresh
     // cycle reposts), instead of waiting for a percent drop.
     private const val CHARGING_EVIDENCE_MS = 2L * 60L * 1000L
-    private const val REFRESH_MS = 5_000L
-    // Round 524: ETA must appear together with the percent,
-    // not after a long drain measurement. Samsung rates the
-    // Galaxy Watch FE up to 40h (AOD off) / 30h (AOD on), so
-    // a 35h spec prior (100/35 %/h) seeds the estimate and
-    // the measured drain rate replaces it once observed.
-    private const val PRIOR_DRAIN_RATE_PER_HOUR = 100f / 35f
+    private const val REFRESH_MS = 2_000L
+    // Round 524: ETA must appear together with the percent.
+    // Round 526: the 35h spec prior contradicted Galaxy
+    // Wearable on device (97% ~= 33h57p here vs 16h32p in
+    // Wearable, implying roughly 17h full-charge life with
+    // this watch's settings/usage). Seed from that proven
+    // Wearable estimate instead; measured drain then
+    // replaces it quickly (see captureKind weighting).
+    private const val PRIOR_DRAIN_RATE_PER_HOUR = 100f / 17f
     // Round 525: Samsung Battery widget "Devices to show"
     // includes Galaxy Fit as its own entry, so Fit can use
     // the same hidden-host route as Watch. Fit3 is rated up
@@ -113,9 +119,10 @@ internal object SamsungBatteryWidgetHost {
 
     // Round 518: Samsung only pushes RemoteViews on its own
     // schedule; a hidden host can sit on a stale percent
-    // (90% shown, watch already 92%). Round 524: Cường asked
-    // for about 5s updates, so the legal refresh loop (no
-    // protected broadcast) runs every 5 seconds.
+    // (90% shown, watch already 92%). Round 526: Cường
+    // asked charging state to update within about 2s of
+    // plugging/unplugging, not only when the percent moves
+    // 1 point, so the legal refresh loop runs every 2s.
     private val refreshHandler = Handler(Looper.getMainLooper())
     @Volatile
     private var refreshScheduled = false
@@ -461,7 +468,7 @@ internal object SamsungBatteryWidgetHost {
             val later = readHostViewTexts()
             Log.i(TAG, "Battery widget refresh reread texts=$later")
             if (later.isNotEmpty()) captureTexts(appContext, later)
-        }, 2_000L)
+        }, 500L)
     }
 
     /**
@@ -673,7 +680,16 @@ internal object SamsungBatteryWidgetHost {
         }
         runCatching { hostView?.let { walk(it) } }
         Log.i(TAG, "Battery widget viewTexts=$viewTexts")
-        val texts = actionTexts.ifEmpty { viewTexts }
+        // Round 526: merge both sources. Preferring action
+        // texts discarded the rendered tree, which is where
+        // a charging label/content-description lives, so
+        // charging was only caught when the percent rose.
+        // Consecutive duplicates are dropped so the merged
+        // list keeps one entry per device.
+        val texts = (actionTexts + viewTexts).filterIndexed {
+            index, text ->
+            index == 0 || text != (actionTexts + viewTexts)[index - 1]
+        }
         captureTexts(context, texts)
     }
 
@@ -720,7 +736,13 @@ internal object SamsungBatteryWidgetHost {
         // [phone label, 22%, Watch label, 98%], so only a
         // charging keyword inside the Watch entry counts;
         // the phone entry can never lend its bolt.
-        val entryIndex = lowerTexts.indexOfFirst { text ->
+        // Round 526: merged action+view texts can repeat the
+        // device label, and the charging label may sit in
+        // either copy's window. Check every label window;
+        // windows stay 3 entries so the phone entry (first)
+        // can never lend its charging keyword to the Watch.
+        val entryIndices = lowerTexts.indices.filter { index ->
+            val text = lowerTexts[index]
             if (kind == ConnectedDeviceKind.BAND) {
                 "fit" in text || "band" in text ||
                     "vòng đeo" in text
@@ -728,15 +750,18 @@ internal object SamsungBatteryWidgetHost {
                 "watch" in text || "đồng hồ" in text
             }
         }
-        val watchEntry = if (entryIndex >= 0) {
+        val watchEntries = if (entryIndices.isEmpty()) {
+            listOf(lowerTexts)
+        } else entryIndices.map { index ->
             lowerTexts.subList(
-                entryIndex,
-                minOf(entryIndex + 3, lowerTexts.size)
+                index, minOf(index + 3, lowerTexts.size)
             )
-        } else lowerTexts
-        val chargingKeyword = watchEntry.any { text ->
-            "đang sạc" in text || "charging" in text ||
-                "⚡" in text
+        }
+        val chargingKeyword = watchEntries.any { entry ->
+            entry.any { text ->
+                "đang sạc" in text || "charging" in text ||
+                    "⚡" in text
+            }
         }
         val phoneCharging = runCatching {
             val intent = context.registerReceiver(
@@ -800,7 +825,7 @@ internal object SamsungBatteryWidgetHost {
                     .putLong(sampleAtKey(kind), nowMs)
             }
             level < sampleLevel &&
-                elapsedMs >= 5L * 60L * 1000L -> {
+                elapsedMs >= 3L * 60L * 1000L -> {
                 val measuredRate =
                     (sampleLevel - level) * 3_600_000.0 /
                         elapsedMs
@@ -828,9 +853,14 @@ internal object SamsungBatteryWidgetHost {
                     } else {
                         prior.toDouble()
                     }
+                    // Round 526: weight the real measured
+                    // drain 3:1 over the prior so ETA
+                    // converges to Wearable-like numbers
+                    // after the first observed drops.
                     editor.putFloat(
                         drainRateKey(kind),
-                        ((measuredRate + base) / 2.0).toFloat()
+                        (measuredRate * 0.75 + base * 0.25)
+                            .toFloat()
                     )
                 }
                 editor.putInt(sampleLevelKey(kind), level)
