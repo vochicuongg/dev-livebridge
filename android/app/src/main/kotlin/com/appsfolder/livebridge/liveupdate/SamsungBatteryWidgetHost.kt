@@ -82,6 +82,14 @@ internal object SamsungBatteryWidgetHost {
     // within 1 minute at 97%; measured drain then takes
     // over. Exact-to-the-minute forever is not claimable
     // without Samsung's own number.
+    // Round 528: REA docs/rea-wearable-eta.md. Samsung's
+    // ETA moves with model/capacity, AOD (40h off vs 30h
+    // on for Watch FE), usage (GPS/LTE/sensors), and
+    // battery aging, which shows up as faster percent
+    // drop rather than a health term outside apps can
+    // read. Measured drain captures all of those factors
+    // for this specific watch, so it must keep replacing
+    // the prior instead of the prior staying fixed.
     private const val PRIOR_DRAIN_RATE_PER_HOUR = 100f / 17.03f
     // Round 527: time-to-full prior while charging, in
     // percent per hour, replaced by measured charge rate.
