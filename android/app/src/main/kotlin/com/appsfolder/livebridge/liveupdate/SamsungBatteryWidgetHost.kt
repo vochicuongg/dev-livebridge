@@ -925,6 +925,93 @@ internal object SamsungBatteryWidgetHost {
         captureTexts(context, texts)
     }
 
+    // Round 534: REA of the real rendered tree (device log
+    // 03:23) proves the charging signal directly. Each
+    // AdapterChildHostView entry is: device icon ImageView,
+    // label TextView, then percent TextView. A charging
+    // entry inserts one extra ImageView (the bolt) between
+    // label and percent: the phone entry while charging had
+    // ImageView glance_view_id_008 + TextView 009, while the
+    // Watch entry not charging had TextView 008 as percent
+    // with no image between. Signature learning could never
+    // fire before the percent rose/fell, which is why plug/
+    // unplug never updated within 2s. Read the bolt node
+    // itself per entry instead: image between label and
+    // percent means charging, its absence means not.
+    private fun entryCharging(
+        kind: ConnectedDeviceKind
+    ): Boolean? {
+        val root = hostView ?: return null
+        val entries = mutableListOf<android.view.View>()
+        fun collect(view: android.view.View) {
+            if (view.javaClass.simpleName ==
+                "AdapterChildHostView"
+            ) {
+                entries.add(view)
+                return
+            }
+            if (view is android.view.ViewGroup) {
+                for (i in 0 until view.childCount) {
+                    collect(view.getChildAt(i))
+                }
+            }
+        }
+        runCatching { collect(root) }
+        for (entry in entries) {
+            // Ordered events: "T:<text>" or "I" for a visible
+            // ImageView with a drawable.
+            val events = mutableListOf<String>()
+            fun walk(view: android.view.View) {
+                if (view.visibility !=
+                    android.view.View.VISIBLE
+                ) return
+                if (view is android.widget.ImageView &&
+                    view.drawable != null
+                ) {
+                    events.add("I")
+                }
+                if (view is android.widget.TextView) {
+                    view.text?.toString()?.trim()
+                        ?.takeIf { it.isNotEmpty() }
+                        ?.let { events.add("T:$it") }
+                }
+                if (view is android.view.ViewGroup) {
+                    for (i in 0 until view.childCount) {
+                        walk(view.getChildAt(i))
+                    }
+                }
+            }
+            runCatching { walk(entry) }
+            val labelIndex = events.indexOfFirst { event ->
+                if (!event.startsWith("T:")) return@indexOfFirst false
+                val lower = event.substring(2)
+                    .lowercase(Locale.ROOT)
+                if (kind == ConnectedDeviceKind.BAND) {
+                    "fit" in lower || "band" in lower ||
+                        "vòng đeo" in lower
+                } else {
+                    "watch" in lower || "đồng hồ" in lower
+                }
+            }
+            if (labelIndex < 0) continue
+            val percentIndex = (labelIndex + 1 until events.size)
+                .firstOrNull { index ->
+                    events[index].startsWith("T:") &&
+                        Regex("""\d{1,3}\s*%""")
+                            .containsMatchIn(events[index])
+                } ?: continue
+            val bolt = (labelIndex + 1 until percentIndex)
+                .any { events[it] == "I" }
+            Log.i(
+                TAG,
+                "Battery widget $kind entryCharging=$bolt " +
+                    "events=$events"
+            )
+            return bolt
+        }
+        return null
+    }
+
     private fun captureTexts(context: Context, texts: List<String>) {
         // Title-only placeholder pushes carry no percent;
         // parsing them only spams reject logs and rescans
@@ -1062,14 +1149,21 @@ internal object SamsungBatteryWidgetHost {
                 signature + " signatureCharging=" +
                 signatureCharging
         )
-        val charging = chargingKeyword || rising ||
-            signatureCharging ||
+        // Round 534: the rendered entry's bolt node is the
+        // direct signal and overrides every inference. Only
+        // when the entry cannot be read do keyword/rising/
+        // signature fallbacks apply.
+        val directCharging = entryCharging(kind)
+        val charging = directCharging ?: (chargingKeyword ||
+            rising || signatureCharging ||
             (evidenceFresh && !keywordSeen &&
                 !signatureDischarging &&
-                !(previous in 0..100 && level < previous))
+                !(previous in 0..100 && level < previous)))
         if (charging) {
             editor.putBoolean(chargingKey(kind), true)
-            if (chargingKeyword || rising || signatureCharging) {
+            if (directCharging == true || chargingKeyword ||
+                rising || signatureCharging
+            ) {
                 editor.putLong(chargingAtKey(kind), nowMs)
             }
         } else {
