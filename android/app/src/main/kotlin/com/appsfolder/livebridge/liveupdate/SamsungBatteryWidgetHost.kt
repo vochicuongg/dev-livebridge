@@ -108,6 +108,15 @@ internal object SamsungBatteryWidgetHost {
     private fun levelAtKey(kind: ConnectedDeviceKind) =
         if (kind == ConnectedDeviceKind.BAND) "band_level_at_ms"
         else KEY_LEVEL_AT_MS
+    // Round 529: level_at is the moment the percent last
+    // changed (ETA countdown anchor); seen_at is the last
+    // capture, used only for freshness. Before this both
+    // were one timestamp rewritten every 2s capture, so
+    // ETA stood still between percent steps.
+    private fun levelSeenAtKey(kind: ConnectedDeviceKind) =
+        if (kind == ConnectedDeviceKind.BAND) {
+            "band_level_seen_at_ms"
+        } else "watch_level_seen_at_ms"
     private fun sampleLevelKey(kind: ConnectedDeviceKind) =
         if (kind == ConnectedDeviceKind.BAND) "band_sample_level"
         else KEY_SAMPLE_LEVEL
@@ -175,6 +184,8 @@ internal object SamsungBatteryWidgetHost {
     private var refreshScheduled = false
     @Volatile
     private var refreshWide = false
+    private val lastEtaMinutes =
+        mutableMapOf<ConnectedDeviceKind, Int?>()
 
     // Round 527: device logs never contained a charging
     // keyword (keyword=false in every capture), so the
@@ -444,6 +455,32 @@ internal object SamsungBatteryWidgetHost {
         return texts
     }
 
+    // Round 529: ETA counts down in real time between
+    // percent steps; when its displayed minute changes on
+    // a 2s refresh, repost the capsule (signature carries
+    // etaMinutes, so dedupe lets the new minute through).
+    private fun notifyIfEtaChanged(appContext: Context) {
+        var changed = false
+        for (kind in listOf(
+            ConnectedDeviceKind.WATCH,
+            ConnectedDeviceKind.BAND
+        )) {
+            val eta = etaMinutes(appContext, kind)
+            if (lastEtaMinutes.containsKey(kind) &&
+                lastEtaMinutes[kind] != eta
+            ) {
+                changed = true
+                Log.i(
+                    TAG,
+                    "Battery widget $kind eta tick " +
+                        "${lastEtaMinutes[kind]} -> $eta"
+                )
+            }
+            lastEtaMinutes[kind] = eta
+        }
+        if (changed) onBatteryChanged?.invoke()
+    }
+
     private fun forceRefresh(appContext: Context) {
         val id = prefs(appContext).getInt(
             KEY_WIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID
@@ -525,10 +562,12 @@ internal object SamsungBatteryWidgetHost {
         // provider has had time to answer the nudge.
         val texts = readHostViewTexts()
         if (texts.isNotEmpty()) captureTexts(appContext, texts)
+        notifyIfEtaChanged(appContext)
         refreshHandler.postDelayed({
             val later = readHostViewTexts()
             Log.i(TAG, "Battery widget refresh reread texts=$later")
             if (later.isNotEmpty()) captureTexts(appContext, later)
+            notifyIfEtaChanged(appContext)
         }, 500L)
     }
 
@@ -636,9 +675,14 @@ internal object SamsungBatteryWidgetHost {
     fun level(context: Context, kind: ConnectedDeviceKind): Int? {
         val store = prefs(context)
         val level = store.getInt(levelKey(kind), -1)
-        val atMs = store.getLong(levelAtKey(kind), 0L)
+        val seenAtMs = store.getLong(
+            levelSeenAtKey(kind),
+            store.getLong(levelAtKey(kind), 0L)
+        )
         if (level !in 0..100) return null
-        if (System.currentTimeMillis() - atMs > FRESH_MS) return null
+        if (System.currentTimeMillis() - seenAtMs > FRESH_MS) {
+            return null
+        }
         return level
     }
 
@@ -657,6 +701,18 @@ internal object SamsungBatteryWidgetHost {
     ): Int? {
         val level = level(context, kind) ?: return null
         if (level >= 100) return null
+        // Round 529: real-time countdown. The percent is an
+        // integer, so between steps ETA subtracts the time
+        // elapsed since that percent first appeared; every
+        // 2s refresh therefore moves ETA like Wearable's
+        // own minute countdown instead of freezing until
+        // the next percent step. A new percent re-anchors.
+        val anchorMs = prefs(context)
+            .getLong(levelAtKey(kind), 0L)
+        val elapsedMinutes = if (anchorMs > 0L) {
+            (System.currentTimeMillis() - anchorMs)
+                .coerceAtLeast(0L) / 60_000.0
+        } else 0.0
         // Round 527: while charging the estimate is time
         // until full (owner request on plug-in); while
         // discharging it stays time until 0% (Round 523).
@@ -672,8 +728,9 @@ internal object SamsungBatteryWidgetHost {
                 measuredCharge
             } else chargePrior
             return Math.round(
-                (100 - level) / chargeRate * 60f
-            ).coerceIn(1, 24 * 60)
+                (100 - level) / chargeRate * 60.0 -
+                    elapsedMinutes
+            ).toInt().coerceIn(1, 24 * 60)
         }
         val measured = prefs(context)
             .getFloat(drainRateKey(kind), 0f)
@@ -692,8 +749,9 @@ internal object SamsungBatteryWidgetHost {
         val cap = if (kind == ConnectedDeviceKind.BAND) {
             14 * 24 * 60
         } else 7 * 24 * 60
-        return Math.round(level / ratePerHour * 60f)
-            .coerceIn(1, cap)
+        return Math.round(
+            level / ratePerHour * 60.0 - elapsedMinutes
+        ).toInt().coerceIn(1, cap)
     }
 
     fun watchEtaMinutes(context: Context): Int? =
@@ -805,7 +863,12 @@ internal object SamsungBatteryWidgetHost {
             store.getBoolean(chargingKey(kind), false)
         val editor = store.edit()
             .putInt(levelKey(kind), level)
-            .putLong(levelAtKey(kind), nowMs)
+            .putLong(levelSeenAtKey(kind), nowMs)
+        if (level != previous ||
+            store.getLong(levelAtKey(kind), 0L) == 0L
+        ) {
+            editor.putLong(levelAtKey(kind), nowMs)
+        }
         // Round 518 charging: keyword in widget text (only
         // attributed to the Watch when the phone itself is
         // not charging, so a phone entry cannot lend its
@@ -1014,6 +1077,11 @@ internal object SamsungBatteryWidgetHost {
                 editor.putInt(chargeSampleLevelKey(kind), level)
                     .putLong(chargeSampleAtKey(kind), nowMs)
             }
+        }
+        // Round 529: plug/unplug flips ETA meaning
+        // (to-full vs to-empty), so re-anchor countdown.
+        if (charging != previousCharging) {
+            editor.putLong(levelAtKey(kind), nowMs)
         }
         // Drop the pre-523 stored ETA so a stale time-to-full
         // value can never resurface.
