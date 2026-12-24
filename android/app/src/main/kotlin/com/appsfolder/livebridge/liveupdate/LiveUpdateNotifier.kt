@@ -148,7 +148,7 @@ object LiveUpdateNotifier {
     // Round 498: Watch capsule style version, same clean-repost
     // policy as Buds. Bump forces one cancel+repost of the
     // surviving Watch notification Samsung stopped drawing.
-    private const val WATCH_CAPSULE_STYLE_VERSION = 506
+    private const val WATCH_CAPSULE_STYLE_VERSION = 507
     // Round 395/498/499 (owner request): shade order for
     // LiveBridge's own Now Bar capsules. Buds and Watch are
     // both External devices and share the top rank: they may
@@ -2269,8 +2269,13 @@ object LiveUpdateNotifier {
             // devices and rank equal — same clean-repost
             // policy, same style-version re-arm, only the
             // battery content differs.
+            // Round 507: clean-repost even for the setup
+            // card. Round 505 moved Watch to channel v2 and
+            // 506 expires stale battery to null; requiring a
+            // percent here meant the surviving v1 capsule
+            // was cancelled with its channel and the setup
+            // card deduped forever — no Watch Now Bar.
             val watchCleanRepost = watchCapsule &&
-                devices.any { it.batteryLevel != null } &&
                 GalaxyBudsCapsuleCleanRepostPolicy.needsCleanRepost(
                     notificationActive = id in activeIds,
                     alreadyCleanedThisStart =
@@ -2558,9 +2563,7 @@ object LiveUpdateNotifier {
                             "capsulePosts10s=${capsuleNotifyTimesMs.size}"
                     )
                 }
-                if (watchCapsule &&
-                    devices.any { it.batteryLevel != null }
-                ) {
+                if (watchCapsule) {
                     cleanRepostedWatchCapsuleIds.add(id)
                     lastPostedWatchCapsuleStyleVersions[id] =
                         WATCH_CAPSULE_STYLE_VERSION
