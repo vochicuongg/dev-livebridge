@@ -387,6 +387,15 @@ internal object SamsungBatteryWidgetHost {
     @Volatile
     var onBatteryChanged: (() -> Unit)? = null
 
+    // Round 543: last ETA minute notified per kind, so
+    // the between-percent countdown tick (see
+    // etaMinutes) reposts the capsule when the displayed
+    // minute changes, not only on percent/charging
+    // changes. The 60s capture heartbeat bounds this to
+    // about one repost per minute.
+    private val lastEtaNotified =
+        mutableMapOf<ConnectedDeviceKind, Int?>()
+
     @Volatile
     private var host: HiddenHost? = null
 
@@ -1012,33 +1021,51 @@ internal object SamsungBatteryWidgetHost {
     ): Int? {
         val level = level(context, kind) ?: return null
         if (level >= 100) return null
-        // Round 530: ETA follows the percent by Samsung's
-        // formula only; no independent countdown, which
-        // drifts from Wearable between percent steps.
         // Round 527: while charging the estimate is time
         // until full (owner request on plug-in); while
         // discharging it stays time until 0% (Round 523).
+        // Round 543: the percent formula gives ETA at the
+        // moment the percent last crossed; Wearable's
+        // remaining time is a real duration and ticks
+        // down between percent steps. A static percent
+        // ETA therefore sits high by however long the
+        // current point has lasted: up to ~11 minutes
+        // discharging (one point of slope) and ~2 minutes
+        // charging near full (one taper point), matching
+        // the owner's remaining 4p/2p error after
+        // Round 542. Subtract the elapsed time since the
+        // crossing, capped at one point's worth so ETA
+        // never drifts below the next percent step's
+        // value if the percent stalls. The cap is the
+        // per-model slope/taper, so every Watch model
+        // ticks at its own rate.
+        var baseMinutes: Double
+        var capMinutes: Double
+        var maxMinutes: Int
         if (charging(context, kind)) {
+            maxMinutes = 24 * 60
             if (kind == ConnectedDeviceKind.BAND) {
-                return Math.round(
-                    (100 - level) /
-                        PRIOR_FIT_CHARGE_RATE_PER_HOUR * 60.0
-                ).toInt().coerceIn(1, 24 * 60)
+                val perPoint =
+                    60.0 / PRIOR_FIT_CHARGE_RATE_PER_HOUR
+                baseMinutes = (100 - level) * perPoint
+                capMinutes = perPoint
+            } else {
+                val profile = watchProfile(
+                    prefs(context)
+                        .getString(KEY_WATCH_PROFILE, null)
+                )
+                val learnedScale = prefs(context).getFloat(
+                    chargeScaleKey(kind) + "_" + profile.id, 0f
+                )
+                val scale = if (learnedScale in 0.5f..2f) {
+                    learnedScale.toDouble()
+                } else profile.priorChargeScale
+                baseMinutes = modelChargeMinutes(level) * scale
+                capMinutes = (modelChargeMinutes(level) -
+                    modelChargeMinutes(level + 1)) * scale
             }
-            val profile = watchProfile(
-                prefs(context).getString(KEY_WATCH_PROFILE, null)
-            )
-            val learnedScale = prefs(context).getFloat(
-                chargeScaleKey(kind) + "_" + profile.id, 0f
-            )
-            val scale = if (learnedScale in 0.5f..2f) {
-                learnedScale.toDouble()
-            } else profile.priorChargeScale
-            return Math.round(
-                modelChargeMinutes(level) * scale
-            ).toInt().coerceIn(1, 24 * 60)
-        }
-        if (kind != ConnectedDeviceKind.BAND) {
+        } else if (kind != ConnectedDeviceKind.BAND) {
+            maxMinutes = 7 * 24 * 60
             val profile = watchProfile(
                 prefs(context).getString(KEY_WATCH_PROFILE, null)
             )
@@ -1050,18 +1077,28 @@ internal object SamsungBatteryWidgetHost {
             } else profile.priorSlope
             val usable = (level - DRAIN_RESERVE_PERCENT)
                 .coerceAtLeast(level * 0.25)
-            return Math.round(usable * slope)
-                .toInt().coerceIn(1, 7 * 24 * 60)
+            baseMinutes = usable * slope
+            capMinutes = slope
+        } else {
+            maxMinutes = 14 * 24 * 60
+            val measured = prefs(context)
+                .getFloat(drainRateKey(kind), 0f)
+            val ratePerHour = if (measured in 0.05f..1.5f) {
+                measured
+            } else PRIOR_FIT_DRAIN_RATE_PER_HOUR
+            baseMinutes = level / ratePerHour * 60.0
+            capMinutes = 60.0 / ratePerHour
         }
-        val measured = prefs(context)
-            .getFloat(drainRateKey(kind), 0f)
-        // Only Fit reaches here; Watch returned above.
-        val ratePerHour = if (measured in 0.05f..1.5f) {
-            measured
-        } else PRIOR_FIT_DRAIN_RATE_PER_HOUR
-        return Math.round(
-            level / ratePerHour * 60.0
-        ).toInt().coerceIn(1, 14 * 24 * 60)
+        val levelAtMs = prefs(context)
+            .getLong(levelAtKey(kind), 0L)
+        val elapsedMinutes = if (levelAtMs > 0L) {
+            (System.currentTimeMillis() - levelAtMs) /
+                60_000.0
+        } else 0.0
+        val ticked = baseMinutes -
+            elapsedMinutes.coerceIn(0.0, capMinutes)
+        return Math.round(ticked)
+            .toInt().coerceIn(1, maxMinutes)
     }
 
     fun watchEtaMinutes(context: Context): Int? =
@@ -1677,9 +1714,12 @@ internal object SamsungBatteryWidgetHost {
             "Battery widget $kind level=$level charging=$charging " +
                 "keyword=$chargingKeyword phoneCharging=$phoneCharging"
         )
+        val eta = etaMinutes(context, kind)
         if (level != previous ||
-            charging != previousCharging
+            charging != previousCharging ||
+            eta != lastEtaNotified[kind]
         ) {
+            lastEtaNotified[kind] = eta
             onBatteryChanged?.invoke()
         }
     }
