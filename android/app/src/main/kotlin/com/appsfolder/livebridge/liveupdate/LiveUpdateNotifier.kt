@@ -2524,11 +2524,9 @@ object LiveUpdateNotifier {
                 it.kind == ConnectedDeviceKind.WATCH
             }
         ) {
-            // Round 519: Watch head RemoteViews form; a
-            // style bump forces one repost so the real
-            // Samsung bolt replaces the text bolt even
-            // when level/charging are unchanged.
-            "watchStyle=519|"
+            // Round 520: text bolt restored; style bump
+            // forces one repost replacing Round 519 form.
+            "watchStyle=520|"
         } else {
             ""
         }
@@ -2844,7 +2842,6 @@ object LiveUpdateNotifier {
         contentIntent?.let(builder::setContentIntent)
         var budsActionCount = 0
         var budsExpandedView: RemoteViews? = null
-        var watchExpandedView: RemoteViews? = null
 
         // Round 151/152: single Galaxy Buds pair with an SPP
         // snapshot gets the expanded battery rows + noise-mode
@@ -2901,18 +2898,6 @@ object LiveUpdateNotifier {
                 NotificationCompat.ProgressStyle()
                     .setProgress(capsuleProgress)
             )
-            // Round 519: Watch with a real percent gets a
-            // head-only RemoteViews (proven Buds head
-            // geometry) so the title can carry the real
-            // Samsung charging bolt bitmap instead of the
-            // text glyph. Setup card (no percent) keeps
-            // the exact Round 483 form with no RemoteViews.
-            if (watchBatteryTitle != null) {
-                watchExpandedView = buildWatchExpandedRemoteViews(
-                    context, first, watchBatteryTitle, collapsedText
-                )
-                builder.setContentText("")
-            }
         }
 
         @Suppress("DEPRECATION")
@@ -2927,8 +2912,7 @@ object LiveUpdateNotifier {
             // Round 161: the expanded Buds view becomes the Now
             // Bar card body (name title, battery rows, mode
             // segment) instead of the percent text title.
-            (budsExpandedView ?: watchExpandedView)
-                ?.let { bigContentView = it }
+            budsExpandedView?.let { bigContentView = it }
             // Round 207: compact Now Bar view carries percent
             // title and device-name content; expanded card
             // keeps its own header in the shade.
@@ -2974,8 +2958,7 @@ object LiveUpdateNotifier {
             nowBarIcon = icon,
             rightIcon = null,
             suppressSourceRemoteViews = true,
-            suppressSourceNowBarRemoteView =
-                budsExpandedView == null && watchExpandedView == null,
+            suppressSourceNowBarRemoteView = budsExpandedView == null,
             // Round 172 (owner screenshot): the standby chip
             // arc showed 96 while the card showed L 97 / R 98.
             // Feed the arc the same snapshot: the lower earbud
@@ -2988,8 +2971,7 @@ object LiveUpdateNotifier {
             // Round 168: no duplicate secondary line under the
             // expanded Buds card either.
             showSecondaryInNowBar = collapsedText.isNotBlank(),
-            disableNowBarRemoteView =
-                budsExpandedView == null && watchExpandedView == null,
+            disableNowBarRemoteView = budsExpandedView == null,
             reuseNotificationRemoteViews = false,
             lockscreenOnly = false
         )
@@ -3043,50 +3025,6 @@ object LiveUpdateNotifier {
             else -> "${hours}h ${minutes}p"
         }
         return "$bolt$level% ≈ $etaText"
-    }
-
-    // Round 519: Watch head RemoteViews with the real
-    // Samsung charging bolt. REA: SystemUI draws its status
-    // bolt from batterymeter_bolt_points (no bolt drawable
-    // in SystemUI resources.arsc); the proven Samsung bolt
-    // drawable is widget_ic_battery_charging_white from the
-    // Buds manager packages, already loaded at runtime for
-    // the Buds card by chargingBoltBitmap (SystemUI probed
-    // first). No drawable found: bolt slot stays gone and
-    // the title keeps the text bolt. The standby pill and
-    // chip strings stay plain text with the text bolt,
-    // because Samsung strips spans there.
-    private fun buildWatchExpandedRemoteViews(
-        context: Context,
-        device: ConnectedDeviceInfo,
-        title: String,
-        subtitle: String
-    ): RemoteViews {
-        val boltIcon = if (device.watchCharging) {
-            SamsungDeviceIcons.chargingBoltBitmap(
-                context, 0xFFFFFFFF.toInt()
-            )
-        } else {
-            null
-        }
-        val viewTitle = if (boltIcon != null) {
-            title.removePrefix("⚡︎ ")
-        } else {
-            title
-        }
-        return RemoteViews(
-            context.packageName,
-            R.layout.notification_watch_expanded
-        ).apply {
-            if (boltIcon != null) {
-                setImageViewBitmap(R.id.watch_title_bolt, boltIcon)
-                setViewVisibility(R.id.watch_title_bolt, View.VISIBLE)
-            } else {
-                setViewVisibility(R.id.watch_title_bolt, View.GONE)
-            }
-            setTextViewText(R.id.watch_title, viewTitle)
-            setTextViewText(R.id.watch_subtitle, subtitle)
-        }
     }
 
     private fun budsDetailText(context: Context, device: ConnectedDeviceInfo): String? {
