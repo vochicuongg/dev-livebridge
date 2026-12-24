@@ -45,7 +45,7 @@ internal object WearCompanionSync {
      * publishes Live Updates to the watch — Samsung bridging
      * already carries phone notifications there, and the old
      * companion copy competed with them. This only deletes
-     * legacy /livebridge/update/* items from Rounds 484-500.
+     * legacy update items from Rounds 484-500.
      */
     fun deleteAll(context: Context) {
         val app = context.applicationContext
