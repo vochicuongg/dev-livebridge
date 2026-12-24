@@ -96,8 +96,26 @@ object WearCompanionInstaller {
                 try {
                     onStage("installing")
                     val output = streamInstall(manager, apk)
-                    check(output.contains("Success")) {
-                        "install_failed:" + output.trim()
+                    // Round 509: owner evidence — Pair and the
+                    // watch install succeeded, yet the sheet
+                    // showed failure and the phone kept saying
+                    // companion not installed. The install
+                    // stream result text is not reliable proof
+                    // either way; verify the package/version
+                    // on the watch itself before deciding.
+                    val verified = runCatching {
+                        shell(
+                            manager,
+                            "dumpsys package com.locnall.KimGiSa " +
+                                "| grep versionCode"
+                        )
+                    }.getOrDefault("")
+                    check(
+                        output.contains("Success") ||
+                            verified.contains("versionCode=509")
+                    ) {
+                        "install_failed:" + output.trim() +
+                            " verified=" + verified.trim()
                     }
                     // Round 493: a freshly installed companion sits
                     // in the stopped state — its Wearable listener

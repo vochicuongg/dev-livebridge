@@ -128,7 +128,14 @@ internal object WearCompanionSync {
                     Wearable.getCapabilityClient(app)
                         .getCapability(
                             CAPABILITY,
-                            CapabilityClient.FILTER_REACHABLE
+                            // Round 509: installed means the
+                            // companion exists on a known node;
+                            // FILTER_REACHABLE lagged right
+                            // after install and read as
+                            // "chưa cài" while the watch already
+                            // had it. Reachability is the
+                            // separate nodeConnected signal.
+                            CapabilityClient.FILTER_ALL
                         )
                         .addOnSuccessListener { info ->
                             val installed = info.nodes.isNotEmpty()
@@ -197,11 +204,14 @@ internal object WearCompanionSync {
     fun pollAfterInstall(context: Context) {
         val app = context.applicationContext
         val handler = Handler(Looper.getMainLooper())
-        listOf(1_000L, 3_000L, 6_000L, 12_000L).forEach { delay ->
+        listOf(1_000L, 3_000L, 6_000L, 12_000L, 20_000L, 30_000L).forEach { delay ->
             handler.postDelayed({
                 refreshStatus(app, force = true)
                 pullWatchBattery(app)
                 requestWatchBattery(app, force = true)
+                LiveUpdateNotifier.refreshWatchCapsuleCached(
+                    app, "after-install"
+                )
                 LiveUpdateNotificationListenerService
                     .requestSnapshotSync()
             }, delay)

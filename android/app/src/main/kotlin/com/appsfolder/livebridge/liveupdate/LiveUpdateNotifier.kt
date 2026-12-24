@@ -148,7 +148,7 @@ object LiveUpdateNotifier {
     // Round 498: Watch capsule style version, same clean-repost
     // policy as Buds. Bump forces one cancel+repost of the
     // surviving Watch notification Samsung stopped drawing.
-    private const val WATCH_CAPSULE_STYLE_VERSION = 507
+    private const val WATCH_CAPSULE_STYLE_VERSION = 509
     // Round 395/498/499 (owner request): shade order for
     // LiveBridge's own Now Bar capsules. Buds and Watch are
     // both External devices and share the top rank: they may
