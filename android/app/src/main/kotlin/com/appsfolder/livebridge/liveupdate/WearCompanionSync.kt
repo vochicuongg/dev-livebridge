@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
+import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
 import java.util.concurrent.ConcurrentHashMap
@@ -35,6 +36,18 @@ internal object WearCompanionSync {
     private const val PATH_PREFIX = "/livebridge/update/"
     private const val MIN_PUBLISH_INTERVAL_MS = 1_000L
 
+    // Round 487: the wear module declares this capability
+    // (res/values/wear.xml), so the phone can tell "watch
+    // connected but companion not installed" apart from
+    // "companion ready" — the silent failure behind the old
+    // standalone toggle doing nothing when switched on.
+    const val CAPABILITY = "livebridge_wear_companion"
+    const val PATH_BATTERY_REQUEST = "/livebridge/battery-request"
+    private const val BATTERY_REQUEST_INTERVAL_MS = 60_000L
+
+    @Volatile
+    private var lastBatteryRequestAtMs = 0L
+
     @Volatile
     private var appContext: Context? = null
 
@@ -54,13 +67,11 @@ internal object WearCompanionSync {
         runCatching {
             val app = context.applicationContext
             appContext = app
-            // Round 485 lease: companion sync runs only while
-            // External devices AND the Watch FE companion toggle
-            // under it are both on (default OFF).
+            // Round 487 lease: companion sync is embedded in
+            // the Watch item — External devices ON and the
+            // Watch itself enabled in the Now Bar list.
             val prefs = ConverterPrefs(app)
-            if (!prefs.getSmartExternalDevicesEnabled() ||
-                !prefs.getWearCompanionEnabled()
-            ) {
+            if (!prefs.isWearCompanionLeaseActive()) {
                 return
             }
             val extras = notification.extras
@@ -120,5 +131,67 @@ internal object WearCompanionSync {
         val ids = published.keys.toList()
         published.clear()
         ids.forEach { delete(context, it) }
+    }
+
+    /**
+     * Round 487: companion status for the Watch item in the
+     * device list — is a watch node reachable, and does it
+     * carry the companion app (capability)? The old toggle
+     * gave no feedback at all; with the companion not yet
+     * installed on the watch, Data Layer puts succeed locally
+     * and nothing ever appears, which read as "bật lên chẳng
+     * có gì xảy ra".
+     */
+    fun status(context: Context, callback: (Boolean, Boolean) -> Unit) {
+        val app = context.applicationContext
+        runCatching {
+            Wearable.getNodeClient(app).connectedNodes
+                .addOnSuccessListener { nodes ->
+                    val nodeConnected = nodes.isNotEmpty()
+                    Wearable.getCapabilityClient(app)
+                        .getCapability(
+                            CAPABILITY,
+                            CapabilityClient.FILTER_REACHABLE
+                        )
+                        .addOnSuccessListener { info ->
+                            callback(
+                                nodeConnected,
+                                info.nodes.isNotEmpty()
+                            )
+                        }
+                        .addOnFailureListener {
+                            callback(nodeConnected, false)
+                        }
+                }
+                .addOnFailureListener { callback(false, false) }
+        }.onFailure { callback(false, false) }
+    }
+
+    /**
+     * Round 487: ask the companion to report the watch
+     * battery now (it answers on /livebridge/watch/battery).
+     * Throttled; best-effort like everything here.
+     */
+    fun requestWatchBattery(context: Context, force: Boolean = false) {
+        val app = context.applicationContext
+        appContext = app
+        if (!ConverterPrefs(app).isWearCompanionLeaseActive()) return
+        val now = SystemClock.elapsedRealtime()
+        if (!force && now - lastBatteryRequestAtMs < BATTERY_REQUEST_INTERVAL_MS) {
+            return
+        }
+        lastBatteryRequestAtMs = now
+        runCatching {
+            Wearable.getNodeClient(app).connectedNodes
+                .addOnSuccessListener { nodes ->
+                    nodes.forEach { node ->
+                        Wearable.getMessageClient(app).sendMessage(
+                            node.id, PATH_BATTERY_REQUEST, ByteArray(0)
+                        )
+                    }
+                }
+        }.onFailure { error ->
+            Log.w(TAG, "Wear battery request failed", error)
+        }
     }
 }

@@ -91,6 +91,10 @@ object LiveUpdateNotifier {
     // per-pair id is this base plus a hash of the Bluetooth
     // address, so two pairs never share a notification.
     private const val BUDS_CAPSULE_ID_BASE = 41245
+    // Round 487: each Galaxy Watch gets its own capsule like
+    // a Buds pair (percent pill, lock pill, standby percent),
+    // clear of the Buds id range (41245..42268).
+    private const val WATCH_CAPSULE_ID_BASE = 42300
     // Round 370: bump when the Buds capsule's bridge/style
     // shape changes. A surviving notification from an older
     // shape is cancelled and reposted once so Samsung
@@ -617,6 +621,7 @@ object LiveUpdateNotifier {
     // currently posted, so a pair that disconnects (or the whole
     // feature being switched off) cancels exactly its own pill.
     private val postedBudsCapsuleIds = mutableSetOf<Int>()
+    private val postedWatchCapsuleIds = mutableSetOf<Int>()
     private val postedCapsuleSignatures = mutableMapOf<Int, String>()
     // Round 370: guarded by capsulePostLock. One clean
     // cancel+repost per Buds pair per service/process start;
@@ -2068,7 +2073,42 @@ object LiveUpdateNotifier {
         // building/logging the full state string every time
         // added log I/O under capsulePostLock. Noise-phase
         // posts carry the minimal timing diagnostic below.
-        val otherDevices = visibleDevices.filter { it.budsModel == null }
+        // Round 487: Watch devices leave the shared capsule
+        // and each get a Buds-standard pill of their own. The
+        // percent/charging come from the companion report
+        // (Bluetooth stack has no Watch FE level); enabling
+        // the Watch item is also the companion sync lease, so
+        // learn its key and clear the watch when no Watch
+        // item is enabled any more.
+        prefs.learnWatchCapsuleKeys(
+            devices.filter { it.kind == ConnectedDeviceKind.WATCH }
+                .map { it.capsuleKey }
+        )
+        val watchBattery = prefs.getWatchCompanionBattery()
+        val watchDevices = visibleDevices
+            .filter {
+                it.budsModel == null &&
+                    it.kind == ConnectedDeviceKind.WATCH
+            }
+            .map { device ->
+                if (watchBattery != null) {
+                    device.copy(
+                        batteryLevel = watchBattery.first,
+                        deviceCharging = watchBattery.second
+                    )
+                } else {
+                    device
+                }
+            }
+        if (watchDevices.isEmpty()) {
+            WearCompanionSync.deleteAll(context)
+        } else {
+            WearCompanionSync.requestWatchBattery(context)
+        }
+        val otherDevices = visibleDevices.filter {
+            it.budsModel == null &&
+                it.kind != ConnectedDeviceKind.WATCH
+        }
         val manager = NotificationManagerCompat.from(context)
         var posted = false
         // Rendered-content dedupe: Samsung re-animates the pill
@@ -2425,6 +2465,24 @@ object LiveUpdateNotifier {
                 capsuleId, listOf(buds), budsCapsule = true
             ) || posted
         }
+        val desiredWatchIds = mutableSetOf<Int>()
+        for (watch in watchDevices) {
+            val capsuleId = watchCapsuleId(watch)
+            desiredWatchIds.add(capsuleId)
+            posted = postIfChanged(
+                capsuleId, listOf(watch), budsCapsule = false
+            ) || posted
+        }
+        synchronized(stateLock) {
+            val staleWatchIds =
+                postedWatchCapsuleIds - desiredWatchIds
+            for (staleId in staleWatchIds) {
+                runCatching { manager.cancel(staleId) }
+                postedCapsuleSignatures.remove(staleId)
+            }
+            postedWatchCapsuleIds.clear()
+            postedWatchCapsuleIds.addAll(desiredWatchIds)
+        }
         // Cancel pills of pairs that are no longer connected.
         // Active notifications are included because the posted-id
         // set is empty after a process restart, while the pill
@@ -2526,7 +2584,8 @@ object LiveUpdateNotifier {
         }
         ) + devices.joinToString("|") { d ->
         listOf(
-            d.name, d.kind, d.batteryLevel, d.budsModel,
+            d.name, d.kind, d.batteryLevel, d.deviceCharging,
+            d.budsModel,
             d.budsBatteryLeft, d.budsBatteryRight, d.budsBatteryCase,
             d.budsNoiseMode,
             GalaxyBudsSppClient.confirmedNoiseMode(d.address, d.budsModel),
@@ -2548,6 +2607,11 @@ object LiveUpdateNotifier {
     private fun budsCapsuleId(device: ConnectedDeviceInfo): Int {
         return BUDS_CAPSULE_ID_BASE +
             (budsGroupKey(device).hashCode() and 0x3FF)
+    }
+
+    private fun watchCapsuleId(device: ConnectedDeviceInfo): Int {
+        return WATCH_CAPSULE_ID_BASE +
+            (device.capsuleKey.hashCode() and 0xFF)
     }
 
     private fun activeBudsCapsuleRankingWhenMs(context: Context): Long {
@@ -2595,6 +2659,10 @@ object LiveUpdateNotifier {
                 runCatching { manager.cancel(capsuleId) }
             }
             postedBudsCapsuleIds.clear()
+            for (capsuleId in postedWatchCapsuleIds) {
+                runCatching { manager.cancel(capsuleId) }
+            }
+            postedWatchCapsuleIds.clear()
             postedCapsuleSignatures.clear()
         }
     }
@@ -2629,9 +2697,19 @@ object LiveUpdateNotifier {
             manager.activeNotifications.map { it.id }.toSet()
         }.getOrDefault(emptySet())
         val desiredIds = mutableSetOf<Int>()
-        if (visibleDevices.any { it.budsModel == null }) {
+        if (visibleDevices.any {
+                it.budsModel == null &&
+                    it.kind != ConnectedDeviceKind.WATCH
+            }
+        ) {
             desiredIds.add(DEVICES_CAPSULE_ID)
         }
+        visibleDevices
+            .filter {
+                it.budsModel == null &&
+                    it.kind == ConnectedDeviceKind.WATCH
+            }
+            .mapTo(desiredIds) { watchCapsuleId(it) }
         // Round 296: only pills that would actually show are
         // desired; a hidden (disconnected / closed-case) pair
         // must not read as "missing" and force a re-post loop.
@@ -2659,7 +2737,20 @@ object LiveUpdateNotifier {
         } else {
             null
         }
-        val title = budsBatteryTitle ?: if (single) {
+        // Round 487: Watch capsule follows the Buds form —
+        // percent title (bolt while charging), name · Đồng hồ
+        // subtitle. No companion report yet: name title and
+        // the setup subtitle, no invented percent.
+        val watchCapsule = single && !budsCapsule &&
+            first.kind == ConnectedDeviceKind.WATCH
+        val watchBatteryTitle = if (watchCapsule) {
+            first.batteryLevel?.let { level ->
+                "${if (first.deviceCharging) "⚡︎ " else ""}$level%"
+            }
+        } else {
+            null
+        }
+        val title = budsBatteryTitle ?: watchBatteryTitle ?: if (single) {
             first.name ?: connectedDevicesKindLabel(context, first.kind)
         } else {
             connectedDevicesCountText(context, devices.size)
@@ -2667,7 +2758,12 @@ object LiveUpdateNotifier {
         // Round 151: a Galaxy Buds pair with an SPP snapshot shows
         // L/R/case battery and the noise mode right in the pill.
         val budsDetail = if (single) budsDetailText(context, first) else null
-        val collapsedText = if (budsBatteryTitle != null) {
+        val collapsedText = if (watchBatteryTitle != null) {
+            val watchName = first.name
+                ?: connectedDevicesKindLabel(context, first.kind)
+            watchName + " · " +
+                connectedDevicesKindLabel(context, first.kind)
+        } else if (budsBatteryTitle != null) {
             val pairName = first.name
                 ?: connectedDevicesKindLabel(context, first.kind)
             // Round 200: pill content is the device name only;
@@ -2706,11 +2802,19 @@ object LiveUpdateNotifier {
         // the default nowbar text together after tap/dismiss.
         val standbyTitle = if (budsCapsule && budsBatteryTitle != null) {
             budsStandbyChipPlainText(budsBatteryTitleSegments(context, first))
+        } else if (watchBatteryTitle != null) {
+            // Standby/AOD keeps the percent, bolt as the
+            // Samsung-font-safe glyph like Buds (Round 379).
+            first.batteryLevel?.let { level ->
+                "${if (first.deviceCharging) "⚡︎\u2009" else ""}$level%"
+            }
         } else {
             null
         }
-        val chipText = if (budsBatteryTitle != null) {
-            standbyTitle ?: budsBatteryTitle
+        val chipText = if (budsBatteryTitle != null ||
+            watchBatteryTitle != null
+        ) {
+            standbyTitle ?: budsBatteryTitle ?: watchBatteryTitle!!
         } else if (single) {
             first.name ?: connectedDevicesKindLabel(context, first.kind)
         } else {
@@ -2810,6 +2914,7 @@ object LiveUpdateNotifier {
         contentIntent?.let(builder::setContentIntent)
         var budsActionCount = 0
         var budsExpandedView: RemoteViews? = null
+        var watchExpandedView: RemoteViews? = null
 
         // Round 151/152: single Galaxy Buds pair with an SPP
         // snapshot gets the expanded battery rows + noise-mode
@@ -2819,7 +2924,20 @@ object LiveUpdateNotifier {
         // view. Android caps actions at three, so a four-mode
         // model drops the already-active mode from the fallback.
         // Everything else keeps the text expansion.
-        if (single && first.hasBudsDetail) {
+        if (watchCapsule && first.batteryLevel != null) {
+            // Round 487: tapped-open Watch card on the Buds
+            // head geometry (Round 481), one battery row.
+            // Framework text cleared like Buds (Round 408) so
+            // ProgressStyle does not duplicate the subtitle.
+            watchExpandedView = buildWatchExpandedRemoteViews(
+                context, first, title, collapsedText
+            )
+            builder.setContentText("")
+            builder.setStyle(
+                NotificationCompat.ProgressStyle()
+                    .setProgress(capsuleProgress)
+            )
+        } else if (single && first.hasBudsDetail) {
             // Round 157/161 (owner request): the pill title is
             // the battery split, but the tapped-open card titles
             // itself with the earphone name and puts L/R/case
@@ -2881,11 +2999,23 @@ object LiveUpdateNotifier {
             // Bar card body (name title, battery rows, mode
             // segment) instead of the percent text title.
             budsExpandedView?.let { bigContentView = it }
+            watchExpandedView?.let { bigContentView = it }
             // Round 207: compact Now Bar view carries percent
             // title and device-name content; expanded card
             // keeps its own header in the shade.
             contentView = buildBudsCollapsedRemoteViews(
-                context, first, title, collapsedText
+                context, first, title, collapsedText,
+                watchSegments = if (watchCapsule) {
+                    first.batteryLevel?.let { level ->
+                        listOf(
+                            BudsTitleSegment(
+                                "$level%", first.deviceCharging
+                            )
+                        )
+                    } ?: emptyList()
+                } else {
+                    null
+                }
             )
             if (budsActionCount > 0) {
                 actions = Array(budsActionCount) {
@@ -2926,12 +3056,14 @@ object LiveUpdateNotifier {
             nowBarIcon = icon,
             rightIcon = null,
             suppressSourceRemoteViews = true,
-            suppressSourceNowBarRemoteView = budsExpandedView == null,
+            suppressSourceNowBarRemoteView =
+                budsExpandedView == null && watchExpandedView == null,
             // Round 172 (owner screenshot): the standby chip
             // arc showed 96 while the card showed L 97 / R 98.
             // Feed the arc the same snapshot: the lower earbud
             // level, so chip and card always agree.
-            hasProgress = budsCapsule,
+            hasProgress = budsCapsule ||
+                (watchCapsule && first.batteryLevel != null),
             progressValue = listOfNotNull(
                 first.budsBatteryLeft, first.budsBatteryRight
             ).minOrNull() ?: first.batteryLevel ?: 0,
@@ -2939,7 +3071,8 @@ object LiveUpdateNotifier {
             // Round 168: no duplicate secondary line under the
             // expanded Buds card either.
             showSecondaryInNowBar = collapsedText.isNotBlank(),
-            disableNowBarRemoteView = budsExpandedView == null,
+            disableNowBarRemoteView =
+                budsExpandedView == null && watchExpandedView == null,
             reuseNotificationRemoteViews = false,
             lockscreenOnly = false
         )
@@ -3142,9 +3275,11 @@ object LiveUpdateNotifier {
         context: Context,
         device: ConnectedDeviceInfo,
         title: String,
-        subtitle: String
+        subtitle: String,
+        watchSegments: List<BudsTitleSegment>? = null
     ): RemoteViews {
-        val segments = budsBatteryTitleSegments(context, device)
+        val segments = watchSegments
+            ?: budsBatteryTitleSegments(context, device)
         val boltIcon = if (segments.any { it.charging }) {
             SamsungDeviceIcons.chargingBoltBitmap(
                 context, 0xFFFFFFFF.toInt()
@@ -3180,6 +3315,94 @@ object LiveUpdateNotifier {
             setTextViewText(
                 R.id.buds_collapsed_subtitle, subtitle
             )
+        }
+    }
+
+    // Round 487: Watch expanded card — same head geometry as
+    // the Buds card (Round 481: 11dp top padding, 19sp/16sp
+    // title/subtitle boxes, 17sp clearance), one battery row
+    // with the Samsung watch glyph, bar blue while charging
+    // (Round 351 colours) and the real Samsung bolt in the
+    // digit-height slot (Round 357), text bolt only as the
+    // no-drawable fallback. Nothing self-drawn.
+    private fun buildWatchExpandedRemoteViews(
+        context: Context,
+        device: ConnectedDeviceInfo,
+        title: String,
+        subtitle: String
+    ): RemoteViews {
+        val nightMode = context.resources.configuration.uiMode and
+            Configuration.UI_MODE_NIGHT_MASK
+        val primaryText = if (nightMode == Configuration.UI_MODE_NIGHT_YES) {
+            0xFFF5F7FA.toInt()
+        } else {
+            0xFF1A1C20.toInt()
+        }
+        val secondaryText = if (nightMode == Configuration.UI_MODE_NIGHT_YES) {
+            0xFFB8C0CC.toInt()
+        } else {
+            0xFF5A6472.toInt()
+        }
+        val level = device.batteryLevel ?: 0
+        return RemoteViews(
+            context.packageName,
+            R.layout.notification_watch_expanded
+        ).apply {
+            setTextViewText(R.id.watch_title, title)
+            setTextColor(R.id.watch_title, primaryText)
+            setTextViewText(R.id.watch_subtitle, subtitle)
+            setTextColor(R.id.watch_subtitle, secondaryText)
+            val watchIcon = SamsungDeviceIcons.iconBitmap(
+                context, ConnectedDeviceKind.WATCH
+            )
+            if (watchIcon != null) {
+                setImageViewBitmap(R.id.watch_icon_battery, watchIcon)
+            } else {
+                setImageViewResource(
+                    R.id.watch_icon_battery, R.drawable.ic_device_watch
+                )
+            }
+            setTextViewText(
+                R.id.watch_label_battery,
+                connectedDevicesKindLabel(context, device.kind)
+            )
+            setTextColor(R.id.watch_label_battery, primaryText)
+            setProgressBar(R.id.watch_bar_battery, 100, level, false)
+            setColorStateList(
+                R.id.watch_bar_battery, "setProgressTintList",
+                ColorStateList.valueOf(
+                    GalaxyBudsBatteryBarColors.fillColor(
+                        device.deviceCharging
+                    )
+                )
+            )
+            setColorStateList(
+                R.id.watch_bar_battery,
+                "setProgressBackgroundTintList",
+                ColorStateList.valueOf(
+                    GalaxyBudsBatteryBarColors.trackColor(
+                        nightMode == Configuration.UI_MODE_NIGHT_YES
+                    )
+                )
+            )
+            val boltIcon = if (device.deviceCharging) {
+                SamsungDeviceIcons.chargingBoltBitmap(
+                    context, primaryText
+                )
+            } else {
+                null
+            }
+            if (boltIcon != null) {
+                setImageViewBitmap(R.id.watch_bolt_battery, boltIcon)
+                setViewVisibility(R.id.watch_bolt_battery, View.VISIBLE)
+            } else {
+                setViewVisibility(R.id.watch_bolt_battery, View.GONE)
+            }
+            setTextViewText(
+                R.id.watch_value_battery,
+                "${if (device.deviceCharging && boltIcon == null) "⚡︎ " else ""}$level%"
+            )
+            setTextColor(R.id.watch_value_battery, primaryText)
         }
     }
 

@@ -3774,16 +3774,30 @@ class AppStrings {
     vi: 'chọn thiết bị đã kết nối nào được hiện trên Now Bar',
   );
 
-  String get wearCompanionTitle => tr(
-    en: 'Watch sync (Wear OS)',
-    ru: 'Синхронизация с часами (Wear OS)',
-    vi: 'Đồng bộ đồng hồ (Wear OS)',
+  // Round 487: companion sync lives inside the Watch item;
+  // its description carries the live companion state.
+  String get wearCompanionOff => tr(
+    en: 'turn on for Now Bar + Wear OS sync',
+    ru: 'включите для Now Bar и синхронизации Wear OS',
+    vi: 'bật để hiện Now Bar + đồng bộ Wear OS',
   );
 
-  String get wearCompanionDescription => tr(
-    en: 'send Live Updates to your Galaxy Watch; swipe to dismiss on either device',
-    ru: 'отправлять Live Updates на Galaxy Watch; смахивание убирает на обоих устройствах',
-    vi: 'gửi Live Updates lên Galaxy Watch; vuốt tắt ở máy nào cũng đồng bộ',
+  String get wearCompanionReady => tr(
+    en: 'Wear OS sync on · companion connected',
+    ru: 'Синхронизация Wear OS включена · компаньон подключён',
+    vi: 'Đồng bộ Wear OS · companion đã kết nối',
+  );
+
+  String get wearCompanionNotInstalled => tr(
+    en: 'companion not installed on the watch yet — install LiveBridge on the watch to sync',
+    ru: 'компаньон ещё не установлен на часах — установите LiveBridge на часы',
+    vi: 'chưa cài companion trên đồng hồ — cài LiveBridge lên đồng hồ để đồng bộ',
+  );
+
+  String get wearCompanionNoNode => tr(
+    en: 'watch not reachable for Wear OS sync',
+    ru: 'часы недоступны для синхронизации Wear OS',
+    vi: 'chưa thấy đồng hồ để đồng bộ Wear OS',
   );
 
   String get nowBarDevicesEmpty => tr(

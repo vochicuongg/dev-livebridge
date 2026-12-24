@@ -10,6 +10,7 @@ import androidx.core.app.NotificationManagerCompat
 import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataEventBuffer
 import com.google.android.gms.wearable.DataMapItem
+import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.WearableListenerService
 
 /**
@@ -21,7 +22,20 @@ import com.google.android.gms.wearable.WearableListenerService
  */
 class WearLiveUpdateListenerService : WearableListenerService() {
 
+    // Round 487: phone asks for the watch battery when the
+    // Watch item is enabled / the capsule refreshes.
+    override fun onMessageReceived(messageEvent: MessageEvent) {
+        if (messageEvent.path == WearBatteryReporter.PATH_BATTERY_REQUEST) {
+            WearBatteryReporter.publish(this)
+            return
+        }
+        super.onMessageReceived(messageEvent)
+    }
+
     override fun onDataChanged(dataEvents: DataEventBuffer) {
+        // Any phone update is a good moment to refresh the
+        // battery the phone pill shows.
+        WearBatteryReporter.publish(this)
         for (event in dataEvents) {
             val uri = event.dataItem.uri
             val path = uri.path ?: continue

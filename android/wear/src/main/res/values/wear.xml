@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Round 487: lets the phone detect the companion on the
+         watch (CapabilityClient) and show install guidance in
+         the Watch item instead of failing silently. -->
+    <string-array name="android_wear_capabilities">
+        <item>livebridge_wear_companion</item>
+    </string-array>
+</resources>

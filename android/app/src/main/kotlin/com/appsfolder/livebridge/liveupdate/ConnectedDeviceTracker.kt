@@ -39,6 +39,9 @@ internal data class ConnectedDeviceInfo(
     // the capsule when the scanned list changes, so a battery
     // change alone refreshes the capsule.
     val batteryLevel: Int? = null,
+    // Round 487: charging state for the Watch capsule, from
+    // the companion's own battery report; false elsewhere.
+    val deviceCharging: Boolean = false,
     // Round 152: which Galaxy Buds model this is, read from the
     // raw Bluetooth name / advertised service UUIDs at scan time.
     // Null for non-Buds devices; UNKNOWN for a buds-shaped device

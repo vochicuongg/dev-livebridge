@@ -19,9 +19,16 @@ class MainActivity : Activity() {
         ) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 484)
         }
+        WearBatteryReporter.publish(this)
+        val battery = WearBatteryReporter.read(this)
         setContentView(
             TextView(this).apply {
-                text = "LiveBridge\nLive Updates từ điện thoại sẽ hiện tại đây."
+                text = "LiveBridge" +
+                    (battery?.let {
+                        "\nPin đồng hồ: ${it.first}%" +
+                            if (it.second) " · Đang sạc" else ""
+                    } ?: "") +
+                    "\nLive Updates từ điện thoại sẽ hiện tại đây."
                 gravity = Gravity.CENTER
                 textSize = 16f
                 setPadding(32, 32, 32, 32)

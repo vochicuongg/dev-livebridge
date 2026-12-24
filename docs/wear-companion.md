@@ -11,11 +11,20 @@ Accessibility, no root — "Chỉ mỗi LiveBridge là đủ".
 - Watch → phone: swiping the update away on the watch sends
   `/livebridge/dismiss` (payload = mirrorKey); `WearDismissListenerService`
   dismisses the mirrored notification and its source on the phone.
-- Control (Round 485): Quy tắc → Mạng & Kết nối → Thiết bị ngoài →
-  "Đồng bộ đồng hồ (Wear OS)" toggle, default OFF like the Connected
-  items. Sync runs only while External devices and this toggle are both
-  on; turning either off stops sync and clears what the watch shows,
-  without touching Buds or the phone-side Watch Now Bar toggles.
+- Control (Round 487): no standalone toggle. Companion sync is embedded
+  in the Watch item itself — Quy tắc → Mạng & Kết nối → Thiết bị trên
+  Now Bar → bật "Watch FE của Chí Cường" leases both the phone Watch
+  capsule and Wear OS sync; tắt stops sync and clears what the watch
+  shows. The Watch item line shows the companion state (connected / not
+  installed yet / watch not reachable) via CapabilityClient, so enabling
+  never fails silently — the old standalone toggle did nothing visible
+  because the companion was not installed on the watch yet and Data
+  Layer puts succeed locally with no node listening.
+- Watch → phone battery: the companion reports its own battery on
+  `/livebridge/watch/battery` (Bluetooth stack has no Watch FE level);
+  the phone Watch capsule follows the Buds form — percent pill, lock
+  pill two lines (percent / name · Đồng hồ), standby percent, charging
+  bolt, expanded card on the Round 481 head geometry.
 - The watch app (`android/wear`, same applicationId
   `com.locnall.KimGiSa`) renders each update as an ongoing notification so
   it appears in the watch Now Bar / ongoing-activity area.

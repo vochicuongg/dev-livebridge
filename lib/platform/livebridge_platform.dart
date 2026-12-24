@@ -746,10 +746,22 @@ class LiveBridgePlatform {
   static Future<bool> setNotificationCapsuleExcludedPackageRules(
     String value,
   ) => _askBool('setNotificationCapsuleExcludedPackageRules', {'value': value});
-  static Future<bool> getWearCompanionEnabled() =>
-      _askBool('getWearCompanionEnabled');
-  static Future<bool> setWearCompanionEnabled(bool value) =>
-      _askBool('setWearCompanionEnabled', {'value': value});
+  /// Round 487: companion state for the Watch item —
+  /// (watch node reachable, companion app installed).
+  static Future<(bool, bool)> getWearCompanionStatus() async {
+    try {
+      final Object? res = await _channel.invokeMethod<Object?>(
+        'getWearCompanionStatus',
+      );
+      if (res is Map) {
+        return (
+          res['nodeConnected'] as bool? ?? false,
+          res['companionInstalled'] as bool? ?? false,
+        );
+      }
+    } catch (_) {}
+    return (false, false);
+  }
   static Future<bool> getSmartExternalDevicesEnabled() =>
       _askBool('getSmartExternalDevicesEnabled');
   static Future<bool> setSmartExternalDevicesEnabled(bool value) =>

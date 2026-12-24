@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Round 487: Galaxy Watch expanded capsule, built on the
+     Buds card head geometry that is device-proven beautiful
+     (Round 481): root paddingTop 11dp, title in a fixed 19sp
+     line box, subtitle 16sp, 17sp clearance before the first
+     row, so Samsung's lock-pill clip of this head shows the
+     two lines with no extra foot on any interface. One 20dp
+     battery row (Round 412 row height) below the head. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/watch_notification_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layoutDirection="ltr"
+    android:orientation="vertical"
+    android:paddingTop="11dp"
+    android:paddingBottom="0dp">
+
+    <TextView
+        android:id="@+id/watch_title"
+        android:layout_width="match_parent"
+        android:layout_height="19sp"
+        android:ellipsize="end"
+        android:gravity="center_vertical"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:textSize="15sp"
+        android:textColor="#FFFFFF"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/watch_subtitle"
+        android:layout_width="match_parent"
+        android:layout_height="16sp"
+        android:ellipsize="end"
+        android:gravity="center_vertical"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:textSize="12sp"
+        android:textColor="#FFFFFF" />
+
+    <Space
+        android:layout_width="match_parent"
+        android:layout_height="17sp" />
+
+    <LinearLayout
+        android:id="@+id/watch_row_battery"
+        android:layout_width="match_parent"
+        android:layout_height="20dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:id="@+id/watch_icon_battery"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:scaleType="centerInside" />
+
+        <TextView
+            android:id="@+id/watch_label_battery"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:minWidth="32dp"
+            android:maxLines="1"
+            android:textSize="13sp"
+            android:textColor="#FFFFFF" />
+
+        <ProgressBar
+            android:id="@+id/watch_bar_battery"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:progressTint="#FFFFFF"
+            android:progressBackgroundTint="#7A828F"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_vertical"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:max="100" />
+
+        <ImageView
+            android:id="@+id/watch_bolt_battery"
+            android:layout_width="7dp"
+            android:layout_height="10dp"
+            android:layout_marginStart="4dp"
+            android:scaleType="centerInside"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/watch_value_battery"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:minWidth="40dp"
+            android:maxLines="1"
+            android:textSize="13sp"
+            android:textColor="#FFFFFF" />
+    </LinearLayout>
+</LinearLayout>

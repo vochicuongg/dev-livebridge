@@ -767,17 +767,66 @@ class ConverterPrefs(context: Context) {
         prefs.edit().putBoolean(KEY_SMART_EXTERNAL_DEVICES_ENABLED, value).apply()
     }
 
-    // Round 485: Wear OS companion sync lives under External
-    // devices, per-device lease like the Connected items:
-    // default OFF, the user enables Watch FE sync themselves;
-    // turning it off stops companion sync only, Buds and the
-    // phone-side Watch Now Bar keep their own toggles.
+    // Round 485: standalone Wear OS toggle. Round 487 removes
+    // it from the UI: companion sync is embedded in the Watch
+    // item itself (enabling "Watch FE của Chí Cường" in the
+    // Now Bar device list is the lease). The stored flag stays
+    // only so old settings backups still restore.
     fun getWearCompanionEnabled(): Boolean {
         return prefs.getBoolean(KEY_WEAR_COMPANION_ENABLED, false)
     }
 
     fun setWearCompanionEnabled(value: Boolean) {
         prefs.edit().putBoolean(KEY_WEAR_COMPANION_ENABLED, value).apply()
+    }
+
+    // Round 487: capsule keys of devices the scan classified
+    // as WATCH, learned whenever the device list or capsule
+    // refresh sees one. The companion lease is: External
+    // devices ON and at least one learned Watch key enabled
+    // in the Now Bar list. No learned key, no sync — Band
+    // (RTOS, no companion) never lands here.
+    fun learnWatchCapsuleKeys(keys: Collection<String>) {
+        if (keys.isEmpty()) return
+        val known = prefs.getStringSet(KEY_WATCH_CAPSULE_KEYS, emptySet())
+            ?: emptySet()
+        if (known.containsAll(keys)) return
+        prefs.edit()
+            .putStringSet(KEY_WATCH_CAPSULE_KEYS, known + keys)
+            .apply()
+    }
+
+    fun isWearCompanionLeaseActive(): Boolean {
+        if (!getSmartExternalDevicesEnabled()) return false
+        val watchKeys = prefs.getStringSet(KEY_WATCH_CAPSULE_KEYS, emptySet())
+            ?: emptySet()
+        if (watchKeys.isEmpty()) return false
+        return getEnabledDeviceCapsuleKeys().any { it in watchKeys }
+    }
+
+    // Round 487: the Watch FE battery the companion reports
+    // over the Data Layer — the Bluetooth stack reports no
+    // level for the BR/EDR watch (DeviceBatteryReader), so
+    // the watch itself is the only honest source. Fresh for
+    // 30 minutes; older reads as unknown, never stale-shown.
+    fun setWatchCompanionBattery(level: Int, charging: Boolean) {
+        prefs.edit()
+            .putInt(KEY_WATCH_BATTERY_LEVEL, level.coerceIn(0, 100))
+            .putBoolean(KEY_WATCH_BATTERY_CHARGING, charging)
+            .putLong(KEY_WATCH_BATTERY_AT_MS, System.currentTimeMillis())
+            .apply()
+    }
+
+    fun getWatchCompanionBattery(): Pair<Int, Boolean>? {
+        val atMs = prefs.getLong(KEY_WATCH_BATTERY_AT_MS, 0L)
+        if (atMs <= 0L ||
+            System.currentTimeMillis() - atMs > 30 * 60 * 1000L
+        ) {
+            return null
+        }
+        val level = prefs.getInt(KEY_WATCH_BATTERY_LEVEL, -1)
+        if (level !in 0..100) return null
+        return level to prefs.getBoolean(KEY_WATCH_BATTERY_CHARGING, false)
     }
 
     // Round 401: per-device Now Bar toggles default OFF.
@@ -1759,6 +1808,10 @@ class ConverterPrefs(context: Context) {
             "notification_capsule_excluded_package_rules"
         private const val KEY_SMART_EXTERNAL_DEVICES_ENABLED = "smart_external_devices_enabled"
         private const val KEY_WEAR_COMPANION_ENABLED = "wear_companion_enabled"
+        private const val KEY_WATCH_CAPSULE_KEYS = "watch_capsule_keys"
+        private const val KEY_WATCH_BATTERY_LEVEL = "watch_battery_level"
+        private const val KEY_WATCH_BATTERY_CHARGING = "watch_battery_charging"
+        private const val KEY_WATCH_BATTERY_AT_MS = "watch_battery_at_ms"
         private const val KEY_SMART_EXTERNAL_DEVICES_IGNORE_DEBUGGING =
             "smart_external_devices_ignore_debugging"
         private const val KEY_DISABLED_DEVICE_CAPSULE_KEYS =

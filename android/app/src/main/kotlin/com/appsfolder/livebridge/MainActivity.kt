@@ -1494,17 +1494,23 @@ class MainActivity : FlutterActivity() {
                 res.success(true)
             }
 
-            "getWearCompanionEnabled" -> res.success(prefs.getWearCompanionEnabled())
-            "setWearCompanionEnabled" -> {
-                val enabled = call.argument<Boolean>("value") ?: false
-                prefs.setWearCompanionEnabled(enabled)
-                if (!enabled) {
-                    // Lease released: clear whatever the watch
-                    // is still showing right away.
-                    com.kakao.taxi.liveupdate.WearCompanionSync
-                        .deleteAll(applicationContext)
+            // Round 487: no standalone Wear toggle any more —
+            // companion sync is embedded in the Watch item.
+            // The UI asks for companion status to show inside
+            // that item (connected / not installed guidance).
+            "getWearCompanionStatus" -> {
+                com.kakao.taxi.liveupdate.WearCompanionSync.status(
+                    applicationContext
+                ) { nodeConnected, companionInstalled ->
+                    runOnUiThread {
+                        res.success(
+                            mapOf(
+                                "nodeConnected" to nodeConnected,
+                                "companionInstalled" to companionInstalled
+                            )
+                        )
+                    }
                 }
-                res.success(true)
             }
             "getSmartExternalDevicesEnabled" -> res.success(prefs.getSmartExternalDevicesEnabled())
             "setSmartExternalDevicesEnabled" -> {
@@ -1567,12 +1573,29 @@ class MainActivity : FlutterActivity() {
                             }.thenBy { it.batteryLevel != null }
                         ) ?: group.first()
                     }
+                // Round 487: learn Watch keys for the
+                // companion lease, and show the companion-
+                // reported percent in the Watch item (the
+                // Bluetooth stack has no Watch FE level).
+                prefs.learnWatchCapsuleKeys(
+                    deduped.filter {
+                        it.kind ==
+                            com.kakao.taxi.liveupdate.ConnectedDeviceKind.WATCH
+                    }.map { it.capsuleKey }
+                )
+                val watchBattery = prefs.getWatchCompanionBattery()
                 val devices = deduped.map { device ->
+                    val isWatch = device.kind ==
+                        com.kakao.taxi.liveupdate.ConnectedDeviceKind.WATCH
                     mapOf<String, Any?>(
                         "key" to device.capsuleKey,
                         "name" to device.name,
                         "kind" to device.kind.name,
-                        "batteryLevel" to device.batteryLevel,
+                        "batteryLevel" to if (isWatch && watchBattery != null) {
+                            watchBattery.first
+                        } else {
+                            device.batteryLevel
+                        },
                         "enabled" to prefs.isDeviceCapsuleEnabled(
                             device
                         )
@@ -1585,6 +1608,19 @@ class MainActivity : FlutterActivity() {
                 val value = call.argument<Boolean>("value") ?: false
                 if (key != null) {
                     prefs.setDeviceCapsuleEnabled(key, value)
+                    // Round 487 lease: the Watch item is the
+                    // companion switch. Enabling asks the watch
+                    // for its battery right away; disabling the
+                    // last Watch clears what it is showing.
+                    if (prefs.isWearCompanionLeaseActive()) {
+                        com.kakao.taxi.liveupdate.WearCompanionSync
+                            .requestWatchBattery(
+                                applicationContext, force = true
+                            )
+                    } else {
+                        com.kakao.taxi.liveupdate.WearCompanionSync
+                            .deleteAll(applicationContext)
+                    }
                     LiveUpdateNotificationListenerService.requestSnapshotSync()
                 }
                 res.success(true)

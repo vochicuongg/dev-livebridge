@@ -1,6 +1,9 @@
 package com.kakao.taxi.liveupdate
 
 import android.util.Log
+import com.google.android.gms.wearable.DataEvent
+import com.google.android.gms.wearable.DataEventBuffer
+import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.WearableListenerService
 import java.nio.charset.StandardCharsets
@@ -21,12 +24,10 @@ class WearDismissListenerService : WearableListenerService() {
         }
         val mirrorKey = String(messageEvent.data, StandardCharsets.UTF_8).trim()
         if (mirrorKey.isBlank()) return
-        // Round 485 lease: a dismissed companion toggle means
+        // Round 487 lease: Watch item switched off means
         // watch swipes no longer reach the phone either.
         val prefs = ConverterPrefs(applicationContext)
-        if (!prefs.getSmartExternalDevicesEnabled() ||
-            !prefs.getWearCompanionEnabled()
-        ) {
+        if (!prefs.isWearCompanionLeaseActive()) {
             return
         }
         Log.d(TAG, "Wear companion dismiss mirrorKey=$mirrorKey")
@@ -37,8 +38,32 @@ class WearDismissListenerService : WearableListenerService() {
         }
     }
 
+    // Round 487: the companion reports the watch battery on
+    // /livebridge/watch/battery (the Bluetooth stack has no
+    // level for the BR/EDR Watch FE). Store it and refresh
+    // the capsule so the Watch pill shows the real percent.
+    override fun onDataChanged(dataEvents: DataEventBuffer) {
+        var batteryChanged = false
+        for (event in dataEvents) {
+            val path = event.dataItem.uri.path ?: continue
+            if (path != PATH_WATCH_BATTERY) continue
+            if (event.type != DataEvent.TYPE_CHANGED) continue
+            val map = DataMapItem.fromDataItem(event.dataItem).dataMap
+            val level = map.getInt("level", -1)
+            if (level !in 0..100) continue
+            ConverterPrefs(applicationContext).setWatchCompanionBattery(
+                level, map.getBoolean("charging", false)
+            )
+            batteryChanged = true
+        }
+        if (batteryChanged) {
+            LiveUpdateNotificationListenerService.requestSnapshotSync()
+        }
+    }
+
     companion object {
         private const val TAG = "LiveUpdateListener"
         const val PATH_DISMISS = "/livebridge/dismiss"
+        const val PATH_WATCH_BATTERY = "/livebridge/watch/battery"
     }
 }
