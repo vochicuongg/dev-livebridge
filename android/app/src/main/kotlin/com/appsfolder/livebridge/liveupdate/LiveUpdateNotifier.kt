@@ -46,10 +46,8 @@ import android.net.TrafficStats
 import android.os.SystemClock
 import android.service.notification.StatusBarNotification
 import android.util.Log
-import android.util.TypedValue
 import android.content.res.ColorStateList
 import android.content.res.Configuration
-import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -142,9 +140,7 @@ object LiveUpdateNotifier {
     // Round 430: flat train ends tucked into each
     // station, Buds Live L/R un-swapped and nub
     // removed; repost once for the new icons/bar.
-    // Round 478: exact Round 434 stable form (APK 2312.3)
-    // plus only the One UI 8+ lock-pill foot clearance.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 478
+    private const val BUDS_CAPSULE_STYLE_VERSION = 430
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -3290,60 +3286,6 @@ object LiveUpdateNotifier {
         )
     }
 
-    /**
-     * Round 473: One UI 8+ lock-pill foot clearance on the
-     * Round 434 form. Samsung clips this RemoteViews for
-     * the lock-screen pill; the deeper One UI 8+ clip let
-     * the first battery row peek under the subtitle. A
-     * fixed title/subtitle line box plus 22dp clearance
-     * (scaled with font) puts that row below the clip on
-     * every One UI 8+ interface alike. Rows, slider and
-     * golden buttons are unchanged.
-     */
-    private fun RemoteViews.applyBudsNowBarLayoutProfile(
-        context: Context
-    ) {
-        val profile = BudsNowBarLayoutProfile.resolve(
-            manufacturer = Build.MANUFACTURER,
-            brand = Build.BRAND,
-            sdkInt = Build.VERSION.SDK_INT,
-            oneUiVersion = DeviceProps.oneUiVersion(),
-            fontScale = context.resources.configuration.fontScale
-        )
-        if (!profile.fixedHead) return
-        val dip = TypedValue.COMPLEX_UNIT_DIP
-        for ((viewId, heightDp) in listOf(
-            R.id.buds_title to profile.titleHeightDp,
-            R.id.buds_subtitle to profile.subtitleHeightDp
-        )) {
-            setBoolean(viewId, "setIncludeFontPadding", false)
-            setInt(
-                viewId, "setGravity",
-                Gravity.CENTER_VERTICAL or Gravity.START
-            )
-            setViewLayoutHeight(viewId, heightDp, dip)
-        }
-        setViewLayoutHeight(
-            R.id.buds_title_segments, profile.titleHeightDp, dip
-        )
-        for (viewId in listOf(
-            R.id.buds_title_text_1, R.id.buds_title_sep_1,
-            R.id.buds_title_text_2, R.id.buds_title_sep_2,
-            R.id.buds_title_text_3
-        )) {
-            setBoolean(viewId, "setIncludeFontPadding", false)
-        }
-        // When the left row is hidden the spacer carries
-        // the same clearance, so right/case cannot peek.
-        setViewLayoutMargin(
-            R.id.buds_row_left, RemoteViews.MARGIN_TOP,
-            profile.rowClearanceDp, dip
-        )
-        setViewLayoutHeight(
-            R.id.buds_row_spacer, profile.rowClearanceDp, dip
-        )
-    }
-
     private fun buildBudsExpandedRemoteViews(
         context: Context,
         device: ConnectedDeviceInfo,
@@ -3396,7 +3338,6 @@ object LiveUpdateNotifier {
             )
             setTextViewText(R.id.buds_subtitle, subtitle)
             setTextColor(R.id.buds_subtitle, secondaryText)
-            applyBudsNowBarLayoutProfile(context)
 
             fun row(
                 rowId: Int,
@@ -3428,12 +3369,8 @@ object LiveUpdateNotifier {
                 val partIcon = SamsungDeviceIcons.budsPartIconBitmap(
                     context, part, device.budsModel, primaryText
                 )
-                val shownIcon = partIcon ?: SamsungDeviceIcons
-                    .solidFallbackPartIconBitmap(
-                        context, iconRes, primaryText
-                    )
-                if (shownIcon != null) {
-                    setImageViewBitmap(iconId, shownIcon)
+                if (partIcon != null) {
+                    setImageViewBitmap(iconId, partIcon)
                 } else {
                     setImageViewResource(iconId, iconRes)
                 }

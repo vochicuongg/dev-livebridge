@@ -35,9 +35,6 @@ import com.kakao.taxi.liveupdate.ConnectedDeviceScanner
 import com.kakao.taxi.liveupdate.ConverterPrefs
 import com.kakao.taxi.liveupdate.ConversionLogStore
 import com.kakao.taxi.liveupdate.DeviceBlocker
-import com.kakao.taxi.liveupdate.DeviceControlLeaseManager
-import com.kakao.taxi.liveupdate.DeviceControlReleaseReason
-import com.kakao.taxi.liveupdate.DeviceControlTarget
 import com.kakao.taxi.liveupdate.DeviceProps
 import com.kakao.taxi.liveupdate.FlashlightController
 import com.kakao.taxi.liveupdate.GalaxyBudsEqState
@@ -1499,19 +1496,7 @@ class MainActivity : FlutterActivity() {
 
             "getSmartExternalDevicesEnabled" -> res.success(prefs.getSmartExternalDevicesEnabled())
             "setSmartExternalDevicesEnabled" -> {
-                val externalEnabled =
-                    call.argument<Boolean>("value") ?: false
-                prefs.setSmartExternalDevicesEnabled(externalEnabled)
-                if (!externalEnabled) {
-                    GalaxyBudsSppClient.registerControlLeaseHandler()
-                    DeviceControlLeaseManager.releaseAll(
-                        ConnectedDeviceScanner.scan(
-                            applicationContext
-                        ).map { DeviceControlTarget.of(it) },
-                        DeviceControlReleaseReason.MASTER_DISABLED
-                    )
-                    GalaxyBudsSppClient.stopAllSessions()
-                }
+                prefs.setSmartExternalDevicesEnabled(call.argument<Boolean>("value") ?: false)
                 // Round 397: turning external devices on must
                 // start the device scan/capsule sync at once
                 // (fresh install: nothing has scanned yet),
@@ -1581,51 +1566,6 @@ class MainActivity : FlutterActivity() {
                 val value = call.argument<Boolean>("value") ?: false
                 if (key != null) {
                     prefs.setDeviceCapsuleEnabled(key, value)
-                    if (!value) {
-                        // Round 433: turning this one device's
-                        // Now Bar off releases its control
-                        // channel immediately (Buds SPP today;
-                        // Watch/Band via the same registry),
-                        // without touching the master switch
-                        // or any other enabled device.
-                        GalaxyBudsSppClient
-                            .registerControlLeaseHandler()
-                        val scanned =
-                            ConnectedDeviceScanner.scan(
-                                applicationContext
-                            )
-                        val matched = scanned.filter { device ->
-                            !GalaxyBudsSimulator.isSimulated(
-                                device.address
-                            ) && (
-                                key == device.capsuleKey ||
-                                    key in device.capsuleKeyVariants
-                                )
-                        }
-                        if (matched.isNotEmpty()) {
-                            DeviceControlLeaseManager.releaseAll(
-                                matched.map {
-                                    DeviceControlTarget.of(it)
-                                },
-                                DeviceControlReleaseReason
-                                    .NOW_BAR_DISABLED
-                            )
-                        } else if (key.startsWith("buds:")) {
-                            // Pair not in this scan (proxy lag):
-                            // still yield its session by model.
-                            val model = GalaxyBudsModel.entries
-                                .firstOrNull {
-                                    key.endsWith(":${it.name}")
-                                }
-                            if (model != null &&
-                                model != GalaxyBudsModel.UNKNOWN
-                            ) {
-                                GalaxyBudsSppClient.releaseControl(
-                                    key, model
-                                )
-                            }
-                        }
-                    }
                     LiveUpdateNotificationListenerService.requestSnapshotSync()
                 }
                 res.success(true)
@@ -1741,22 +1681,6 @@ class MainActivity : FlutterActivity() {
                     mode !in model.noiseModes
                 ) {
                     res.success(budsHomeMap(device))
-                } else if (
-                    !GalaxyBudsSimulator.isSimulated(device.address) &&
-                    !GalaxyBudsSppClient.controlAllowed(
-                        applicationContext, device.address, model
-                    )
-                ) {
-                    // Round 433: Now Bar off for this pair
-                    // releases SPP; home must not reacquire it
-                    // or animate a switch that cannot run.
-                    GalaxyBudsSppClient.releaseControl(
-                        device.address, model
-                    )
-                    res.success(
-                        budsHomeMap(device) +
-                            ("noiseTapAccepted" to false)
-                    )
                 } else {
                     // Round 314 (owner request): Galaxy Buds
                     // home rests between switches exactly like

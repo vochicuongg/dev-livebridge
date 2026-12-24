@@ -216,9 +216,6 @@ class SamsungBudsPartIconCandidatesTest {
             GalaxyBudsModel.BUDS3 to
                 ("com.android.systemui" to
                     "soundcraft_ic_buds3_left_solid"),
-            GalaxyBudsModel.BUDS3_PRO to
-                ("com.android.systemui" to
-                    "soundcraft_ic_buds3_left_solid"),
             GalaxyBudsModel.BUDS3_FE to
                 ("com.android.systemui" to
                     "soundcraft_ic_buds3_left_solid"),
@@ -388,24 +385,6 @@ class SamsungBudsPartIconCandidatesTest {
         val scale = (bounds[2] - bounds[0]).toFloat() / 192f
         assertEquals(154, (128 * scale).toInt())
         assertEquals(87, (73 * scale).toInt())
-    }
-
-    @Test fun outlineFallbacksAreFilledSolid() {
-        // Round 434: phones without the solid
-        // SystemUI/manager asset fell through to the
-        // outline manager trio (Buds3 Pro screenshot).
-        assertTrue(SamsungDeviceIcons.isOutlinePartIcon(
-            "ic_battery_left_buds3"))
-        assertTrue(SamsungDeviceIcons.isOutlinePartIcon(
-            "ic_battery_case"))
-        assertTrue(SamsungDeviceIcons.isOutlinePartIcon(
-            "fd_home_gear_triathlon_left"))
-        assertTrue(SamsungDeviceIcons.isOutlinePartIcon(
-            "widget_buds_cradle_white"))
-        assertFalse(SamsungDeviceIcons.isOutlinePartIcon(
-            "soundcraft_ic_buds3_left_solid"))
-        assertFalse(SamsungDeviceIcons.isOutlinePartIcon(
-            "ic_buds3_main_left_solid"))
     }
 
     @Test fun candidatesDistinctAndNonEmpty() {

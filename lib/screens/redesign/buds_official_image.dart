@@ -220,9 +220,7 @@ class BudsOfficialImage extends StatelessWidget {
         builder: (BuildContext context, AsyncSnapshot<Uint8List> snapshot) {
           final Uint8List? bytes = snapshot.data;
           if (bytes == null) {
-            // Round 434: no outline-icon flash while a
-            // known model's photo loads.
-            return SizedBox(width: width, height: height);
+            return SizedBox(width: width, height: height, child: fallback);
           }
           return SizedBox(
             width: width,

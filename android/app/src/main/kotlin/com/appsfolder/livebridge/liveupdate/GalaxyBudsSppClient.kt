@@ -321,161 +321,6 @@ internal object GalaxyBudsSppClient {
     }
 
     private val sessions = ConcurrentHashMap<String, Session>()
-    // Round 433: short fallback sockets are control leases
-    // too; releasing a device closes them, not only the
-    // persistent session.
-    private val transientSockets =
-        ConcurrentHashMap<String, Pair<GalaxyBudsModel, BluetoothSocket>>()
-
-    // Round 433: per-device control lease. The Buds Now Bar
-    // toggle owns this pair's SPP channel: on = LiveBridge may
-    // hold it, off = release at once and never reacquire from
-    // background sync, Galaxy Buds home, EQ, ANC or BLE until
-    // the owner turns that same device back on. The master
-    // external-devices switch and converter remain outer gates.
-    fun registerControlLeaseHandler() {
-        DeviceControlLeaseManager.registerReleaseHandler(
-            ConnectedDeviceKind.BUDS
-        ) { target, reason ->
-            releaseControl(target.address, target.budsModel, reason)
-        }
-    }
-
-    internal fun controlAllowed(
-        context: Context,
-        address: String,
-        model: GalaxyBudsModel
-    ): Boolean {
-        if (GalaxyBudsSimulator.isSimulated(address)) return false
-        if (model == GalaxyBudsModel.UNKNOWN) return false
-        val prefs = ConverterPrefs(context)
-        if (!prefs.getConverterEnabled() ||
-            !prefs.getSmartExternalDevicesEnabled()
-        ) {
-            return false
-        }
-        val probe = ConnectedDeviceInfo(
-            address = address,
-            name = null,
-            kind = ConnectedDeviceKind.BUDS,
-            budsModel = model
-        )
-        if (prefs.isDeviceCapsuleEnabled(probe)) return true
-        // Legacy UNKNOWN-twin keys carry the device name,
-        // which the probe cannot recreate. Only then pay for
-        // a scan to match the real entry's variants.
-        val enabledKeys = prefs.getEnabledDeviceCapsuleKeys()
-        if (enabledKeys.none { it.contains("unknown") }) {
-            return false
-        }
-        return ConnectedDeviceScanner.scan(context).any { device ->
-            device.budsModel == model &&
-                prefs.isDeviceCapsuleEnabled(device)
-        }
-    }
-
-    private fun controlAllowedStored(
-        address: String,
-        model: GalaxyBudsModel
-    ): Boolean {
-        val context = appContext ?: return false
-        return controlAllowed(context, address, model)
-    }
-
-    /**
-     * Releases this pair's SPP channel immediately (no
-     * disconnect grace) so Samsung Customize/Wearable can
-     * take control back. Other models/devices keep theirs.
-     */
-    fun releaseControl(
-        address: String,
-        model: GalaxyBudsModel?,
-        reason: DeviceControlReleaseReason =
-            DeviceControlReleaseReason.NOW_BAR_DISABLED
-    ) {
-        // Simulator never owns SPP and must never release a
-        // real pair of the same model.
-        if (GalaxyBudsSimulator.isSimulated(address)) return
-        registerControlLeaseHandler()
-        val targets = sessions.values
-            .filter { session ->
-                session.address == address ||
-                    (model != null &&
-                        model != GalaxyBudsModel.UNKNOWN &&
-                        session.model == model)
-            }
-            .map { it.address }
-            .toMutableSet()
-        if (model != null && model != GalaxyBudsModel.UNKNOWN) {
-            targets += resolveAddress(address, model)
-        } else {
-            targets += address
-        }
-        var released = false
-        transientSockets.entries
-            .filter { (target, entry) ->
-                target in targets ||
-                    (model != null && entry.first == model)
-            }
-            .forEach { (target, entry) ->
-                if (transientSockets.remove(target, entry)) {
-                    runCatching { entry.second.close() }
-                    released = true
-                }
-            }
-        for (target in targets) {
-            cancelDisconnectGrace(target)
-            fitTokens.remove(target)
-            fitActiveUntilElapsedMs.remove(target)
-            cancelFindTimer(target)
-            caseCloseWatchTokens.remove(target)
-            // Releasing control must not pause music through
-            // the in-ear detector's wearing=false publish.
-            lastWearingAny.remove(target)
-            pausedByInEar.remove(target)
-            sessions[target]?.let { session ->
-                session.ackReconcileRunnable?.let {
-                    mainHandler.removeCallbacks(it)
-                }
-                session.ackReconcileRunnable = null
-                session.statusRequestQueued.set(false)
-            }
-            queuedNoiseRequests.remove(target)?.let { queued ->
-                queued.onDone(
-                    GalaxyBudsNoiseOutcome(
-                        cache[target],
-                        GalaxyBudsNoiseResult.Failed,
-                        queued.generation
-                    )
-                )
-            }
-            // Idempotent: periodic syncs of an already
-            // released pair must not republish/log forever.
-            if (sessions.containsKey(target) ||
-                disconnectGraceTokens.containsKey(target)
-            ) {
-                stopSessionNow(target, releasedControl = true)
-                released = true
-            }
-        }
-        // Pending overlays belong to the released pair only.
-        val hadPending = pendingNoiseOverlays.values.any {
-            model == null || it.model == model
-        }
-        if (hadPending) {
-            pendingNoiseOverlays.entries.removeAll { (_, overlay) ->
-                model == null || overlay.model == model
-            }
-            released = true
-        }
-        if (released) {
-            Log.i(
-                TAG,
-                "Buds control released reason=$reason " +
-                    "model=$model addr=${address.takeLast(5)}"
-            )
-        }
-    }
     private val sessionGiveUpAtElapsedMs = ConcurrentHashMap<String, Long>()
     // Round 396: pending ACL/scan disconnect confirmations.
     // A token is cancelled by a live SPP session/status frame
@@ -756,10 +601,6 @@ internal object GalaxyBudsSppClient {
      */
     fun requestStatus(address: String, model: GalaxyBudsModel) {
         if (GalaxyBudsSimulator.isSimulated(address)) return
-        if (!controlAllowedStored(address, model)) {
-            releaseControl(address, model)
-            return
-        }
         // Explicit Buds-home refresh: force bypasses the 250ms
         // duplicate window (Round 296 same-shape fix).
         liveSession(address, model)?.let {
@@ -782,19 +623,7 @@ internal object GalaxyBudsSppClient {
     ) {
         Log.i(TAG, "Buds BLE trigger only L=$left chg=$chargingLeft " +
             "R=$right chg=$chargingRight case=$case chg=$chargingCase")
-        val aliveSessions = sessions.values.filter { session ->
-            if (!session.alive) {
-                false
-            } else if (controlAllowedStored(
-                    session.address, session.model
-                )
-            ) {
-                true
-            } else {
-                releaseControl(session.address, session.model)
-                false
-            }
-        }
+        val aliveSessions = sessions.values.filter { it.alive }
         if (aliveSessions.isEmpty()) {
             // Round 296 BLE resumption trigger: advertisements
             // are back but no session is alive (it gave up, or
@@ -1288,10 +1117,6 @@ internal object GalaxyBudsSppClient {
         command: String, value: Int, left: Int, right: Int
     ): Boolean {
         if (GalaxyBudsSimulator.isSimulated(address)) return true
-        if (!controlAllowedStored(address, model)) {
-            releaseControl(address, model)
-            return false
-        }
         val session = liveSession(address, model) ?: run {
             if (command == "fitTest") {
                 Log.i(TAG, "Buds fit test command refused: no live " +
@@ -1630,14 +1455,6 @@ internal object GalaxyBudsSppClient {
         if (GalaxyBudsSimulator.isSimulated(address)) return false
         if (model == GalaxyBudsModel.UNKNOWN) return false
         appContext = context.applicationContext
-        registerControlLeaseHandler()
-        if (!controlAllowed(context, address, model)) {
-            // Round 433: this device's Now Bar toggle is off
-            // (or an outer gate is off): yield SPP now and do
-            // not start a session from any surface.
-            releaseControl(address, model)
-            return false
-        }
         val target = resolveAddress(address, model)
         // Round 355: never start a second session for the
         // same model on the twin address; reuse the wanted
@@ -1699,10 +1516,7 @@ internal object GalaxyBudsSppClient {
         return true
     }
 
-    private fun stopSessionNow(
-        address: String,
-        releasedControl: Boolean = false
-    ) {
+    private fun stopSessionNow(address: String) {
         cancelDisconnectGrace(address)
         cancelFindTimer(address)
         val session = sessions.remove(address)
@@ -1727,12 +1541,8 @@ internal object GalaxyBudsSppClient {
         // them as live detail.
         val disconnected = current.copy(
             sessionConnected = false,
-            // Round 433: releasing control is not a Bluetooth
-            // disconnect. Detail becomes unknown/provisional
-            // (scan still owns connected state) instead of
-            // claiming the pair disconnected.
-            detailKnown = !releasedControl,
-            explicitDisconnect = !releasedControl,
+            detailKnown = true,
+            explicitDisconnect = true,
             sessionLostAtElapsedMs = 0L,
             connectedLeft = false,
             connectedRight = false,
@@ -1749,10 +1559,7 @@ internal object GalaxyBudsSppClient {
         )
         cache[address] = disconnected
         publishSnapshot(
-            disconnected,
-            if (releasedControl) "control-released"
-            else "session-stop",
-            session,
+            disconnected, "session-stop", session,
             forcePublish = true
         )
     }
@@ -1764,12 +1571,6 @@ internal object GalaxyBudsSppClient {
      * expiry or an unknown snapshot marks it disconnected.
      */
     fun markDisconnected(address: String, model: GalaxyBudsModel) {
-        if (model != GalaxyBudsModel.UNKNOWN &&
-            !controlAllowedStored(address, model)
-        ) {
-            releaseControl(address, model)
-            return
-        }
         val target = resolveAddress(address, model)
         // LE-twin ACL drop must not kill the classic session.
         if (address != target && sessions.containsKey(target)) {
@@ -1830,22 +1631,8 @@ internal object GalaxyBudsSppClient {
         )
     }
 
-    /**
-     * Stops sessions for pairs no longer connected/enabled.
-     * Round 433: [releaseNow] pairs are scanned but their
-     * own Now Bar toggle is off, so they release immediately;
-     * only a still-enabled pair absent from the scan keeps
-     * the Round 396 disconnect grace.
-     */
-    fun retainSessions(
-        desired: List<Pair<String, GalaxyBudsModel>>,
-        releaseNow: List<Pair<String, GalaxyBudsModel>> =
-            emptyList()
-    ) {
-        registerControlLeaseHandler()
-        for ((address, model) in releaseNow) {
-            releaseControl(address, model)
-        }
+    /** Stops sessions for pairs no longer connected/enabled. */
+    fun retainSessions(desired: List<Pair<String, GalaxyBudsModel>>) {
         val keep = desired.mapTo(mutableSetOf()) { (address, model) ->
             resolveAddress(address, model)
         }
@@ -1872,24 +1659,8 @@ internal object GalaxyBudsSppClient {
 
     private fun sessionLoop(context: Context, session: Session) {
         while (session.wanted) {
-            if (!controlAllowed(
-                    context, session.address, session.model
-                )
-            ) {
-                session.wanted = false
-                break
-            }
             try {
                 val socket = connectSocket(context, session.address, session.model)
-                if (!session.wanted ||
-                    !controlAllowed(
-                        context, session.address, session.model
-                    )
-                ) {
-                    runCatching { socket.close() }
-                    session.wanted = false
-                    break
-                }
                 session.socket = socket
                 // Profile first: an EQ read racing the socket
                 // must never see preset=null and erase the
@@ -2292,12 +2063,6 @@ internal object GalaxyBudsSppClient {
         session: Session, force: Boolean = false,
         urgent: Boolean = false
     ) {
-        if (!session.wanted ||
-            !controlAllowedStored(session.address, session.model)
-        ) {
-            releaseControl(session.address, session.model)
-            return
-        }
         // Round 331: quiet channel during fit measurement;
         // BLE triggers, unknown-frame probes and watchdog
         // probes all funnel through here.
@@ -2327,13 +2092,6 @@ internal object GalaxyBudsSppClient {
             // write time, not only at queue time (Round 331).
             if (fitTestActive(session.address)) {
                 Log.i(TAG, "Buds fit suppressed queued manager-info")
-                return@execute
-            }
-            if (!session.wanted ||
-                !controlAllowedStored(
-                    session.address, session.model
-                )
-            ) {
                 return@execute
             }
             runCatching {
@@ -2783,13 +2541,6 @@ internal object GalaxyBudsSppClient {
         session.eqReapplied = true
         if (!session.eqOwnership) return
         executor.execute {
-            if (!session.wanted ||
-                !controlAllowedStored(
-                    session.address, session.model
-                )
-            ) {
-                return@execute
-            }
             synchronized(session.eqLock) {
                 val saved = session.eqSavedBands
                 val preset = session.eqSavedPreset
@@ -2890,11 +2641,6 @@ internal object GalaxyBudsSppClient {
         onDone: (GalaxyBudsEqState) -> Unit
     ) {
         ensureLoaded(context)
-        if (!controlAllowed(context, address, model)) {
-            releaseControl(address, model)
-            onDone(prefsEqState(model, "control_released"))
-            return
-        }
         val session = eqSession(address, model)
         if (session == null) {
             if (!model.hasFeature(GalaxyBudsFeature.EQUALIZER)) {
@@ -2971,11 +2717,6 @@ internal object GalaxyBudsSppClient {
         onDone: (GalaxyBudsEqState) -> Unit
     ) {
         ensureLoaded(context)
-        if (!controlAllowed(context, address, model)) {
-            releaseControl(address, model)
-            onDone(prefsEqState(model, "control_released"))
-            return
-        }
         if (!model.supportsCustomEq || bands.size != 9) {
             onDone(
                 prefsEqState(
@@ -3038,11 +2779,6 @@ internal object GalaxyBudsSppClient {
         onDone: (GalaxyBudsEqState) -> Unit
     ) {
         ensureLoaded(context)
-        if (!controlAllowed(context, address, model)) {
-            releaseControl(address, model)
-            onDone(prefsEqState(model, "control_released"))
-            return
-        }
         if (!model.hasFeature(GalaxyBudsFeature.EQUALIZER) ||
             GalaxyBudsCommandPolicy.eqWirePayload(
                 model, presetIndex, enabled
@@ -3098,11 +2834,6 @@ internal object GalaxyBudsSppClient {
         onDone: (GalaxyBudsEqState) -> Unit
     ) {
         ensureLoaded(context)
-        if (!controlAllowed(context, address, model)) {
-            releaseControl(address, model)
-            onDone(prefsEqState(model, "control_released"))
-            return
-        }
         val session = eqSession(address, model)
             ?.takeIf { model.supportsCustomEq }
         if (session == null) {
@@ -4406,12 +4137,6 @@ internal object GalaxyBudsSppClient {
             onDone(null)
             return
         }
-        appContext = context.applicationContext
-        if (!controlAllowed(context, address, model)) {
-            releaseControl(address, model)
-            onDone(null)
-            return
-        }
         val targetAddress = resolveAddress(address, model)
         // Round 277: a live session already receives every
         // status push; never reconnect for a snapshot. Starting
@@ -4576,15 +4301,6 @@ internal object GalaxyBudsSppClient {
             ))
             return
         }
-        appContext = context.applicationContext
-        if (!controlAllowed(context, address, model)) {
-            releaseControl(address, model)
-            onDone(GalaxyBudsNoiseOutcome(
-                cache[resolveAddress(address, model)],
-                GalaxyBudsNoiseResult.Failed, generation
-            ))
-            return
-        }
         val targetAddress = resolveAddress(address, model)
         val effectiveGeneration = if (generation != 0L) {
             generation
@@ -4624,19 +4340,6 @@ internal object GalaxyBudsSppClient {
     private fun executeNoiseRequest(request: QueuedNoiseRequest) {
         executor.execute {
             val outcome = runCatching {
-                if (!controlAllowed(
-                        request.context,
-                        request.address,
-                        request.model
-                    )
-                ) {
-                    releaseControl(request.address, request.model)
-                    return@runCatching GalaxyBudsNoiseOutcome(
-                        cache[request.address],
-                        GalaxyBudsNoiseResult.Failed,
-                        request.generation
-                    )
-                }
                 val session = liveSession(request.address, request.model)
                 if (session != null) {
                     setNoiseModeViaSession(
@@ -5419,18 +5122,8 @@ internal object GalaxyBudsSppClient {
         model: GalaxyBudsModel,
         block: (BluetoothSocket) -> T
     ): T? {
-        if (!controlAllowed(context, address, model)) {
-            releaseControl(address, model)
-            return null
-        }
         readBuffer.clear()
         val socket = connectSocket(context, address, model)
-        if (!controlAllowed(context, address, model)) {
-            runCatching { socket.close() }
-            releaseControl(address, model)
-            return null
-        }
-        transientSockets[address] = model to socket
         // Watchdog: stream reads block without a timeout API,
         // so close the socket if the short session overruns.
         val watchdog = Thread {
@@ -5445,7 +5138,6 @@ internal object GalaxyBudsSppClient {
             return block(socket)
         } finally {
             watchdog.interrupt()
-            transientSockets.remove(address, model to socket)
             runCatching { socket.close() }
             Log.i(TAG, "Buds SPP disconnected from ${address.takeLast(5)}")
         }

@@ -27,11 +27,16 @@
          Round 345: battery bars lengthened by 29dp.
          Round 341: Samsung clips this same RemoteViews for
          the lock-screen pill, reading only the title and
-         subtitle head. The 6dp top padding plus 14dp gap
-         before the first battery row (and the 14dp spacer
-         when the left row is hidden) keep the row foot
-         below that clip; Round 340 cut them and the foot
-         showed under the pill title/content again. Compact
+         subtitle head. Round 480 (on the stable Round 432
+         form): some One UI 8+ interfaces clip deeper than
+         the Flip5, so the 14dp gap before the first
+         battery row let that row peek under the subtitle
+         as a foot. The title/subtitle now sit in fixed
+         19sp/16sp line boxes (sp, so they scale with the
+         system font) and the clearance before the first
+         row is 22sp (the spacer carries the same 22sp
+         when the left row is hidden), putting the row
+         below the deepest clip on every interface. Compact
          only below the head: 20dp rows (Round 412,
          another 9dp shorter; button size unchanged),
          0dp slider gap (Round 410; title/content and
@@ -41,8 +46,10 @@
     <TextView
         android:id="@+id/buds_title"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="19sp"
         android:ellipsize="end"
+        android:gravity="center_vertical"
+        android:includeFontPadding="false"
         android:maxLines="1"
         android:textSize="15sp"
         android:textColor="#FFFFFF"
@@ -58,7 +65,7 @@
     <LinearLayout
         android:id="@+id/buds_title_segments"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="19sp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:visibility="gone">
@@ -75,6 +82,7 @@
             android:id="@+id/buds_title_text_1"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:includeFontPadding="false"
             android:maxLines="1"
             android:textSize="15sp"
             android:textColor="#FFFFFF"
@@ -85,6 +93,7 @@
             android:id="@+id/buds_title_sep_1"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:includeFontPadding="false"
             android:maxLines="1"
             android:text=" · "
             android:textSize="15sp"
@@ -104,6 +113,7 @@
             android:id="@+id/buds_title_text_2"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:includeFontPadding="false"
             android:maxLines="1"
             android:textSize="15sp"
             android:textColor="#FFFFFF"
@@ -114,6 +124,7 @@
             android:id="@+id/buds_title_sep_2"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:includeFontPadding="false"
             android:maxLines="1"
             android:text=" · "
             android:textSize="15sp"
@@ -133,6 +144,7 @@
             android:id="@+id/buds_title_text_3"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:includeFontPadding="false"
             android:maxLines="1"
             android:textSize="15sp"
             android:textColor="#FFFFFF"
@@ -143,9 +155,11 @@
     <TextView
         android:id="@+id/buds_subtitle"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="16sp"
         android:layout_marginTop="0dp"
         android:ellipsize="end"
+        android:gravity="center_vertical"
+        android:includeFontPadding="false"
         android:maxLines="1"
         android:textColor="#FFFFFF"
         android:textSize="12sp" />
@@ -153,14 +167,14 @@
     <TextView
         android:id="@+id/buds_row_spacer"
         android:layout_width="match_parent"
-        android:layout_height="14dp"
+        android:layout_height="22sp"
         android:visibility="gone" />
 
     <LinearLayout
         android:id="@+id/buds_row_left"
         android:layout_width="match_parent"
         android:layout_height="20dp"
-        android:layout_marginTop="14dp"
+        android:layout_marginTop="22sp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
