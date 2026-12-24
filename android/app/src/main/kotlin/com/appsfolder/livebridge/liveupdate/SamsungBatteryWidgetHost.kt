@@ -201,6 +201,26 @@ internal object SamsungBatteryWidgetHost {
     @Volatile
     private var lastVisibilitySignature: String? = null
 
+    // Round 530: Cường clarified real-time means charging/
+    // unplug state and percent, as fast as legally possible
+    // with battery/performance balance. The RemoteViews
+    // action signature only arrives when Samsung pushes;
+    // the rendered host tree is readable every refresh, and
+    // a charging bolt icon toggling visibility changes its
+    // view-state signature. Learn that signature too, so
+    // plug/unplug is recognised within one 2s cycle instead
+    // of waiting for the percent to move or evidence expiry.
+    @Volatile
+    private var lastViewSignature: String? = null
+
+    private fun combinedSignature(): String? {
+        val parts = listOfNotNull(
+            lastVisibilitySignature, lastViewSignature
+        )
+        return if (parts.isEmpty()) null
+        else parts.joinToString("|")
+    }
+
     private class HiddenHost(context: Context) :
         AppWidgetHost(context, HOST_ID) {
         override fun onCreateView(
@@ -431,20 +451,31 @@ internal object SamsungBatteryWidgetHost {
                     }
                 refreshHandler.postDelayed(this, REFRESH_MS)
             }
-        }, REFRESH_MS)
+        }, 250L)
     }
 
     private fun readHostViewTexts(): List<String> {
         val texts = mutableListOf<String>()
+        val states = mutableListOf<String>()
         fun walk(view: android.view.View) {
+            // View-state signature excludes text/percent
+            // values; only structure, visibility and
+            // digit-free content descriptions count, so a
+            // charging bolt appearing/disappearing is the
+            // change that matters.
+            val description = view.contentDescription
+                ?.toString()?.trim().orEmpty()
+            states.add(
+                view.javaClass.simpleName + ":" + view.id +
+                    ":" + view.visibility + ":" +
+                    description.replace(Regex("\\d+"), "#")
+            )
             if (view is android.widget.TextView) {
                 view.text?.toString()?.trim()
                     ?.takeIf { it.isNotEmpty() }
                     ?.let { texts.add(it) }
             }
-            view.contentDescription?.toString()?.trim()
-                ?.takeIf { it.isNotEmpty() }
-                ?.let { texts.add(it) }
+            if (description.isNotEmpty()) texts.add(description)
             if (view is android.view.ViewGroup) {
                 for (index in 0 until view.childCount) {
                     walk(view.getChildAt(index))
@@ -452,6 +483,9 @@ internal object SamsungBatteryWidgetHost {
             }
         }
         runCatching { hostView?.let { walk(it) } }
+        if (states.isNotEmpty() && texts.isNotEmpty()) {
+            lastViewSignature = states.joinToString(",")
+        }
         return texts
     }
 
@@ -563,12 +597,21 @@ internal object SamsungBatteryWidgetHost {
         val texts = readHostViewTexts()
         if (texts.isNotEmpty()) captureTexts(appContext, texts)
         notifyIfEtaChanged(appContext)
-        refreshHandler.postDelayed({
-            val later = readHostViewTexts()
-            Log.i(TAG, "Battery widget refresh reread texts=$later")
-            if (later.isNotEmpty()) captureTexts(appContext, later)
-            notifyIfEtaChanged(appContext)
-        }, 500L)
+        // Round 530: provider answers the nudge at its own
+        // pace; reread at several points inside the 2s
+        // cycle so a plug/unplug/percent push is caught at
+        // the earliest legal moment, not the next cycle.
+        // Reads are cheap tree walks; capsule reposts still
+        // only happen when level/charging actually changes.
+        for (delayMs in longArrayOf(400L, 1_000L, 1_700L)) {
+            refreshHandler.postDelayed({
+                val later = readHostViewTexts()
+                if (later.isNotEmpty()) {
+                    captureTexts(appContext, later)
+                }
+                notifyIfEtaChanged(appContext)
+            }, delayMs)
+        }
     }
 
     /**
@@ -701,18 +744,9 @@ internal object SamsungBatteryWidgetHost {
     ): Int? {
         val level = level(context, kind) ?: return null
         if (level >= 100) return null
-        // Round 529: real-time countdown. The percent is an
-        // integer, so between steps ETA subtracts the time
-        // elapsed since that percent first appeared; every
-        // 2s refresh therefore moves ETA like Wearable's
-        // own minute countdown instead of freezing until
-        // the next percent step. A new percent re-anchors.
-        val anchorMs = prefs(context)
-            .getLong(levelAtKey(kind), 0L)
-        val elapsedMinutes = if (anchorMs > 0L) {
-            (System.currentTimeMillis() - anchorMs)
-                .coerceAtLeast(0L) / 60_000.0
-        } else 0.0
+        // Round 530: ETA follows the percent by Samsung's
+        // formula only; no independent countdown, which
+        // drifts from Wearable between percent steps.
         // Round 527: while charging the estimate is time
         // until full (owner request on plug-in); while
         // discharging it stays time until 0% (Round 523).
@@ -728,8 +762,7 @@ internal object SamsungBatteryWidgetHost {
                 measuredCharge
             } else chargePrior
             return Math.round(
-                (100 - level) / chargeRate * 60.0 -
-                    elapsedMinutes
+                (100 - level) / chargeRate * 60.0
             ).toInt().coerceIn(1, 24 * 60)
         }
         val measured = prefs(context)
@@ -750,7 +783,7 @@ internal object SamsungBatteryWidgetHost {
             14 * 24 * 60
         } else 7 * 24 * 60
         return Math.round(
-            level / ratePerHour * 60.0 - elapsedMinutes
+            level / ratePerHour * 60.0
         ).toInt().coerceIn(1, cap)
     }
 
@@ -933,7 +966,7 @@ internal object SamsungBatteryWidgetHost {
         val evidenceFresh = previousCharging &&
             nowMs - store.getLong(chargingAtKey(kind), 0L) <=
             CHARGING_EVIDENCE_MS
-        val signature = lastVisibilitySignature
+        val signature = combinedSignature()
         if (signature != null && rising) {
             editor.putString(chargingSignatureKey(kind), signature)
         }
@@ -1272,21 +1305,10 @@ internal object SamsungBatteryWidgetHost {
                 val method = fieldValue(action, "mMethodName")
                     as? String
                 val rawValue = fieldValue(action, "mValue")
-                // Round 516: ListType texts=[] on device. Log
-                // every action method and value type so the next
-                // log proves whether percent is text, progress,
-                // bitmap, or absent entirely.
-                Log.i(
-                    TAG,
-                    "Battery widget action method=" + method +
-                        " valueType=" + rawValue?.javaClass?.simpleName +
-                        " value=" + when (rawValue) {
-                            is CharSequence -> rawValue.toString()
-                            is Number, is Boolean -> rawValue.toString()
-                            else -> ""
-                        } +
-                        " viewId=" + fieldValue(action, "mViewId")
-                )
+                // Round 516 action dump proved percent is
+                // rendered text, not actions. Round 530 drops
+                // the per-action log: it fired on every push
+                // and cost battery/performance for no signal.
                 if (method == "setVisibility") {
                     visibility[
                         fieldValue(action, "mViewId").toString()
