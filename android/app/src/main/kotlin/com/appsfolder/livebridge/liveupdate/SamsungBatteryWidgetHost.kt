@@ -63,6 +63,40 @@ internal object SamsungBatteryWidgetHost {
     // a 35h spec prior (100/35 %/h) seeds the estimate and
     // the measured drain rate replaces it once observed.
     private const val PRIOR_DRAIN_RATE_PER_HOUR = 100f / 35f
+    // Round 525: Samsung Battery widget "Devices to show"
+    // includes Galaxy Fit as its own entry, so Fit can use
+    // the same hidden-host route as Watch. Fit3 is rated up
+    // to 13 days; that seeds its time-to-empty estimate.
+    private const val PRIOR_FIT_DRAIN_RATE_PER_HOUR =
+        100f / (13f * 24f)
+
+    private fun levelKey(kind: ConnectedDeviceKind) =
+        if (kind == ConnectedDeviceKind.BAND) "band_level"
+        else KEY_LEVEL
+    private fun levelAtKey(kind: ConnectedDeviceKind) =
+        if (kind == ConnectedDeviceKind.BAND) "band_level_at_ms"
+        else KEY_LEVEL_AT_MS
+    private fun sampleLevelKey(kind: ConnectedDeviceKind) =
+        if (kind == ConnectedDeviceKind.BAND) "band_sample_level"
+        else KEY_SAMPLE_LEVEL
+    private fun sampleAtKey(kind: ConnectedDeviceKind) =
+        if (kind == ConnectedDeviceKind.BAND) "band_sample_at_ms"
+        else KEY_SAMPLE_AT_MS
+    private fun drainRateKey(kind: ConnectedDeviceKind) =
+        if (kind == ConnectedDeviceKind.BAND) {
+            "band_drain_rate_per_hour"
+        } else KEY_DRAIN_RATE_PER_HOUR
+    private fun chargingKey(kind: ConnectedDeviceKind) =
+        if (kind == ConnectedDeviceKind.BAND) "band_charging"
+        else KEY_CHARGING
+    private fun chargingAtKey(kind: ConnectedDeviceKind) =
+        if (kind == ConnectedDeviceKind.BAND) {
+            "band_charging_at_ms"
+        } else KEY_CHARGING_AT_MS
+    private fun chargingKeywordKey(kind: ConnectedDeviceKind) =
+        if (kind == ConnectedDeviceKind.BAND) {
+            "band_charging_keyword_seen"
+        } else KEY_CHARGING_KEYWORD_SEEN
 
     @Volatile
     var onBatteryChanged: (() -> Unit)? = null
@@ -225,6 +259,8 @@ internal object SamsungBatteryWidgetHost {
                 .remove(KEY_LEVEL)
                 .remove(KEY_LEVEL_AT_MS)
                 .remove(KEY_ETA_MINUTES)
+                .remove(levelKey(ConnectedDeviceKind.BAND))
+                .remove(levelAtKey(ConnectedDeviceKind.BAND))
                 .apply()
             return false
         }
@@ -379,14 +415,26 @@ internal object SamsungBatteryWidgetHost {
         // clears the bolt without waiting for a percent drop.
         run {
             val store = prefs(appContext)
-            val chargingAt = store.getLong(KEY_CHARGING_AT_MS, 0L)
-            if (store.getBoolean(KEY_CHARGING, false) &&
-                System.currentTimeMillis() - chargingAt >
-                CHARGING_EVIDENCE_MS
-            ) {
-                store.edit().putBoolean(KEY_CHARGING, false).apply()
-                Log.i(TAG, "Battery widget charging evidence expired")
-                onBatteryChanged?.invoke()
+            for (kind in listOf(
+                ConnectedDeviceKind.WATCH,
+                ConnectedDeviceKind.BAND
+            )) {
+                val chargingAt =
+                    store.getLong(chargingAtKey(kind), 0L)
+                if (store.getBoolean(chargingKey(kind), false) &&
+                    System.currentTimeMillis() - chargingAt >
+                    CHARGING_EVIDENCE_MS
+                ) {
+                    store.edit()
+                        .putBoolean(chargingKey(kind), false)
+                        .apply()
+                    Log.i(
+                        TAG,
+                        "Battery widget $kind charging " +
+                            "evidence expired"
+                    )
+                    onBatteryChanged?.invoke()
+                }
             }
         }
         refreshWide = !refreshWide
@@ -516,15 +564,18 @@ internal object SamsungBatteryWidgetHost {
             .apply()
     }
 
-    /** Fresh Watch percent from the widget, or null. */
-    fun watchLevel(context: Context): Int? {
+    /** Fresh widget percent for [kind], or null. */
+    fun level(context: Context, kind: ConnectedDeviceKind): Int? {
         val store = prefs(context)
-        val level = store.getInt(KEY_LEVEL, -1)
-        val atMs = store.getLong(KEY_LEVEL_AT_MS, 0L)
+        val level = store.getInt(levelKey(kind), -1)
+        val atMs = store.getLong(levelAtKey(kind), 0L)
         if (level !in 0..100) return null
         if (System.currentTimeMillis() - atMs > FRESH_MS) return null
         return level
     }
+
+    fun watchLevel(context: Context): Int? =
+        level(context, ConnectedDeviceKind.WATCH)
 
     /**
      * Learned time-to-empty estimate in minutes, or null.
@@ -532,27 +583,53 @@ internal object SamsungBatteryWidgetHost {
      * time until 0%, never time until full. At 100% there
      * is no ETA; the title says fully charged instead.
      */
-    fun watchEtaMinutes(context: Context): Int? {
-        val level = watchLevel(context) ?: return null
+    fun etaMinutes(
+        context: Context,
+        kind: ConnectedDeviceKind
+    ): Int? {
+        val level = level(context, kind) ?: return null
         if (level >= 100) return null
         val measured = prefs(context)
-            .getFloat(KEY_DRAIN_RATE_PER_HOUR, 0f)
-        val ratePerHour = if (measured in 0.5f..8f) measured
-            else PRIOR_DRAIN_RATE_PER_HOUR
+            .getFloat(drainRateKey(kind), 0f)
+        val prior = if (kind == ConnectedDeviceKind.BAND) {
+            PRIOR_FIT_DRAIN_RATE_PER_HOUR
+        } else PRIOR_DRAIN_RATE_PER_HOUR
+        val minRate = if (kind == ConnectedDeviceKind.BAND) {
+            0.05f
+        } else 0.5f
+        val maxRate = if (kind == ConnectedDeviceKind.BAND) {
+            1.5f
+        } else 8f
+        val ratePerHour = if (measured in minRate..maxRate) {
+            measured
+        } else prior
+        val cap = if (kind == ConnectedDeviceKind.BAND) {
+            14 * 24 * 60
+        } else 7 * 24 * 60
         return (level / ratePerHour * 60f).toInt()
-            .coerceIn(1, 7 * 24 * 60)
+            .coerceIn(1, cap)
     }
 
+    fun watchEtaMinutes(context: Context): Int? =
+        etaMinutes(context, ConnectedDeviceKind.WATCH)
+
     /** Charging state observed from the widget, fresh only. */
-    fun watchCharging(context: Context): Boolean {
-        if (watchLevel(context) == null) return false
+    fun charging(
+        context: Context,
+        kind: ConnectedDeviceKind
+    ): Boolean {
+        if (level(context, kind) == null) return false
         val store = prefs(context)
-        if (!store.getBoolean(KEY_CHARGING, false)) return false
-        val atMs = store.getLong(KEY_CHARGING_AT_MS, 0L)
-        // Rising-level evidence expires; a keyword capture
-        // refreshes the timestamp every refresh cycle.
-        return System.currentTimeMillis() - atMs <= CHARGING_EVIDENCE_MS
+        if (!store.getBoolean(chargingKey(kind), false)) {
+            return false
+        }
+        val atMs = store.getLong(chargingAtKey(kind), 0L)
+        return System.currentTimeMillis() - atMs <=
+            CHARGING_EVIDENCE_MS
     }
+
+    fun watchCharging(context: Context): Boolean =
+        charging(context, ConnectedDeviceKind.WATCH)
 
     fun status(context: Context): String {
         val provider = findProvider(context)
@@ -566,7 +643,9 @@ internal object SamsungBatteryWidgetHost {
         }
         ensureListening(context)
         val status =
-            if (watchLevel(context) != null) "ready" else "bound"
+            if (watchLevel(context) != null ||
+                level(context, ConnectedDeviceKind.BAND) != null
+            ) "ready" else "bound"
         Log.i(TAG, "Battery widget status=$status")
         return status
     }
@@ -600,18 +679,38 @@ internal object SamsungBatteryWidgetHost {
 
     private fun captureTexts(context: Context, texts: List<String>) {
         Log.i(TAG, "Battery widget texts=$texts")
-        val level = parseWatchLevel(context, texts) ?: run {
-            Log.w(TAG, "Battery widget no watch percent in texts")
-            return
+        var captured = false
+        for (kind in listOf(
+            ConnectedDeviceKind.WATCH,
+            ConnectedDeviceKind.BAND
+        )) {
+            val level = parseLevel(context, texts, kind)
+                ?: continue
+            captured = true
+            captureKind(context, texts, kind, level)
         }
+        if (!captured) {
+            Log.w(
+                TAG,
+                "Battery widget no watch/fit percent in texts"
+            )
+        }
+    }
+
+    private fun captureKind(
+        context: Context,
+        texts: List<String>,
+        kind: ConnectedDeviceKind,
+        level: Int
+    ) {
         val nowMs = System.currentTimeMillis()
         val store = prefs(context)
-        val previous = store.getInt(KEY_LEVEL, -1)
+        val previous = store.getInt(levelKey(kind), -1)
         val previousCharging =
-            store.getBoolean(KEY_CHARGING, false)
+            store.getBoolean(chargingKey(kind), false)
         val editor = store.edit()
-            .putInt(KEY_LEVEL, level)
-            .putLong(KEY_LEVEL_AT_MS, nowMs)
+            .putInt(levelKey(kind), level)
+            .putLong(levelAtKey(kind), nowMs)
         // Round 518 charging: keyword in widget text (only
         // attributed to the Watch when the phone itself is
         // not charging, so a phone entry cannot lend its
@@ -621,13 +720,18 @@ internal object SamsungBatteryWidgetHost {
         // [phone label, 22%, Watch label, 98%], so only a
         // charging keyword inside the Watch entry counts;
         // the phone entry can never lend its bolt.
-        val watchIndex = lowerTexts.indexOfFirst { text ->
-            "watch" in text || "đồng hồ" in text
+        val entryIndex = lowerTexts.indexOfFirst { text ->
+            if (kind == ConnectedDeviceKind.BAND) {
+                "fit" in text || "band" in text ||
+                    "vòng đeo" in text
+            } else {
+                "watch" in text || "đồng hồ" in text
+            }
         }
-        val watchEntry = if (watchIndex >= 0) {
+        val watchEntry = if (entryIndex >= 0) {
             lowerTexts.subList(
-                watchIndex,
-                minOf(watchIndex + 3, lowerTexts.size)
+                entryIndex,
+                minOf(entryIndex + 3, lowerTexts.size)
             )
         } else lowerTexts
         val chargingKeyword = watchEntry.any { text ->
@@ -654,24 +758,24 @@ internal object SamsungBatteryWidgetHost {
         // Without a keyword format, rising evidence expires
         // after CHARGING_EVIDENCE_MS and capture clears it.
         val keywordSeen = store.getBoolean(
-            KEY_CHARGING_KEYWORD_SEEN, false
+            chargingKeywordKey(kind), false
         )
         if (chargingKeyword) {
-            editor.putBoolean(KEY_CHARGING_KEYWORD_SEEN, true)
+            editor.putBoolean(chargingKeywordKey(kind), true)
         }
         val evidenceFresh = previousCharging &&
-            nowMs - store.getLong(KEY_CHARGING_AT_MS, 0L) <=
+            nowMs - store.getLong(chargingAtKey(kind), 0L) <=
             CHARGING_EVIDENCE_MS
         val charging = chargingKeyword || rising ||
             (evidenceFresh && !keywordSeen &&
                 !(previous in 0..100 && level < previous))
         if (charging) {
-            editor.putBoolean(KEY_CHARGING, true)
+            editor.putBoolean(chargingKey(kind), true)
             if (chargingKeyword || rising) {
-                editor.putLong(KEY_CHARGING_AT_MS, nowMs)
+                editor.putLong(chargingAtKey(kind), nowMs)
             }
         } else {
-            editor.putBoolean(KEY_CHARGING, false)
+            editor.putBoolean(chargingKey(kind), false)
             if (previousCharging) {
                 // Charging ETA (time to full) is wrong once
                 // unplugged; drop it until discharge is learned.
@@ -686,38 +790,51 @@ internal object SamsungBatteryWidgetHost {
         // prior); charging captures only re-anchor
         // so charge time never contaminates the rate, and
         // never overwrite it with a time-to-full number.
-        val sampleLevel = store.getInt(KEY_SAMPLE_LEVEL, -1)
-        val sampleAtMs = store.getLong(KEY_SAMPLE_AT_MS, 0L)
+        val sampleLevel = store.getInt(sampleLevelKey(kind), -1)
+        val sampleAtMs = store.getLong(sampleAtKey(kind), 0L)
         val elapsedMs = nowMs - sampleAtMs
         when {
             sampleLevel !in 0..100 || charging ||
                 level > sampleLevel -> {
-                editor.putInt(KEY_SAMPLE_LEVEL, level)
-                    .putLong(KEY_SAMPLE_AT_MS, nowMs)
+                editor.putInt(sampleLevelKey(kind), level)
+                    .putLong(sampleAtKey(kind), nowMs)
             }
             level < sampleLevel &&
                 elapsedMs >= 5L * 60L * 1000L -> {
                 val measuredRate =
                     (sampleLevel - level) * 3_600_000.0 /
                         elapsedMs
-                if (measuredRate in 0.5..8.0) {
+                val minRate = if (
+                    kind == ConnectedDeviceKind.BAND
+                ) 0.05 else 0.5
+                val maxRate = if (
+                    kind == ConnectedDeviceKind.BAND
+                ) 1.5 else 8.0
+                if (measuredRate in minRate..maxRate) {
                     // Blend with the prior/previous rate so a
                     // single 1-point step cannot swing ETA.
                     val previousRate = store.getFloat(
-                        KEY_DRAIN_RATE_PER_HOUR, 0f
+                        drainRateKey(kind), 0f
                     )
-                    val base = if (previousRate in 0.5f..8f) {
+                    val prior = if (
+                        kind == ConnectedDeviceKind.BAND
+                    ) {
+                        PRIOR_FIT_DRAIN_RATE_PER_HOUR
+                    } else PRIOR_DRAIN_RATE_PER_HOUR
+                    val base = if (
+                        previousRate in minRate.toFloat()..maxRate.toFloat()
+                    ) {
                         previousRate.toDouble()
                     } else {
-                        PRIOR_DRAIN_RATE_PER_HOUR.toDouble()
+                        prior.toDouble()
                     }
                     editor.putFloat(
-                        KEY_DRAIN_RATE_PER_HOUR,
+                        drainRateKey(kind),
                         ((measuredRate + base) / 2.0).toFloat()
                     )
                 }
-                editor.putInt(KEY_SAMPLE_LEVEL, level)
-                    .putLong(KEY_SAMPLE_AT_MS, nowMs)
+                editor.putInt(sampleLevelKey(kind), level)
+                    .putLong(sampleAtKey(kind), nowMs)
             }
         }
         // Drop the pre-523 stored ETA so a stale time-to-full
@@ -726,7 +843,7 @@ internal object SamsungBatteryWidgetHost {
         editor.apply()
         Log.i(
             TAG,
-            "Battery widget watch level=$level charging=$charging " +
+            "Battery widget $kind level=$level charging=$charging " +
                 "keyword=$chargingKeyword phoneCharging=$phoneCharging"
         )
         if (level != previous ||
@@ -763,9 +880,10 @@ internal object SamsungBatteryWidgetHost {
         return Math.round(level * 100f / scale)
     }
 
-    internal fun parseWatchLevel(
+    internal fun parseLevel(
         context: Context,
-        texts: List<String>
+        texts: List<String>,
+        kind: ConnectedDeviceKind
     ): Int? {
         val percent = Regex("""(\d{1,3})\s*%""")
         fun levelOf(text: String): Int? =
@@ -773,7 +891,12 @@ internal object SamsungBatteryWidgetHost {
                 ?.takeIf { it in 0..100 }
         val watchIndex = texts.indexOfFirst { text ->
             val lower = text.lowercase(Locale.ROOT)
-            "watch" in lower || "đồng hồ" in lower
+            if (kind == ConnectedDeviceKind.BAND) {
+                "fit" in lower || "band" in lower ||
+                    "vòng đeo" in lower
+            } else {
+                "watch" in lower || "đồng hồ" in lower
+            }
         }
         // A Buds battery widget must never pass its percent
         // off as the Watch percent.
@@ -805,10 +928,9 @@ internal object SamsungBatteryWidgetHost {
         val kinds = runCatching {
             ConnectedDeviceScanner.scan(context).map { it.kind }
         }.getOrDefault(emptyList())
-        val watchConnected =
-            ConnectedDeviceKind.WATCH in kinds
+        val watchConnected = kind in kinds
         val othersConnected = kinds.any {
-            it != ConnectedDeviceKind.WATCH &&
+            it != kind &&
                 it != ConnectedDeviceKind.PHONE &&
                 it != ConnectedDeviceKind.GENERIC &&
                 it != ConnectedDeviceKind.SPEAKER
@@ -821,7 +943,7 @@ internal object SamsungBatteryWidgetHost {
             )
             return null
         }
-        if (!watchConnected) return reject("no watch connected")
+        if (!watchConnected) return reject("no $kind connected")
         if (phone == null) return reject("phone level unknown")
         val remaining = levels.toMutableList()
         // Phone entry is first; only fall back to a unique
@@ -842,7 +964,7 @@ internal object SamsungBatteryWidgetHost {
         Log.i(
             TAG,
             "Battery widget parse chosen=$chosen reason=" +
-                "phone entry $phone dropped, watch connected, " +
+                "phone entry $phone dropped, $kind connected, " +
                 "no other battery device, levels=$levels"
         )
         return chosen

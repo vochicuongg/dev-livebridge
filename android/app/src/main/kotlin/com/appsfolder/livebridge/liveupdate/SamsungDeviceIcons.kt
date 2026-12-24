@@ -72,8 +72,8 @@ internal object SamsungDeviceIcons {
         ConnectedDeviceKind.RING to "ic_ring"
     )
 
-    private val bitmapCache = ConcurrentHashMap<ConnectedDeviceKind, Bitmap>()
-    private val missingKinds = ConcurrentHashMap.newKeySet<ConnectedDeviceKind>()
+    private val bitmapCache = ConcurrentHashMap<String, Bitmap>()
+    private val missingKinds = ConcurrentHashMap.newKeySet<String>()
 
     // Round 157 (owner request): the Buds pill should carry
     // SystemUI's own Galaxy Buds glyph — the one One UI draws
@@ -309,18 +309,56 @@ internal object SamsungDeviceIcons {
         return (exact + stem + SYSTEMUI_BUDS_RESOURCE_NAMES).distinct()
     }
 
-    fun iconBitmap(context: Context, kind: ConnectedDeviceKind): Bitmap? {
-        bitmapCache[kind]?.let { return it }
-        if (kind in missingKinds) {
-            return null
+    fun iconBitmap(
+        context: Context,
+        kind: ConnectedDeviceKind,
+        deviceName: String? = null
+    ): Bitmap? {
+        // Round 525 REA: SystemUI has no per-model Watch/Fit
+        // glyphs, only ic_watch/list_ic_wearable and
+        // list_ic_band. Galaxy Wearable adds ic_watch8 and
+        // ic_fit. Probe those exact Samsung resources at
+        // runtime; never copy or draw a substitute.
+        val normalizedName = deviceName?.lowercase().orEmpty()
+        val watch8 = kind == ConnectedDeviceKind.WATCH &&
+            ("watch8" in normalizedName ||
+                "watch 8" in normalizedName)
+        val key = kind.name + if (watch8) "|watch8" else ""
+        bitmapCache[key]?.let { return it }
+        if (key in missingKinds) return null
+        val candidates = when (kind) {
+            ConnectedDeviceKind.WATCH -> buildList {
+                if (watch8) {
+                    add(SOURCE_PACKAGE to "ic_watch8")
+                }
+                add(SYSTEMUI_PACKAGE to "ic_watch")
+                add(SYSTEMUI_PACKAGE to "list_ic_wearable")
+                add(SOURCE_PACKAGE to "ic_watch")
+            }
+            ConnectedDeviceKind.BAND -> listOf(
+                SYSTEMUI_PACKAGE to "list_ic_band",
+                SOURCE_PACKAGE to "ic_fit"
+            )
+            else -> listOfNotNull(
+                RESOURCE_NAMES[kind]?.let { SOURCE_PACKAGE to it }
+            )
         }
-        val bitmap = loadBitmap(context.applicationContext, kind)
-        if (bitmap == null) {
-            missingKinds.add(kind)
-            return null
+        for ((sourcePackage, resourceName) in candidates) {
+            val bitmap = loadBitmap(
+                context.applicationContext,
+                sourcePackage,
+                resourceName
+            ) ?: continue
+            Log.i(
+                TAG,
+                "SamsungIcons: $kind icon from " +
+                    "$sourcePackage $resourceName"
+            )
+            bitmapCache[key] = bitmap
+            return bitmap
         }
-        bitmapCache[kind] = bitmap
-        return bitmap
+        missingKinds.add(key)
+        return null
     }
 
     /**
@@ -1002,11 +1040,6 @@ internal object SamsungDeviceIcons {
         val left = (canvasSize - width) / 2
         val top = (canvasSize - height) / 2
         return intArrayOf(left, top, left + width, top + height)
-    }
-
-    private fun loadBitmap(context: Context, kind: ConnectedDeviceKind): Bitmap? {
-        val resourceName = RESOURCE_NAMES[kind] ?: return null
-        return loadBitmap(context, SOURCE_PACKAGE, resourceName)
     }
 
     private fun loadBitmap(

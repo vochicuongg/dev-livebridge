@@ -2670,7 +2670,8 @@ object LiveUpdateNotifier {
         // without one the Round 483 setup card is unchanged.
         val watchBatteryTitle = if (
             single && !budsCapsule &&
-            first.kind == ConnectedDeviceKind.WATCH &&
+            (first.kind == ConnectedDeviceKind.WATCH ||
+                first.kind == ConnectedDeviceKind.BAND) &&
             first.batteryLevel != null
         ) {
             watchBatteryTitleText(first)
@@ -2715,7 +2716,8 @@ object LiveUpdateNotifier {
                 "${device.name ?: connectedDevicesKindLabel(context, device.kind)}\n" +
                     budsExpandedText(context, device)
             } else if (
-                device.kind == ConnectedDeviceKind.WATCH &&
+                (device.kind == ConnectedDeviceKind.WATCH ||
+                    device.kind == ConnectedDeviceKind.BAND) &&
                 device.batteryLevel != null
             ) {
                 watchBatteryTitleText(device) + "\n" +
@@ -2762,7 +2764,7 @@ object LiveUpdateNotifier {
         val samsungBitmap = if (budsCapsule) {
             SamsungDeviceIcons.budsIconBitmap(context, first.budsModel)
         } else {
-            SamsungDeviceIcons.iconBitmap(context, first.kind)
+            SamsungDeviceIcons.iconBitmap(context, first.kind, first.name)
         }
         val icon = samsungBitmap?.let { bitmap -> IconCompat.createWithBitmap(bitmap) }
             ?: IconCompat.createWithResource(context, iconRes)
@@ -3022,6 +3024,8 @@ object LiveUpdateNotifier {
         val hours = eta / 60
         val minutes = eta % 60
         val etaText = when {
+            // Galaxy Fit lasts days, not hours.
+            hours >= 48 -> "${hours / 24} ngày"
             hours <= 0 -> "${minutes}p"
             minutes == 0 -> "${hours}h"
             else -> "${hours}h ${minutes}p"

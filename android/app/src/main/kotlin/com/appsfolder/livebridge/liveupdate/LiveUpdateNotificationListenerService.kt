@@ -1493,10 +1493,6 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                 syncConnectedDevicesMonitoring()
             }
             SamsungBatteryWidgetHost.ensureListening(applicationContext)
-            val widgetWatchLevel =
-                SamsungBatteryWidgetHost.watchLevel(applicationContext)
-            val widgetWatchEta =
-                SamsungBatteryWidgetHost.watchEtaMinutes(applicationContext)
             val merged = GalaxyBudsSppClient.mergeInto(scanned)
                 .map { device ->
                     val aclDisconnected =
@@ -1509,17 +1505,28 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                                             entry.second ==
                                                 device.capsuleKey))
                         }
+                    val widgetLevel = if (
+                        device.kind == ConnectedDeviceKind.WATCH ||
+                        device.kind == ConnectedDeviceKind.BAND
+                    ) {
+                        SamsungBatteryWidgetHost.level(
+                            applicationContext, device.kind
+                        )
+                    } else null
                     val withWidget = if (
-                        device.kind == ConnectedDeviceKind.WATCH &&
                         device.batteryLevel == null &&
-                        widgetWatchLevel != null
+                        widgetLevel != null
                     ) {
                         device.copy(
-                            batteryLevel = widgetWatchLevel,
-                            watchEtaMinutes = widgetWatchEta,
+                            batteryLevel = widgetLevel,
+                            watchEtaMinutes =
+                                SamsungBatteryWidgetHost.etaMinutes(
+                                    applicationContext, device.kind
+                                ),
                             watchCharging =
-                                SamsungBatteryWidgetHost
-                                    .watchCharging(applicationContext)
+                                SamsungBatteryWidgetHost.charging(
+                                    applicationContext, device.kind
+                                )
                         )
                     } else {
                         device
