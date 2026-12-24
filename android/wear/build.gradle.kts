@@ -1,0 +1,63 @@
+import java.util.Properties
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+// Round 484: Wear OS companion for Galaxy Watch FE (Wear OS 5 / API 34).
+// Same applicationId as the phone app so the Wearable Data Layer pairs them.
+// Built separately: gradlew :wear:assembleRelease — the phone APK build
+// (:app) is untouched.
+val keystorePropertiesFile = rootProject.file("key.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.exists()) {
+        keystorePropertiesFile.inputStream().use(::load)
+    }
+}
+val hasReleaseSigning = keystorePropertiesFile.exists()
+
+android {
+    namespace = "com.locnall.kimgisa.wear"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "com.locnall.KimGiSa"
+        minSdk = 30
+        targetSdk = 35
+        versionCode = 484
+        versionName = "1.0.484"
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+    kotlinOptions {
+        jvmTarget = JavaVersion.VERSION_11.toString()
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                keyAlias = keystoreProperties.getProperty("keyAlias")?.trim()
+                keyPassword = keystoreProperties.getProperty("keyPassword")?.trim()
+                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile")?.trim() ?: "")
+                storePassword = keystoreProperties.getProperty("storePassword")?.trim()
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+            isMinifyEnabled = false
+        }
+    }
+}
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.17.0")
+    implementation("com.google.android.gms:play-services-wearable:19.0.0")
+}

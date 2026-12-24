@@ -121,6 +121,8 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("io.github.d4viddf:hyperisland_kit:0.4.3")
+    // Round 484: Wear OS companion sync (Galaxy Watch FE), official Data Layer.
+    implementation("com.google.android.gms:play-services-wearable:19.0.0")
 }
 
 flutter {

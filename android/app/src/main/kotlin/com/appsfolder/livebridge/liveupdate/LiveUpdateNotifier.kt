@@ -1456,6 +1456,7 @@ object LiveUpdateNotifier {
     }
 
     fun cancelAllMirrored(context: Context) {
+        WearCompanionSync.deleteAll(context)
         clearRuntimeState()
         val notificationManager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
@@ -13931,6 +13932,8 @@ object LiveUpdateNotifier {
         if (isUserDismissedMirror(mirrorKey)) return
         applyWearOsBridging(notification, prefs)
         manager.notify(notificationId, SamsungOneUi7NowBarCompat.markEligible(notification))
+        // Round 484: mirror the same Live Update to the Watch FE companion.
+        WearCompanionSync.publish(context, notificationId, mirrorKey, notification)
         // Disabling can race with background construction; never leave a late mirror behind.
         if (!prefs.getConverterEnabled() || isUserDismissedMirror(mirrorKey)) {
             cancelMirroredNotification(manager, notificationId)
@@ -14052,6 +14055,8 @@ object LiveUpdateNotifier {
             }
         }
         manager.cancel(notificationId)
+        // Round 484: removing the phone mirror removes it on the watch too.
+        WearCompanionSync.delete(notificationId)
     }
 
     private fun consumeProgrammaticMirrorCancelLocked(
