@@ -7,20 +7,24 @@ import org.junit.Test
 
 class NowBarRankingOrderTest {
 
-    @Test fun budsSortsBeforeChargingAndOtherCapsules() {
+    @Test fun externalDevicesSortBeforeChargingAndOtherCapsules() {
         val keys = listOf(
             LiveUpdateNotifier.NOWBAR_SORT_KEY_NOTIFICATION,
             LiveUpdateNotifier.NOWBAR_SORT_KEY_DEVICES,
             LiveUpdateNotifier.NOWBAR_SORT_KEY_CHARGING,
-            LiveUpdateNotifier.NOWBAR_SORT_KEY_BUDS
+            LiveUpdateNotifier.NOWBAR_SORT_KEY_EXTERNAL_DEVICES,
+            LiveUpdateNotifier.NOWBAR_SORT_KEY_MIRROR,
+            LiveUpdateNotifier.NOWBAR_SORT_KEY_UTILITY
         ).sorted()
 
         assertEquals(
             listOf(
-                LiveUpdateNotifier.NOWBAR_SORT_KEY_BUDS,
+                LiveUpdateNotifier.NOWBAR_SORT_KEY_EXTERNAL_DEVICES,
                 LiveUpdateNotifier.NOWBAR_SORT_KEY_CHARGING,
                 LiveUpdateNotifier.NOWBAR_SORT_KEY_DEVICES,
-                LiveUpdateNotifier.NOWBAR_SORT_KEY_NOTIFICATION
+                LiveUpdateNotifier.NOWBAR_SORT_KEY_NOTIFICATION,
+                LiveUpdateNotifier.NOWBAR_SORT_KEY_MIRROR,
+                LiveUpdateNotifier.NOWBAR_SORT_KEY_UTILITY
             ),
             keys
         )
@@ -46,25 +50,29 @@ class NowBarRankingOrderTest {
         )
     }
 
-    @Test fun chargingTickStaysOneMillisecondBelowBuds() {
-        val budsWhen = 1_000_000L
+    @Test fun chargingTickStaysOneMillisecondBelowEarlierExternalDevice() {
+        // Buds posted later, Watch earlier: charging anchors
+        // below the earlier one so it cannot sit between them.
+        val watchWhen = 1_000_000L
+        val budsWhen = watchWhen + 60_000L
         val chargingWhen = LiveUpdateNotifier.chargingInfoRankingWhenMs(
             nowMs = budsWhen + 30_000L,
-            budsRankingWhenMs = budsWhen,
-            budsCapsuleActive = true
+            externalRankingWhenMs = minOf(watchWhen, budsWhen),
+            externalCapsuleActive = true
         )
 
-        assertEquals(budsWhen - 1L, chargingWhen)
+        assertEquals(watchWhen - 1L, chargingWhen)
+        assertTrue(chargingWhen < watchWhen)
         assertTrue(chargingWhen < budsWhen)
     }
 
-    @Test fun chargingUsesNowWhenBudsCapsuleIsAbsent() {
+    @Test fun chargingUsesNowWhenExternalCapsuleIsAbsent() {
         assertEquals(
             2_000_000L,
             LiveUpdateNotifier.chargingInfoRankingWhenMs(
                 nowMs = 2_000_000L,
-                budsRankingWhenMs = 1_000_000L,
-                budsCapsuleActive = false
+                externalRankingWhenMs = 1_000_000L,
+                externalCapsuleActive = false
             )
         )
     }

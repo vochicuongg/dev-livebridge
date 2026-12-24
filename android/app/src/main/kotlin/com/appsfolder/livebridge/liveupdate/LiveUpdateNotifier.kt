@@ -149,23 +149,33 @@ object LiveUpdateNotifier {
     // policy as Buds. Bump forces one cancel+repost of the
     // surviving Watch notification Samsung stopped drawing.
     private const val WATCH_CAPSULE_STYLE_VERSION = 498
-    // Round 395 (owner request): shade order for LiveBridge's
-    // own Now Bar capsules. Android documents sortKey as
-    // ordering notifications from the same package; it does
-    // not let one app outrank another app. Buds therefore
-    // also carries PRIORITY_MAX while charging stays HIGH,
-    // and charging's ranking time is anchored 1ms below the
-    // latest Buds post (see chargingInfoRankingWhenMs), so
-    // a later charging tick cannot jump above Buds and an
-    // intervening post is not left between the pair after
-    // the next charging refresh. Samsung/Android still own
-    // the final cross-app rank: a call, system alert, or a
-    // higher-ranked ongoing activity can sit above both.
-    internal const val NOWBAR_SORT_KEY_BUDS = "000_livebridge_buds"
+    // Round 395/498/499 (owner request): shade order for
+    // LiveBridge's own Now Bar capsules. Buds and Watch are
+    // both External devices and share the top rank: they may
+    // swap places with each other by post time, but charging
+    // and every other LiveBridge capsule rank below both, so
+    // nothing of ours can sit between them. Android documents
+    // sortKey as ordering notifications from the same package;
+    // it does not let one app outrank another app. Buds/Watch
+    // therefore also carry PRIORITY_MAX on silent
+    // IMPORTANCE_MAX channels while everything else stays
+    // DEFAULT/LOW, and charging's ranking time is anchored
+    // 1ms below the earlier of the Buds/Watch posts (see
+    // chargingInfoRankingWhenMs), so a later charging tick
+    // cannot jump above or between them. Samsung/Android
+    // still own the final cross-app rank: a call, system
+    // alert, or a higher-ranked ongoing activity from another
+    // app can sit above both.
+    // Value kept from Round 395 so surviving Buds/Watch
+    // notifications never split across two top keys.
+    internal const val NOWBAR_SORT_KEY_EXTERNAL_DEVICES =
+        "000_livebridge_buds"
     internal const val NOWBAR_SORT_KEY_CHARGING = "001_livebridge_charging"
     internal const val NOWBAR_SORT_KEY_DEVICES = "002_livebridge_devices"
     internal const val NOWBAR_SORT_KEY_NOTIFICATION =
         "003_livebridge_notification"
+    internal const val NOWBAR_SORT_KEY_MIRROR = "004_livebridge_mirror"
+    internal const val NOWBAR_SORT_KEY_UTILITY = "005_livebridge_utility"
 
     // Round 398 (owner request): Alerts must not pop up / auto-open
     // the Now Bar. IMPORTANCE_HIGH is what makes Samsung show the
@@ -304,12 +314,19 @@ object LiveUpdateNotifier {
     @Volatile
     private var lastBudsCapsuleRankingWhenMs: Long = 0L
 
+    @Volatile
+    private var lastWatchCapsuleRankingWhenMs: Long = 0L
+
+    // Round 499: charging anchors below BOTH External-device
+    // capsules. externalRankingWhenMs is the earlier of the
+    // active Buds/Watch ranking times, so the charging card
+    // can never land between the pair.
     internal fun chargingInfoRankingWhenMs(
         nowMs: Long,
-        budsRankingWhenMs: Long,
-        budsCapsuleActive: Boolean
-    ): Long = if (budsCapsuleActive && budsRankingWhenMs > 1L) {
-        minOf(nowMs, budsRankingWhenMs - 1L)
+        externalRankingWhenMs: Long,
+        externalCapsuleActive: Boolean
+    ): Long = if (externalCapsuleActive && externalRankingWhenMs > 1L) {
+        minOf(nowMs, externalRankingWhenMs - 1L)
     } else {
         nowMs
     }
@@ -2791,16 +2808,30 @@ object LiveUpdateNotifier {
             (device.capsuleKey.hashCode() and 0xFF)
     }
 
-    private fun activeBudsCapsuleRankingWhenMs(context: Context): Long {
+    // Round 499: earlier ranking time across active Buds and
+    // Watch capsules; charging anchors 1ms below it.
+    private fun activeExternalCapsuleRankingWhenMs(context: Context): Long {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE)
             as? NotificationManager ?: return 0L
         return runCatching {
             manager.activeNotifications
                 .filter {
-                    it.id in BUDS_CAPSULE_ID_BASE..BUDS_CAPSULE_ID_BASE + 0x3FF
+                    it.id in BUDS_CAPSULE_ID_BASE..BUDS_CAPSULE_ID_BASE + 0x3FF ||
+                        it.id in WATCH_CAPSULE_ID_BASE..WATCH_CAPSULE_ID_BASE + 0xFF
                 }
-                .maxOfOrNull { it.notification.`when` } ?: 0L
+                .minOfOrNull { it.notification.`when` } ?: 0L
         }.getOrDefault(0L)
+    }
+
+    private fun activeWatchCapsuleIds(context: Context): Set<Int> {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE)
+            as? NotificationManager ?: return emptySet()
+        return runCatching {
+            manager.activeNotifications
+                .map { it.id }
+                .filter { it in WATCH_CAPSULE_ID_BASE..WATCH_CAPSULE_ID_BASE + 0xFF }
+                .toSet()
+        }.getOrDefault(emptySet())
     }
 
     private fun activeBudsCapsuleIds(context: Context): Set<Int> {
@@ -3037,6 +3068,7 @@ object LiveUpdateNotifier {
         } ?: icon
         val rankingWhenMs = System.currentTimeMillis().also { nowMs ->
             if (budsCapsule) lastBudsCapsuleRankingWhenMs = nowMs
+            if (watchCapsule) lastWatchCapsuleRankingWhenMs = nowMs
         }
         val builder = NotificationCompat.Builder(
             context,
@@ -3048,8 +3080,8 @@ object LiveUpdateNotifier {
                 // channel + PRIORITY_DEFAULT while Buds uses
                 // silent IMPORTANCE_MAX + PRIORITY_MAX.
                 // Samsung promoted the Watch card but did
-                // not draw its pill. Same form as Buds now;
-                // sortKey still ranks it below Buds/charging.
+                // not draw its pill. Same form as Buds now,
+                // including the shared top sortKey below.
                 MirrorNotificationChannel.WATCH_CAPSULE.id
             } else {
                 MirrorNotificationChannel.CONNECTED_DEVICES.id
@@ -3087,7 +3119,7 @@ object LiveUpdateNotifier {
                 // devices: same top rank, order between them
                 // by post time, charging still below both.
                 if (budsCapsule || watchCapsule) {
-                    NOWBAR_SORT_KEY_BUDS
+                    NOWBAR_SORT_KEY_EXTERNAL_DEVICES
                 } else {
                     NOWBAR_SORT_KEY_DEVICES
                 }
@@ -5279,12 +5311,14 @@ object LiveUpdateNotifier {
             .setWhen(
                 chargingInfoRankingWhenMs(
                     nowMs = System.currentTimeMillis(),
-                    budsRankingWhenMs = maxOf(
+                    externalRankingWhenMs = listOf(
                         lastBudsCapsuleRankingWhenMs,
-                        activeBudsCapsuleRankingWhenMs(context)
-                    ),
-                    budsCapsuleActive =
-                        activeBudsCapsuleIds(context).isNotEmpty()
+                        lastWatchCapsuleRankingWhenMs,
+                        activeExternalCapsuleRankingWhenMs(context)
+                    ).filter { it > 0L }.minOrNull() ?: 0L,
+                    externalCapsuleActive =
+                        activeBudsCapsuleIds(context).isNotEmpty() ||
+                            activeWatchCapsuleIds(context).isNotEmpty()
                 )
             )
             .setShowWhen(false)
@@ -9213,6 +9247,9 @@ object LiveUpdateNotifier {
             )
             .setVisibility(visibility)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            // Round 499: mirrors rank below Buds/Watch and
+            // charging; never between the External pair.
+            .setSortKey(NOWBAR_SORT_KEY_MIRROR)
         var deterministicMessagingThreadKey: String? = null
 
         // When the user turns BOTH sound and vibration off in the app,
@@ -9252,6 +9289,7 @@ object LiveUpdateNotifier {
                 .setCategory(Notification.CATEGORY_STATUS)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setSortKey(NOWBAR_SORT_KEY_MIRROR)
             applySmallIcon(context, publicBuilder, preferredPrimaryIcon)
             if (samsungBridge.enabled) {
                 val hiddenTexts = hiddenSamsungBridgeTexts()
