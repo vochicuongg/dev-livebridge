@@ -26,6 +26,16 @@ class WearDismissListenerService : WearableListenerService() {
             val map = DataMapItem.fromDataItem(event.dataItem).dataMap
             val level = map.getInt("level", -1)
             if (level !in 0..100) continue
+            // Round 506: stale replayed item is history,
+            // not a fresh report (watch 34%, app 84%).
+            val reportedAt = map.getLong("updatedAt", 0L)
+            if (reportedAt <= 0L ||
+                System.currentTimeMillis() - reportedAt >
+                30 * 60 * 1000L
+            ) {
+                Log.i(TAG, "Watch companion battery stale ignored level=$level companionVersion=${map.getInt("companionVersion", 0)}")
+                continue
+            }
             val prefs = ConverterPrefs(applicationContext)
             // Round 493: the companion re-reports on every
             // Data Layer event with a fresh timestamp; only a

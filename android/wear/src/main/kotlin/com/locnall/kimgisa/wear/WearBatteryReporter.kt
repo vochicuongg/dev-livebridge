@@ -54,7 +54,7 @@ object WearBatteryReporter {
             WorkManager.getInstance(context.applicationContext)
                 .enqueueUniquePeriodicWork(
                     "wear_battery_report",
-                    ExistingPeriodicWorkPolicy.KEEP,
+                    ExistingPeriodicWorkPolicy.UPDATE,
                     PeriodicWorkRequestBuilder<WearBatteryWorker>(
                         15, TimeUnit.MINUTES
                     ).build()
@@ -81,6 +81,7 @@ object WearBatteryReporter {
                 dataMap.putInt("level", level)
                 dataMap.putBoolean("charging", charging)
                 dataMap.putLong("updatedAt", System.currentTimeMillis())
+                dataMap.putInt("companionVersion", 506)
             }.asPutDataRequest().setUrgent()
             Wearable.getDataClient(app).putDataItem(request)
                 .addOnSuccessListener {

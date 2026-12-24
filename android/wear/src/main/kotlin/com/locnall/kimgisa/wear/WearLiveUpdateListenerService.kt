@@ -21,6 +21,7 @@ class WearLiveUpdateListenerService : WearableListenerService() {
     override fun onCreate() {
         super.onCreate()
         clearLegacyNotifications(this)
+        WearBatteryReporter.schedulePeriodic(this)
     }
 
     override fun onMessageReceived(messageEvent: MessageEvent) {

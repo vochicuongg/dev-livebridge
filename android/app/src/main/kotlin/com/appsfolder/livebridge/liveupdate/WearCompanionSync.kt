@@ -272,6 +272,19 @@ internal object WearCompanionSync {
                         val map = DataMapItem.fromDataItem(item).dataMap
                         val level = map.getInt("level", -1)
                         if (level !in 0..100) continue
+                        // Round 506: never revive a stale
+                        // Data Layer item (owner: watch 34%,
+                        // app still 84%). Older than the
+                        // 30-minute freshness window is not
+                        // a report, it is history.
+                        val reportedAt = map.getLong("updatedAt", 0L)
+                        if (reportedAt <= 0L ||
+                            System.currentTimeMillis() - reportedAt >
+                            30 * 60 * 1000L
+                        ) {
+                            Log.i(TAG, "Watch companion battery pull stale level=$level ageMs=${System.currentTimeMillis()-reportedAt} companionVersion=${map.getInt("companionVersion", 0)}")
+                            continue
+                        }
                         found = true
                         val prefs = ConverterPrefs(app)
                         if (prefs.setWatchCompanionBattery(

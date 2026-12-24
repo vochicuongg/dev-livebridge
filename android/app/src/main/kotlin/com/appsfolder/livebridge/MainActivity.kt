@@ -1644,8 +1644,8 @@ class MainActivity : FlutterActivity() {
                         "key" to device.capsuleKey,
                         "name" to device.name,
                         "kind" to device.kind.name,
-                        "batteryLevel" to if (isWatch && watchBattery != null) {
-                            watchBattery.first
+                        "batteryLevel" to if (isWatch) {
+                            watchBattery?.first
                         } else {
                             device.batteryLevel
                         },

@@ -31,11 +31,12 @@ android {
         targetSdk = 35
         // Round 490: version synced with the phone app (pubspec),
         // same Play listing; bumped together every release.
-        val pubspec = rootProject.file("../pubspec.yaml").readText()
-        val version = Regex("version:\\s*(\\S+)").find(pubspec)?.groupValues?.get(1)
-            ?: "1.0.490"
-        versionName = version.substringBefore("+")
-        versionCode = version.substringAfter("+", "490").toIntOrNull() ?: 490
+        // Round 506: companion version must move every
+        // companion change. It was stuck at pubspec 2.2.1+71,
+        // so Pair could not prove the watch actually updated
+        // and the phone kept trusting an old reporter.
+        versionName = "2.2.1.506"
+        versionCode = 506
     }
 
     compileOptions {
