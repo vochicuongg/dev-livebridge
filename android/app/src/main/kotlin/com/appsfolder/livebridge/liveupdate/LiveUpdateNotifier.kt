@@ -2644,7 +2644,9 @@ object LiveUpdateNotifier {
             // Round 585: unplugging at 100% returns to
             // the device colour and drops the bolt,
             // keeping "100% · Đã sạc đầy"; repost once.
-            "watchStyle=585|"
+            // Round 586: rich full-dock entry signature
+            // so removal is recognised; repost once.
+            "watchStyle=586|"
         } else {
             ""
         }

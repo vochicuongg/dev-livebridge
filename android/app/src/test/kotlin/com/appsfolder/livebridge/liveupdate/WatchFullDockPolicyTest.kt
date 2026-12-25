@@ -82,6 +82,34 @@ class WatchFullDockPolicyTest {
     }
 
     @Test
+    fun richSignatureChangeAfterSettlingClears() {
+        val decision = resolve(
+            previousCharging = true,
+            signature = "rich586|worn",
+            storedFullSignature = "rich586|dock",
+            explicitAtMs = 1L,
+            nowMs = 10L * 60L * 1000L
+        )
+        assertFalse(decision.charging)
+        assertEquals(null, decision.fullSignature)
+    }
+
+    @Test
+    fun staleLegacySignatureDoesNotHoldTeal() {
+        // Round 586 upgrade on a watch already removed
+        // from its dock: the poor legacy signature must
+        // not keep teal + bolt forever.
+        val decision = resolve(
+            previousCharging = true,
+            signature = "rich586|worn",
+            storedFullSignature = "legacy-dock",
+            explicitAtMs = 1L,
+            nowMs = 10L * 60L * 1000L
+        )
+        assertFalse(decision.charging)
+    }
+
+    @Test
     fun explicitFullDoesNotRefreshAdoptionClock() {
         val decision = resolve(
             previousCharging = true,

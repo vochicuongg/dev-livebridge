@@ -88,6 +88,21 @@ internal object WatchFullDockPolicy {
                 nowMs, "entered-full-charging"
             )
         }
+        if (previousCharging &&
+            explicitAtMs > 0L &&
+            nowMs - explicitAtMs <= ADOPTION_WINDOW_MS &&
+            storedFullSignature != null &&
+            !storedFullSignature.startsWith("rich586|") &&
+            signature?.startsWith("rich586|") == true
+        ) {
+            // Round 586 signature-format migration: adopt
+            // the rich signature once instead of treating
+            // the format change as removal from the dock.
+            return Decision(
+                true, signature, explicitAtMs,
+                "rich-signature-adopted"
+            )
+        }
         if (storedFullSignature != null &&
             signature == storedFullSignature
         ) {
@@ -1507,10 +1522,64 @@ internal object SamsungBatteryWidgetHost {
             // and the whole Watch entry is a stable
             // signature for full-on-dock holding.
             val events = mutableListOf<String>()
+            // Round 586: owner removed a full Watch from
+            // its dock and Now Bar stayed teal with bolt.
+            // The old signature only kept visible image
+            // desc/size and text, so dock-full and
+            // worn-full could be byte-identical and the
+            // held signature never changed. Keep a rich
+            // per-view state signature (including hidden
+            // views) for the full-dock decision; visible
+            // events still drive bolt detection.
+            val states = mutableListOf<String>()
             fun walk(view: android.view.View) {
+                val resourceName = runCatching {
+                    if (view.id != android.view.View.NO_ID) {
+                        view.resources
+                            .getResourceEntryName(view.id)
+                    } else ""
+                }.getOrDefault("")
+                val drawableState = if (
+                    view is android.widget.ImageView
+                ) {
+                    val drawable = view.drawable
+                    (drawable?.javaClass?.simpleName
+                        ?: "none") + "@" +
+                        (drawable?.intrinsicWidth ?: 0) +
+                        "x" +
+                        (drawable?.intrinsicHeight ?: 0) +
+                        ":a" + view.imageAlpha
+                } else ""
+                val compound = if (
+                    view is android.widget.TextView
+                ) {
+                    view.compoundDrawables.joinToString("/") {
+                        it?.javaClass?.simpleName ?: "-"
+                    }
+                } else ""
+                val desc = view.contentDescription
+                    ?.toString()?.trim().orEmpty()
+                    .lowercase(Locale.ROOT)
+                states.add(
+                    view.javaClass.simpleName + ":" +
+                        view.id + ":" + resourceName +
+                        ":" + view.visibility +
+                        ":alpha" + view.alpha +
+                        ":sel" + view.isSelected +
+                        ":act" + view.isActivated +
+                        ":" + drawableState +
+                        ":" + compound + ":" + desc
+                )
                 if (view.visibility !=
                     android.view.View.VISIBLE
-                ) return
+                ) {
+                    if (view is android.view.ViewGroup) {
+                        for (i in 0 until view.childCount) {
+                            walk(view.getChildAt(i))
+                        }
+                    }
+                    return
+                }
                 if (view is android.widget.ImageView &&
                     view.drawable != null
                 ) {
@@ -1576,9 +1645,10 @@ internal object SamsungBatteryWidgetHost {
             val bolt = boltBetween || descKeyword ||
                 (percent != null && percent >= 100 &&
                     statusImageAfterLabel)
-            val signature = events.joinToString(",") { event ->
-                event.replace(Regex("\\d+"), "#")
-            }
+            val signature = "rich586|" + (states + events)
+                .joinToString(",") { event ->
+                    event.replace(Regex("\\d+"), "#")
+                }
             if (lastEntryCharging[kind] != bolt) {
                 lastEntryCharging[kind] = bolt
                 Log.i(
