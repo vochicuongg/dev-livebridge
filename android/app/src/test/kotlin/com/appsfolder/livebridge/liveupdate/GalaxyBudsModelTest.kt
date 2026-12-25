@@ -1208,6 +1208,44 @@ class GalaxyBudsModelTest {
         }
     }
 
+    @Test fun round579FeaturesReachUiPerModel() {
+        // REA: lights only 3 Pro/3 FE; voice Buds+/Core too;
+        // 3 FE neck yes, Buds3 no lights/hearing.
+        assertTrue(GalaxyBudsModel.BUDS3_PRO.availableFeatures(99)
+            .contains(GalaxyBudsFeature.EARBUD_LIGHTS))
+        assertTrue(GalaxyBudsModel.BUDS3_FE.availableFeatures(99)
+            .contains(GalaxyBudsFeature.EARBUD_LIGHTS))
+        assertTrue(GalaxyBudsModel.BUDS3_FE.availableFeatures(99)
+            .contains(GalaxyBudsFeature.NECK_STRETCH))
+        assertFalse(GalaxyBudsModel.BUDS3.availableFeatures(99)
+            .contains(GalaxyBudsFeature.EARBUD_LIGHTS))
+        assertTrue(GalaxyBudsModel.BUDS_PLUS.availableFeatures(99)
+            .contains(GalaxyBudsFeature.VOICE_CONTROLS))
+        assertTrue(GalaxyBudsModel.BUDS_CORE.availableFeatures(99)
+            .contains(GalaxyBudsFeature.VOICE_CONTROLS))
+        assertEquals(
+            setOf(GalaxyBudsFeature.ABOUT),
+            GalaxyBudsModel.UNKNOWN.availableFeatures(99)
+        )
+        // Command policy: head tracking refused on 3 FE,
+        // keyword refused on Buds2, hot refused on Live.
+        assertFalse(GalaxyBudsCommandPolicy.allows(
+            GalaxyBudsModel.BUDS3_FE, "headTracking", 1, 0, 0, 99))
+        assertFalse(GalaxyBudsCommandPolicy.allows(
+            GalaxyBudsModel.BUDS2, "bixbyKeyword", 1, 0, 0, 99))
+        assertFalse(GalaxyBudsCommandPolicy.allows(
+            GalaxyBudsModel.BUDS_LIVE, "hotCommand", 1, 0, 0, 99))
+        assertTrue(GalaxyBudsCommandPolicy.allows(
+            GalaxyBudsModel.BUDS3, "spatialAudio", 1, 0, 0, 99))
+        // Lights touch payload is 10 bytes, style at [8].
+        val payload = GalaxyBudsCommandPolicy.touchOptionsPayload(
+            GalaxyBudsModel.BUDS3_PRO, false, true, true, true,
+            99, lightingStyle = 2, doublePinchAdvanced = 1)
+        assertEquals(10, payload.size)
+        assertEquals(2, payload[8].toInt())
+        assertEquals(1, payload[9].toInt())
+    }
+
     @Test fun revisionGatesHideUntilProven() {
         assertFalse(
             GalaxyBudsModel.BUDS_PLUS.hasFeature(

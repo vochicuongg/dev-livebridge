@@ -81,6 +81,7 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
   bool _eqWriteInFlight = false;
   ({int? preset, bool enabled})? _pendingPreset;
   List<int>? _pendingBands;
+  bool _pendingBandsExplicit = false;
   int _loadAttempts = 0;
 
   @override
@@ -218,7 +219,7 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
     unawaited(_applyBands());
   }
 
-  Future<void> _applyBands() async {
+  Future<void> _applyBands({bool explicitCustomSelection = false}) async {
     _customPending = false;
     final List<int> bandsToApply = List<int>.from(_bands);
     _interactionVersion++;
@@ -227,6 +228,7 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
       // Latest wins: never queue a stale drag/preset
       // sequence behind the write already on the wire.
       _pendingBands = bandsToApply;
+      _pendingBandsExplicit = explicitCustomSelection;
       _pendingPreset = null;
       return;
     }
@@ -238,7 +240,10 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
         nextBands = null;
         try {
           final BudsEqState state = _mergeState(
-            await LiveBridgePlatform.applyBudsEq(sending),
+            await LiveBridgePlatform.applyBudsEq(
+              sending,
+              explicitCustomSelection: explicitCustomSelection,
+            ),
           );
           if (!mounted) return;
           if (state.error != null) {
@@ -279,7 +284,9 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
           await _sendPreset(pending.preset, pending.enabled);
         }
         nextBands = _pendingBands;
+        explicitCustomSelection = _pendingBandsExplicit;
         _pendingBands = null;
+        _pendingBandsExplicit = false;
       }
     } finally {
       _eqWriteInFlight = false;
@@ -298,7 +305,7 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
     });
     // Always send: selecting Custom with no saved profile
     // yet must not be a dead pill.
-    await _applyBands();
+    await _applyBands(explicitCustomSelection: true);
   }
 
   Future<void> _sendPreset(int? preset, bool enabled) async {
@@ -386,13 +393,13 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
         await _sendPreset(sending.preset, sending.enabled);
         if (_pendingBands != null) {
           final List<int> bands = _pendingBands!;
+          final bool explicit = _pendingBandsExplicit;
           _pendingBands = null;
+          _pendingBandsExplicit = false;
           _bands = List<int>.from(bands);
-          _selectedPreset = 6;
-          // Re-enter through the bands path without losing
-          // the in-flight guard.
+          if (explicit) _selectedPreset = 6;
           _eqWriteInFlight = false;
-          await _applyBands();
+          await _applyBands(explicitCustomSelection: explicit);
           return;
         }
         next = _pendingPreset;
@@ -411,7 +418,7 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
     // session. Greying them out was the stuck screen.
     final bool ready = state != null && state.supported;
     final bool isCustom = widget.customEq && _selectedPreset == 6;
-    final List<String> labels = widget.customEq
+    final List<String> labels = widget.presetCount >= 6
         ? _presetLabels
         : _legacyPresetLabels;
     // Round 282 (owner screenshot): Samsung Galaxy Buds3
@@ -469,8 +476,12 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
                             child: _VerticalBandSlider(
                               value: _bands[i],
                               label: _bandLabels[i],
-                              enabled: ready,
+                              enabled: ready && isCustom,
                               onChanged: (int value) {
+                                // Round 577: editing in a preset
+                                // must not switch to or overwrite
+                                // Custom; only its pill selects it.
+                                if (_selectedPreset != 6) return;
                                 if (_bands[i] == value &&
                                     _selectedPreset == 6) {
                                   return;
@@ -478,7 +489,6 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
                                 _interactionVersion++;
                                 setState(() {
                                   _bands[i] = value;
-                                  _selectedPreset = 6;
                                   _customPending = true;
                                 });
                               },
@@ -519,7 +529,7 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
                 ),
                 const SizedBox(height: 12),
               ],
-              if (widget.customEq || widget.presetCount < 6)
+              if (widget.customEq || widget.presetCount < 6) // Tắt only legacy
                 Row(
                   children: <Widget>[
                     Expanded(
@@ -542,8 +552,8 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
               const SizedBox(height: 20),
               Text(
                 widget.customEq
-                    ? 'Kéo các thanh trượt để tạo âm thanh riêng. '
-                          'Cài đặt Tùy chỉnh được lưu tự động.'
+                    ? 'Chọn Tùy chỉnh rồi kéo các thanh trượt. '
+                          'Chế độ khác giữ nguyên và không ghi đè Tùy chỉnh.'
                     : '${widget.modelName ?? 'Galaxy Buds'} dùng '
                           'preset EQ của Samsung, không có '
                           'Tùy chỉnh 9 dải tần.',

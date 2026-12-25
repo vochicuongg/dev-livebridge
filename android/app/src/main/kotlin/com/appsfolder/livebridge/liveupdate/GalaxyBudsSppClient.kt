@@ -114,7 +114,10 @@ internal data class GalaxyBudsSnapshot(
     val findMuteRight: Boolean = false,
     // Round 295 REA: extended-status payload[0] is a revision;
     // >=3 unlocks voice boost + loudness (msg 106 pair).
-    val extRevision: Int? = null
+    val extRevision: Int? = null,
+    // Round 579: Blade Lights sync (msg 142), null unknown.
+    val bladeLightsOn: Boolean? = null,
+    val gyroBiasPresent: Boolean? = null
 ) {
     fun eventSignature(): String = listOf(
         model.name, batteryLeft, batteryRight, batteryCase,
@@ -123,7 +126,8 @@ internal data class GalaxyBudsSnapshot(
         wearingLeft, wearingRight, inCaseLeft, inCaseRight,
         placementLeft, placementRight, sessionConnected, detailKnown,
         explicitDisconnect, lidClosed, fitResultLeft, fitResultRight,
-        fitResultAtMs, findRinging, findMuteLeft, findMuteRight
+        fitResultAtMs, findRinging, findMuteLeft, findMuteRight,
+        bladeLightsOn, gyroBiasPresent, extRevision
     ).joinToString("|")
 }
 
@@ -210,6 +214,21 @@ internal object GalaxyBudsSppClient {
     private const val MSG_SEAMLESS_CONNECTION = 175
     private const val MSG_ADAPTIVE_EQ = 218
     private const val MSG_RESET_EARBUDS = 80
+    // Round 579 REA (paran/gemstone/jelly/unite managers):
+    private const val MSG_HOT_COMMAND = 100
+    private const val MSG_BIXBY_KEYWORD = 102
+    private const val MSG_SPATIAL_AUDIO = 124
+    private const val MSG_CUSTOMIZE_SOUND = 130
+    private const val MSG_LIGHTING_SYNC = 142
+    private const val MSG_BIXBY_WAKE_UP = 151
+    private const val MSG_BIXBY_LANGUAGE = 153
+    private const val MSG_VOICE_WAKE_EVENT = 154
+    private const val MSG_VOICE_NOTI_STATUS = 164
+    private const val MSG_VOICE_NOTI_STOP = 165
+    private const val MSG_SPATIAL_DATA = 194
+    private const val MSG_SPATIAL_CONTROL = 195
+    private const val MSG_NECK_DATA = 199
+    private const val MSG_NECK_STRETCH = 201
     private const val EQ_CUSTOM_INDEX = 6
     private const val EQ_CUSTOM_WIRE = 7
 
@@ -486,6 +505,10 @@ internal object GalaxyBudsSppClient {
                 "mute=${snapshot.findMuteLeft}/${snapshot.findMuteRight}"
         )
         applyInEarDetection(snapshot)
+        GalaxyBudsAdvanced.NeckEngine.onWearingChanged(
+            snapshot.wearingLeft || snapshot.wearingRight
+        )
+        restoreAdvancedEngines(snapshot)
         // Round 342: feed ETA history learning from live
         // detail only; restored/stale snapshots must never
         // teach it a rate.
@@ -579,6 +602,16 @@ internal object GalaxyBudsSppClient {
     /** Cache/session address for a scan entry (LE twin safe). */
     fun resolvedAddress(address: String, model: GalaxyBudsModel): String =
         resolveAddress(address, model)
+
+    fun extRevision(address: String?, model: GalaxyBudsModel?): Int? =
+        if (address != null && model != null &&
+            model != GalaxyBudsModel.UNKNOWN &&
+            !GalaxyBudsSimulator.enabled
+        ) {
+            cache[resolveAddress(address, model)]?.extRevision
+        } else {
+            extRevision(model)
+        }
 
     /** Round 295: extended-status revision for a model, if read. */
     fun extRevision(model: GalaxyBudsModel?): Int? =
@@ -1111,6 +1144,117 @@ internal object GalaxyBudsSppClient {
         return sent
     }
 
+    private fun featurePrefs() = appContext?.getSharedPreferences(
+        "buds_feature_settings", Context.MODE_PRIVATE
+    )
+
+    private fun prefBool(
+        model: GalaxyBudsModel, key: String, fallback: Boolean
+    ): Boolean = featurePrefs()?.getBoolean(
+        model.name + "_" + key, fallback
+    ) ?: fallback
+
+    private fun prefInt(
+        model: GalaxyBudsModel, key: String, fallback: Int
+    ): Int = featurePrefs()?.getInt(
+        model.name + "_" + key, fallback
+    ) ?: fallback
+
+    @Volatile private var advancedRestoredFor: String? = null
+
+    /** Re-arm phone engines from persisted per-model prefs. */
+    private fun restoreAdvancedEngines(snapshot: GalaxyBudsSnapshot) {
+        val context = appContext ?: return
+        val key = snapshot.address + snapshot.model.name
+        if (advancedRestoredFor == key) return
+        advancedRestoredFor = key
+        val m = snapshot.model
+        GalaxyBudsAdvanced.VoiceNoti.statusSink = { speaking ->
+            sendVoiceNotiStatus(snapshot.address, m, speaking)
+        }
+        GalaxyBudsAdvanced.VoiceNoti.configure(
+            context,
+            prefBool(m, "voiceNotifications", false),
+            prefBool(m, "voiceNotiIgnoreScreen", false)
+        )
+        GalaxyBudsAdvanced.NeckEngine.setEnabled(
+            context,
+            prefBool(m, "neckStretch", false),
+            prefInt(m, "neckInterval", 20)
+        )
+        if (prefBool(m, "spatialAudio", false)) {
+            GalaxyBudsAdvanced.applySpatial(
+                context, true,
+                prefBool(m, "headTracking", false)
+            )
+            startSensorSession(snapshot.address, m)
+        }
+    }
+
+    fun sendVoiceNotiStatus(
+        address: String, model: GalaxyBudsModel, speaking: Boolean
+    ): Boolean {
+        val session = liveSession(address, model) ?: return false
+        val socket = session.socket ?: return false
+        return runCatching {
+            synchronized(session.writeLock) {
+                writeFrame(
+                    socket, model, MSG_VOICE_NOTI_STATUS,
+                    byteArrayOf(if (speaking) 1 else 0)
+                )
+            }
+            Log.i(TAG, "Buds voice noti status speaking=$speaking")
+            true
+        }.getOrDefault(false)
+    }
+
+    @Volatile private var sensorAliveFor: String? = null
+
+    /** 0xc3 ADD + ALIVE keepalive for GRV/neck pose stream. */
+    private fun startSensorSession(
+        address: String, model: GalaxyBudsModel
+    ) {
+        if (sensorAliveFor == address) return
+        sensorAliveFor = address
+        executor.execute {
+            while (sensorAliveFor == address) {
+                val session = liveSession(address, model)
+                val socket = session?.socket
+                if (session == null || socket == null) break
+                runCatching {
+                    synchronized(session.writeLock) {
+                        writeFrame(
+                            socket, model, MSG_SPATIAL_CONTROL,
+                            byteArrayOf(0)
+                        )
+                        writeFrame(
+                            socket, model, MSG_SPATIAL_CONTROL,
+                            byteArrayOf(4)
+                        )
+                    }
+                }
+                runCatching { Thread.sleep(2_000L) }
+            }
+            if (sensorAliveFor == address) sensorAliveFor = null
+        }
+    }
+
+    private fun stopSensorSession(
+        address: String, model: GalaxyBudsModel
+    ) {
+        if (sensorAliveFor == address) sensorAliveFor = null
+        val session = liveSession(address, model) ?: return
+        val socket = session.socket ?: return
+        runCatching {
+            synchronized(session.writeLock) {
+                writeFrame(
+                    socket, model, MSG_SPATIAL_CONTROL,
+                    byteArrayOf(1)
+                )
+            }
+        }
+    }
+
     /** Round 290: one feature command on the live session. */
     fun sendFeatureCommand(
         address: String, model: GalaxyBudsModel,
@@ -1155,7 +1299,7 @@ internal object GalaxyBudsSppClient {
             // from persisted per-model settings every time.
             "touchLock", "mediaControls", "callPinch",
             "callPinchHold" -> MSG_LOCK_TOUCHPAD to
-                touchOptionsPayload(model, command, value)
+                touchOptionsPayload(session, command, value)
             "touchHold" -> MSG_SET_TOUCHPAD_OPTION to
                 byteArrayOf(left.toByte(), right.toByte())
             "touchNoiseCycle" -> MSG_TOUCH_HOLD_NOISE_CYCLE to
@@ -1207,6 +1351,47 @@ internal object GalaxyBudsSppClient {
             "findStop" -> MSG_FIND_MY_EARBUDS_STOP to ByteArray(0)
             "findMute" -> MSG_MUTE_EARBUD to
                 byteArrayOf(left.toByte(), right.toByte())
+            // Round 579 REA commands.
+            "bladeLightStyle" -> MSG_LOCK_TOUCHPAD to
+                touchOptionsPayload(
+                    session, command, value
+                )
+            "bladeLightsOff" -> MSG_LIGHTING_SYNC to
+                byteArrayOf(0)
+            "hearingAmbient", "hearingBoost",
+            "hearingNoiseReduction" -> MSG_CUSTOMIZE_SOUND to
+                hearingPayload(session, command, value, left, right)
+            "spatialAudio", "headTracking" ->
+                MSG_SPATIAL_AUDIO to spatialPayload(
+                    session, command, value
+                )
+            "gyroCalibration" -> MSG_SPATIAL_CONTROL to
+                byteArrayOf(if (value != 0) 10 else 11)
+            "neckStretch" -> MSG_NECK_STRETCH to
+                byteArrayOf(if (value != 0) 1 else 0)
+            "neckCalibration" -> MSG_NECK_DATA to
+                byteArrayOf(3, if (value != 0) 1 else 0)
+            "neckInterval" -> MSG_NECK_STRETCH to byteArrayOf(
+                if (prefBool(session.model, "neckStretch", false)) {
+                    1
+                } else {
+                    0
+                }
+            )
+            "bixbyWakeUp" -> MSG_BIXBY_WAKE_UP to
+                byteArrayOf(if (value != 0) 1 else 0)
+            "bixbyLanguage" -> MSG_BIXBY_LANGUAGE to
+                byteArrayOf(value.toByte())
+            "bixbyKeyword" -> MSG_BIXBY_KEYWORD to
+                byteArrayOf(value.toByte())
+            "hotCommand" -> MSG_HOT_COMMAND to
+                byteArrayOf(1, if (value != 0) 1 else 0)
+            "hotCommandLanguage" -> MSG_HOT_COMMAND to
+                byteArrayOf(2, value.toByte())
+            // Phone-side TTS: no SPP enable exists; msg 164 is
+            // sent around speech by VoiceNoti.statusSink.
+            "voiceNotifications", "voiceNotiIgnoreScreen" ->
+                MSG_VOICE_NOTI_STATUS to byteArrayOf(0)
             else -> return false
         }
         return runCatching {
@@ -1261,6 +1446,7 @@ internal object GalaxyBudsSppClient {
                     )
                 }
             }
+            applyAdvancedCommand(session, command, value)
             Log.i(TAG, "Buds feature command=$command id=$id " +
                 "value=$value left=$left right=$right")
             // Round 331: never poke the buds right after a fit
@@ -1275,9 +1461,161 @@ internal object GalaxyBudsSppClient {
         }.getOrDefault(false)
     }
 
-    private fun touchOptionsPayload(
-        model: GalaxyBudsModel, command: String, value: Int
+    private fun hearingPayload(
+        session: Session, command: String,
+        value: Int, left: Int, right: Int
     ): ByteArray {
+        val m = session.model
+        val on = if (command == "hearingAmbient") {
+            value != 0
+        } else {
+            prefBool(m, "hearingAmbient", false)
+        }
+        val l = if (command == "hearingAmbient") {
+            left
+        } else {
+            prefInt(m, "hearingLeft", 2)
+        }
+        val r = if (command == "hearingAmbient") {
+            right
+        } else {
+            prefInt(m, "hearingRight", 2)
+        }
+        val boost = if (command == "hearingBoost") {
+            value != 0
+        } else {
+            prefBool(m, "hearingBoost", false)
+        }
+        val nr = prefBool(m, "hearingNoiseReductionOn", false)
+        val level = if (command == "hearingNoiseReduction") {
+            value
+        } else {
+            prefInt(m, "hearingNoiseReduction", 7)
+        }
+        return byteArrayOf(
+            if (on) 1 else 0,
+            l.coerceIn(0, 4).toByte(),
+            r.coerceIn(0, 4).toByte(),
+            if (boost) 1 else 0,
+            if (nr) 1 else 0,
+            level.coerceIn(0, 14).toByte()
+        )
+    }
+
+    private fun spatialPayload(
+        session: Session, command: String, value: Int
+    ): ByteArray {
+        val m = session.model
+        val spatial = if (command == "spatialAudio") {
+            value != 0
+        } else {
+            prefBool(m, "spatialAudio", false)
+        }
+        val head = if (command == "headTracking") {
+            value != 0
+        } else {
+            prefBool(m, "headTracking", false)
+        }
+        // Live/Pro 6.0 managers send the 1-byte form.
+        return if (m == GalaxyBudsModel.BUDS_LIVE ||
+            m == GalaxyBudsModel.BUDS_PRO
+        ) {
+            byteArrayOf(if (spatial) 1 else 0)
+        } else {
+            byteArrayOf(
+                if (spatial) 1 else 0,
+                if (head && spatial) 1 else 0
+            )
+        }
+    }
+
+    private fun applyAdvancedCommand(
+        session: Session, command: String, value: Int
+    ) {
+        val context = appContext ?: return
+        val m = session.model
+        when (command) {
+            "spatialAudio", "headTracking" -> {
+                val spatial = if (command == "spatialAudio") {
+                    value != 0
+                } else {
+                    prefBool(m, "spatialAudio", false)
+                }
+                val head = if (command == "headTracking") {
+                    value != 0
+                } else {
+                    prefBool(m, "headTracking", false)
+                }
+                GalaxyBudsAdvanced.applySpatial(
+                    context, spatial, head
+                )
+                if (spatial ||
+                    prefBool(m, "neckStretch", false)
+                ) {
+                    startSensorSession(session.address, m)
+                } else {
+                    stopSensorSession(session.address, m)
+                }
+            }
+            "neckStretch", "neckInterval" -> {
+                val on = if (command == "neckStretch") {
+                    value != 0
+                } else {
+                    prefBool(m, "neckStretch", false)
+                }
+                val interval = if (command == "neckInterval") {
+                    value
+                } else {
+                    prefInt(m, "neckInterval", 20)
+                }
+                GalaxyBudsAdvanced.NeckEngine.setEnabled(
+                    context, on, interval
+                )
+                if (on) {
+                    startSensorSession(session.address, m)
+                }
+            }
+            "neckCalibration" -> {
+                if (value != 0) {
+                    GalaxyBudsAdvanced.NeckEngine
+                        .startCalibration()
+                    startSensorSession(session.address, m)
+                }
+            }
+            "voiceNotifications", "voiceNotiIgnoreScreen" -> {
+                val on = if (command == "voiceNotifications") {
+                    value != 0
+                } else {
+                    prefBool(m, "voiceNotifications", false)
+                }
+                val ignore =
+                    if (command == "voiceNotiIgnoreScreen") {
+                        value != 0
+                    } else {
+                        prefBool(
+                            m, "voiceNotiIgnoreScreen", false
+                        )
+                    }
+                GalaxyBudsAdvanced.VoiceNoti.statusSink =
+                    { speaking ->
+                        sendVoiceNotiStatus(
+                            session.address, m, speaking
+                        )
+                    }
+                GalaxyBudsAdvanced.VoiceNoti.configure(
+                    context, on, ignore
+                )
+            }
+            "bladeLightsOff" -> updateFeatureState(
+                session, "blade-lights-off"
+            ) { it.copy(bladeLightsOn = false) }
+        }
+    }
+
+    private fun touchOptionsPayload(
+        session: Session, command: String, value: Int
+    ): ByteArray {
+        val model = session.model
         val prefs = appContext?.getSharedPreferences(
             "buds_feature_settings", Context.MODE_PRIVATE)
         fun setting(key: String, fallback: Boolean): Boolean {
@@ -1293,9 +1631,18 @@ internal object GalaxyBudsSppClient {
         // (5 legacy, 7 standard+call, 9 Buds3 pinch,
         // 10 Buds4); the old 9-byte Buds3 payload was sent
         // to every model.
+        val style = if (command == "bladeLightStyle") {
+            value
+        } else {
+            prefInt(model, "bladeLightStyle", 1)
+        }
         val payload = GalaxyBudsCommandPolicy.touchOptionsPayload(
             model, locked, media, callPinch, callHold,
-            extRevision(model)
+            cache[session.address]?.extRevision,
+            lightingStyle = style,
+            doublePinchAdvanced = prefInt(
+                model, "doublePinchAdvanced", 0
+            )
         )
         Log.i(TAG, "Buds touch options locked=$locked media=$media " +
             "callPinch=$callPinch callHold=$callHold")
@@ -1912,6 +2259,8 @@ internal object GalaxyBudsSppClient {
                 // an EQ command; generic ACKs do not.
                 val ackedId = frame.payload.firstOrNull()
                     ?.toInt()?.and(0xFF)
+                Log.i(TAG, "Buds feature ack msg=$ackedId " +
+                    "model=${session.model}")
                 if (ackedId == MSG_FIT_TEST) {
                     fitAckAtElapsedMs[session.address] =
                         SystemClock.elapsedRealtime()
@@ -2041,6 +2390,46 @@ internal object GalaxyBudsSppClient {
                     )
                 }
             }
+            MSG_LIGHTING_SYNC -> {
+                val v = frame.payload.firstOrNull()
+                    ?.toInt()?.and(0xFF) ?: 0
+                Log.i(TAG, "Buds blade lights sync value=$v")
+                updateFeatureState(session, "blade-lights-sync") {
+                    it.copy(bladeLightsOn = v == 1)
+                }
+            }
+            MSG_VOICE_WAKE_EVENT -> {
+                Log.i(TAG, "Buds Bixby wake event")
+                val socket = session.socket
+                if (socket != null) {
+                    runCatching {
+                        synchronized(session.writeLock) {
+                            writeFrame(
+                                socket, session.model,
+                                MSG_VOICE_WAKE_EVENT,
+                                frame.payload
+                            )
+                        }
+                    }
+                }
+                appContext?.let {
+                    GalaxyBudsAdvanced.launchBixby(it)
+                }
+            }
+            MSG_VOICE_NOTI_STOP -> {
+                Log.i(TAG, "Buds voice noti stop from buds")
+                GalaxyBudsAdvanced.VoiceNoti.stop()
+            }
+            MSG_SPATIAL_DATA -> handleSpatialData(session, frame)
+            MSG_SPATIAL_CONTROL -> {
+                Log.i(
+                    TAG,
+                    "Buds spatial control ack payload=" +
+                        frame.payload.joinToString(",") {
+                            (it.toInt() and 0xFF).toString()
+                        }
+                )
+            }
             else -> {
                 Log.i(
                     TAG,
@@ -2053,6 +2442,64 @@ internal object GalaxyBudsSppClient {
                 // for the next push or scan sync.
                 requestSessionStatus(session, force = true)
             }
+        }
+    }
+
+    private fun handleSpatialData(
+        session: Session, frame: SppFrame
+    ) {
+        val sub = frame.payload.firstOrNull()
+            ?.toInt()?.and(0xFF) ?: return
+        when (sub) {
+            32 -> {
+                // GRV: 4 x int16 LE / 10000 quaternion.
+                if (frame.payload.size < 9) return
+                fun f16(off: Int): Float {
+                    val raw = (frame.payload[off].toInt() and 0xFF) or
+                        ((frame.payload[off + 1].toInt() and 0xFF)
+                            shl 8)
+                    val signed = if (raw > 32767) raw - 65536 else raw
+                    return signed / 10000f
+                }
+                val q = floatArrayOf(
+                    f16(1), f16(3), f16(5), f16(7)
+                )
+                if (!GalaxyBudsAdvanced.NeckEngine.calibrating) {
+                    appContext?.let {
+                        GalaxyBudsAdvanced.onHeadPose(it, q)
+                    }
+                }
+                if (GalaxyBudsAdvanced.NeckEngine.calibrating) {
+                    val done = appContext?.let {
+                        GalaxyBudsAdvanced.NeckEngine.onPose(it, q)
+                    } ?: false
+                    if (done) {
+                        featurePrefs()?.edit()?.putBoolean(
+                            session.model.name +
+                                "_neckCalibrated", true
+                        )?.apply()
+                        publishSnapshot(
+                            cache[session.address],
+                            "neck-calibrated", session,
+                            forcePublish = true
+                        )
+                    }
+                }
+            }
+            35, 38 -> {
+                val present = frame.payload.getOrNull(1)
+                    ?.toInt()?.and(0xFF) == 1 &&
+                    frame.payload.getOrNull(2)
+                        ?.toInt()?.and(0xFF) == 1
+                Log.i(TAG, "Buds gyro bias present=$present")
+                updateFeatureState(session, "gyro-bias") {
+                    it.copy(gyroBiasPresent = present)
+                }
+            }
+            39 -> Log.i(TAG, "Buds gyro calibration ready")
+            40 -> Log.i(TAG, "Buds gyro calibration not ready")
+            41 -> Log.i(TAG, "Buds gyro calibration failed")
+            else -> Log.i(TAG, "Buds spatial data sub=$sub")
         }
     }
 
@@ -2709,11 +3156,19 @@ internal object GalaxyBudsSppClient {
         }
     }
 
+    internal fun canEditCustomEq(
+        preset: Int?,
+        enabled: Boolean,
+        explicitCustomSelection: Boolean
+    ): Boolean = explicitCustomSelection ||
+        (enabled && preset == EQ_CUSTOM_INDEX)
+
     fun applyCustomEq(
         context: Context,
         address: String,
         model: GalaxyBudsModel,
         bands: List<Int>,
+        explicitCustomSelection: Boolean = false,
         onDone: (GalaxyBudsEqState) -> Unit
     ) {
         ensureLoaded(context)
@@ -2734,6 +3189,22 @@ internal object GalaxyBudsSppClient {
                 return@execute
             }
             synchronized(session.eqLock) {
+                loadEqProfile(session)
+                // Round 577: slider edits in another mode must
+                // keep that mode and never write Custom. Only
+                // explicitly tapping Tùy chỉnh may switch here.
+                if (!canEditCustomEq(
+                        session.eqSavedPreset,
+                        session.eqSavedEnabled,
+                        explicitCustomSelection
+                    )
+                ) {
+                    onDone(
+                        sessionEqState(session, confirmed = false)
+                            .copy(error = "custom_not_selected")
+                    )
+                    return@synchronized
+                }
                 // Never overwrite blindly: read current first.
                 if (!session.eqReadDone &&
                     readCustomEqBlocking(session) == null
@@ -4100,6 +4571,8 @@ internal object GalaxyBudsSppClient {
                 budsExplicitDisconnect = snapshot.explicitDisconnect,
                 budsLidClosed = snapshot.lidClosed,
                 budsFitResultLeft = snapshot.fitResultLeft,
+                budsBladeLightsOn = snapshot.bladeLightsOn,
+                budsGyroBiasPresent = snapshot.gyroBiasPresent,
                 budsFitResultRight = snapshot.fitResultRight,
                 budsFitResultAtMs = snapshot.fitResultAtMs,
                 budsFindRinging = snapshot.findRinging,
@@ -4657,6 +5130,45 @@ internal object GalaxyBudsSppClient {
         } else {
             null
         }
+        // Round 579 REA readback: ext [47] lighting style,
+        // [48] double pinch-hold advanced (3 Pro/3 FE);
+        // [25] customize-ambient on, [26] L/R nibbles.
+        if (message.id == MSG_EXTENDED_STATUS_UPDATED) {
+            val e = featurePrefs()?.edit()
+            if (model.hasFeature(
+                    GalaxyBudsFeature.EARBUD_LIGHTS
+                )
+            ) {
+                byteAt(47)?.takeIf { it in 1..3 }?.let {
+                    e?.putInt(model.name + "_bladeLightStyle", it)
+                }
+                byteAt(48)?.let {
+                    e?.putInt(
+                        model.name + "_doublePinchAdvanced",
+                        if (it != 0) 1 else 0
+                    )
+                }
+            }
+            if (model.hasFeature(
+                    GalaxyBudsFeature.HEARING_ENHANCEMENTS
+                )
+            ) {
+                byteAt(25)?.let {
+                    e?.putBoolean(
+                        model.name + "_hearingAmbient", it != 0
+                    )
+                }
+                byteAt(26)?.let {
+                    e?.putInt(
+                        model.name + "_hearingLeft", it shr 4
+                    )
+                    e?.putInt(
+                        model.name + "_hearingRight", it and 0x0F
+                    )
+                }
+            }
+            e?.apply()
+        }
         val placeL = wearing?.let { it shr 4 }
         val placeR = wearing?.let { it and 0x0F }
         // Round 293: charging must agree with placement; a worn
@@ -4856,7 +5368,9 @@ internal object GalaxyBudsSppClient {
             findMuteRight = previous?.findMuteRight ?: false,
             extRevision = if (
                 message.id == MSG_EXTENDED_STATUS_UPDATED
-            ) byteAt(0) else previous?.extRevision
+            ) byteAt(0) else previous?.extRevision,
+            bladeLightsOn = previous?.bladeLightsOn,
+            gyroBiasPresent = previous?.gyroBiasPresent
         )
         // Round 385: identical status replies are common
         // after BLE/status triggers. Logging every parse

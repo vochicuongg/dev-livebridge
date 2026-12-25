@@ -41,6 +41,7 @@ import com.kakao.taxi.liveupdate.GalaxyBudsEqState
 import com.kakao.taxi.liveupdate.GalaxyBudsCommandPolicy
 import com.kakao.taxi.liveupdate.GalaxyBudsFeature
 import com.kakao.taxi.liveupdate.GalaxyBudsModel
+import com.kakao.taxi.liveupdate.GalaxyBudsAdvanced
 import com.kakao.taxi.liveupdate.GalaxyBudsSimulator
 import com.kakao.taxi.liveupdate.GalaxyBudsNoiseMode
 import com.kakao.taxi.liveupdate.ConnectedDeviceInfo
@@ -65,6 +66,7 @@ import com.kakao.taxi.liveupdate.PromotedAccessPolicy
 import com.kakao.taxi.liveupdate.NativeAppStrings
 import com.kakao.taxi.liveupdate.SamsungBatteryWidgetHost
 import com.kakao.taxi.liveupdate.SamsungDeviceIcons
+import com.kakao.taxi.liveupdate.SetupBackup
 import com.kakao.taxi.liveupdate.networkspeed.NetworkSpeedController
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -293,8 +295,7 @@ class MainActivity : FlutterActivity() {
                     "Buds rename failed: $lastError")
                 return result(
                     false,
-                    "Không đổi được tên trên máy này. " +
-                        "Hãy mở ứng dụng Samsung để đổi tên."
+                    "Không đổi được tên trên máy này."
                 )
             }
             lastError = null
@@ -439,7 +440,7 @@ class MainActivity : FlutterActivity() {
             // Round 353: revision-gated features stay hidden
             // until a status frame proves the firmware.
             "features" to (model?.availableFeatures(
-                GalaxyBudsSppClient.extRevision(model)
+                GalaxyBudsSppClient.extRevision(device?.address, model)
             )?.map { it.name } ?: emptyList<String>()),
             // Round 290: per-model feature settings, persisted
             // so Buds3 / Buds3 Pro / FE each keep their own.
@@ -473,7 +474,7 @@ class MainActivity : FlutterActivity() {
             // revision >= 3 (catalog + revision gate).
             "voiceBoostAvailable" to (model?.hasFeature(
                 GalaxyBudsFeature.VOICE_BOOST,
-                GalaxyBudsSppClient.extRevision(model)
+                GalaxyBudsSppClient.extRevision(device?.address, model)
             ) ?: false),
             "seamlessConnection" to
                 budsSetting(model, "seamless", false),
@@ -489,6 +490,52 @@ class MainActivity : FlutterActivity() {
             "findRinging" to (device?.budsFindRinging ?: false),
             "findMuteLeft" to (device?.budsFindMuteLeft ?: false),
             "findMuteRight" to (device?.budsFindMuteRight ?: false),
+            "bladeLightStyle" to
+                budsSetting(model, "bladeLightStyle", 1),
+            "bladeLightsOn" to device?.budsBladeLightsOn,
+            "hearingAmbient" to
+                budsSetting(model, "hearingAmbient", false),
+            "hearingLeft" to budsSetting(model, "hearingLeft", 2),
+            "hearingRight" to
+                budsSetting(model, "hearingRight", 2),
+            "hearingBoost" to
+                budsSetting(model, "hearingBoost", false),
+            "hearingNoiseReduction" to budsSetting(
+                model, "hearingNoiseReduction", 7
+            ),
+            "spatialAudio" to
+                budsSetting(model, "spatialAudio", false),
+            "headTracking" to
+                budsSetting(model, "headTracking", false),
+            "spatialSupported" to
+                GalaxyBudsAdvanced.spatialSupported(this),
+            "gyroBiasPresent" to device?.budsGyroBiasPresent,
+            "neckStretch" to
+                budsSetting(model, "neckStretch", false),
+            "neckInterval" to
+                budsSetting(model, "neckInterval", 20),
+            "neckCalibrated" to
+                budsSetting(model, "neckCalibrated", false),
+            "bixbyWakeUp" to
+                budsSetting(model, "bixbyWakeUp", false),
+            "bixbySupported" to
+                GalaxyBudsAdvanced.bixbySupported(this),
+            "bixbyLanguage" to budsSetting(
+                model, "bixbyLanguage",
+                GalaxyBudsAdvanced.bixbyLocaleIndex(this)
+            ),
+            "bixbyKeyword" to
+                budsSetting(model, "bixbyKeyword", 0),
+            "hotCommand" to
+                budsSetting(model, "hotCommand", false),
+            "hotCommandLanguage" to
+                budsSetting(model, "hotCommandLanguage", 0),
+            "voiceNotifications" to budsSetting(
+                model, "voiceNotifications", false
+            ),
+            "voiceNotiIgnoreScreen" to budsSetting(
+                model, "voiceNotiIgnoreScreen", false
+            ),
             // Round 330 REA FitTestActivity.e0: Samsung blocks
             // the fit test during a call/SCO session.
             "callActive" to run {
@@ -754,12 +801,26 @@ class MainActivity : FlutterActivity() {
                 res = res
             )
             "getDeviceInfo" -> res.success(getDeviceInfo())
-            "exportLiveBridgeSettingsBackup" -> res.success(prefs.exportSettingsBackupJson())
+            "exportLiveBridgeSettingsBackup" -> res.success(
+                SetupBackup.export(
+                    applicationContext,
+                    JSONObject(prefs.exportSettingsBackupJson())
+                )
+            )
+            "previewLiveBridgeSettingsBackup" -> {
+                val raw = call.argument<String>("value")?.trim().orEmpty()
+                runCatching { SetupBackup.preview(raw).toString() }
+                    .onSuccess(res::success)
+                    .onFailure { res.success("") }
+            }
             "saveLiveBridgeSettingsBackupToDownloads" -> {
                 val savedUri = saveJsonToDownloads(
-                    raw = prefs.exportSettingsBackupJson(),
-                    filePrefix = "livebridge_settings",
-                    extension = "lbst"
+                    raw = SetupBackup.export(
+                        applicationContext,
+                        JSONObject(prefs.exportSettingsBackupJson())
+                    ),
+                    filePrefix = "livebridge_setup",
+                    extension = "json"
                 )
                 if (savedUri == null) {
                     res.error("save_failed", "Unable to save LiveBridge settings backup", null)
@@ -773,7 +834,12 @@ class MainActivity : FlutterActivity() {
                     res.success(false)
                     return
                 }
-                val imported = prefs.importSettingsBackupJson(raw)
+                val valid = runCatching {
+                    SetupBackup.preview(raw)
+                }.isSuccess
+                val imported = valid &&
+                    SetupBackup.importSetup(applicationContext, raw) &&
+                    prefs.importSettingsBackupJson(raw)
                 if (imported) {
                     afterSettingsBackupImported(prefs)
                     syncRecentsVisibility()
@@ -1921,9 +1987,18 @@ class MainActivity : FlutterActivity() {
                         ?: device.budsBatteryRight ?: 0
                     val allowed = GalaxyBudsCommandPolicy.allows(
                         model, command, value, left, right,
-                        GalaxyBudsSppClient.extRevision(model)
+                        GalaxyBudsSppClient.extRevision(device.address, model)
                     )
-                    val sent = if (!allowed ||
+                    val phoneGate = when {
+                        command == "spatialAudio" && value != 0 ->
+                            GalaxyBudsAdvanced
+                                .spatialSupported(this)
+                        command == "bixbyWakeUp" && value != 0 ->
+                            GalaxyBudsAdvanced
+                                .bixbySupported(this)
+                        else -> true
+                    }
+                    val sent = if (!allowed || !phoneGate ||
                         (command == "resetBuds" &&
                             (!device.budsSessionConnected ||
                                 resetBattery < 15))
@@ -1974,6 +2049,56 @@ class MainActivity : FlutterActivity() {
                             }
                             "seamless" -> e.putBoolean(
                                 prefix + "seamless", value != 0)
+                            "bladeLightStyle" -> e.putInt(
+                                prefix + "bladeLightStyle", value)
+                            "hearingAmbient" -> {
+                                e.putBoolean(
+                                    prefix + "hearingAmbient",
+                                    value != 0)
+                                e.putInt(
+                                    prefix + "hearingLeft", left)
+                                e.putInt(
+                                    prefix + "hearingRight", right)
+                            }
+                            "hearingBoost" -> e.putBoolean(
+                                prefix + "hearingBoost", value != 0)
+                            "hearingNoiseReduction" -> {
+                                e.putInt(
+                                    prefix +
+                                        "hearingNoiseReduction",
+                                    value)
+                                e.putBoolean(
+                                    prefix +
+                                        "hearingNoiseReductionOn",
+                                    value > 0)
+                            }
+                            "spatialAudio" -> e.putBoolean(
+                                prefix + "spatialAudio", value != 0)
+                            "headTracking" -> e.putBoolean(
+                                prefix + "headTracking", value != 0)
+                            "neckStretch" -> e.putBoolean(
+                                prefix + "neckStretch", value != 0)
+                            "neckInterval" -> e.putInt(
+                                prefix + "neckInterval", value)
+                            "bixbyWakeUp" -> e.putBoolean(
+                                prefix + "bixbyWakeUp", value != 0)
+                            "bixbyLanguage" -> e.putInt(
+                                prefix + "bixbyLanguage", value)
+                            "bixbyKeyword" -> e.putInt(
+                                prefix + "bixbyKeyword", value)
+                            "hotCommand" -> e.putBoolean(
+                                prefix + "hotCommand", value != 0)
+                            "hotCommandLanguage" -> e.putInt(
+                                prefix + "hotCommandLanguage",
+                                value)
+                            "voiceNotifications" -> e.putBoolean(
+                                prefix + "voiceNotifications",
+                                value != 0)
+                            "voiceNotiIgnoreScreen" ->
+                                e.putBoolean(
+                                    prefix +
+                                        "voiceNotiIgnoreScreen",
+                                    value != 0)
                         }
                         e.apply()
                     }
@@ -1995,53 +2120,6 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
-            // REA: jellymgr has no LAUNCHER activity; its
-            // LaunchActivity is exported. Buds4 uses
-            // budsunitemgr, older pairs Galaxy Wearable.
-            // Try each known Samsung route, then Bluetooth
-            // settings; never claim success without a start.
-            "openSamsungBudsApp" -> {
-                if (GalaxyBudsSimulator.enabled) {
-                    res.success(false)
-                    return
-                }
-                val components = listOf(
-                    "com.samsung.accessory.jellymgr" to
-                        "com.samsung.accessory.hearablemgr.module.LaunchActivity",
-                    "com.samsung.accessory.budsunitemgr" to
-                        "com.samsung.accessory.hearablemgr.module.LaunchActivity"
-                )
-                var opened = components.any { (pkg, cls) ->
-                    runCatching {
-                        startActivity(
-                            Intent().setComponent(
-                                ComponentName(pkg, cls)
-                            )
-                        )
-                    }.isSuccess
-                }
-                if (!opened) {
-                    opened = listOf(
-                        "com.samsung.accessory.budsunitemgr",
-                        "com.samsung.accessory.jellymgr",
-                        "com.samsung.android.app.watchmanager"
-                    ).any { pkg ->
-                        val launch = packageManager
-                            .getLaunchIntentForPackage(pkg)
-                        launch != null && runCatching {
-                            startActivity(launch)
-                        }.isSuccess
-                    }
-                }
-                if (!opened) {
-                    opened = runCatching {
-                        startActivity(
-                            Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
-                        )
-                    }.isSuccess
-                }
-                res.success(opened)
-            }
             // REA rename: Samsung writes the remote name via
             // Bluetooth-stack metadata (semSetMetadata key
             // 0x0308), falling back to semSetAlias/setAlias.
@@ -2073,7 +2151,10 @@ class MainActivity : FlutterActivity() {
                     GalaxyBudsSimulator.setEqBands(
                         applicationContext,
                         call.argument<List<Number>>("bands")
-                            ?.map { it.toInt() } ?: emptyList()
+                            ?.map { it.toInt() } ?: emptyList(),
+                        call.argument<Boolean>(
+                            "explicitCustomSelection"
+                        ) ?: false
                     )
                     res.success(budsSimulatorEqMap())
                     return
@@ -2086,7 +2167,10 @@ class MainActivity : FlutterActivity() {
                 } else {
                     GalaxyBudsSppClient.applyCustomEq(
                         applicationContext, device.first, device.second,
-                        bands
+                        bands,
+                        call.argument<Boolean>(
+                            "explicitCustomSelection"
+                        ) ?: false
                     ) { state -> budsEqResult(res, state, null) }
                 }
             }
@@ -2277,6 +2361,9 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun afterSettingsBackupImported(prefs: ConverterPrefs) {
+        GalaxyBudsSimulator.load(applicationContext)
+        LiveUpdateNotificationListenerService
+            .requestExternalDevicesRecovery(applicationContext)
         LiveUpdateNotifier.refreshWearOsBridging(applicationContext)
         AppPresentationOverridesLoader.invalidate()
         LiveParserDictionaryLoader.invalidate()

@@ -219,7 +219,7 @@ Map<int, String> touchHoldActions(BudsHomeState state) {
     return <int, String>{
       2: 'Điều khiển tiếng ồn',
       1: 'Trợ lý giọng nói',
-      3: 'Phiên dịch',
+      if (state.interpreterAvailable) 3: 'Phiên dịch',
       if (state.mindfulnessAvailable) 4: 'Mindfulness',
       if (state.spotifyAvailable) 5: 'Spotify',
     };
@@ -572,53 +572,6 @@ Widget gamingBody(
   );
 }
 
-Widget delegatedBody(BudsHomeState state, String explanation) {
-  return BudsCard(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Text(
-          explanation,
-          style: const TextStyle(color: Color(0xFF9E9EA7), fontSize: 14),
-        ),
-        const SizedBox(height: 16),
-        Builder(
-          builder: (BuildContext context) => _budsActionRow(
-            'Mở ứng dụng Samsung',
-            'Cài đặt tính năng này tại đó',
-            () => unawaited(_openSamsung(context)),
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
-Widget notificationsBody(
-  BudsHomeState state,
-  Future<BudsHomeState> Function(String, {int value, int left, int right}) send,
-) {
-  // Voice notifications are phone-side TTS. The old SPP
-  // msg-164 switch alone never read anything, so it was a
-  // fake control; delegate instead of sending it.
-  return delegatedBody(
-    state,
-    'Đọc thông báo bằng giọng nói chạy phía điện thoại '
-    '(TTS + quyền thông báo của Samsung), không phải công '
-    'tắc trên tai nghe. LiveBridge không giả lập để tránh '
-    'đọc hai lần hoặc lệch trạng thái.',
-  );
-}
-
-Future<void> _openSamsung(BuildContext context) async {
-  final bool ok = await LiveBridgePlatform.openSamsungBudsApp();
-  if (!ok && context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Không mở được ứng dụng Samsung')),
-    );
-  }
-}
-
 Future<void> _renameBuds(BuildContext context, BudsHomeState state) async {
   final TextEditingController controller = TextEditingController(
     text: state.deviceName ?? '',
@@ -963,34 +916,7 @@ Widget audioBody(
       ),
     );
   }
-  if (state.hasFeature('HEARING_ENHANCEMENTS')) {
-    if (cards.isNotEmpty) cards.add(const SizedBox(height: 16));
-    cards.add(
-      delegatedBody(
-        state,
-        'Hearing enhancements / adapt sound phụ thuộc điện '
-        'thoại, thị trường và firmware Samsung; cài đặt trong '
-        'ứng dụng Samsung.',
-      ),
-    );
-  }
-  if (state.hasFeature('AUDIO_360')) {
-    if (cards.isNotEmpty) cards.add(const SizedBox(height: 16));
-    cards.add(
-      delegatedBody(
-        state,
-        '360 audio chạy bằng thư viện phía điện thoại Samsung, '
-        'không phải công tắc SPP trên tai nghe.',
-      ),
-    );
-  }
-  if (cards.isEmpty) {
-    return delegatedBody(
-      state,
-      'Model này không có mục âm thanh nâng cao mà '
-      'LiveBridge điều khiển trực tiếp.',
-    );
-  }
+  if (cards.isEmpty) return const SizedBox.shrink();
   return Column(children: cards);
 }
 
@@ -1464,33 +1390,6 @@ Widget seamlessBody(
   );
 }
 
-Widget voiceControlsBody(
-  BudsHomeState state,
-  Future<BudsHomeState> Function(String, {int value, int left, int right}) send,
-) {
-  return BudsCard(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        const Text(
-          'Bixby và điều khiển giọng nói cần cài đặt, gói ngôn ngữ '
-          'và dịch vụ đánh thức của Samsung. LiveBridge không giả '
-          'lập công tắc này để tránh lệch trạng thái.',
-          style: TextStyle(color: Color(0xFF9E9EA7), fontSize: 14),
-        ),
-        const SizedBox(height: 16),
-        Builder(
-          builder: (BuildContext context) => _budsActionRow(
-            'Mở ứng dụng Samsung',
-            'Cài Bixby / điều khiển giọng nói tại đó',
-            () => unawaited(_openSamsung(context)),
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
 Widget tipsBody(
   BudsHomeState state,
   Future<BudsHomeState> Function(String, {int value, int left, int right}) send,
@@ -1579,4 +1478,356 @@ class _BalanceSliderState extends State<_BalanceSlider> {
           unawaited(widget.send('soundBalance', value: v.round())),
     );
   }
+}
+
+// Round 579: six formerly hidden features, independent control.
+typedef BudsSend =
+    Future<BudsHomeState> Function(
+      String, {
+      int value,
+      int left,
+      int right,
+    });
+
+Widget _note(String text) => Padding(
+  padding: const EdgeInsets.only(top: 12),
+  child: Text(
+    text,
+    style: const TextStyle(color: Color(0xFF9E9EA7), fontSize: 13),
+  ),
+);
+
+class _StepSlider extends StatefulWidget {
+  const _StepSlider({
+    required this.title,
+    required this.initial,
+    required this.max,
+    required this.onEnd,
+  });
+  final String title;
+  final int initial;
+  final int max;
+  final ValueChanged<int> onEnd;
+  @override
+  State<_StepSlider> createState() => _StepSliderState();
+}
+
+class _StepSliderState extends State<_StepSlider> {
+  late double _v = widget.initial.toDouble();
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: <Widget>[
+      Text(
+        '${widget.title}: ${_v.round()}',
+        style: const TextStyle(color: Colors.white, fontSize: 15),
+      ),
+      Slider(
+        value: _v,
+        min: 0,
+        max: widget.max.toDouble(),
+        divisions: widget.max,
+        activeColor: const Color(0xFF2E7CF6),
+        onChanged: (double v) => setState(() => _v = v),
+        onChangeEnd: (double v) => widget.onEnd(v.round()),
+      ),
+    ],
+  );
+}
+
+Widget bladeLightsBody(BudsHomeState state, BudsSend send) {
+  final bool lowBattery =
+      (state.batteryLeft ?? 100) < 30 || (state.batteryRight ?? 100) < 30;
+  return BudsCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          state.bladeLightsOn == null
+              ? 'Đèn tai nghe: chưa rõ trạng thái'
+              : state.bladeLightsOn!
+              ? 'Đèn tai nghe: đang bật'
+              : 'Đèn tai nghe: đang tắt',
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 16),
+        budsChips(
+          options: const <int, String>{
+            1: 'Sáng đều',
+            2: 'Nhấp nháy',
+            3: 'Mờ dần',
+          },
+          selected: state.bladeLightStyle,
+          onSelected: (int v) =>
+              unawaited(send('bladeLightStyle', value: v)),
+        ),
+        const SizedBox(height: 16),
+        _budsActionRow(
+          'Tắt đèn',
+          state.bladeLightsOn == true
+              ? 'Gửi lệnh tắt đèn tới tai nghe'
+              : 'Chỉ tắt được khi đèn đang bật',
+          state.bladeLightsOn == true
+              ? () => unawaited(send('bladeLightsOff'))
+              : () {},
+        ),
+        _note(
+          lowBattery
+              ? 'Mỗi tai cần pin từ 30% trở lên để bật đèn.'
+              : 'Bật/tắt đèn: tháo tai nghe, bóp giữ cả hai tai '
+                    'cùng lúc. Kiểu đèn chọn ở trên được lưu '
+                    'trên tai nghe.',
+        ),
+      ],
+    ),
+  );
+}
+
+Widget hearingBody(BudsHomeState state, BudsSend send) {
+  void ambient(bool on, int l, int r) => unawaited(
+    send('hearingAmbient', value: on ? 1 : 0, left: l, right: r),
+  );
+  return BudsCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        budsSwitchRow(
+          title: 'Tăng cường thính giác',
+          subtitle: 'Tùy chỉnh âm thanh xung quanh theo từng tai',
+          value: state.hearingAmbient,
+          onChanged: (bool v) =>
+              ambient(v, state.hearingLeft, state.hearingRight),
+        ),
+        if (state.hearingAmbient) ...<Widget>[
+          const SizedBox(height: 16),
+          _StepSlider(
+            title: 'Mức xuyên âm trái',
+            initial: state.hearingLeft,
+            max: 4,
+            onEnd: (int v) => ambient(true, v, state.hearingRight),
+          ),
+          _StepSlider(
+            title: 'Mức xuyên âm phải',
+            initial: state.hearingRight,
+            max: 4,
+            onEnd: (int v) => ambient(true, state.hearingLeft, v),
+          ),
+          budsSwitchRow(
+            title: 'Tăng âm thanh đến',
+            subtitle: 'Khuếch đại âm thanh từ phía trước',
+            value: state.hearingBoost,
+            onChanged: (bool v) =>
+                unawaited(send('hearingBoost', value: v ? 1 : 0)),
+          ),
+          const SizedBox(height: 8),
+          _StepSlider(
+            title: 'Giảm tiếng ồn xung quanh',
+            initial: state.hearingNoiseReduction,
+            max: 14,
+            onEnd: (int v) =>
+                unawaited(send('hearingNoiseReduction', value: v)),
+          ),
+        ],
+        _note('Bật mục này sẽ chuyển tai nghe sang chế độ Xuyên âm.'),
+      ],
+    ),
+  );
+}
+
+Widget spatialBody(BudsHomeState state, BudsSend send) {
+  final bool headSupported = !<String>{
+    'BUDS_LIVE',
+    'BUDS_PRO',
+    'BUDS2',
+    'BUDS3_FE',
+  }.contains(state.model);
+  return BudsCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        budsSwitchRow(
+          title: 'Âm thanh 360',
+          subtitle: state.spatialSupported
+              ? 'Âm thanh vòm theo hướng đầu'
+              : 'Điện thoại này không hỗ trợ xử lý 360',
+          value: state.spatialAudio,
+          enabled: state.spatialSupported,
+          onChanged: (bool v) =>
+              unawaited(send('spatialAudio', value: v ? 1 : 0)),
+        ),
+        if (headSupported) ...<Widget>[
+          const SizedBox(height: 16),
+          budsSwitchRow(
+            title: 'Theo dõi đầu',
+            subtitle: 'Âm thanh cố định theo hướng nhìn',
+            value: state.headTracking,
+            enabled: state.spatialAudio,
+            onChanged: (bool v) =>
+                unawaited(send('headTracking', value: v ? 1 : 0)),
+          ),
+        ],
+        const SizedBox(height: 16),
+        _budsActionRow(
+          'Hiệu chuẩn con quay',
+          state.gyroBiasPresent == true
+              ? 'Đã có dữ liệu hiệu chuẩn'
+              : 'Đặt tai nghe yên trong hộp mở rồi bấm',
+          () => unawaited(send('gyroCalibration', value: 1)),
+        ),
+        _note(
+          'LiveBridge gửi lệnh tới tai nghe và tự xử lý '
+          'hướng đầu trên điện thoại, không cần ứng dụng Samsung.',
+        ),
+      ],
+    ),
+  );
+}
+
+Widget neckBody(BudsHomeState state, BudsSend send) {
+  return BudsCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        budsSwitchRow(
+          title: 'Nhắc giãn cổ',
+          subtitle: 'Nhắc khi đeo lâu hoặc cúi đầu lâu',
+          value: state.neckStretch,
+          onChanged: (bool v) =>
+              unawaited(send('neckStretch', value: v ? 1 : 0)),
+        ),
+        const SizedBox(height: 16),
+        budsChips(
+          options: const <int, String>{
+            10: '10 phút',
+            20: '20 phút',
+            30: '30 phút',
+          },
+          selected: state.neckInterval,
+          onSelected: (int v) =>
+              unawaited(send('neckInterval', value: v)),
+        ),
+        const SizedBox(height: 16),
+        _budsActionRow(
+          'Hiệu chuẩn tư thế',
+          state.neckCalibrated
+              ? 'Đã hiệu chuẩn, bấm để làm lại'
+              : 'Đeo cả hai tai, nhìn thẳng, giữ yên vài giây',
+          () => unawaited(send('neckCalibration', value: 1)),
+        ),
+        _note(
+          'Cảm biến tai nghe đo góc cúi đầu; LiveBridge tự '
+          'nhắc giãn cổ trên điện thoại.',
+        ),
+      ],
+    ),
+  );
+}
+
+Widget voiceControlsBody(BudsHomeState state, BudsSend send) {
+  final bool hotSupported = !<String>{
+    'BUDS_PLUS',
+    'BUDS_LIVE',
+    'BUDS_PRO',
+  }.contains(state.model);
+  final bool keywordSupported = !<String>{
+    'BUDS_PLUS',
+    'BUDS_LIVE',
+    'BUDS_PRO',
+    'BUDS2',
+  }.contains(state.model);
+  return BudsCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        budsSwitchRow(
+          title: 'Đánh thức Bixby bằng giọng nói',
+          subtitle: state.bixbySupported
+              ? 'Nói câu đánh thức để gọi Bixby'
+              : 'Điện thoại chưa có dịch vụ Bixby',
+          value: state.bixbyWakeUp,
+          enabled: state.bixbySupported,
+          onChanged: (bool v) =>
+              unawaited(send('bixbyWakeUp', value: v ? 1 : 0)),
+        ),
+        if (keywordSupported) ...<Widget>[
+          const SizedBox(height: 16),
+          budsChips(
+            options: const <int, String>{0: 'Hi Bixby', 1: 'Bixby'},
+            selected: state.bixbyKeyword,
+            onSelected: (int v) =>
+                unawaited(send('bixbyKeyword', value: v)),
+          ),
+        ],
+        const SizedBox(height: 16),
+        budsChips(
+          options: const <int, String>{
+            3: 'English (US)',
+            7: '한국어',
+            2: 'English (UK)',
+            1: 'Deutsch',
+            5: 'Français',
+          },
+          selected: state.bixbyLanguage,
+          onSelected: (int v) =>
+              unawaited(send('bixbyLanguage', value: v)),
+        ),
+        if (hotSupported) ...<Widget>[
+          const SizedBox(height: 20),
+          budsSwitchRow(
+            title: 'Điều khiển bằng giọng nói',
+            subtitle:
+                'Trả lời/từ chối cuộc gọi, phát/dừng nhạc, '
+                'chuyển bài, tăng/giảm âm lượng',
+            value: state.hotCommand,
+            onChanged: (bool v) =>
+                unawaited(send('hotCommand', value: v ? 1 : 0)),
+          ),
+          const SizedBox(height: 16),
+          budsChips(
+            options: const <int, String>{
+              0: 'English (US)',
+              1: '한국어',
+            },
+            selected: state.hotCommandLanguage,
+            onSelected: (int v) =>
+                unawaited(send('hotCommandLanguage', value: v)),
+          ),
+        ],
+      ],
+    ),
+  );
+}
+
+Widget voiceNotificationsBody(BudsHomeState state, BudsSend send) {
+  return BudsCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        budsSwitchRow(
+          title: 'Thông báo giọng nói',
+          subtitle: 'Đọc thông báo qua tai nghe khi đang đeo',
+          value: state.voiceNotifications,
+          onChanged: (bool v) =>
+              unawaited(send('voiceNotifications', value: v ? 1 : 0)),
+        ),
+        const SizedBox(height: 16),
+        budsSwitchRow(
+          title: 'Không đọc khi màn hình bật',
+          subtitle: 'Chỉ đọc khi điện thoại đang khóa/màn hình tắt',
+          value: state.voiceNotiIgnoreScreen,
+          enabled: state.voiceNotifications,
+          onChanged: (bool v) =>
+              unawaited(send('voiceNotiIgnoreScreen', value: v ? 1 : 0)),
+        ),
+        _note(
+          'LiveBridge tự đọc bằng giọng nói của điện thoại; '
+          'thông báo gốc vẫn giữ nguyên.',
+        ),
+      ],
+    ),
+  );
 }

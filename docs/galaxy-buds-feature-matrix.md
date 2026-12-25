@@ -1,15 +1,17 @@
-# Galaxy Buds feature matrix (Round 353)
+# Galaxy Buds feature matrix (Round 579)
 
 Catalog source of truth: `GalaxyBudsModel.kt`. UI visibility and
 the native command guard both use it; a feature not listed for
 the connected model is hidden and its SPP command is refused.
 UNKNOWN guesses nothing: About only, no noise slider.
 
-Legend: **direct** = LiveBridge sends a real SPP command;
-**delegate** = Samsung/phone-side feature, page explains and
-opens Samsung; **hidden** = not offered by that model or not
-proven enough to show. Firmware update is excluded by owner
-decision on every model.
+Legend: **direct** = LiveBridge sends a real SPP command
+and/or runs the phone-side engine itself (Round 579: 360,
+neck, Bixby/voice, voice notifications, hearing, Blade
+Lights — no Samsung-app delegation); **delegate** column
+below is historical Round 353 wording, superseded by the
+Round 579 notes; **hidden** = not offered by that model.
+Firmware update is excluded by owner decision.
 
 | Model | Noise | EQ | Touch | Direct extras | Delegate | Hidden / unproven |
 |---|---|---|---|---|---|---|
@@ -46,9 +48,16 @@ decision on every model.
   generation incl. Pro/FE/Buds4 (REA).
 - Fit test msg 157/158 only on catalogued models. Buds3
   firmware ignores it (device proof 2026-12-21).
-- Voice notifications are phone-side TTS; the old msg-164
-  switch alone read nothing, so the page delegates to
-  Samsung and no command is sent.
+- Round 579 REA protocol: Blade Lights style rides msg 144
+  10-byte payload [8] (3 Pro/3 FE only), sync/off msg 142;
+  hearing customize-ambient msg 130 6-byte, readback ext
+  [25]/[26]; 360 msg 124 [spatial, head] (1-byte Live/Pro),
+  sensor control msg 195, GRV msg 194, phone rendering via
+  headtracking parameters gated by Samsung floating feature;
+  neck msg 201 + pose engine + reminder notification;
+  Bixby wake msg 151, language 153, keyword 102, hot
+  commands msg 100, wake event msg 154; voice notifications
+  phone TTS with msg 164 start/done and msg 165 stop.
 - Revision-gated features stay hidden/refused until an
   extended-status frame proves the firmware revision.
 
@@ -61,7 +70,8 @@ model/device-ID detection, status/extended-status frames
 mode, EQ preset ACK/audible change, touch payload ACK,
 find start/stop/mute, fit result (where catalogued), and
 reset only with a pair the owner accepts re-pairing.
-Ambient volume/ANC level, hearing-enhancement payloads,
-Blade Lights, neck posture, siren/loud-noise, auto-power
-and head gestures stay delegated/hidden until REA or a real
-model proves payload + model + revision.
+Round 579 features still need per-model device logs
+(ACK/readback + audible/visible effect) before being called
+device-proven; only Buds3 is owner-testable today. Siren,
+auto-power and head gestures stay hidden until REA proves
+payload + model + revision.

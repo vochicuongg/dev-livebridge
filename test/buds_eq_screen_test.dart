@@ -201,4 +201,28 @@ void main() {
     expect(find.text('+6'), findsOneWidget);
     expect(find.text('+5'), findsOneWidget);
   });
+
+  testWidgets('slider in preset cannot switch or overwrite Custom', (
+    WidgetTester tester,
+  ) async {
+    int customCalls = 0;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(_channel, (MethodCall call) async {
+          switch (call.method) {
+            case 'getBudsEqState':
+              return eqState(connected: true, preset: 2);
+            case 'applyBudsEq':
+              customCalls++;
+              return eqState(connected: true, preset: 6);
+            default:
+              return null;
+          }
+        });
+    await pumpEq(tester, 'Galaxy Buds3 preset slider guard');
+    await tester.drag(find.text('+4').first, const Offset(0, -120));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(customCalls, 0);
+    expect(pillColor(tester, 'Mượt'), const Color(0xFF2E7CF6));
+    expect(pillColor(tester, 'Tùy chỉnh'), const Color(0xFF3A3A3C));
+  });
 }

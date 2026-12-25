@@ -71,7 +71,7 @@ class _SettingsBackupRestoreScreenState
     try {
       final FilePickerResult? result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
-        allowedExtensions: const <String>['lbst'],
+        allowedExtensions: const <String>['json', 'lbst'],
         withData: true,
       );
       if (result == null || result.files.isEmpty) {
@@ -142,6 +142,47 @@ class _SettingsBackupRestoreScreenState
   }
 
   Future<void> _importSettingsRaw(String raw) async {
+    final String previewRaw =
+        await LiveBridgePlatform.previewLiveBridgeSettingsBackup(raw);
+    if (!mounted) return;
+    Map<String, dynamic>? preview;
+    try {
+      final Object? decoded = jsonDecode(previewRaw);
+      if (decoded is Map<String, dynamic>) preview = decoded;
+    } catch (_) {}
+    if (preview == null || preview['valid'] != true) {
+      showLbToast(
+        context,
+        message: AppStrings.of(context).liveBridgeSettingsImportFailed,
+      );
+      return;
+    }
+    final Map<dynamic, dynamic> counts =
+        preview['counts'] is Map ? preview['counts'] as Map : const {};
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: const Text('Khôi phục toàn bộ setup?'),
+        content: Text(
+          'Schema v${preview!['version']} · ${preview['total']} mục\n'
+          'Thiết bị ngoài/giao diện: ${counts['live_bridge_prefs'] ?? 0}\n'
+          'Galaxy Buds thật: ${(counts['buds_feature_settings'] ?? 0) + (counts['buds_eq'] ?? 0)}\n'
+          'Giả lập Buds: ${counts['buds_simulator'] ?? 0}\n\n'
+          'Setup hiện tại sẽ bị ghi đè.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Khôi phục'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
     final bool imported =
         await LiveBridgePlatform.importLiveBridgeSettingsBackup(raw);
     if (!mounted) {

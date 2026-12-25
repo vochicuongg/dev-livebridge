@@ -176,6 +176,28 @@ class BudsHomeState {
     this.findRinging = false,
     this.findMuteLeft = false,
     this.findMuteRight = false,
+    this.bladeLightStyle = 1,
+    this.bladeLightsOn = null,
+    this.hearingAmbient = false,
+    this.hearingLeft = 2,
+    this.hearingRight = 2,
+    this.hearingBoost = false,
+    this.hearingNoiseReduction = 7,
+    this.spatialAudio = false,
+    this.headTracking = false,
+    this.spatialSupported = false,
+    this.gyroBiasPresent = null,
+    this.neckStretch = false,
+    this.neckInterval = 20,
+    this.neckCalibrated = false,
+    this.bixbyWakeUp = false,
+    this.bixbySupported = false,
+    this.bixbyLanguage = 0,
+    this.bixbyKeyword = 0,
+    this.hotCommand = false,
+    this.hotCommandLanguage = 0,
+    this.voiceNotifications = false,
+    this.voiceNotiIgnoreScreen = false,
     this.callActive = false,
     this.featureCommandSent = true,
     this.simulatorEnabled = false,
@@ -265,6 +287,28 @@ class BudsHomeState {
   final bool findRinging;
   final bool findMuteLeft;
   final bool findMuteRight;
+  final int bladeLightStyle;
+  final bool? bladeLightsOn;
+  final bool hearingAmbient;
+  final int hearingLeft;
+  final int hearingRight;
+  final bool hearingBoost;
+  final int hearingNoiseReduction;
+  final bool spatialAudio;
+  final bool headTracking;
+  final bool spatialSupported;
+  final bool? gyroBiasPresent;
+  final bool neckStretch;
+  final int neckInterval;
+  final bool neckCalibrated;
+  final bool bixbyWakeUp;
+  final bool bixbySupported;
+  final int bixbyLanguage;
+  final int bixbyKeyword;
+  final bool hotCommand;
+  final int hotCommandLanguage;
+  final bool voiceNotifications;
+  final bool voiceNotiIgnoreScreen;
   // Round 330 REA FitTestActivity: fit test is blocked
   // during a call (telephony/SCO), like Samsung.
   final bool callActive;
@@ -352,6 +396,28 @@ class BudsHomeState {
       findRinging: m['findRinging'] as bool? ?? false,
       findMuteLeft: m['findMuteLeft'] as bool? ?? false,
       findMuteRight: m['findMuteRight'] as bool? ?? false,
+      bladeLightStyle: m['bladeLightStyle'] as int? ?? 1,
+      bladeLightsOn: m['bladeLightsOn'] as bool?,
+      hearingAmbient: m['hearingAmbient'] as bool? ?? false,
+      hearingLeft: m['hearingLeft'] as int? ?? 2,
+      hearingRight: m['hearingRight'] as int? ?? 2,
+      hearingBoost: m['hearingBoost'] as bool? ?? false,
+      hearingNoiseReduction: m['hearingNoiseReduction'] as int? ?? 7,
+      spatialAudio: m['spatialAudio'] as bool? ?? false,
+      headTracking: m['headTracking'] as bool? ?? false,
+      spatialSupported: m['spatialSupported'] as bool? ?? false,
+      gyroBiasPresent: m['gyroBiasPresent'] as bool?,
+      neckStretch: m['neckStretch'] as bool? ?? false,
+      neckInterval: m['neckInterval'] as int? ?? 20,
+      neckCalibrated: m['neckCalibrated'] as bool? ?? false,
+      bixbyWakeUp: m['bixbyWakeUp'] as bool? ?? false,
+      bixbySupported: m['bixbySupported'] as bool? ?? false,
+      bixbyLanguage: m['bixbyLanguage'] as int? ?? 0,
+      bixbyKeyword: m['bixbyKeyword'] as int? ?? 0,
+      hotCommand: m['hotCommand'] as bool? ?? false,
+      hotCommandLanguage: m['hotCommandLanguage'] as int? ?? 0,
+      voiceNotifications: m['voiceNotifications'] as bool? ?? false,
+      voiceNotiIgnoreScreen: m['voiceNotiIgnoreScreen'] as bool? ?? false,
       callActive: m['callActive'] as bool? ?? false,
       featureCommandSent: m['featureCommandSent'] as bool? ?? true,
       simulatorEnabled: m['simulatorEnabled'] as bool? ?? false,
@@ -476,6 +542,8 @@ class LiveBridgePlatform {
       _askStr('saveLiveBridgeSettingsBackupToDownloads');
   static Future<bool> importLiveBridgeSettingsBackup(String value) =>
       _askBool('importLiveBridgeSettingsBackup', {'value': value});
+  static Future<String> previewLiveBridgeSettingsBackup(String value) =>
+      _askStr('previewLiveBridgeSettingsBackup', {'value': value});
 
   static Future<String> getNotificationTextFilters() =>
       _askStr('getNotificationTextFilters');
@@ -912,7 +980,6 @@ class LiveBridgePlatform {
     'left': left,
     'right': right,
   });
-  static Future<bool> openSamsungBudsApp() => _askBool('openSamsungBudsApp');
   static Future<({bool ok, String message})> renameBuds(String name) async {
     final Object? res = await _channel.invokeMethod<Object?>('renameBuds', {
       'name': name,
@@ -938,8 +1005,13 @@ class LiveBridgePlatform {
 
   static Future<BudsEqState> getBudsEqState({bool refresh = false}) =>
       _budsEq('getBudsEqState', {'refresh': refresh});
-  static Future<BudsEqState> applyBudsEq(List<int> bands) =>
-      _budsEq('applyBudsEq', {'bands': bands});
+  static Future<BudsEqState> applyBudsEq(
+    List<int> bands, {
+    bool explicitCustomSelection = false,
+  }) => _budsEq('applyBudsEq', {
+    'bands': bands,
+    'explicitCustomSelection': explicitCustomSelection,
+  });
   static Future<BudsEqState> applyBudsEqPreset(int? preset, bool enabled) =>
       _budsEq('applyBudsEqPreset', {'preset': preset, 'enabled': enabled});
   static Future<BudsEqState> setBudsEqOwnership(bool value) =>

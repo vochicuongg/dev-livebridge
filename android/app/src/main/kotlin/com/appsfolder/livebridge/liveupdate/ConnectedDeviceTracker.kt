@@ -101,6 +101,8 @@ internal data class ConnectedDeviceInfo(
     // Fit values are raw: 1 = good, 2 = too noisy, other = poor;
     // -1 = no result yet.
     val budsFitResultLeft: Int = -1,
+    val budsBladeLightsOn: Boolean? = null,
+    val budsGyroBiasPresent: Boolean? = null,
     val budsFitResultRight: Int = -1,
     val budsFitResultAtMs: Long = 0L,
     val budsFindRinging: Boolean = false,

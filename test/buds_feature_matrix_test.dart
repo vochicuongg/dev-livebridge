@@ -96,16 +96,28 @@ void main() {
     expect(find.text('Giữ tai trái'), findsOneWidget);
   });
 
-  testWidgets('notifications delegate, never a fake switch', (
+  testWidgets('audio body has no Samsung delegation', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(
-      MaterialApp(home: Scaffold(body: notificationsBody(state(), send))),
+      MaterialApp(
+        home: Scaffold(
+          body: audioBody(
+            state(
+              features: const <String>{
+                'AUDIO',
+                'HEARING_ENHANCEMENTS',
+                'AUDIO_360',
+              },
+            ),
+            send,
+          ),
+        ),
+      ),
     );
-    expect(find.byType(Switch), findsNothing);
-    expect(find.text('Mở ứng dụng Samsung'), findsOneWidget);
-    expect(find.textContaining('phone'), findsNothing);
-    expect(find.textContaining('TTS'), findsOneWidget);
+    expect(find.textContaining('360 audio'), findsNothing);
+    expect(find.textContaining('Hearing enhancements'), findsNothing);
+    expect(find.text('Mở ứng dụng Samsung'), findsNothing);
   });
 
   testWidgets('unknown about has no rename manual or reset', (

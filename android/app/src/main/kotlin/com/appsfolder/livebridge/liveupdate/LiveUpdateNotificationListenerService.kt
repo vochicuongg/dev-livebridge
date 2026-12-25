@@ -552,6 +552,27 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                     "sub=${extras.getCharSequence("android.subText")}"
             )
         }
+        // Round 579 voice notifications: read + speak only;
+        // the source notification is never touched.
+        if (GalaxyBudsAdvanced.VoiceNoti.enabled &&
+            !sbn.isOngoing
+        ) {
+            val extras = sbn.notification.extras
+            val title = extras.getCharSequence(
+                "android.title"
+            )?.toString().orEmpty()
+            val text = extras.getCharSequence(
+                "android.text"
+            )?.toString().orEmpty()
+            val spoken = listOf(title, text)
+                .filter { it.isNotBlank() }
+                .joinToString(". ")
+            if (spoken.isNotBlank()) {
+                GalaxyBudsAdvanced.VoiceNoti.speak(
+                    applicationContext, spoken
+                )
+            }
+        }
         processingHandler.post {
             if (!destroyed) {
                 maybeSnoozeSystemChargingNotification(sbn)

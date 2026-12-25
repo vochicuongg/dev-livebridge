@@ -174,18 +174,26 @@ internal object GalaxyBudsSimulator {
             ?.takeIf { it.size == 9 }
             ?: List(9) { 0 }
 
-    fun setEqBands(context: Context, bands: List<Int>) {
+    fun setEqBands(
+        context: Context,
+        bands: List<Int>,
+        explicitCustomSelection: Boolean = false
+    ) {
+        // Round 577: a slider edit outside Custom is a no-op;
+        // only explicitly selecting Custom may switch/write it.
+        if (!explicitCustomSelection && eqPreset(context) != 6) return
         prefs(context).edit()
             .putString(
                 "eqBands_${model.name}",
                 bands.take(9).joinToString(",")
             )
-            .putInt("eqPreset_${model.name}", 7)
+            .putInt("eqPreset_${model.name}", 6)
             .apply()
     }
 
     fun eqPreset(context: Context): Int =
         prefs(context).getInt("eqPreset_${model.name}", 0)
+            .let { if (it == 7) 6 else it }
 
     fun setEqPreset(context: Context, preset: Int?) {
         prefs(context).edit()

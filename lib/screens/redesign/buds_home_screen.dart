@@ -1207,8 +1207,8 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
 /// capability catalog decides which entries exist, so a model
 /// never shows a control its firmware does not have. Buds3 is
 /// wired end to end (battery, ANC/Tắt, Equalizer); supported
-/// Phone-side/Samsung-private entries delegate to Samsung
-/// instead of showing a fake toggle.
+/// Phone-side/Samsung-private entries stay hidden instead
+/// of showing a fake toggle or delegating to Samsung.
 class BudsHomeScreen extends StatefulWidget {
   const BudsHomeScreen({super.key});
 
@@ -1326,6 +1326,28 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           findRinging: s.findRinging,
           findMuteLeft: s.findMuteLeft,
           findMuteRight: s.findMuteRight,
+          bladeLightStyle: s.bladeLightStyle,
+          bladeLightsOn: s.bladeLightsOn,
+          hearingAmbient: s.hearingAmbient,
+          hearingLeft: s.hearingLeft,
+          hearingRight: s.hearingRight,
+          hearingBoost: s.hearingBoost,
+          hearingNoiseReduction: s.hearingNoiseReduction,
+          spatialAudio: s.spatialAudio,
+          headTracking: s.headTracking,
+          spatialSupported: s.spatialSupported,
+          gyroBiasPresent: s.gyroBiasPresent,
+          neckStretch: s.neckStretch,
+          neckInterval: s.neckInterval,
+          neckCalibrated: s.neckCalibrated,
+          bixbyWakeUp: s.bixbyWakeUp,
+          bixbySupported: s.bixbySupported,
+          bixbyLanguage: s.bixbyLanguage,
+          bixbyKeyword: s.bixbyKeyword,
+          hotCommand: s.hotCommand,
+          hotCommandLanguage: s.hotCommandLanguage,
+          voiceNotifications: s.voiceNotifications,
+          voiceNotiIgnoreScreen: s.voiceNotiIgnoreScreen,
           callActive: s.callActive,
           simulatorEnabled: s.simulatorEnabled,
           simulatorModel: s.simulatorModel,
@@ -1880,7 +1902,12 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
             (BudsHomeState s, send) => FindEarbudsBody(state: s, send: send),
           ),
         ),
-      if (state.hasFeature('AUDIO'))
+      if (state.hasFeature('AUDIO') &&
+          (state.hasFeature('VOICE_DETECT') ||
+              state.hasFeature('ADAPTIVE_EQ') ||
+              state.hasFeature('ONE_EAR_NOISE') ||
+              state.hasFeature('SOUND_BALANCE') ||
+              state.hasFeature('VOICE_BOOST')))
         _entry(
           icon: Icons.spatial_audio_outlined,
           title: 'Âm thanh',
@@ -1889,59 +1916,49 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
         ),
       if (state.hasFeature('EARBUD_LIGHTS'))
         _entry(
-          icon: Icons.lightbulb_outlined,
+          icon: Icons.lightbulb_circle_outlined,
           title: 'Đèn tai nghe',
-          subtitle: 'Blade Lights, cài trong ứng dụng Samsung',
-          onTap: () => _openFeature(
-            'Đèn tai nghe',
-            (BudsHomeState s, send) => delegatedBody(
-              s,
-              'Blade Lights cần giao thức riêng của Samsung; '
-              'LiveBridge không giả lập công tắc đèn.',
-            ),
-          ),
+          subtitle: 'Blade Lights, kiểu sáng',
+          onTap: () => _openFeature('Đèn tai nghe', bladeLightsBody),
         ),
       if (state.hasFeature('HEARING_ENHANCEMENTS'))
         _entry(
           icon: Icons.hearing_outlined,
-          title: 'Hỗ trợ nghe',
-          subtitle: 'Cân chỉnh nghe, cài trong ứng dụng Samsung',
-          onTap: () => _openFeature(
-            'Hỗ trợ nghe',
-            (BudsHomeState s, send) => delegatedBody(
-              s,
-              'Hearing enhancements / adapt sound phụ thuộc '
-              'điện thoại, thị trường và firmware Samsung; '
-              'cài đặt trong ứng dụng Samsung.',
-            ),
-          ),
+          title: 'Tăng cường thính giác',
+          subtitle: 'Xuyên âm theo từng tai',
+          onTap: () =>
+              _openFeature('Tăng cường thính giác', hearingBody),
         ),
       if (state.hasFeature('AUDIO_360'))
         _entry(
-          icon: Icons.surround_sound_outlined,
-          title: '360 audio',
-          subtitle: 'Âm thanh không gian phía điện thoại Samsung',
-          onTap: () => _openFeature(
-            '360 audio',
-            (BudsHomeState s, send) => delegatedBody(
-              s,
-              '360 audio chạy bằng thư viện phía điện thoại '
-              'Samsung, không phải công tắc SPP trên tai nghe.',
-            ),
-          ),
+          icon: Icons.spatial_audio,
+          title: 'Âm thanh 360',
+          subtitle: 'Âm thanh vòm, theo dõi đầu',
+          onTap: () => _openFeature('Âm thanh 360', spatialBody),
         ),
       if (state.hasFeature('NECK_STRETCH'))
         _entry(
-          icon: Icons.accessibility_new_outlined,
+          icon: Icons.self_improvement_outlined,
           title: 'Giãn cổ',
-          subtitle: 'Nhắc tư thế trong ứng dụng Samsung',
+          subtitle: 'Nhắc tư thế cổ',
+          onTap: () => _openFeature('Giãn cổ', neckBody),
+        ),
+      if (state.hasFeature('VOICE_CONTROLS'))
+        _entry(
+          icon: Icons.record_voice_over_outlined,
+          title: 'Điều khiển giọng nói',
+          subtitle: 'Bixby và lệnh giọng nói',
+          onTap: () =>
+              _openFeature('Điều khiển giọng nói', voiceControlsBody),
+        ),
+      if (state.hasFeature('NOTIFICATIONS'))
+        _entry(
+          icon: Icons.notifications_active_outlined,
+          title: 'Thông báo giọng nói',
+          subtitle: 'Đọc thông báo qua tai nghe',
           onTap: () => _openFeature(
-            'Giãn cổ',
-            (BudsHomeState s, send) => delegatedBody(
-              s,
-              'Neck stretch/posture dùng cảm biến và lịch nhắc '
-              'phía Samsung; LiveBridge không giả lập lịch này.',
-            ),
+            'Thông báo giọng nói',
+            voiceNotificationsBody,
           ),
         ),
       if (state.hasFeature('FIT_TEST'))
@@ -1961,26 +1978,12 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           subtitle: 'Tự chuyển giữa thiết bị Samsung',
           onTap: () => _openFeature('Kết nối liền mạch', seamlessBody),
         ),
-      if (state.hasFeature('VOICE_CONTROLS'))
-        _entry(
-          icon: Icons.mic_outlined,
-          title: 'Điều khiển giọng nói',
-          subtitle: 'Bixby, cài đặt trong ứng dụng Samsung',
-          onTap: () => _openFeature('Điều khiển giọng nói', voiceControlsBody),
-        ),
       if (state.hasFeature('GAMING_MODE'))
         _entry(
           icon: Icons.sports_esports_outlined,
           title: 'Chế độ chơi game',
           subtitle: 'Giảm độ trễ âm thanh',
           onTap: () => _openFeature('Chế độ chơi game', gamingBody),
-        ),
-      if (state.hasFeature('NOTIFICATIONS'))
-        _entry(
-          icon: Icons.notifications_outlined,
-          title: 'Thông báo',
-          subtitle: 'Thông báo giọng nói qua tai nghe',
-          onTap: () => _openFeature('Thông báo', notificationsBody),
         ),
       if (state.hasFeature('TIPS'))
         _entry(

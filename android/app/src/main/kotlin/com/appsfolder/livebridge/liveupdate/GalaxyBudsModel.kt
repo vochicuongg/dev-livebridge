@@ -995,10 +995,10 @@ internal object GalaxyBudsDisconnectPolicy {
  * budsunitemgr for Buds3/Buds4-generation protocol, and the
  * GalaxyBudsClient device specs for legacy protocol/revision
  * gates. A feature Samsung offers only through phone-side or
- * Samsung-private services (360 audio, neck stretch, Blade
- * Lights, hearing enhancements, voice notifications, Bixby
- * setup) is listed only where Samsung offers it and its page
- * delegates to the Samsung app instead of faking a toggle.
+ * Round 579 REA: 360 audio, neck stretch, Blade Lights,
+ * hearing enhancements, voice notifications and Bixby/voice
+ * controls are driven independently (SPP + phone engines);
+ * only controls a model truly lacks stay hidden.
  * Firmware update is deliberately absent (owner decision).
  */
 internal enum class GalaxyBudsFeature {
@@ -1046,6 +1046,7 @@ internal enum class GalaxyBudsTouchProfile {
 }
 
 private val F = GalaxyBudsFeature.entries.associateBy { it.name }
+
 private fun featuresOf(vararg names: String): Set<GalaxyBudsFeature> =
     names.map { F.getValue(it) }.toSet()
 
@@ -1069,7 +1070,7 @@ private val VOICE = featuresOf("VOICE_CONTROLS")
 private val AUDIO_360 = featuresOf("AUDIO_360")
 
 private val BUDS_FEATURES = KNOWN_BASE
-private val BUDS_PLUS_FEATURES = KNOWN_BASE + GAMING_SEAMLESS
+private val BUDS_PLUS_FEATURES = KNOWN_BASE + GAMING_SEAMLESS + VOICE
 private val BUDS_LIVE_FEATURES = KNOWN_BASE + GAMING_SEAMLESS +
     AUDIO_BALANCE + VOICE + AUDIO_360 +
     featuresOf("HEARING_ENHANCEMENTS")
@@ -1085,7 +1086,7 @@ private val BUDS_FE_FEATURES = KNOWN_BASE + GAMING_SEAMLESS +
     AUDIO_BALANCE + ONE_EAR + CALL_TOUCH + VOICE +
     featuresOf("FIT_TEST", "HEARING_ENHANCEMENTS")
 private val BUDS_CORE_FEATURES = KNOWN_BASE + GAMING_SEAMLESS +
-    AUDIO_BALANCE + ONE_EAR + CALL_TOUCH
+    AUDIO_BALANCE + ONE_EAR + CALL_TOUCH + VOICE
 // Buds3 (open-type): ANC/Tắt only, no ambient, no voice
 // detect, no fit test (Round 333 device proof: msg 157
 // written twice, never ACKed). Adaptive EQ, balance,
@@ -1108,7 +1109,7 @@ private val BUDS3_PRO_FEATURES = KNOWN_BASE + GAMING_SEAMLESS +
 // is preset-only despite pinch controls.
 private val BUDS3_FE_FEATURES = KNOWN_BASE + GAMING_SEAMLESS +
     AUDIO_BALANCE + ONE_EAR + CALL_TOUCH + VOICE + AUDIO_360 +
-    featuresOf("FIT_TEST")
+    featuresOf("FIT_TEST", "EARBUD_LIGHTS", "NECK_STRETCH")
 private val BUDS4_FEATURES = KNOWN_BASE + GAMING_SEAMLESS +
     AUDIO_BALANCE + ONE_EAR + CALL_TOUCH + VOICE + AUDIO_360 +
     featuresOf("CUSTOM_EQUALIZER", "ADAPTIVE_EQ", "NECK_STRETCH")
@@ -1274,7 +1275,7 @@ internal enum class GalaxyBudsModel(
         features = BUDS_LIVE_FEATURES,
         manualCode = "SM-R180",
         touchProfile = GalaxyBudsTouchProfile.LEGACY_TAP,
-        featureMinExtRevision = mapOf(GalaxyBudsFeature.SEAMLESS_CONNECTION to 3, GalaxyBudsFeature.SOUND_BALANCE to 7)
+        featureMinExtRevision = mapOf(GalaxyBudsFeature.SEAMLESS_CONNECTION to 3, GalaxyBudsFeature.SOUND_BALANCE to 7, GalaxyBudsFeature.AUDIO_360 to 9)
     ),
     BUDS_PRO(
         displayName = "Galaxy Buds Pro",
@@ -1291,7 +1292,7 @@ internal enum class GalaxyBudsModel(
         features = BUDS_PRO_FEATURES,
         manualCode = "SM-R190",
         touchProfile = GalaxyBudsTouchProfile.STANDARD_TAP,
-        featureMinExtRevision = mapOf(GalaxyBudsFeature.ONE_EAR_NOISE to 8, GalaxyBudsFeature.SOUND_BALANCE to 5)
+        featureMinExtRevision = mapOf(GalaxyBudsFeature.ONE_EAR_NOISE to 8, GalaxyBudsFeature.SOUND_BALANCE to 5, GalaxyBudsFeature.AUDIO_360 to 2)
     ),
     BUDS2(
         displayName = "Galaxy Buds2",
@@ -1309,7 +1310,7 @@ internal enum class GalaxyBudsModel(
         features = BUDS2_FEATURES,
         manualCode = "SM-R177",
         touchProfile = GalaxyBudsTouchProfile.STANDARD_TAP,
-        featureMinExtRevision = mapOf(GalaxyBudsFeature.ONE_EAR_NOISE to 3, GalaxyBudsFeature.TOUCH_CALL_CONTROLS to 7)
+        featureMinExtRevision = mapOf(GalaxyBudsFeature.ONE_EAR_NOISE to 3, GalaxyBudsFeature.TOUCH_CALL_CONTROLS to 7, GalaxyBudsFeature.AUDIO_360 to 8)
     ),
     BUDS2_PRO(
         displayName = "Galaxy Buds2 Pro",
@@ -1581,12 +1582,23 @@ internal object GalaxyBudsCommandPolicy {
             "voiceBoostPair" -> GalaxyBudsFeature.VOICE_BOOST
             "fitTest" -> GalaxyBudsFeature.FIT_TEST
             "seamless" -> GalaxyBudsFeature.SEAMLESS_CONNECTION
+            "bladeLightStyle", "bladeLightsOff" ->
+                GalaxyBudsFeature.EARBUD_LIGHTS
+            "hearingAmbient", "hearingBoost",
+            "hearingNoiseReduction" ->
+                GalaxyBudsFeature.HEARING_ENHANCEMENTS
+            "spatialAudio", "headTracking",
+            "gyroCalibration" -> GalaxyBudsFeature.AUDIO_360
+            "neckStretch", "neckCalibration",
+            "neckInterval" -> GalaxyBudsFeature.NECK_STRETCH
+            "bixbyWakeUp", "bixbyLanguage", "bixbyKeyword",
+            "hotCommand", "hotCommandLanguage" ->
+                GalaxyBudsFeature.VOICE_CONTROLS
+            "voiceNotifications", "voiceNotiIgnoreScreen" ->
+                GalaxyBudsFeature.NOTIFICATIONS
             "resetBuds" -> GalaxyBudsFeature.RESET
             "findStart", "findStop", "findMute" ->
                 GalaxyBudsFeature.FIND_EARBUDS
-            // Voice notifications are phone-side TTS; LiveBridge
-            // delegates that page to Samsung and never sends the
-            // old msg-164-only switch, so it is not a command.
             else -> null
         }
 
@@ -1615,6 +1627,31 @@ internal object GalaxyBudsCommandPolicy {
             "voiceDetectDuration" -> value in 0..2
             "soundBalance" -> value in 0..32
             "findMute" -> left in 0..1 && right in 0..1
+            "bladeLightStyle" -> value in 1..3
+            "hearingAmbient" -> value in 0..1 &&
+                left in 0..4 && right in 0..4
+            "hearingNoiseReduction" -> value in 0..14
+            "bixbyLanguage" -> value in 0..10
+            "hotCommandLanguage" -> value in 0..1
+            "neckInterval" -> value in listOf(10, 20, 30)
+            "headTracking" -> model !in setOf(
+                GalaxyBudsModel.BUDS_LIVE,
+                GalaxyBudsModel.BUDS_PRO,
+                GalaxyBudsModel.BUDS2,
+                GalaxyBudsModel.BUDS3_FE
+            ) && (model != GalaxyBudsModel.BUDS2_PRO ||
+                (extRevision ?: 0) >= 8)
+            "bixbyKeyword" -> value in 0..1 && model !in setOf(
+                GalaxyBudsModel.BUDS_PLUS,
+                GalaxyBudsModel.BUDS_LIVE,
+                GalaxyBudsModel.BUDS_PRO,
+                GalaxyBudsModel.BUDS2
+            )
+            "hotCommand", "hotCommandLanguage" -> model !in setOf(
+                GalaxyBudsModel.BUDS_PLUS,
+                GalaxyBudsModel.BUDS_LIVE,
+                GalaxyBudsModel.BUDS_PRO
+            )
             else -> true
         }
     }
@@ -1641,7 +1678,9 @@ internal object GalaxyBudsCommandPolicy {
         media: Boolean,
         callPinch: Boolean,
         callHold: Boolean,
-        extRevision: Int? = null
+        extRevision: Int? = null,
+        lightingStyle: Int = 0,
+        doublePinchAdvanced: Int = 0
     ): ByteArray {
         fun b(v: Boolean) = (if (v) 1 else 0).toByte()
         val master = !locked
@@ -1652,10 +1691,26 @@ internal object GalaxyBudsCommandPolicy {
                 b(callPinch && master), b(callHold && master),
                 b(media && master), 1, 1
             )
-            GalaxyBudsTouchProfile.PINCH -> byteArrayOf(
-                b(master), b(media), b(media), b(media), 1,
-                b(callPinch), b(callHold), b(media), 0
-            )
+            GalaxyBudsTouchProfile.PINCH ->
+                if (model.hasFeature(
+                        GalaxyBudsFeature.EARBUD_LIGHTS
+                    )
+                ) {
+                    // REA paran/gemstone: 10 bytes, [8] lighting
+                    // style, [9] double pinch-hold advanced.
+                    byteArrayOf(
+                        b(master), b(media), b(media), b(media), 1,
+                        b(callPinch), b(callHold), b(media),
+                        lightingStyle.coerceIn(0, 3).toByte(),
+                        doublePinchAdvanced.coerceIn(0, 1).toByte()
+                    )
+                } else {
+                    byteArrayOf(
+                        b(master), b(media), b(media), b(media), 1,
+                        b(callPinch), b(callHold), b(media),
+                        doublePinchAdvanced.coerceIn(0, 1).toByte()
+                    )
+                }
             GalaxyBudsTouchProfile.STANDARD_TAP ->
                 if (model.hasFeature(
                         GalaxyBudsFeature.TOUCH_CALL_CONTROLS,
