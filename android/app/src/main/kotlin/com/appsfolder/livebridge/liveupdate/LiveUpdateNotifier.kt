@@ -2621,7 +2621,10 @@ object LiveUpdateNotifier {
             // Round 564: lock-pill chip/nowbar glyph is
             // near-black but non-grayscale so SystemUI
             // cannot re-tint it white on a light disc.
-            "watchStyle=564|"
+            // Round 565: light-disc glyph scale matched
+            // to the FE-black standard on lock pill and
+            // card; standby chip untouched.
+            "watchStyle=565|"
         } else {
             ""
         }
@@ -2953,6 +2956,18 @@ object LiveUpdateNotifier {
         val chipIcon = smallPillBitmap?.let { bitmap ->
             IconCompat.createWithBitmap(bitmap)
         } ?: icon
+        // Round 565 (owner 4-photo comparison): standby
+        // chip scale is already standard, keep chipIcon
+        // untouched. The lock-screen pill alpha-crops
+        // the non-grayscale black glyph and fills the
+        // disc with it (glyph ~100% of disc vs FE-black
+        // ~58%), so only nowBarIcon gets the glyph
+        // re-framed at the FE ratio.
+        val nowBarIcon = if (watchBlackIcon && !budsCapsule && pillBitmap != null) {
+            IconCompat.createWithBitmap(watchLockPillBitmap(pillBitmap))
+        } else {
+            icon
+        }
         val nowMs = System.currentTimeMillis()
         val rankingWhenMs = if (budsCapsule) {
             lastBudsCapsuleRankingWhenMs = nowMs
@@ -3191,7 +3206,7 @@ object LiveUpdateNotifier {
             nowBarSecondaryText = nowBarSecondary,
             chipText = chipText,
             chipIcon = chipIcon,
-            nowBarIcon = icon,
+            nowBarIcon = nowBarIcon,
             rightIcon = null,
             suppressSourceRemoteViews = true,
             suppressSourceNowBarRemoteView = budsExpandedView == null,
@@ -3268,6 +3283,99 @@ object LiveUpdateNotifier {
     // lock-pill screenshot); a 3px saturated marker
     // at the disc's bottom edge makes the icon
     // non-grayscale so One UI leaves it untouched.
+    // Round 565: alpha bounds [l,t,r,b] of a glyph
+    // bitmap, or null when fully transparent.
+    private fun glyphAlphaBounds(bitmap: Bitmap): IntArray? {
+        var left = bitmap.width
+        var top = bitmap.height
+        var right = -1
+        var bottom = -1
+        for (y in 0 until bitmap.height) {
+            for (x in 0 until bitmap.width) {
+                if (android.graphics.Color.alpha(
+                        bitmap.getPixel(x, y)
+                    ) > 8
+                ) {
+                    if (x < left) left = x
+                    if (x > right) right = x
+                    if (y < top) top = y
+                    if (y > bottom) bottom = y
+                }
+            }
+        }
+        return if (right < 0) {
+            null
+        } else {
+            intArrayOf(left, top, right + 1, bottom + 1)
+        }
+    }
+
+    // Draw [glyph]'s alpha bounds centred in a square
+    // of [size], glyph height 58% of the square: the
+    // FE-black pill/card standard measured from the
+    // owner's photos.
+    private fun drawGlyphAtDiscRatio(
+        canvas: Canvas,
+        glyph: Bitmap,
+        size: Int
+    ) {
+        val bounds = glyphAlphaBounds(glyph)
+        val paint = Paint(
+            Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG
+        )
+        if (bounds == null) {
+            val inset = size * 0.21f
+            canvas.drawBitmap(
+                glyph, null,
+                RectF(inset, inset, size - inset, size - inset),
+                paint
+            )
+            return
+        }
+        val glyphW = (bounds[2] - bounds[0]).toFloat()
+        val glyphH = (bounds[3] - bounds[1]).toFloat()
+        val targetH = size * 0.58f
+        val targetW = glyphW * targetH / glyphH
+        val left = (size - targetW) / 2f
+        val top = (size - targetH) / 2f
+        canvas.drawBitmap(
+            glyph,
+            android.graphics.Rect(
+                bounds[0], bounds[1], bounds[2], bounds[3]
+            ),
+            RectF(left, top, left + targetW, top + targetH),
+            paint
+        )
+    }
+
+    // Round 565: lock-screen pill only. Transparent
+    // frame with the black glyph at the FE ratio;
+    // faint corner dots keep the frame in the alpha
+    // bounds so SystemUI's alpha crop cannot blow
+    // the glyph up to fill the disc again. Standby
+    // chip keeps the original bitmap untouched.
+    private fun watchLockPillBitmap(glyph: Bitmap): Bitmap {
+        val size = maxOf(glyph.width, glyph.height, 192)
+        val out = Bitmap.createBitmap(
+            size, size, Bitmap.Config.ARGB_8888
+        )
+        val canvas = Canvas(out)
+        drawGlyphAtDiscRatio(canvas, glyph, size)
+        val dotPaint = Paint().apply {
+            color = 0x281F0033
+            style = Paint.Style.FILL
+        }
+        val dot = maxOf(3f, size * 0.016f)
+        canvas.drawRect(0f, 0f, dot, dot, dotPaint)
+        canvas.drawRect(size - dot, 0f, size.toFloat(), dot, dotPaint)
+        canvas.drawRect(0f, size - dot, dot, size.toFloat(), dotPaint)
+        canvas.drawRect(
+            size - dot, size - dot,
+            size.toFloat(), size.toFloat(), dotPaint
+        )
+        return out
+    }
+
     private fun watchCardDiscBitmap(
         glyph: Bitmap,
         discColor: Int
@@ -3286,13 +3394,13 @@ object LiveUpdateNotifier {
             RectF(0f, 0f, size.toFloat(), size.toFloat()),
             radius, radius, discPaint
         )
-        val inset = size * 0.18f
-        canvas.drawBitmap(
-            glyph,
-            null,
-            RectF(inset, inset, size - inset, size - inset),
-            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        )
+        // Round 565: draw the glyph's alpha bounds at
+        // the FE-black card ratio (glyph height ~58%
+        // of disc). Drawing the whole padded Samsung
+        // canvas at 18% inset compounded its internal
+        // padding and shrank the white-disc glyph to
+        // ~23% of the disc (owner photo).
+        drawGlyphAtDiscRatio(canvas, glyph, size)
         val channelSpread = maxOf(
             android.graphics.Color.red(discColor),
             android.graphics.Color.green(discColor),
