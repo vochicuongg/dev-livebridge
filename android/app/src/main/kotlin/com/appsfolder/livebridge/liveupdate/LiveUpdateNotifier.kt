@@ -2613,11 +2613,12 @@ object LiveUpdateNotifier {
             // Round 560: opaque full-frame card disc for
             // every Watch colour (559 rounded/transparent
             // corners rendered as a white disc on device).
-            // Round 562: card icon is an adaptive bitmap
-            // (561 plain bitmap sat as a square inside a
-            // white frame on the card and as a white disc
-            // on the lock pill); pill extras untouched.
-            "watchStyle=562|"
+            // Round 563: REA SystemUI card icon is the
+            // small icon on a notification.color disc,
+            // grayscale glyph re-tinted white. Dark discs
+            // return to that exact standard form; light
+            // discs use a squircle disc + black glyph.
+            "watchStyle=563|"
         } else {
             ""
         }
@@ -3023,16 +3024,25 @@ object LiveUpdateNotifier {
         // small icon, not the large one (rounds 81-82).
         // Chip/Now Bar extras keep the plain glyph that
         // already renders correctly on the pill.
+        // Round 563 REA (SystemUI Android 16
+        // OngoingActivityData/LayoutUtil): card icon is
+        // notification small icon, disc background is
+        // notification.color, and a grayscale glyph is
+        // colour-filtered white. That is exactly the
+        // owner's 20:11 standard for dark discs, so
+        // dark Watch colours keep the plain Samsung
+        // glyph and let One UI draw disc + white glyph.
+        // Only a light disc (where that white glyph
+        // would sink) gets a pre-composited squircle
+        // disc with the black glyph baked in. No
+        // adaptive bitmap: createWithAdaptiveBitmap
+        // insets the image on a white background,
+        // which was the 562 white frame/disc.
         val cardDiscBitmap = if (
+            watchBlackIcon &&
             samsungBitmap != null && watchThemeColor != null
         ) {
-            watchCardDiscBitmap(
-                samsungBitmap,
-                watchThemeColor,
-                // Adaptive-icon safe zone: keep the glyph
-                // clear of One UI's squircle/circle masks.
-                insetFraction = 0.22f
-            )
+            watchCardDiscBitmap(samsungBitmap, watchThemeColor)
         } else {
             null
         }
@@ -3200,30 +3210,17 @@ object LiveUpdateNotifier {
         if (samsungBitmap != null) {
             val recoverBuilder =
                 Notification.Builder.recoverBuilder(context, notification)
-            if (cardDiscBitmap != null) {
-                // Round 562: a plain bitmap small icon is
-                // drawn by One UI as a square inside a white
-                // rounded frame on the card and as a white
-                // disc on the lock pill (owner 561
-                // screenshots, FE black included). An
-                // adaptive bitmap is masked by the system
-                // itself, so the theme disc fills the shape
-                // edge to edge like the pill, contrasting
-                // glyph baked in, no white frame/disc.
-                // Chip/Now Bar extras keep the plain glyph
-                // that already renders correctly.
-                val adaptiveIcon =
-                    Icon.createWithAdaptiveBitmap(cardDiscBitmap)
-                recoverBuilder
-                    .setSmallIcon(adaptiveIcon)
-                    .setLargeIcon(adaptiveIcon)
-            } else {
-                recoverBuilder.setSmallIcon(
-                    Icon.createWithBitmap(
-                        cardDiscBitmap ?: samsungBitmap
-                    )
+            // Dark disc: plain glyph small icon, One UI
+            // draws the notification.color squircle and
+            // white glyph itself (20:11 standard).
+            // Light disc: squircle disc bitmap with
+            // black glyph baked in. Chip/Now Bar extras
+            // keep the plain glyph on chipBgColor.
+            recoverBuilder.setSmallIcon(
+                Icon.createWithBitmap(
+                    cardDiscBitmap ?: samsungBitmap
                 )
-            }
+            )
             val rebuilt = recoverBuilder.build()
             Log.i(TAG, "Devices capsule: small icon type after swap: ${rebuilt.smallIcon?.type}")
             // Round 403: recoverBuilder does not carry Samsung's
@@ -3241,16 +3238,19 @@ object LiveUpdateNotifier {
     // invented number. Null when the device has no Buds detail.
     // Round 510: "34% ~ 13h" once drain is learned, plain
     // "34%" before that; never an invented estimate.
-    // Round 559/560: opaque full-frame theme-colour
-    // disc with the contrasting Watch glyph baked in,
-    // for the expanded card icon. Full-frame opaque
-    // (no transparent corners) so One UI treats it as
-    // an image and masks it itself instead of tinting
-    // a transparent glyph onto a white disc.
+    // Round 563: light-disc card icon only. Squircle
+    // disc in the exact theme colour with the black
+    // Samsung glyph baked in, matching the dark-disc
+    // standard shape. A near-gray light disc (white,
+    // silver) would be classified grayscale by
+    // SystemUI ContrastColorUtil and colour-filtered
+    // white, erasing the black glyph (owner white
+    // lock-pill screenshot); a 3px saturated marker
+    // at the disc's bottom edge makes the icon
+    // non-grayscale so One UI leaves it untouched.
     private fun watchCardDiscBitmap(
         glyph: Bitmap,
-        discColor: Int,
-        insetFraction: Float = 0.18f
+        discColor: Int
     ): Bitmap {
         val size = maxOf(glyph.width, glyph.height, 96)
         val out = Bitmap.createBitmap(
@@ -3261,16 +3261,41 @@ object LiveUpdateNotifier {
             color = discColor
             style = Paint.Style.FILL
         }
-        canvas.drawRect(
-            0f, 0f, size.toFloat(), size.toFloat(), discPaint
+        val radius = size * 0.28f
+        canvas.drawRoundRect(
+            RectF(0f, 0f, size.toFloat(), size.toFloat()),
+            radius, radius, discPaint
         )
-        val inset = size * insetFraction
+        val inset = size * 0.18f
         canvas.drawBitmap(
             glyph,
             null,
             RectF(inset, inset, size - inset, size - inset),
             Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         )
+        val channelSpread = maxOf(
+            android.graphics.Color.red(discColor),
+            android.graphics.Color.green(discColor),
+            android.graphics.Color.blue(discColor)
+        ) - minOf(
+            android.graphics.Color.red(discColor),
+            android.graphics.Color.green(discColor),
+            android.graphics.Color.blue(discColor)
+        )
+        if (channelSpread < 25) {
+            val markerPaint = Paint().apply {
+                color = 0xFFFF00FF.toInt()
+                style = Paint.Style.FILL
+            }
+            val marker = maxOf(3f, size * 0.016f)
+            canvas.drawRect(
+                size / 2f - marker / 2f,
+                size - marker,
+                size / 2f + marker / 2f,
+                size.toFloat(),
+                markerPaint
+            )
+        }
         return out
     }
 
