@@ -2602,7 +2602,12 @@ object LiveUpdateNotifier {
             // so a held 17201 turns black on upgrade.
             // Round 555: distinct Watch sortKey + ranking
             // anchor below Buds; repost once on upgrade.
-            "watchStyle=555|"
+            // Round 556: renamed/twin Watch5 code matching;
+            // repost once so a held code turns colour.
+            // Round 558: Watch palette brighter and more
+            // vivid, black icon on light discs; repost
+            // once so the pill/card lift on upgrade.
+            "watchStyle=558|"
         } else {
             ""
         }
@@ -2873,11 +2878,34 @@ object LiveUpdateNotifier {
         // probes SystemUI for One UI's own Galaxy Buds glyph,
         // falling back to the built-in two-earbud vector
         // (ic_device_buds) when no SystemUI glyph is found.
-        val iconRes = connectedDevicesIconRes(first.kind)
+        // Round 558 (owner request): a light Watch theme
+        // disc (silver, white, gold, pink gold, any light
+        // user-picked colour) takes a black icon so the
+        // white SystemUI glyph does not sink into it; a
+        // dark disc keeps Samsung's white/gray glyph. The
+        // one bitmap below feeds chip, Now Bar, card,
+        // shade badge and large icon, so every surface
+        // switches together. Text stays on the dark
+        // capsule and is untouched.
+        val watchBlackIcon = watchThemeColor?.let {
+            GalaxyWatchTheme.useBlackIcon(it)
+        } == true
+        val iconRes = if (watchBlackIcon) {
+            R.drawable.ic_device_watch_black
+        } else {
+            connectedDevicesIconRes(first.kind)
+        }
         val samsungBitmap = if (budsCapsule) {
             SamsungDeviceIcons.budsIconBitmap(context, first.budsModel)
         } else {
-            SamsungDeviceIcons.iconBitmap(context, first.kind, first.name)
+            SamsungDeviceIcons.iconBitmap(
+                context, first.kind, first.name,
+                tintColor = if (watchBlackIcon) {
+                    0xFF000000.toInt()
+                } else {
+                    null
+                }
+            )
         }
         val icon = samsungBitmap?.let { bitmap -> IconCompat.createWithBitmap(bitmap) }
             ?: IconCompat.createWithResource(context, iconRes)

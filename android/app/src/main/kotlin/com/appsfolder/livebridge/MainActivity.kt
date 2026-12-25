@@ -44,6 +44,12 @@ import com.kakao.taxi.liveupdate.GalaxyBudsModel
 import com.kakao.taxi.liveupdate.GalaxyBudsSimulator
 import com.kakao.taxi.liveupdate.GalaxyBudsNoiseMode
 import com.kakao.taxi.liveupdate.ConnectedDeviceInfo
+import com.kakao.taxi.liveupdate.ConnectedDeviceKind
+import com.kakao.taxi.liveupdate.GalaxyBudsBleScanner
+import com.kakao.taxi.liveupdate.GalaxyWatchCodeProbe
+import com.kakao.taxi.liveupdate.GalaxyWatchColourCapture
+import com.kakao.taxi.liveupdate.GalaxyWatchEasySetup
+import com.kakao.taxi.liveupdate.GalaxyWatchTheme
 import com.kakao.taxi.liveupdate.GalaxyBudsSppClient
 import com.kakao.taxi.liveupdate.FlashlightForegroundService
 import com.kakao.taxi.liveupdate.InstalledAppsRepository
@@ -1536,6 +1542,16 @@ class MainActivity : FlutterActivity() {
                 // so no pill posted. Known-model entries win;
                 // an UNKNOWN Buds entry beside exactly one
                 // known pair is that pair's twin and is dropped.
+                // Round 556: opening the devices screen is
+                // when an existing Watch owner follows the
+                // one-time guidance, so keep the capture
+                // window/scan live here even if the listener
+                // process is not bound yet.
+                if (prefs.getSmartExternalDevicesEnabled()) {
+                    GalaxyBudsBleScanner.boostWatchCapture(
+                        applicationContext, "devices-screen"
+                    )
+                }
                 val scanned =
                     ConnectedDeviceScanner.scan(applicationContext)
                 val knownBudsModels = scanned
@@ -1577,12 +1593,54 @@ class MainActivity : FlutterActivity() {
                         "enabled" to prefs.isDeviceCapsuleEnabled(
                             device
                         ),
-                        // Round 547: effective Watch theme
-                        // colour (user choice over automatic).
+                        // Round 547/556: effective Watch
+                        // theme colour (user choice, then
+                        // captured deviceCode, then name).
+                        // The held code must show here too,
+                        // or the row claims "not recognised"
+                        // while the pill is already coloured.
                         "themeColorArgb" to (
                             prefs.getWatchThemeColorArgb(
                                 device.capsuleKey
-                            ) ?: device.watchThemeColorArgb
+                            ) ?: if (
+                                device.kind ==
+                                    ConnectedDeviceKind.WATCH
+                            ) {
+                                GalaxyWatchEasySetup
+                                    .chooseObservation(
+                                        observations =
+                                            GalaxyBudsBleScanner
+                                                .watchObservationsSnapshot() +
+                                                GalaxyWatchCodeProbe
+                                                    .observationsSnapshot() +
+                                                GalaxyWatchCodeProbe
+                                                    .persistedObservations(
+                                                        applicationContext
+                                                    ),
+                                        address = device.address,
+                                        deviceName = device.name,
+                                        allowModelFallback =
+                                            scanned.filter {
+                                                it.kind ==
+                                                    ConnectedDeviceKind.WATCH
+                                            }.map {
+                                                it.name.orEmpty()
+                                                    .trim()
+                                                    .lowercase()
+                                            }.distinct()
+                                                .size == 1,
+                                        nowElapsedMs =
+                                            SystemClock
+                                                .elapsedRealtime()
+                                    )?.let {
+                                        GalaxyWatchTheme
+                                            .deviceCodeColorArgb(
+                                                it.deviceCode
+                                            )
+                                    } ?: device.watchThemeColorArgb
+                            } else {
+                                device.watchThemeColorArgb
+                            }
                         ),
                         "themeColorIsUserChoice" to (
                             prefs.getWatchThemeColorArgb(
@@ -1629,6 +1687,25 @@ class MainActivity : FlutterActivity() {
                         )
                 }
                 res.success(true)
+            }
+
+            // Round 557: one-tap Watch colour capture. The
+            // capsule key for a Watch is addr:<address>; the
+            // native side cycles only that Watch's classic
+            // profiles for a few seconds so its Easy Setup
+            // frame can be captured, then reconnects them.
+            // No manual Bluetooth toggle on the watch.
+            "captureNowBarWatchColour" -> {
+                val key = call.argument<String>("key").orEmpty()
+                val address = key.removePrefix("addr:")
+                val status = if (address == key) {
+                    "not-found"
+                } else {
+                    GalaxyWatchColourCapture.start(
+                        applicationContext, address
+                    )
+                }
+                res.success(status)
             }
 
             // Round 335: exact Samsung left/right/case battery

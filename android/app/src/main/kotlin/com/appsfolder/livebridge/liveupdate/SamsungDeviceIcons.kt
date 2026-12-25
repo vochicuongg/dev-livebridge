@@ -312,7 +312,12 @@ internal object SamsungDeviceIcons {
     fun iconBitmap(
         context: Context,
         kind: ConnectedDeviceKind,
-        deviceName: String? = null
+        deviceName: String? = null,
+        // Round 558: a light Watch theme disc takes the
+        // glyph tinted black so it does not sink into the
+        // case colour; null keeps Samsung's true-colour
+        // white/gray glyph untouched.
+        tintColor: Int? = null
     ): Bitmap? {
         // Round 525 REA: SystemUI has no per-model Watch/Fit
         // glyphs, only ic_watch/list_ic_wearable and
@@ -323,7 +328,9 @@ internal object SamsungDeviceIcons {
         val watch8 = kind == ConnectedDeviceKind.WATCH &&
             ("watch8" in normalizedName ||
                 "watch 8" in normalizedName)
-        val key = kind.name + if (watch8) "|watch8" else ""
+        val key = kind.name +
+            (if (watch8) "|watch8" else "") +
+            (if (tintColor != null) "|tint$tintColor" else "")
         bitmapCache[key]?.let { return it }
         if (key in missingKinds) return null
         val candidates = when (kind) {
@@ -344,11 +351,16 @@ internal object SamsungDeviceIcons {
             )
         }
         for ((sourcePackage, resourceName) in candidates) {
-            val bitmap = loadBitmap(
+            val loaded = loadBitmap(
                 context.applicationContext,
                 sourcePackage,
                 resourceName
             ) ?: continue
+            val bitmap = if (tintColor != null) {
+                tintBitmap(loaded, tintColor)
+            } else {
+                loaded
+            }
             Log.i(
                 TAG,
                 "SamsungIcons: $kind icon from " +

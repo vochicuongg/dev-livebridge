@@ -159,6 +159,8 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         mutableMapOf<String, Pair<ConnectedDeviceInfo, Long>>()
     private val aclDisconnectedAtElapsedMs =
         mutableMapOf<String, Pair<Long, String>>()
+    // Round 556: Watch colour diagnostic throttle.
+    private var lastWatchColourLogMs = 0L
 
     private val deviceResyncRunnable500 = Runnable {
         if (!destroyed) syncConnectedDevicesMonitoring()
@@ -1664,10 +1666,23 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                                         ),
                                 address = device.address,
                                 deviceName = device.name,
-                                allowModelFallback = scanned.count {
-                                    it.kind ==
-                                        ConnectedDeviceKind.WATCH
-                                } == 1,
+                                // Round 556: one physical
+                                // Watch can scan as LE +
+                                // classic twins; counting
+                                // entries disabled the
+                                // fallback and left a
+                                // captured Watch5 blue.
+                                // Twins share one name.
+                                allowModelFallback = scanned
+                                    .filter {
+                                        it.kind ==
+                                            ConnectedDeviceKind.WATCH
+                                    }
+                                    .map {
+                                        it.name.orEmpty()
+                                            .trim().lowercase()
+                                    }
+                                    .distinct().size == 1,
                                 nowElapsedMs =
                                     android.os.SystemClock
                                         .elapsedRealtime()
@@ -1675,6 +1690,31 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                         val colour = observation?.let {
                             GalaxyWatchTheme.deviceCodeColorArgb(
                                 it.deviceCode
+                            )
+                        }
+                        // Round 556: neutral-blue Watch must
+                        // say why in log (no code captured,
+                        // code with unknown colour, or
+                        // fallback blocked), once a minute.
+                        if (colour == null &&
+                            nowElapsedMs -
+                                lastWatchColourLogMs >= 60_000L
+                        ) {
+                            lastWatchColourLogMs = nowElapsedMs
+                            val held = runCatching {
+                                ConverterPrefs(
+                                    applicationContext
+                                ).getWatchDeviceCodes()
+                            }.getOrDefault(emptyMap())
+                            Log.i(
+                                TAG,
+                                "Watch colour neutral " +
+                                    "name=${device.name} " +
+                                    "heldCodes=${held.values} " +
+                                    "chosenCode=" +
+                                    "${observation?.deviceCode} " +
+                                    "chosenModel=" +
+                                    "${observation?.modelName}"
                             )
                         }
                         if (colour != null) {

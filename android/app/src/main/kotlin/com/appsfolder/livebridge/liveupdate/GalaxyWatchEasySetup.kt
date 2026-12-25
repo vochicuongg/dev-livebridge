@@ -55,7 +55,12 @@ internal object GalaxyWatchEasySetup {
         val address: String = "",
         val advertisedName: String? = null,
         val rssi: Int = 0,
-        val atElapsedMs: Long = 0L
+        val atElapsedMs: Long = 0L,
+        // Round 556: seen inside the capture window opened
+        // by this owner's Watch ACL disconnect/reconnect or
+        // pairing, so it can be trusted even when the Watch
+        // was renamed and its name no longer says the model.
+        val capturedInWindow: Boolean = false
     )
 
     // Union of watchmanager's built-in DeviceNameManager map
@@ -245,12 +250,36 @@ internal object GalaxyWatchEasySetup {
             .lowercase(Locale.ROOT)
             .replace(Regex("\\s+"), " ")
 
+    private fun compact(name: String?): String =
+        baseName(name).replace(Regex("[^a-z0-9]"), "")
+
+    // Model named by a device name, longest model first so
+    // "Galaxy Watch5 Pro" is Pro, never plain Watch5.
+    // Spacing is ignored: "Watch 5" and "Watch5" agree.
+    private fun namedModel(deviceName: String?): String? {
+        val compactName = compact(deviceName)
+        if (compactName.isEmpty()) return null
+        return MODEL_NAMES.values.distinct()
+            .sortedByDescending { compact(it).length }
+            .firstOrNull {
+                compactName.contains(
+                    compact(it.removePrefix("Galaxy "))
+                )
+            }
+    }
+
     /**
      * Which observation belongs to this bonded watch, if any.
      * Exact address wins, then an advertised-name match, then
-     * - only when the caller allows it (exactly one bonded
-     * watch) - a fresh, strong-signal observation of the same
-     * model. Anything else is a neighbour's watch: no colour.
+     * - only when the caller allows it (exactly one physical
+     * watch) - a same-model observation, a persisted code, or
+     * a code captured in this owner's disconnect/reconnect
+     * window. Round 556: the last two must not require the
+     * model in the name, because a renamed Watch5 ("Dong ho
+     * cua toi") otherwise stays neutral blue forever even
+     * though its code was captured and persisted. A name
+     * that identifies a different model still blocks them,
+     * and anything else is a neighbour's watch: no colour.
      */
     fun chooseObservation(
         observations: List<Observation>,
@@ -268,19 +297,22 @@ internal object GalaxyWatchEasySetup {
             }?.let { return it }
         }
         if (!allowModelFallback) return null
+        val named = namedModel(deviceName)
         return observations
-            .filter {
-                // Round 552: a persisted code was captured from
-                // this owner's watch in an earlier disconnect
-                // window; age/RSSI no longer apply to it.
-                (it.frame == "persisted" ||
-                    (nowElapsedMs - it.atElapsedMs in
+            .filter { observation ->
+                val modelAgrees = named == null ||
+                    named == observation.modelName
+                if (!modelAgrees) return@filter false
+                // Round 552: a persisted code was captured
+                // from this owner's watch in an earlier
+                // disconnect window; age/RSSI do not apply.
+                observation.frame == "persisted" ||
+                    (nowElapsedMs - observation.atElapsedMs in
                         0..MODEL_FALLBACK_MAX_AGE_MS &&
-                        it.rssi >= MODEL_FALLBACK_MIN_RSSI)) &&
-                    base.contains(
-                        it.modelName.removePrefix("Galaxy ")
-                            .lowercase(Locale.ROOT)
-                    )
+                        observation.rssi >=
+                            MODEL_FALLBACK_MIN_RSSI &&
+                        (named == observation.modelName ||
+                            observation.capturedInWindow))
             }
             .maxByOrNull { it.atElapsedMs }
     }

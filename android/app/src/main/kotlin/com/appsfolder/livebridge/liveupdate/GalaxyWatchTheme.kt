@@ -37,70 +37,80 @@ import java.util.Locale
  * choice (ConverterPrefs) overrides everything.
  */
 internal object GalaxyWatchTheme {
+    // Round 558: whole palette brighter and, after Cuong
+    // saw the demo, one more step vivid at his request
+    // (Watch5 Bora Purple read too dark), applied
+    // uniformly to every Watch line and every colour
+    // source below. Saturation carries most of the lift
+    // so contrast holds: black stays a true dark charcoal
+    // (white contrast ~11:1), Bora Purple ~3.8:1, and the
+    // lightest colours (silver, white, gold) lift least.
+    // Light discs take a black icon (useBlackIcon below)
+    // so the glyph never sinks into the case colour.
     // Explicit colour words, checked longest-first so
     // "pink gold" wins over "pink"/"gold". Names are
     // normalised (lowercase, diacritics stripped) first, so
     // Vietnamese spellings are listed without diacritics.
-    private const val BLACK = 0xFF2B2D30.toInt()
-    private const val PINK_GOLD = 0xFFB76E79.toInt()
-    private const val SILVER = 0xFF8A8F96.toInt()
-    private const val GRAPHITE = 0xFF4A4D52.toInt()
-    private const val GRAY = 0xFF5A5E63.toInt()
-    private const val GREEN = 0xFF3E6B4F.toInt()
-    private const val GOLD = 0xFFB08D57.toInt()
-    private const val CREAM = 0xFFB08D57.toInt()
-    private const val SAPPHIRE = 0xFF2E4A7A.toInt()
-    private const val WHITE = 0xFF9AA0A6.toInt()
-    private const val TITANIUM_BLUE = 0xFF31577F.toInt()
+    private const val BLACK = 0xFF383D42.toInt()
+    private const val PINK_GOLD = 0xFFD07482.toInt()
+    private const val SILVER = 0xFF8F9BA8.toInt()
+    private const val GRAPHITE = 0xFF575F6C.toInt()
+    private const val GRAY = 0xFF66717D.toInt()
+    private const val GREEN = 0xFF3DA164.toInt()
+    private const val GOLD = 0xFFC79A55.toInt()
+    private const val CREAM = 0xFFC79A55.toInt()
+    private const val SAPPHIRE = 0xFF2B5DB1.toInt()
+    private const val WHITE = 0xFF9FAAB5.toInt()
+    private const val TITANIUM_BLUE = 0xFF2E71B7.toInt()
 
     private val EXPLICIT_COLORS: List<Pair<String, Int>> = listOf(
-        "pink gold" to 0xFFB76E79.toInt(),
-        "rose gold" to 0xFFB76E79.toInt(),
-        "vang hong" to 0xFFB76E79.toInt(),
-        "hong vang" to 0xFFB76E79.toInt(),
-        "titanium blue" to 0xFF31577F.toInt(),
-        "titanium gray" to 0xFF5A5E63.toInt(),
-        "titanium grey" to 0xFF5A5E63.toInt(),
-        "titanium silver" to 0xFF8A8F96.toInt(),
-        "titanium white" to 0xFF9AA0A6.toInt(),
-        "titanium orange" to 0xFFC75B21.toInt(),
-        "phantom black" to 0xFF2B2D30.toInt(),
-        "phantom silver" to 0xFF8A8F96.toInt(),
-        "mystic bronze" to 0xFF8C6239.toInt(),
-        "bora purple" to 0xFF7B6BA6.toInt(),
-        "xanh la" to 0xFF3E6B4F.toInt(),
-        "xanh duong" to 0xFF31577F.toInt(),
-        "xanh tim" to 0xFF5B5EA6.toInt(),
-        "graphite" to 0xFF4A4D52.toInt(),
-        "silver" to 0xFF8A8F96.toInt(),
-        "bac" to 0xFF8A8F96.toInt(),
-        "black" to 0xFF2B2D30.toInt(),
-        "den" to 0xFF2B2D30.toInt(),
-        "white" to 0xFF9AA0A6.toInt(),
-        "trang" to 0xFF9AA0A6.toInt(),
-        "cream" to 0xFFB08D57.toInt(),
-        "kem" to 0xFFB08D57.toInt(),
-        "green" to 0xFF3E6B4F.toInt(),
-        "olive" to 0xFF5A6148.toInt(),
-        "blue" to 0xFF31577F.toInt(),
-        "orange" to 0xFFC75B21.toInt(),
-        "cam" to 0xFFC75B21.toInt(),
-        "gold" to 0xFFB08D57.toInt(),
-        "vang" to 0xFFB08D57.toInt(),
-        "bronze" to 0xFF8C6239.toInt(),
-        "dong" to 0xFF8C6239.toInt(),
-        "pink" to 0xFFC26D8A.toInt(),
-        "hong" to 0xFFC26D8A.toInt(),
-        "purple" to 0xFF7B6BA6.toInt(),
-        "tim" to 0xFF7B6BA6.toInt(),
-        "lavender" to 0xFF8B7BB8.toInt(),
-        "red" to 0xFFB03A3A.toInt(),
-        "do" to 0xFFB03A3A.toInt(),
-        "gray" to 0xFF5A5E63.toInt(),
-        "grey" to 0xFF5A5E63.toInt(),
-        "xam" to 0xFF5A5E63.toInt(),
-        "sapphire" to 0xFF2E4A7A.toInt(),
-        "aqua" to 0xFF2E7D8A.toInt()
+        "pink gold" to 0xFFD07482.toInt(),
+        "rose gold" to 0xFFD07482.toInt(),
+        "vang hong" to 0xFFD07482.toInt(),
+        "hong vang" to 0xFFD07482.toInt(),
+        "titanium blue" to 0xFF2E71B7.toInt(),
+        "titanium gray" to 0xFF66717D.toInt(),
+        "titanium grey" to 0xFF66717D.toInt(),
+        "titanium silver" to 0xFF8F9BA8.toInt(),
+        "titanium white" to 0xFF9FAAB5.toInt(),
+        "titanium orange" to 0xFFE86F28.toInt(),
+        "phantom black" to 0xFF383D42.toInt(),
+        "phantom silver" to 0xFF8F9BA8.toInt(),
+        "mystic bronze" to 0xFFC57C35.toInt(),
+        "bora purple" to 0xFF8C78C4.toInt(),
+        "xanh la" to 0xFF3DA164.toInt(),
+        "xanh duong" to 0xFF2E71B7.toInt(),
+        "xanh tim" to 0xFF666AC3.toInt(),
+        "graphite" to 0xFF575F6C.toInt(),
+        "silver" to 0xFF8F9BA8.toInt(),
+        "bac" to 0xFF8F9BA8.toInt(),
+        "black" to 0xFF383D42.toInt(),
+        "den" to 0xFF383D42.toInt(),
+        "white" to 0xFF9FAAB5.toInt(),
+        "trang" to 0xFF9FAAB5.toInt(),
+        "cream" to 0xFFC79A55.toInt(),
+        "kem" to 0xFFC79A55.toInt(),
+        "green" to 0xFF3DA164.toInt(),
+        "olive" to 0xFF7E914D.toInt(),
+        "blue" to 0xFF2E71B7.toInt(),
+        "orange" to 0xFFE86F28.toInt(),
+        "cam" to 0xFFE86F28.toInt(),
+        "gold" to 0xFFC79A55.toInt(),
+        "vang" to 0xFFC79A55.toInt(),
+        "bronze" to 0xFFC57C35.toInt(),
+        "dong" to 0xFFC57C35.toInt(),
+        "pink" to 0xFFD86F95.toInt(),
+        "hong" to 0xFFD86F95.toInt(),
+        "purple" to 0xFF8C78C4.toInt(),
+        "tim" to 0xFF8C78C4.toInt(),
+        "lavender" to 0xFF9783D0.toInt(),
+        "red" to 0xFFDA4646.toInt(),
+        "do" to 0xFFDA4646.toInt(),
+        "gray" to 0xFF66717D.toInt(),
+        "grey" to 0xFF66717D.toInt(),
+        "xam" to 0xFF66717D.toInt(),
+        "sapphire" to 0xFF2B5DB1.toInt(),
+        "aqua" to 0xFF1F9DB2.toInt()
     )
 
     // Proven retail-SKU colour codes, keyed by base model
@@ -218,7 +228,7 @@ internal object GalaxyWatchTheme {
         // Watch5: Black/Sapphire 44, Bora Purple/Pink Gold 40,
         // White 44; Watch5 Pro Black/Gray Titanium.
         17169 to BLACK, 17170 to SAPPHIRE,
-        17171 to 0xFF7B6BA6.toInt(), 17172 to PINK_GOLD,
+        17171 to 0xFF8C78C4.toInt(), 17172 to PINK_GOLD,
         17175 to WHITE, 17173 to BLACK, 17174 to GRAY,
         // Watch6: Graphite/Gold/Silver; Watch6 Classic Black
         // proven, Silver inferred (only other case colour,
@@ -250,4 +260,39 @@ internal object GalaxyWatchTheme {
     /** Proven case colour for an Easy Setup deviceCode, or null. */
     fun deviceCodeColorArgb(deviceCode: Int): Int? =
         DEVICE_CODE_COLORS[deviceCode]
+
+    // Round 558 (owner request): on the brighter, more
+    // vivid palette the white SystemUI watch glyph sinks
+    // into light discs (silver, white, gold, pink gold),
+    // so a light theme colour gets a black icon instead.
+    // The switch point is the WCAG contrast crossover:
+    // above relative luminance ~0.179 black contrasts
+    // more than white, below it white wins. That keeps
+    // the original white/gray glyph on black, graphite,
+    // gray, sapphire and titanium blue, and turns it
+    // black on every lighter case colour and on any
+    // light colour the user picks by hand. Pill/card
+    // text sits on the dark capsule, never on the disc,
+    // so it stays white and readable either way.
+    private const val BLACK_ICON_LUMINANCE_THRESHOLD = 0.179
+
+    /** True when [themeColorArgb] needs a black icon. */
+    fun useBlackIcon(themeColorArgb: Int): Boolean =
+        relativeLuminance(themeColorArgb) >
+            BLACK_ICON_LUMINANCE_THRESHOLD
+
+    /** sRGB relative luminance (WCAG), 0.0 black to 1.0 white. */
+    internal fun relativeLuminance(argb: Int): Double {
+        fun linear(channel: Int): Double {
+            val srgb = channel / 255.0
+            return if (srgb <= 0.03928) {
+                srgb / 12.92
+            } else {
+                Math.pow((srgb + 0.055) / 1.055, 2.4)
+            }
+        }
+        return 0.2126 * linear(argb shr 16 and 0xFF) +
+            0.7152 * linear(argb shr 8 and 0xFF) +
+            0.0722 * linear(argb and 0xFF)
+    }
 }

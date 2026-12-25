@@ -42,6 +42,10 @@ class _RulesNetworkConnectionsScreenState
   int _nowBarDeviceRefreshGeneration = 0;
   Timer? _nowBarDevicePollTimer;
   int _nowBarDeviceEmptyScans = 0;
+  // Round 557: Watch keys with a one-tap colour capture
+  // in flight, so the row shows progress instead of
+  // inviting a second tap.
+  final Set<String> _capturingWatchColourKeys = <String>{};
   bool _networkSpeedEnabled = false;
   bool _networkSpeedHideWhenLocked = false;
   bool _savingHideWhenLocked = false;
@@ -354,6 +358,47 @@ class _RulesNetworkConnectionsScreenState
     await LiveBridgePlatform.setNowBarDeviceThemeColor(
       device.key,
       selectedColor,
+    );
+  }
+
+  // Round 557: one tap instead of toggling Bluetooth on
+  // the watch by hand. Native side cycles only this
+  // Watch's profiles for a few seconds, captures its
+  // colour code and reconnects; the 2s device polling
+  // then recolours this row and the pill by itself.
+  Future<void> _captureWatchColour(NowBarDevice device) async {
+    if (_capturingWatchColourKeys.contains(device.key)) {
+      return;
+    }
+    unawaited(LiveBridgeHaptics.selection());
+    setState(() => _capturingWatchColourKeys.add(device.key));
+    String status = 'unsupported';
+    try {
+      status = await LiveBridgePlatform.captureNowBarWatchColour(
+        device.key,
+      );
+    } catch (_) {}
+    if (!mounted) return;
+    final String message = switch (status) {
+      'started' =>
+        'Đang tự nhận màu đồng hồ, kết nối lại trong vài giây…',
+      'already-known' => 'Đồng hồ đã được nhận diện màu',
+      'in-call' => 'Đang có cuộc gọi, thử lại sau cuộc gọi nhé',
+      'busy' => 'Đang nhận diện, chờ một chút…',
+      _ => 'Máy này chưa tự nhận được, bấm hàng màu để chọn tay',
+    };
+    showLbToast(context, message: message);
+    // Capture + reconnect takes up to ~20s; keep the row
+    // in its progress state that long, polling refreshes
+    // the colour as soon as the code lands.
+    unawaited(
+      Future<void>.delayed(const Duration(seconds: 20), () {
+        if (!mounted) return;
+        setState(
+          () => _capturingWatchColourKeys.remove(device.key),
+        );
+        unawaited(_refreshNowBarDevices());
+      }),
     );
   }
 
@@ -695,7 +740,9 @@ class _RulesNetworkConnectionsScreenState
             title: 'Màu Now Bar đồng hồ',
             description: device.themeColorIsUserChoice
                 ? 'Đang dùng màu bạn chọn · bấm để đổi'
-                : 'Chưa nhận diện được màu vỏ · tắt rồi bật lại Bluetooth trên đồng hồ một lần để app tự nhận, hoặc bấm để chọn màu',
+                : device.themeColorArgb != null
+                    ? 'Đã tự nhận diện màu vỏ đồng hồ · bấm để chọn màu khác'
+                    : 'Chưa nhận diện được màu vỏ · bấm Tự nhận màu ở dưới, hoặc bấm đây để chọn màu',
             showChevron: false,
             enabled: _externalDevicesEnabled,
             trailingWidget: NotificationColorSwatch(
@@ -707,6 +754,26 @@ class _RulesNetworkConnectionsScreenState
                     unawaited(
                       _openWatchThemeColorPicker(device, strings),
                     );
+                  }
+                : null,
+          ),
+        // Round 557: one-tap automatic colour capture,
+        // shown only while the colour is still unknown.
+        if (device.kind == 'WATCH' &&
+            !device.themeColorIsUserChoice &&
+            device.themeColorArgb == null)
+          LbListItemData(
+            title: _capturingWatchColourKeys.contains(device.key)
+                ? 'Đang tự nhận màu…'
+                : 'Tự nhận màu đồng hồ',
+            description:
+                'Bấm một lần, app kết nối lại đồng hồ trong vài giây để nhận màu vỏ thật',
+            showChevron: false,
+            enabled: _externalDevicesEnabled &&
+                !_capturingWatchColourKeys.contains(device.key),
+            onTap: _externalDevicesEnabled
+                ? () {
+                    unawaited(_captureWatchColour(device));
                   }
                 : null,
           ),

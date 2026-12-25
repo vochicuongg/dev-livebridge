@@ -32,9 +32,9 @@ class GalaxyWatchEasySetupTest {
         // store prose and both plugin enums agree on
         // "Black, Pink Gold, Silver".
         val expected = mapOf(
-            0x31 to 0xFF2B2D30.toInt(),
-            0x32 to 0xFFB76E79.toInt(),
-            0x33 to 0xFF8A8F96.toInt()
+            0x31 to 0xFF383D42.toInt(),
+            0x32 to 0xFFD07482.toInt(),
+            0x33 to 0xFF8F9BA8.toInt()
         )
         for ((variant, colour) in expected) {
             val observation = GalaxyWatchEasySetup.parse(
@@ -55,15 +55,15 @@ class GalaxyWatchEasySetupTest {
 
     @Test fun provenSubsetColours() {
         assertEquals(
-            0xFF9AA0A6.toInt(),
+            0xFF9FAAB5.toInt(),
             GalaxyWatchTheme.deviceCodeColorArgb(17153)
         )
         assertEquals(
-            0xFF2B2D30.toInt(),
+            0xFF383D42.toInt(),
             GalaxyWatchTheme.deviceCodeColorArgb(17159)
         )
         assertEquals(
-            0xFF4A4D52.toInt(),
+            0xFF575F6C.toInt(),
             GalaxyWatchTheme.deviceCodeColorArgb(17179)
         )
         // Split-evidence codes stay neutral, never guessed:
@@ -76,39 +76,39 @@ class GalaxyWatchEasySetupTest {
         assertNull(GalaxyWatchTheme.deviceCodeColorArgb(17206))
         // High-confidence inferred codes (Round 554).
         assertEquals(
-            0xFF2B2D30.toInt(),
+            0xFF383D42.toInt(),
             GalaxyWatchTheme.deviceCodeColorArgb(17152)
         )
         assertEquals(
-            0xFF8A8F96.toInt(),
+            0xFF8F9BA8.toInt(),
             GalaxyWatchTheme.deviceCodeColorArgb(17183)
         )
         assertEquals(
-            0xFF5A5E63.toInt(),
+            0xFF66717D.toInt(),
             GalaxyWatchTheme.deviceCodeColorArgb(17192)
         )
         assertEquals(
-            0xFF3E6B4F.toInt(),
+            0xFF3DA164.toInt(),
             GalaxyWatchTheme.deviceCodeColorArgb(17197)
         )
         assertEquals(
-            0xFF5A5E63.toInt(),
+            0xFF66717D.toInt(),
             GalaxyWatchTheme.deviceCodeColorArgb(17204)
         )
         assertEquals(
-            0xFF31577F.toInt(),
+            0xFF2E71B7.toInt(),
             GalaxyWatchTheme.deviceCodeColorArgb(17207)
         )
         assertEquals(
-            0xFF4A4D52.toInt(),
+            0xFF575F6C.toInt(),
             GalaxyWatchTheme.deviceCodeColorArgb(17208)
         )
         assertEquals(
-            0xFF2B2D30.toInt(),
+            0xFF383D42.toInt(),
             GalaxyWatchTheme.deviceCodeColorArgb(17210)
         )
         assertEquals(
-            0xFF9AA0A6.toInt(),
+            0xFF9FAAB5.toInt(),
             GalaxyWatchTheme.deviceCodeColorArgb(17211)
         )
     }
@@ -187,9 +187,9 @@ class GalaxyWatchEasySetupTest {
             )
             assertEquals(
                 when (code) {
-                    17201 -> 0xFF2B2D30.toInt()
-                    17202 -> 0xFFB76E79.toInt()
-                    else -> 0xFF8A8F96.toInt()
+                    17201 -> 0xFF383D42.toInt()
+                    17202 -> 0xFFD07482.toInt()
+                    else -> 0xFF8F9BA8.toInt()
                 },
                 GalaxyWatchTheme.deviceCodeColorArgb(code)
             )
@@ -281,6 +281,77 @@ class GalaxyWatchEasySetupTest {
                 listOf(fe), "CC:DD", "Galaxy Watch FE (G0RV)",
                 allowModelFallback = true,
                 nowElapsedMs = 1_000L + 16 * 60_000L
+            )
+        )
+    }
+
+    @Test fun watch5RenamedAndTwinMatching() {
+        // Round 556 feedback: an existing Watch5 owner
+        // stayed neutral blue. Proven Watch5 codes colour.
+        for ((code, colour) in mapOf(
+            17169 to 0xFF383D42.toInt(),
+            17170 to 0xFF2B5DB1.toInt(),
+            17171 to 0xFF8C78C4.toInt(),
+            17172 to 0xFFD07482.toInt(),
+            17175 to 0xFF9FAAB5.toInt(),
+            17173 to 0xFF383D42.toInt(),
+            17174 to 0xFF66717D.toInt()
+        )) {
+            assertEquals(
+                colour,
+                GalaxyWatchTheme.deviceCodeColorArgb(code)
+            )
+        }
+        val persisted = GalaxyWatchEasySetup.Observation(
+            deviceCode = 17169,
+            modelName = "Galaxy Watch5",
+            purpose = null,
+            iconIndex = null,
+            frame = "persisted",
+            address = "AA:BB"
+        )
+        // Renamed watch: persisted code still applies.
+        assertEquals(
+            persisted,
+            GalaxyWatchEasySetup.chooseObservation(
+                listOf(persisted), "CC:DD", "Dong ho cua toi",
+                allowModelFallback = true,
+                nowElapsedMs = 999_999_999L
+            )
+        )
+        // Spaced name agrees; Pro name blocks plain Watch5.
+        assertEquals(
+            persisted,
+            GalaxyWatchEasySetup.chooseObservation(
+                listOf(persisted), "CC:DD", "Galaxy Watch 5",
+                allowModelFallback = true, nowElapsedMs = 2_000L
+            )
+        )
+        assertNull(
+            GalaxyWatchEasySetup.chooseObservation(
+                listOf(persisted), "CC:DD", "Galaxy Watch5 Pro",
+                allowModelFallback = true, nowElapsedMs = 2_000L
+            )
+        )
+        // Fresh code captured in the owner's reconnect
+        // window applies to a renamed watch; outside the
+        // window a neighbour frame does not.
+        val captured = persisted.copy(
+            frame = "watchmf", rssi = -60,
+            atElapsedMs = 1_000L, capturedInWindow = true
+        )
+        assertEquals(
+            captured,
+            GalaxyWatchEasySetup.chooseObservation(
+                listOf(captured), "CC:DD", "Dong ho cua toi",
+                allowModelFallback = true, nowElapsedMs = 2_000L
+            )
+        )
+        assertNull(
+            GalaxyWatchEasySetup.chooseObservation(
+                listOf(captured.copy(capturedInWindow = false)),
+                "CC:DD", "Dong ho cua toi",
+                allowModelFallback = true, nowElapsedMs = 2_000L
             )
         )
     }

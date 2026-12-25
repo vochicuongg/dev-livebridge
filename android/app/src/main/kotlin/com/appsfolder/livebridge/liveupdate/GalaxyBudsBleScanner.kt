@@ -66,6 +66,13 @@ internal object GalaxyBudsBleScanner {
     @Volatile var onWatchCodeChanged: (() -> Unit)? = null
     @Volatile private var appContext: Context? = null
     @Volatile private var captureWindowUntilMs: Long = 0L
+    // Round 557: Android silently downgrades a long-running
+    // filtered scan to LOW_POWER (minutes on Samsung), so a
+    // scan started long before a disconnect window can miss
+    // the short purpose=3 burst. Track scan age and restart
+    // once on capture-window open when it is stale.
+    @Volatile private var scanStartedAtMs: Long = 0L
+    @Volatile private var lastScanRestartAtMs: Long = 0L
 
     fun watchObservationsSnapshot():
         List<GalaxyWatchEasySetup.Observation> =
@@ -79,19 +86,43 @@ internal object GalaxyBudsBleScanner {
         rssi: Int,
         samsung: ByteArray?
     ) {
-        val parsed = GalaxyWatchEasySetup.parse(samsung) ?: return
         val nowMs = android.os.SystemClock.elapsedRealtime()
+        val parsed = GalaxyWatchEasySetup.parse(samsung)
+        if (parsed == null) {
+            // Round 556 diagnostic: a Watch-named frame the
+            // parser rejects (older Watch5 frame variant?)
+            // must be visible in log, not silent blue.
+            if (samsung != null && advertisedName
+                    ?.contains("Watch", ignoreCase = true) == true
+            ) {
+                val signature = "unparsed:${samsung.toHex()}"
+                if (lastLoggedByAddress[address] != signature) {
+                    lastLoggedByAddress[address] = signature
+                    Log.i(
+                        TAG,
+                        "Watch EasySetup unparsed " +
+                            "${address.takeLast(5)} " +
+                            "name=$advertisedName rssi=$rssi " +
+                            "payload=${samsung.toHex()}"
+                    )
+                }
+            }
+            return
+        }
         val observation = parsed.copy(
             address = address,
             advertisedName = advertisedName,
             rssi = rssi,
-            atElapsedMs = nowMs
+            atElapsedMs = nowMs,
+            capturedInWindow = nowMs <= captureWindowUntilMs
         )
         val changed = synchronized(watchObservations) {
             val previous = watchObservations[address]
             watchObservations[address] = observation
             previous?.deviceCode != observation.deviceCode ||
-                previous?.purpose != observation.purpose
+                previous?.purpose != observation.purpose ||
+                (observation.capturedInWindow &&
+                    previous?.capturedInWindow != true)
         }
         if (changed) {
             // Round 552: persist immediately; the disconnect
@@ -135,12 +166,42 @@ internal object GalaxyBudsBleScanner {
         appContext = context.applicationContext
         captureWindowUntilMs =
             android.os.SystemClock.elapsedRealtime() + 120_000L
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        val scanAgeMs = if (scanning && scanStartedAtMs > 0L) {
+            nowMs - scanStartedAtMs
+        } else {
+            -1L
+        }
         Log.i(
             TAG,
             "Watch code probe capture window open " +
-                "reason=$reason scanning=$scanning"
+                "reason=$reason scanning=$scanning " +
+                "scanAgeMs=$scanAgeMs"
         )
+        // One restart only when stale, respecting the
+        // platform 5-starts/30s scan throttle.
+        if (scanning && scanAgeMs > 240_000L &&
+            nowMs - lastScanRestartAtMs > 30_000L
+        ) {
+            lastScanRestartAtMs = nowMs
+            stopScanOnly(context)
+            Log.i(TAG, "Buds BLE scan restart: stale scan age")
+        }
         ensureScanning(context)
+    }
+
+    private fun stopScanOnly(context: Context) {
+        val cb = callback ?: run {
+            scanning = false
+            return
+        }
+        val adapter = (context.getSystemService(
+            Context.BLUETOOTH_SERVICE
+        ) as? BluetoothManager)?.adapter
+        runCatching { adapter?.bluetoothLeScanner?.stopScan(cb) }
+        callback = null
+        scanning = false
+        scanStartedAtMs = 0L
     }
 
     fun ensureScanning(context: Context) {
@@ -297,6 +358,8 @@ internal object GalaxyBudsBleScanner {
             scanner.startScan(filters, settings, cb)
             callback = cb
             scanning = true
+            scanStartedAtMs =
+                android.os.SystemClock.elapsedRealtime()
             Log.i(TAG, "Buds BLE scan started")
         }.onFailure { Log.i(TAG, "Buds BLE scan start failed: ${it.message}") }
     }
@@ -307,12 +370,7 @@ internal object GalaxyBudsBleScanner {
         // resumption and triggers a sync.
         latestAtElapsedMs = 0L
         lastAdvAtElapsedMs = 0L
-        val cb = callback ?: return
-        val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE)
-            as? BluetoothManager)?.adapter
-        runCatching { adapter?.bluetoothLeScanner?.stopScan(cb) }
-        callback = null
-        scanning = false
+        stopScanOnly(context)
     }
 
     private fun ByteArray.toHex(): String =

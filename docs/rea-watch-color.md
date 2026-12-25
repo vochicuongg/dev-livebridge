@@ -376,3 +376,40 @@ Ultra 17205/17206 Silver vs White, Ring 17188-17191
 Fit4 17220-17222. A device log of any of these, like
 Cường's FE log, pins it proven and can flip an
 inferred neighbour; user colour choice still wins.
+
+## Round 557: one-tap colour capture
+
+Toggling Bluetooth on the watch by hand is friction, so the
+colour row now offers "Tự nhận màu đồng hồ": one tap opens
+the capture window and cycles only that Watch's classic
+profiles (HEADSET/A2DP) for a few seconds, then reconnects
+them. Profile disconnect/connect are hidden Android APIs
+(@UnsupportedAppUsage / @SystemApi, BLUETOOTH_CONNECT only
+for disconnect and A2DP connect), invoked reflectively with
+every failure logged; Headset connect needs
+MODIFY_PHONE_STATE, so HFP returns via the stack's
+PhonePolicy after A2DP reconnects (~6-10s) when the user's
+Calls policy allows it. Guards: explicit tap only, never
+during a call or headset audio, never when another device
+(Buds) holds a classic profile, reconnect scheduled even
+on timeout and retried. The passive scan already runs
+continuously low-latency while external devices are on, so
+any frame the watch emits while connected is captured
+without the tap. Honest limit: if the companion/GATT link
+stays up, the watch may not emit the Easy Setup frame on a
+profile-only cycle; then the row falls back to manual
+colour choice, and any later natural disconnect/reconnect
+still captures the code automatically. On-device test on
+Watch5 settles whether the profile cycle emits the frame.
+
+Purpose values are REA-proven from watchmanager's
+WatchMFFormat$Purpose enum: 1=SETUP, 2=AUTOCONNECTION,
+3=AUTOCONNECTION_MODE2 (phone-switching support, the FE
+frame after Bluetooth toggle), 4=WEARING, 5=SWITCHING.
+A bonded connected Watch does not periodically emit the
+frame, and no lawful trigger exists short of a
+disconnect/reconnect window. Round 557 also restarts the
+passive scan once on capture-window open when it is older
+than four minutes, because Android silently downgrades
+long-running filtered scans to LOW_POWER and a downgraded
+scan can miss the short reconnect burst.

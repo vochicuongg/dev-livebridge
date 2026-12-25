@@ -800,6 +800,17 @@ class LiveBridgePlatform {
     'colorArgb': colorArgb,
   });
 
+  // Round 557: one-tap Watch colour capture; native side
+  // cycles only that Watch's profiles for a few seconds.
+  // Returns started / busy / in-call / unsupported / ...
+  static Future<String> captureNowBarWatchColour(String key) async {
+    final Object? res = await _channel.invokeMethod<Object?>(
+      'captureNowBarWatchColour',
+      {'key': key},
+    );
+    return res is String ? res : 'unsupported';
+  }
+
   // Round 510: hidden Samsung Battery widget host status:
   // unavailable / unbound / bound / ready.
   static Future<String> getSamsungBatteryWidgetStatus() async {
