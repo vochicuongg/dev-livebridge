@@ -27,6 +27,98 @@ import java.util.Locale
  * drawn as a bitmap instead of text, no number is invented and
  * the Round 483 setup card stays.
  */
+
+/**
+ * Round 584: a Watch sitting on its dock at 100% may lose
+ * the widget bolt (charging is complete, not active), so
+ * "no bolt" at exactly 100% is not proof of removal when
+ * the watch was charging into full or the full-dock entry
+ * signature is unchanged. Removal is recognised when the
+ * Watch entry signature changes after the full state has
+ * settled; a worn 100% with no charging evidence stays
+ * discharging. Pure policy so the state machine is
+ * unit-testable without the widget tree.
+ */
+internal object WatchFullDockPolicy {
+    const val ADOPTION_WINDOW_MS = 3L * 60L * 1000L
+
+    data class Decision(
+        val charging: Boolean,
+        val fullSignature: String?,
+        val explicitAtMs: Long,
+        val reason: String
+    )
+
+    fun resolve(
+        level: Int,
+        previousLevel: Int,
+        previousCharging: Boolean,
+        evidenceFresh: Boolean,
+        directCharging: Boolean?,
+        chargingKeyword: Boolean,
+        fullKeyword: Boolean,
+        signature: String?,
+        storedFullSignature: String?,
+        explicitAtMs: Long,
+        nowMs: Long
+    ): Decision {
+        if (level < 100) {
+            return Decision(false, null, 0L, "below-full")
+        }
+        val explicit = directCharging == true ||
+            chargingKeyword || fullKeyword
+        if (explicit) {
+            // Adoption clock starts when full is first
+            // seen, not at the last explicit capture:
+            // a bolt disappearing hours later is removal,
+            // not bolt-off-at-full.
+            val clock = if (explicitAtMs > 0L &&
+                previousLevel >= 100 && previousCharging
+            ) explicitAtMs else nowMs
+            return Decision(
+                true, signature ?: storedFullSignature,
+                clock, "explicit-full"
+            )
+        }
+        val enteredFullCharging = previousLevel in 0..99 &&
+            previousCharging
+        if (enteredFullCharging) {
+            return Decision(
+                true, signature ?: storedFullSignature,
+                nowMs, "entered-full-charging"
+            )
+        }
+        if (storedFullSignature != null &&
+            signature == storedFullSignature
+        ) {
+            return Decision(
+                true, storedFullSignature, explicitAtMs,
+                "full-signature-held"
+            )
+        }
+        val withinAdoption = explicitAtMs > 0L &&
+            nowMs - explicitAtMs <= ADOPTION_WINDOW_MS
+        if (previousCharging && withinAdoption) {
+            // Bolt-off-at-full transition: adopt the new
+            // entry signature as the dock signature. A
+            // later signature change is removal.
+            return Decision(
+                true, signature ?: storedFullSignature,
+                explicitAtMs, "bolt-off-adopted"
+            )
+        }
+        if (previousCharging && evidenceFresh &&
+            storedFullSignature == null
+        ) {
+            return Decision(
+                true, signature, nowMs,
+                "full-evidence-adopted"
+            )
+        }
+        return Decision(false, null, 0L, "full-not-charging")
+    }
+}
+
 internal object SamsungBatteryWidgetHost {
     private const val TAG = "LiveUpdateListener"
     private const val HOST_ID = 510510
@@ -353,6 +445,14 @@ internal object SamsungBatteryWidgetHost {
         if (kind == ConnectedDeviceKind.BAND) {
             "band_charging_keyword_seen"
         } else KEY_CHARGING_KEYWORD_SEEN
+    private fun fullDockSignatureKey(kind: ConnectedDeviceKind) =
+        if (kind == ConnectedDeviceKind.BAND) {
+            "band_full_dock_signature"
+        } else "watch_full_dock_signature"
+    private fun fullDockExplicitAtKey(kind: ConnectedDeviceKind) =
+        if (kind == ConnectedDeviceKind.BAND) {
+            "band_full_dock_explicit_at_ms"
+        } else "watch_full_dock_explicit_at_ms"
 
     // Round 544: fractional level inside the displayed
     // percent point. Owner device: Round 543 discharge
@@ -641,6 +741,8 @@ internal object SamsungBatteryWidgetHost {
     private var lastCaptureAtMs = 0L
     private val lastEntryCharging =
         mutableMapOf<ConnectedDeviceKind, Boolean?>()
+    private val lastFullDockLog =
+        mutableMapOf<ConnectedDeviceKind, String>()
 
     private fun combinedSignature(): String? {
         val parts = listOfNotNull(
@@ -1025,7 +1127,13 @@ internal object SamsungBatteryWidgetHost {
             )) {
                 val chargingAt =
                     store.getLong(chargingAtKey(kind), 0L)
-                if (store.getBoolean(chargingKey(kind), false) &&
+                val fullOnDock =
+                    store.getInt(levelKey(kind), -1) >= 100 &&
+                        store.getString(
+                            fullDockSignatureKey(kind), null
+                        ) != null
+                if (!fullOnDock &&
+                    store.getBoolean(chargingKey(kind), false) &&
                     System.currentTimeMillis() - chargingAt >
                     CHARGING_EVIDENCE_MS
                 ) {
@@ -1270,10 +1378,19 @@ internal object SamsungBatteryWidgetHost {
         context: Context,
         kind: ConnectedDeviceKind
     ): Boolean {
-        if (level(context, kind) == null) return false
+        val currentLevel = level(context, kind) ?: return false
         val store = prefs(context)
         if (!store.getBoolean(chargingKey(kind), false)) {
             return false
+        }
+        // Round 584: full on the dock does not expire on
+        // the 2-minute evidence clock; only a contrary
+        // capture (entry signature change / level drop)
+        // or stale level clears it.
+        if (currentLevel >= 100 &&
+            store.getString(fullDockSignatureKey(kind), null) != null
+        ) {
+            return true
         }
         val atMs = store.getLong(chargingAtKey(kind), 0L)
         return System.currentTimeMillis() - atMs <=
@@ -1359,10 +1476,15 @@ internal object SamsungBatteryWidgetHost {
     // unplug never updated within 2s. Read the bolt node
     // itself per entry instead: image between label and
     // percent means charging, its absence means not.
-    private fun entryCharging(
+    private data class EntryState(
+        val charging: Boolean?,
+        val signature: String?
+    )
+
+    private fun entryState(
         kind: ConnectedDeviceKind
-    ): Boolean? {
-        val root = hostView ?: return null
+    ): EntryState {
+        val root = hostView ?: return EntryState(null, null)
         val entries = mutableListOf<android.view.View>()
         fun collect(view: android.view.View) {
             if (view.javaClass.simpleName ==
@@ -1379,8 +1501,11 @@ internal object SamsungBatteryWidgetHost {
         }
         runCatching { collect(root) }
         for (entry in entries) {
-            // Ordered events: "T:<text>" or "I" for a visible
-            // ImageView with a drawable.
+            // Round 584: events carry image description /
+            // size / alpha so a full-charge check icon or
+            // a bolt moved after the percent is visible,
+            // and the whole Watch entry is a stable
+            // signature for full-on-dock holding.
             val events = mutableListOf<String>()
             fun walk(view: android.view.View) {
                 if (view.visibility !=
@@ -1389,7 +1514,15 @@ internal object SamsungBatteryWidgetHost {
                 if (view is android.widget.ImageView &&
                     view.drawable != null
                 ) {
-                    events.add("I")
+                    val desc = view.contentDescription
+                        ?.toString()?.trim().orEmpty()
+                        .lowercase(Locale.ROOT)
+                    events.add(
+                        "I|$desc|" +
+                            "${view.drawable.intrinsicWidth}x" +
+                            "${view.drawable.intrinsicHeight}" +
+                            "|a${view.imageAlpha}"
+                    )
                 }
                 if (view is android.widget.TextView) {
                     view.text?.toString()?.trim()
@@ -1421,8 +1554,31 @@ internal object SamsungBatteryWidgetHost {
                         Regex("""\d{1,3}\s*%""")
                             .containsMatchIn(events[index])
                 } ?: continue
-            val bolt = (labelIndex + 1 until percentIndex)
-                .any { events[it] == "I" }
+            val percent = Regex("""(\d{1,3})\s*%""")
+                .find(events[percentIndex])
+                ?.groupValues?.getOrNull(1)?.toIntOrNull()
+            val boltBetween =
+                (labelIndex + 1 until percentIndex)
+                    .any { events[it].startsWith("I|") }
+            val statusImageAfterLabel =
+                (labelIndex + 1 until events.size)
+                    .any { events[it].startsWith("I|") }
+            val descKeyword = events.any { event ->
+                event.startsWith("I|") && (
+                    "charging" in event || "sạc" in event ||
+                        "fully" in event || "đầy" in event ||
+                        "bolt" in event
+                    )
+            }
+            // At 100% Samsung may swap the bolt for a
+            // full/check icon after the percent; any
+            // status image after the label counts then.
+            val bolt = boltBetween || descKeyword ||
+                (percent != null && percent >= 100 &&
+                    statusImageAfterLabel)
+            val signature = events.joinToString(",") { event ->
+                event.replace(Regex("\\d+"), "#")
+            }
             if (lastEntryCharging[kind] != bolt) {
                 lastEntryCharging[kind] = bolt
                 Log.i(
@@ -1431,9 +1587,9 @@ internal object SamsungBatteryWidgetHost {
                         "events=$events"
                 )
             }
-            return bolt
+            return EntryState(bolt, signature)
         }
-        return null
+        return EntryState(null, null)
     }
 
     private fun captureTexts(context: Context, texts: List<String>) {
@@ -1450,9 +1606,11 @@ internal object SamsungBatteryWidgetHost {
         val direct = listOf(
             ConnectedDeviceKind.WATCH,
             ConnectedDeviceKind.BAND
-        ).associateWith { entryCharging(it) }
+        ).associateWith { entryState(it) }
         val key = texts.joinToString("\u0001") + "|" +
-            direct.values.joinToString(",")
+            direct.values.joinToString(",") {
+                "${it.charging}:${it.signature}"
+            }
         val nowMs = System.currentTimeMillis()
         if (key == lastCaptureKey &&
             nowMs - lastCaptureAtMs < 60_000L
@@ -1471,7 +1629,9 @@ internal object SamsungBatteryWidgetHost {
                 ?: continue
             captured = true
             captureKind(
-                context, texts, kind, level, direct[kind]
+                context, texts, kind, level,
+                direct[kind]?.charging,
+                direct[kind]?.signature
             )
         }
         if (!captured) {
@@ -1487,7 +1647,8 @@ internal object SamsungBatteryWidgetHost {
         texts: List<String>,
         kind: ConnectedDeviceKind,
         level: Int,
-        directCharging: Boolean?
+        directCharging: Boolean?,
+        entrySignature: String?
     ) {
         val nowMs = System.currentTimeMillis()
         val store = prefs(context)
@@ -1563,6 +1724,16 @@ internal object SamsungBatteryWidgetHost {
                     "⚡" in text
             }
         }
+        // Round 584: full-on-dock wording is charging
+        // evidence even when the bolt node is gone.
+        val fullKeyword = watchEntries.any { entry ->
+            entry.any { text ->
+                "sạc đầy" in text || "đã đầy" in text ||
+                    "fully charged" in text ||
+                    "charge complete" in text ||
+                    "charging complete" in text
+            }
+        }
         val phoneCharging = runCatching {
             val intent = context.registerReceiver(
                 null,
@@ -1619,19 +1790,67 @@ internal object SamsungBatteryWidgetHost {
             lastVisibilityLog = visibilityLog
             Log.i(TAG, visibilityLog)
         }
-        // Round 534: the rendered entry's bolt node is the
-        // direct signal and overrides every inference. Only
-        // when the entry cannot be read do keyword/rising/
-        // signature fallbacks apply.
-        val charging = directCharging ?: (chargingKeyword ||
-            rising || signatureCharging ||
-            (evidenceFresh && !keywordSeen &&
-                !signatureDischarging &&
-                !(previous in 0..100 && level < previous)))
+        // Round 534: below full, the rendered entry's bolt
+        // node is the direct signal and overrides every
+        // inference. Round 584: at exactly 100% the bolt
+        // may vanish while still on the dock, so the
+        // full-dock policy decides there instead.
+        val fullDecision = if (level >= 100) {
+            WatchFullDockPolicy.resolve(
+                level = level,
+                previousLevel = previous,
+                previousCharging = previousCharging,
+                evidenceFresh = evidenceFresh,
+                directCharging = directCharging,
+                chargingKeyword = chargingKeyword,
+                fullKeyword = fullKeyword,
+                signature = entrySignature ?: signature,
+                storedFullSignature = store.getString(
+                    fullDockSignatureKey(kind), null
+                ),
+                explicitAtMs = store.getLong(
+                    fullDockExplicitAtKey(kind), 0L
+                ),
+                nowMs = nowMs
+            )
+        } else null
+        val charging = fullDecision?.charging
+            ?: (directCharging ?: (chargingKeyword ||
+                fullKeyword || rising || signatureCharging ||
+                (evidenceFresh && !keywordSeen &&
+                    !signatureDischarging &&
+                    !(previous in 0..100 && level < previous))))
+        if (fullDecision != null) {
+            val fullLog = "Battery widget $kind fullDock=" +
+                "${fullDecision.charging} " +
+                "reason=${fullDecision.reason} " +
+                "direct=$directCharging " +
+                "fullKeyword=$fullKeyword"
+            if (lastFullDockLog[kind] != fullLog) {
+                lastFullDockLog[kind] = fullLog
+                Log.i(TAG, fullLog)
+            }
+            if (fullDecision.fullSignature != null) {
+                editor.putString(
+                    fullDockSignatureKey(kind),
+                    fullDecision.fullSignature
+                )
+            } else {
+                editor.remove(fullDockSignatureKey(kind))
+            }
+            editor.putLong(
+                fullDockExplicitAtKey(kind),
+                fullDecision.explicitAtMs
+            )
+        } else {
+            editor.remove(fullDockSignatureKey(kind))
+            editor.remove(fullDockExplicitAtKey(kind))
+        }
         if (charging) {
             editor.putBoolean(chargingKey(kind), true)
             if (directCharging == true || chargingKeyword ||
-                rising || signatureCharging
+                fullKeyword || rising || signatureCharging ||
+                fullDecision?.charging == true
             ) {
                 editor.putLong(chargingAtKey(kind), nowMs)
             }

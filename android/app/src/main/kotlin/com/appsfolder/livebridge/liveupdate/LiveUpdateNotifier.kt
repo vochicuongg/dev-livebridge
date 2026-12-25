@@ -2640,7 +2640,9 @@ object LiveUpdateNotifier {
             // Round 583: Watch 100% charging stays teal
             // with "Đã sạc đầy"; 100% unplugged returns
             // to device colour with ~ remaining ETA.
-            "watchStyle=583|"
+            // Round 584: full-on-dock detection when the
+            // widget bolt vanishes at 100%; repost once.
+            "watchStyle=584|"
         } else {
             ""
         }

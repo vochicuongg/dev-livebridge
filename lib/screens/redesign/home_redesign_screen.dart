@@ -26,6 +26,7 @@ import '../../widgets/redesign/lb_toast.dart';
 import 'rules_dictionary_screen.dart';
 import 'settings_app_config_screen.dart';
 import 'settings_backup_restore_screen.dart';
+import 'settings_buy_me_a_coffee_screen.dart';
 import 'rules_otp_codes_screen.dart';
 import 'rules_network_connections_screen.dart';
 import 'rules_miscellaneous_screen.dart';
@@ -588,6 +589,10 @@ class _HomeRedesignScreenState extends State<HomeRedesignScreen>
     return _pushRulesDetailScreen(const SettingsBackupRestoreScreen());
   }
 
+  Future<void> _openBuyMeACoffeeScreen() {
+    return _pushRulesDetailScreen(const SettingsBuyMeACoffeeScreen());
+  }
+
   Future<void> _openSupportScreen() {
     return _pushRulesDetailScreen(const SettingsSupportScreen());
   }
@@ -1055,6 +1060,14 @@ class _HomeRedesignScreenState extends State<HomeRedesignScreen>
         onTap: () {
           unawaited(LiveBridgeHaptics.selection());
           unawaited(_openBackupRestoreScreen());
+        },
+      ),
+      LbListItemData(
+        title: SettingsBuyMeACoffeeScreen.title,
+        description: SettingsBuyMeACoffeeScreen.subtitle,
+        onTap: () {
+          unawaited(LiveBridgeHaptics.selection());
+          unawaited(_openBuyMeACoffeeScreen());
         },
       ),
     ];

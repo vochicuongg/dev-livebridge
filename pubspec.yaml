@@ -25,6 +25,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/icons/icon-master.png
+    - assets/support/buy-me-a-coffee-qr.png.b64
     - assets/buds/galaxy-buds-black.webp.b64
     - assets/buds/galaxy-buds-core-black.webp.b64
     - assets/buds/galaxy-buds-core-white.webp.b64
