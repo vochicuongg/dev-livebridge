@@ -2607,7 +2607,10 @@ object LiveUpdateNotifier {
             // Round 558: Watch palette brighter and more
             // vivid, black icon on light discs; repost
             // once so the pill/card lift on upgrade.
-            "watchStyle=558|"
+            // Round 559: expanded-card large icon is a
+            // pre-composited disc so One UI cannot
+            // re-tint the black glyph white; repost once.
+            "watchStyle=559|"
         } else {
             ""
         }
@@ -2999,7 +3002,23 @@ object LiveUpdateNotifier {
             ).minOrNull() ?: first.batteryLevel ?: 0
         }.coerceIn(0, 100)
         builder.setProgress(100, capsuleProgress, false)
-        samsungBitmap?.let(builder::setLargeIcon)
+        // Round 559 (owner report): chip/Now Bar glyph
+        // turned black on light discs, but the expanded
+        // card header stayed white — One UI re-tints the
+        // transparent large-icon glyph there. Hand the
+        // card a pre-composited disc (theme colour +
+        // black glyph baked in) as its large icon; chip,
+        // Now Bar and small icon keep the plain glyph
+        // that already renders correctly.
+        val cardLargeIcon = if (
+            watchBlackIcon && samsungBitmap != null &&
+            watchThemeColor != null
+        ) {
+            watchCardDiscBitmap(samsungBitmap, watchThemeColor)
+        } else {
+            samsungBitmap
+        }
+        cardLargeIcon?.let(builder::setLargeIcon)
         // Round 289: Buds tap opens LiveBridge Galaxy Buds;
         // Watch/other devices keep their existing destination.
         val contentIntent = if (budsCapsule) {
@@ -3179,6 +3198,37 @@ object LiveUpdateNotifier {
     // invented number. Null when the device has no Buds detail.
     // Round 510: "34% ~ 13h" once drain is learned, plain
     // "34%" before that; never an invented estimate.
+    // Round 559: theme-colour rounded disc with the
+    // black Watch glyph baked in, for the expanded
+    // card's large icon only.
+    private fun watchCardDiscBitmap(
+        glyph: Bitmap,
+        discColor: Int
+    ): Bitmap {
+        val size = maxOf(glyph.width, glyph.height, 96)
+        val out = Bitmap.createBitmap(
+            size, size, Bitmap.Config.ARGB_8888
+        )
+        val canvas = Canvas(out)
+        val discPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = discColor
+            style = Paint.Style.FILL
+        }
+        val radius = size * 0.28f
+        canvas.drawRoundRect(
+            RectF(0f, 0f, size.toFloat(), size.toFloat()),
+            radius, radius, discPaint
+        )
+        val inset = size * 0.16f
+        canvas.drawBitmap(
+            glyph,
+            null,
+            RectF(inset, inset, size - inset, size - inset),
+            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        )
+        return out
+    }
+
     private fun watchBatteryTitleText(
         device: ConnectedDeviceInfo
     ): String {
