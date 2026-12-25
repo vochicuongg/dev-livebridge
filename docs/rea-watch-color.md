@@ -275,3 +275,39 @@ Cường's black FE code is read once and pinned - after
 that pin, that code is Black by direct device evidence
 and FE black units auto-colour with no disconnect. No
 guessing in the meantime; user choice still wins.
+
+## Round 551 device log + Round 552 capture window
+
+Cường's Round 551 log (25/12/2026 19:47) settles the
+connected routes: SDP cache and fresh SDP fetch list only
+standard UUIDs (110a/110e/1112/111e/111f, ae00, 5e8945b0) -
+no Samsung device-ID UUID, deviceCode=null; GATT closes
+state=0 status=147; advertisement none while connected.
+SDP/GATT are closed for Watch (proven for Buds only).
+
+Remaining route: the Easy Setup advertisement during a
+disconnect/reconnect window. Round 552 keeps the passive
+low-latency scan live across ACL disconnect/connect
+(boostWatchCapture, no scan restart), persists every
+captured code per Bluetooth address in prefs immediately
+(survives process death/upgrade), and treats a persisted
+code as permanent under the single-watch model fallback.
+Bluetooth metadata (type/class/alias) is logged with probe
+status; hidden metadata needs BLUETOOTH_PRIVILEGED and has
+no colour key. Wearable/Find product images stay behind
+signature-gated providers / Samsung Account (Round 549);
+notification icons are app icons, no case colour. The
+in-app colour row now tells the user the one-time action:
+toggle Bluetooth on the watch once so the app can capture
+the code, or pick the colour manually. FE colour order
+still unproven until Cường's black FE code is captured.
+
+Round 553: pairing windows. A brand-new pair emits the
+purpose=1 setup frame, the richest capture opportunity -
+provided external devices are already on so the passive
+scan is live before pairing starts; BONDING/BONDED and
+unpair (BOND_NONE) all open the capture window, and unpair
+drops that address's held code so a replacement same-model
+watch never inherits its predecessor's colour. Re-pairing
+is never required for an already-paired watch: the Round
+552 disconnect/reconnect window captures the same code.

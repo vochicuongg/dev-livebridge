@@ -94,10 +94,26 @@ internal object GalaxyWatchCodeProbe {
         List<GalaxyWatchEasySetup.Observation> =
         synchronized(observations) { observations.values.toList() }
 
+    /** Round 552: persisted codes as observations. */
+    fun persistedObservations(context: Context):
+        List<GalaxyWatchEasySetup.Observation> =
+        runCatching {
+            ConverterPrefs(context).getWatchDeviceCodes()
+                .mapNotNull { (address, code) ->
+                    GalaxyWatchEasySetup.observationFromCode(
+                        deviceCode = code,
+                        frame = "persisted",
+                        address = address,
+                        atElapsedMs = 0L
+                    )
+                }
+        }.getOrDefault(emptyList())
+
     private fun record(
         source: String,
         address: String,
-        uuidStrings: List<String>
+        uuidStrings: List<String>,
+        context: Context? = null
     ): Int? {
         val code = GalaxyWatchEasySetup
             .deviceCodeFromServiceUuids(uuidStrings)
@@ -145,6 +161,13 @@ internal object GalaxyWatchCodeProbe {
                     val previous = observations[address]
                     observations[address] = observation
                     previous?.deviceCode != code
+                }
+                context?.let { ctx ->
+                    runCatching {
+                        ConverterPrefs(ctx).setWatchDeviceCode(
+                            address, code
+                        )
+                    }
                 }
                 if (changed) onCodeChanged?.invoke()
             }
@@ -204,12 +227,24 @@ internal object GalaxyWatchCodeProbe {
         if (statusDue) {
             val held = synchronized(observations) {
                 observations[address]?.deviceCode
-            }
+            } ?: runCatching {
+                ConverterPrefs(context).getWatchDeviceCodes()[address]
+            }.getOrNull()
+            // Round 552: Bluetooth metadata surface, logged
+            // once a minute with status. type/class/alias
+            // carry no colour (hidden metadata needs
+            // BLUETOOTH_PRIVILEGED, no colour key exists);
+            // this line is the on-device evidence.
+            val metaType = runCatching { device.type }.getOrNull()
+            val metaClass = runCatching {
+                device.bluetoothClass?.deviceClass
+            }.getOrNull()
             Log.i(
                 TAG,
                 "Watch code probe status " +
                     "${address.takeLast(5)} " +
-                    "connected=$connected heldCode=$held"
+                    "connected=$connected heldCode=$held " +
+                    "type=$metaType class=$metaClass"
             )
         }
 
@@ -240,7 +275,10 @@ internal object GalaxyWatchCodeProbe {
         val cachedUuids = runCatching {
             device.uuids?.map { it.uuid.toString() }
         }.getOrNull().orEmpty()
-        if (record("sdp-cache", address, cachedUuids) != null) {
+        if (record(
+                "sdp-cache", address, cachedUuids, context
+            ) != null
+        ) {
             return
         }
 

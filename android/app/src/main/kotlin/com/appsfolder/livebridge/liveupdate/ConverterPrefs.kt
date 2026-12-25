@@ -887,6 +887,50 @@ class ConverterPrefs(context: Context) {
             .apply()
     }
 
+    /** Round 552: held Watch deviceCode by Bluetooth address. */
+    fun getWatchDeviceCodes(): Map<String, Int> {
+        val raw = prefs.getString(KEY_WATCH_DEVICE_CODES, null)
+            ?: return emptyMap()
+        return raw.split(';').mapNotNull { entry ->
+            val parts = entry.split('=', limit = 2)
+            val code = parts.getOrNull(1)?.toIntOrNull()
+            if (parts.size == 2 && code != null) {
+                parts[0] to code
+            } else {
+                null
+            }
+        }.toMap()
+    }
+
+    /** Round 552: persist a captured code forever per address. */
+    fun setWatchDeviceCode(address: String, deviceCode: Int) {
+        val entries = getWatchDeviceCodes().toMutableMap()
+        if (entries[address] == deviceCode) return
+        entries[address] = deviceCode
+        prefs.edit()
+            .putString(
+                KEY_WATCH_DEVICE_CODES,
+                entries.entries.joinToString(";") {
+                    "${it.key}=${it.value}"
+                }
+            )
+            .apply()
+    }
+
+    /** Round 553: drop a held code when its watch unpairs. */
+    fun removeWatchDeviceCode(address: String) {
+        val entries = getWatchDeviceCodes().toMutableMap()
+        if (entries.remove(address) == null) return
+        prefs.edit()
+            .putString(
+                KEY_WATCH_DEVICE_CODES,
+                entries.entries.joinToString(";") {
+                    "${it.key}=${it.value}"
+                }
+            )
+            .apply()
+    }
+
     fun getSmartExternalDevicesIgnoreDebugging(): Boolean {
         return prefs.getBoolean(KEY_SMART_EXTERNAL_DEVICES_IGNORE_DEBUGGING, true)
     }
@@ -1783,6 +1827,11 @@ class ConverterPrefs(context: Context) {
         // (explicit colour word in name, else model theme).
         private const val KEY_WATCH_THEME_COLORS =
             "watch_theme_colors_v1"
+        // Round 552: Easy Setup deviceCode captured during a
+        // disconnect/reconnect advertisement window, keyed by
+        // Bluetooth address; survives process death/upgrade.
+        private const val KEY_WATCH_DEVICE_CODES =
+            "watch_device_codes_v1"
         private const val KEY_SMART_VPN_ENABLED = "smart_vpn_enabled"
         private const val KEY_SMART_VPN_LOCKSCREEN_ONLY = "smart_vpn_lockscreen_only"
         private const val KEY_SMART_FLASHLIGHT_ENABLED = "smart_flashlight_enabled"

@@ -695,7 +695,7 @@ class _RulesNetworkConnectionsScreenState
             title: 'Màu Now Bar đồng hồ',
             description: device.themeColorIsUserChoice
                 ? 'Đang dùng màu bạn chọn · bấm để đổi'
-                : 'Màu tự động theo tên/mã máy · bấm để chọn đúng màu vỏ',
+                : 'Chưa nhận diện được màu vỏ · tắt rồi bật lại Bluetooth trên đồng hồ một lần để app tự nhận, hoặc bấm để chọn màu',
             showChevron: false,
             enabled: _externalDevicesEnabled,
             trailingWidget: NotificationColorSwatch(

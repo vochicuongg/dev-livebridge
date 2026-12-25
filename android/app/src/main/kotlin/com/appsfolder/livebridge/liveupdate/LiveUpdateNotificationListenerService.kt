@@ -198,9 +198,31 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             )
             when (action) {
                 BluetoothDevice.ACTION_ACL_CONNECTED ->
-                    device?.let { handleDeviceConnected(it) }
+                    device?.let {
+                        handleDeviceConnected(it)
+                        // Round 552: reconnect window may carry
+                        // the Easy Setup deviceCode frame.
+                        if (ConnectedDeviceScanner.infoFor(it).kind ==
+                            ConnectedDeviceKind.WATCH
+                        ) {
+                            GalaxyBudsBleScanner.boostWatchCapture(
+                                applicationContext, "acl-connected"
+                            )
+                        }
+                    }
                 BluetoothDevice.ACTION_ACL_DISCONNECTED ->
-                    device?.let { handleDeviceDisconnected(it) }
+                    device?.let {
+                        handleDeviceDisconnected(it)
+                        // Round 552: disconnect window is the
+                        // proven advertisement opportunity.
+                        if (ConnectedDeviceScanner.infoFor(it).kind ==
+                            ConnectedDeviceKind.WATCH
+                        ) {
+                            GalaxyBudsBleScanner.boostWatchCapture(
+                                applicationContext, "acl-disconnected"
+                            )
+                        }
+                    }
                 "android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED",
                 "android.bluetooth.headset.profile.action.CONNECTION_STATE_CHANGED" -> {
                     // Profile connect also proves the pair is
@@ -213,6 +235,40 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                         device != null
                     ) {
                         handleDeviceConnected(device)
+                    }
+                }
+                BluetoothDevice.ACTION_BOND_STATE_CHANGED -> {
+                    // Round 553: pairing is the richest Easy
+                    // Setup window (purpose=1 setup frame).
+                    // BONDING/BONDED: capture. BOND_NONE
+                    // (unpair): drop the held code so a later
+                    // same-model watch is never coloured by
+                    // its predecessor, and capture again -
+                    // an unpaired watch advertises setup.
+                    // Nobody must re-pair for colour: the
+                    // ordinary disconnect window (Round 552)
+                    // is enough for an already-paired watch.
+                    val bondState = intent.getIntExtra(
+                        BluetoothDevice.EXTRA_BOND_STATE,
+                        BluetoothDevice.BOND_NONE
+                    )
+                    if (device != null &&
+                        ConnectedDeviceScanner.infoFor(device).kind ==
+                        ConnectedDeviceKind.WATCH
+                    ) {
+                        if (bondState ==
+                            BluetoothDevice.BOND_NONE
+                        ) {
+                            runCatching {
+                                prefs.removeWatchDeviceCode(
+                                    device.address
+                                )
+                            }
+                        }
+                        GalaxyBudsBleScanner.boostWatchCapture(
+                            applicationContext,
+                            "bond-state-$bondState"
+                        )
                     }
                 }
                 BluetoothAdapter.ACTION_STATE_CHANGED -> {
@@ -1601,7 +1657,11 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                                 observations = GalaxyBudsBleScanner
                                     .watchObservationsSnapshot() +
                                     GalaxyWatchCodeProbe
-                                        .observationsSnapshot(),
+                                        .observationsSnapshot() +
+                                    GalaxyWatchCodeProbe
+                                        .persistedObservations(
+                                            applicationContext
+                                        ),
                                 address = device.address,
                                 deviceName = device.name,
                                 allowModelFallback = scanned.count {
@@ -1890,6 +1950,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             addAction("android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED")
             addAction("android.bluetooth.headset.profile.action.CONNECTION_STATE_CHANGED")
             addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+            addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
         }
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

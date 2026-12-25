@@ -268,8 +268,13 @@ internal object GalaxyWatchEasySetup {
         if (!allowModelFallback) return null
         return observations
             .filter {
-                nowElapsedMs - it.atElapsedMs in 0..MODEL_FALLBACK_MAX_AGE_MS &&
-                    it.rssi >= MODEL_FALLBACK_MIN_RSSI &&
+                // Round 552: a persisted code was captured from
+                // this owner's watch in an earlier disconnect
+                // window; age/RSSI no longer apply to it.
+                (it.frame == "persisted" ||
+                    (nowElapsedMs - it.atElapsedMs in
+                        0..MODEL_FALLBACK_MAX_AGE_MS &&
+                        it.rssi >= MODEL_FALLBACK_MIN_RSSI)) &&
                     base.contains(
                         it.modelName.removePrefix("Galaxy ")
                             .lowercase(Locale.ROOT)

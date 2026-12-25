@@ -64,6 +64,8 @@ internal object GalaxyBudsBleScanner {
     private val watchObservations =
         mutableMapOf<String, GalaxyWatchEasySetup.Observation>()
     @Volatile var onWatchCodeChanged: (() -> Unit)? = null
+    @Volatile private var appContext: Context? = null
+    @Volatile private var captureWindowUntilMs: Long = 0L
 
     fun watchObservationsSnapshot():
         List<GalaxyWatchEasySetup.Observation> =
@@ -92,6 +94,16 @@ internal object GalaxyBudsBleScanner {
                 previous?.purpose != observation.purpose
         }
         if (changed) {
+            // Round 552: persist immediately; the disconnect
+            // window may be the only time this code is ever
+            // advertised, and process death must not lose it.
+            appContext?.let { ctx ->
+                runCatching {
+                    ConverterPrefs(ctx).setWatchDeviceCode(
+                        address, observation.deviceCode
+                    )
+                }
+            }
             val colour = GalaxyWatchTheme
                 .deviceCodeColorArgb(observation.deviceCode)
             Log.i(
@@ -110,7 +122,29 @@ internal object GalaxyBudsBleScanner {
         }
     }
 
+    /**
+     * Round 552: ACL disconnect/reconnect is when a bonded
+     * Watch emits the Easy Setup advertisement (Round 551
+     * log: SDP cache/fetch carry no device-ID UUID, GATT
+     * closes status 147, adv silent while connected). Make
+     * sure the passive scan is live for that window; it is
+     * already low-latency/all-matches, so no restart (a
+     * restart could miss the first frame).
+     */
+    fun boostWatchCapture(context: Context, reason: String) {
+        appContext = context.applicationContext
+        captureWindowUntilMs =
+            android.os.SystemClock.elapsedRealtime() + 120_000L
+        Log.i(
+            TAG,
+            "Watch code probe capture window open " +
+                "reason=$reason scanning=$scanning"
+        )
+        ensureScanning(context)
+    }
+
     fun ensureScanning(context: Context) {
+        appContext = context.applicationContext
         if (scanning) return
         if (ContextCompat.checkSelfPermission(
                 context, Manifest.permission.BLUETOOTH_SCAN

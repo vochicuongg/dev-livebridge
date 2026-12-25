@@ -195,6 +195,19 @@ class GalaxyWatchEasySetupTest {
                 allowModelFallback = true, nowElapsedMs = 2_000L
             )
         )
+        // Round 552: persisted code matches forever under
+        // single-watch fallback, age/RSSI do not expire it.
+        val persisted = fe.copy(
+            frame = "persisted", rssi = 0, atElapsedMs = 0L
+        )
+        assertEquals(
+            persisted,
+            GalaxyWatchEasySetup.chooseObservation(
+                listOf(persisted), "CC:DD", "Watch FE của Chí Cường",
+                allowModelFallback = true,
+                nowElapsedMs = 999_999_999L
+            )
+        )
         // No fallback permission: neighbour stays unmatched.
         assertNull(
             GalaxyWatchEasySetup.chooseObservation(
