@@ -2624,7 +2624,9 @@ object LiveUpdateNotifier {
             // Round 565: light-disc glyph scale matched
             // to the FE-black standard on lock pill and
             // card; standby chip untouched.
-            "watchStyle=565|"
+            // Round 566: card white glyph still tiny;
+            // full-frame card glyph, pills untouched.
+            "watchStyle=566|"
         } else {
             ""
         }
@@ -3077,7 +3079,7 @@ object LiveUpdateNotifier {
             watchBlackIcon &&
             samsungBitmap != null && watchThemeColor != null
         ) {
-            watchCardDiscBitmap(samsungBitmap, watchThemeColor)
+            watchCardDiscBitmap(pillBitmap ?: samsungBitmap, watchThemeColor)
         } else {
             null
         }
@@ -3317,7 +3319,8 @@ object LiveUpdateNotifier {
     private fun drawGlyphAtDiscRatio(
         canvas: Canvas,
         glyph: Bitmap,
-        size: Int
+        size: Int,
+        ratio: Float = 0.58f
     ) {
         val bounds = glyphAlphaBounds(glyph)
         val paint = Paint(
@@ -3334,7 +3337,7 @@ object LiveUpdateNotifier {
         }
         val glyphW = (bounds[2] - bounds[0]).toFloat()
         val glyphH = (bounds[3] - bounds[1]).toFloat()
-        val targetH = size * 0.58f
+        val targetH = size * ratio
         val targetW = glyphW * targetH / glyphH
         val left = (size - targetW) / 2f
         val top = (size - targetH) / 2f
@@ -3376,54 +3379,28 @@ object LiveUpdateNotifier {
         return out
     }
 
+    // Round 566 (owner photos): white card glyph was
+    // still tiny beside the FE-black standard. One UI
+    // insets a non-grayscale card bitmap to roughly
+    // 55% of the disc it draws from notification.color,
+    // so a glyph at 58% of the bitmap landed at ~32%
+    // of the disc. Hand the card a transparent bitmap
+    // whose glyph fills the frame height; after One
+    // UI's inset it lands at the FE ~58% disc ratio,
+    // and the disc itself is the theme colour One UI
+    // already draws. Glyph is the near-black
+    // non-grayscale tint, so it is not re-tinted white.
+    // Pills keep their own bitmaps, untouched.
     private fun watchCardDiscBitmap(
         glyph: Bitmap,
         discColor: Int
     ): Bitmap {
-        val size = maxOf(glyph.width, glyph.height, 96)
+        val size = maxOf(glyph.width, glyph.height, 192)
         val out = Bitmap.createBitmap(
             size, size, Bitmap.Config.ARGB_8888
         )
         val canvas = Canvas(out)
-        val discPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = discColor
-            style = Paint.Style.FILL
-        }
-        val radius = size * 0.28f
-        canvas.drawRoundRect(
-            RectF(0f, 0f, size.toFloat(), size.toFloat()),
-            radius, radius, discPaint
-        )
-        // Round 565: draw the glyph's alpha bounds at
-        // the FE-black card ratio (glyph height ~58%
-        // of disc). Drawing the whole padded Samsung
-        // canvas at 18% inset compounded its internal
-        // padding and shrank the white-disc glyph to
-        // ~23% of the disc (owner photo).
-        drawGlyphAtDiscRatio(canvas, glyph, size)
-        val channelSpread = maxOf(
-            android.graphics.Color.red(discColor),
-            android.graphics.Color.green(discColor),
-            android.graphics.Color.blue(discColor)
-        ) - minOf(
-            android.graphics.Color.red(discColor),
-            android.graphics.Color.green(discColor),
-            android.graphics.Color.blue(discColor)
-        )
-        if (channelSpread < 25) {
-            val markerPaint = Paint().apply {
-                color = 0xFFFF00FF.toInt()
-                style = Paint.Style.FILL
-            }
-            val marker = maxOf(3f, size * 0.016f)
-            canvas.drawRect(
-                size / 2f - marker / 2f,
-                size - marker,
-                size / 2f + marker / 2f,
-                size.toFloat(),
-                markerPaint
-            )
-        }
+        drawGlyphAtDiscRatio(canvas, glyph, size, ratio = 1.0f)
         return out
     }
 
