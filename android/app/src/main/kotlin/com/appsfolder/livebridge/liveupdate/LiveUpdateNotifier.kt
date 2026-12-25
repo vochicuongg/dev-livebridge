@@ -2572,7 +2572,9 @@ object LiveUpdateNotifier {
             // forces one repost replacing Round 519 form.
             // Round 549: deviceCode colour source + Watch
             // ranking anchor; repost once on upgrade.
-            "watchStyle=549|"
+            // Round 554: FE 17201 pinned Black; repost once
+            // so a held 17201 turns black on upgrade.
+            "watchStyle=554|"
         } else {
             ""
         }

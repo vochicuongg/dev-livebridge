@@ -24,18 +24,28 @@ class GalaxyWatchEasySetupTest {
         assertEquals("watchmf", observation?.frame)
     }
 
-    @Test fun watchFeCodesAreModelKnownColourUnknown() {
-        // FE codes 17201-17203 are proven per model, but
-        // their Black/Pink Gold/Silver order is not: neutral.
-        for (variant in listOf(0x31, 0x32, 0x33)) {
+    @Test fun watchFeBlackPinnedOthersInferred() {
+        // Round 554: Cuong's black Watch FE advertised
+        // deviceCode=17201 on device (25/12/2026), pinning
+        // 17201 = Black proven. 17202 Pink Gold / 17203
+        // Silver are high-confidence inference: Newsroom,
+        // store prose and both plugin enums agree on
+        // "Black, Pink Gold, Silver".
+        val expected = mapOf(
+            0x31 to 0xFF2B2D30.toInt(),
+            0x32 to 0xFFB76E79.toInt(),
+            0x33 to 0xFF8A8F96.toInt()
+        )
+        for ((variant, colour) in expected) {
             val observation = GalaxyWatchEasySetup.parse(
                 bytes(
-                    0x01, 0x00, 0x02, 0x00, 0x01, 0x02,
+                    0x01, 0x00, 0x02, 0x00, 0x01, 0x03,
                     0xFF, 0x00, 0x00, 0x43, variant
                 )
             )
             assertEquals("Galaxy Watch FE", observation?.modelName)
-            assertNull(
+            assertEquals(
+                colour,
                 GalaxyWatchTheme.deviceCodeColorArgb(
                     observation!!.deviceCode
                 )
@@ -56,17 +66,59 @@ class GalaxyWatchEasySetupTest {
             0xFF4A4D52.toInt(),
             GalaxyWatchTheme.deviceCodeColorArgb(17179)
         )
-        // Conflicting/unlabelled codes stay neutral.
-        assertNull(GalaxyWatchTheme.deviceCodeColorArgb(17152))
+        // Split-evidence codes stay neutral, never guessed:
+        // Watch7 Cream/Silver, Ultra Silver/White, Ring.
         assertNull(GalaxyWatchTheme.deviceCodeColorArgb(17176))
-        assertNull(GalaxyWatchTheme.deviceCodeColorArgb(17197))
-        assertNull(GalaxyWatchTheme.deviceCodeColorArgb(17208))
+        assertNull(GalaxyWatchTheme.deviceCodeColorArgb(17188))
+        assertNull(GalaxyWatchTheme.deviceCodeColorArgb(17198))
+        assertNull(GalaxyWatchTheme.deviceCodeColorArgb(17199))
+        assertNull(GalaxyWatchTheme.deviceCodeColorArgb(17205))
+        assertNull(GalaxyWatchTheme.deviceCodeColorArgb(17206))
+        // High-confidence inferred codes (Round 554).
+        assertEquals(
+            0xFF2B2D30.toInt(),
+            GalaxyWatchTheme.deviceCodeColorArgb(17152)
+        )
+        assertEquals(
+            0xFF8A8F96.toInt(),
+            GalaxyWatchTheme.deviceCodeColorArgb(17183)
+        )
+        assertEquals(
+            0xFF5A5E63.toInt(),
+            GalaxyWatchTheme.deviceCodeColorArgb(17192)
+        )
+        assertEquals(
+            0xFF3E6B4F.toInt(),
+            GalaxyWatchTheme.deviceCodeColorArgb(17197)
+        )
+        assertEquals(
+            0xFF5A5E63.toInt(),
+            GalaxyWatchTheme.deviceCodeColorArgb(17204)
+        )
+        assertEquals(
+            0xFF31577F.toInt(),
+            GalaxyWatchTheme.deviceCodeColorArgb(17207)
+        )
+        assertEquals(
+            0xFF4A4D52.toInt(),
+            GalaxyWatchTheme.deviceCodeColorArgb(17208)
+        )
+        assertEquals(
+            0xFF2B2D30.toInt(),
+            GalaxyWatchTheme.deviceCodeColorArgb(17210)
+        )
+        assertEquals(
+            0xFF9AA0A6.toInt(),
+            GalaxyWatchTheme.deviceCodeColorArgb(17211)
+        )
     }
 
     @Test fun serverCatalogCodesAreModelKnownColourUnknown() {
         // Samsung Cloud catalog (group 33) codes missing from
         // watchmanager's built-in map, plus its 17185 fix.
-        // Model is proven; colour order is not: neutral.
+        // Model is proven. Colour: 17192 Gray and 17207
+        // Titanium Blue are Round 554 high-confidence
+        // inference; the rest stay neutral.
         val expected = mapOf(
             17185 to "Galaxy Watch6 Classic",
             17191 to "Galaxy Ring",
@@ -77,8 +129,11 @@ class GalaxyWatchEasySetupTest {
         )
         for ((code, model) in expected) {
             assertEquals(model, GalaxyWatchEasySetup.modelName(code))
-            assertNull(GalaxyWatchTheme.deviceCodeColorArgb(code))
         }
+        assertNull(GalaxyWatchTheme.deviceCodeColorArgb(17185))
+        assertNull(GalaxyWatchTheme.deviceCodeColorArgb(17191))
+        assertNull(GalaxyWatchTheme.deviceCodeColorArgb(17193))
+        assertNull(GalaxyWatchTheme.deviceCodeColorArgb(17194))
         // Unassigned gaps stay unknown, never guessed.
         for (gap in listOf(17178, 17195, 17196, 17200, 17212)) {
             assertNull(GalaxyWatchEasySetup.modelName(gap))
@@ -117,7 +172,7 @@ class GalaxyWatchEasySetupTest {
     @Test fun deviceCodeFromSdpUuidTail() {
         // Round 550: SDP/GATT device-ID UUID tail is the
         // deviceCode, readable while connected. FE codes
-        // parse; colour order still unproven, so neutral.
+        // parse; 17201 Black proven, 17202/17203 inferred.
         for ((tail, code) in listOf(
             "4331" to 17201, "4332" to 17202, "4333" to 17203
         )) {
@@ -130,7 +185,12 @@ class GalaxyWatchEasySetupTest {
                     )
                 )
             )
-            assertNull(
+            assertEquals(
+                when (code) {
+                    17201 -> 0xFF2B2D30.toInt()
+                    17202 -> 0xFFB76E79.toInt()
+                    else -> 0xFF8A8F96.toInt()
+                },
                 GalaxyWatchTheme.deviceCodeColorArgb(code)
             )
         }

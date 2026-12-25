@@ -149,9 +149,10 @@ sha256 `2efebda0...40036`) proves:
   (17173-17174), Watch6 Graphite/Gold/Silver
   (17179-17181), Watch6 Classic Black (17182). Labels
   conflicting with the Samsung map (Golf/TB, `0x0C`,
-  `0x20`) are excluded. **FE Black/Pink Gold/Silver order
-  (17201/17202/17203), Watch7/8/Classic/Ultra/9 order:
-  not proven by any source found** - no guessing.
+  `0x20`) are excluded. **FE 17201 = Black** is pinned by
+  direct device evidence (Round 554 below); 17202/17203
+  Pink Gold vs Silver and Watch7/8/Classic/Ultra/9 order
+  remain not proven - no guessing.
 
 Implemented: the existing passive Buds BLE scan (same
 `BLUETOOTH_SCAN`, no new scan/connection) also parses watch
@@ -186,8 +187,8 @@ third-party app read the device list, model code or image
 without Samsung credentials. So Find confirms Samsung knows
 the colour in its account registry, but that route is closed
 to LiveBridge; the Easy Setup deviceCode above is the open
-route, with FE colour order still to be proven by the
-on-device log (Cường's black FE code settles 17201-17203).
+route; Cường's black FE log has since pinned 17201 =
+Black (Round 554), 17202/17203 still unproven.
 
 ## Full deviceCode catalog (25/12/2026)
 
@@ -213,7 +214,7 @@ in `GalaxyWatchEasySetup.MODEL_NAMES` (59 codes).
 | 17188-17191 | Galaxy Ring | S+B, 17191 S only | unknown (4 codes; retail Titanium Black/Silver/Gold) |
 | 17192-17194 | Galaxy Fit3 | S only | unknown (retail Gray/Silver/Pink Gold, order unproven) |
 | 17197-17199 | Watch7 | S+B | unknown (retail Green/Cream/Silver) |
-| 17201-17203 | Watch FE | S+B | unknown (retail Black/Pink Gold/Silver; Cường's black FE log pins one) |
+| 17201-17203 | Watch FE | S+B | 17201 Black (device-pinned 25/12/2026); 17202/17203 unknown, Pink Gold/Silver order unproven |
 | 17204-17207 | Watch Ultra | S+B, 17207 S only | unknown (2024 Gray/Silver/White + 2025 Blue = 4, order unproven) |
 | 17208-17209 | Watch8 | S+B | unknown (Graphite/Silver) |
 | 17210-17211 | Watch8 Classic | S+B | unknown (Black/White) |
@@ -269,12 +270,12 @@ Round 550 adds connected-state routes in
 Whether Watch publishes the device-ID UUID over SDP/GATT
 is exactly what the log settles; it is proven for Buds,
 not yet for Watch. Even with the code captured, FE
-17201-17203 colour order (Black/Pink Gold/Silver) remains
-unproven by any source, so the pill stays neutral until
-Cường's black FE code is read once and pinned - after
-that pin, that code is Black by direct device evidence
-and FE black units auto-colour with no disconnect. No
-guessing in the meantime; user choice still wins.
+17201-17203 colour order was unproven by any source, so
+the pill stayed neutral until Cường's black FE code was
+read once and pinned (Round 554: 17201 = Black); FE black
+units now auto-colour with no disconnect once the code is
+held. 17202/17203 remain unproven; no guessing, user
+choice still wins.
 
 ## Round 551 device log + Round 552 capture window
 
@@ -299,8 +300,7 @@ signature-gated providers / Samsung Account (Round 549);
 notification icons are app icons, no case colour. The
 in-app colour row now tells the user the one-time action:
 toggle Bluetooth on the watch once so the app can capture
-the code, or pick the colour manually. FE colour order
-still unproven until Cường's black FE code is captured.
+the code, or pick the colour manually.
 
 Round 553: pairing windows. A brand-new pair emits the
 purpose=1 setup frame, the richest capture opportunity -
@@ -311,3 +311,68 @@ drops that address's held code so a replacement same-model
 watch never inherits its predecessor's colour. Re-pairing
 is never required for an already-paired watch: the Round
 552 disconnect/reconnect window captures the same code.
+
+## Round 554: FE 17201 = Black pinned
+
+Cường's on-device log, 25/12/2026 19:57, after toggling
+Bluetooth on his black Watch FE:
+`Watch EasySetup adv ... name=Galaxy Watch FE (G0RV)
+rssi=-32 frame=watchmf purpose=3 deviceCode=17201
+(0x4331) model=Galaxy Watch FE colour=unknown`.
+That settles one code by direct device evidence:
+**17201 = Black**. Round 554 adds it to
+`GalaxyWatchTheme.DEVICE_CODE_COLORS` and bumps
+`watchStyle=554` so a held/persisted 17201 reposts black
+on upgrade with no new capture. 17202/17203 stay neutral:
+Pink Gold vs Silver order is still unproven and must not
+be inferred from 17201 or from listing order.
+
+## Round 554 inference: remaining codes, proven vs inferred
+
+Cường asked about every other model's codes. Three
+independent checks: (1) public/community labelled
+catalogs, (2) ordering-pattern analysis against proven
+codes, (3) Samsung-side ordering sources (plugin REA,
+Newsroom, store, FAQ, MSRP/SCSP/Cloud).
+
+- **No public labelled catalog past Watch6.** Every
+  EasySetup catalog in the wild (Flipper/RogueMaster
+  `easysetup.c` lineage, scraped by Spooks4576) stops at
+  variant `0x20` (Watch6 Classic Green label). Exact
+  decimal/hex searches for 17188-17211, Gadgetbridge,
+  BLE dumps: zero colour pairings. Group sizes still
+  match retail colour counts (Fit3/Watch7/FE 3=3,
+  Watch8/Classic 2=2, Ultra 4 = 3 launch + 2025 Blue;
+  Ring 4 vs 3 colours is the exception).
+- **No Samsung ordering source matches all proven
+  orders.** Plugin `WatchImageType`/`WatchFrameModel`
+  enum order (watchuniteplugin REA) and Newsroom
+  launch prose each match 3/4 proven models, failing
+  different ones (Watch5 middle pair; Watch6
+  Gold/Silver). MSRP is SKU-lexicographic and fails FE
+  (Pink Gold first). Drawable/R order is alphabetical.
+  SCSP catalog is server-side/dead library; Cloud
+  device-names is model-only. Strongest single pattern:
+  **darkest/hero colour first** in every proven model
+  (Watch4 Classic included once 17152 heads the
+  size-descending block).
+
+Pinned as **high-confidence inference** (all covering
+sources agree + darkest-first pattern), explicitly not
+device-proven: 17152 Watch4 Classic Black, 17183
+Watch6 Classic Silver, 17192 Fit3 Gray, 17197 Watch7
+Green, 17202 FE Pink Gold, 17203 FE Silver, 17204
+Ultra Titanium Gray, 17207 Ultra Titanium Blue (2025
+addition, Cloud-only, last in both enums), 17208
+Watch8 Graphite, 17209 Watch8 Silver, 17210 Watch8
+Classic Black, 17211 Watch8 Classic White.
+
+Kept **neutral, evidence split**: Watch7 17198/17199
+Cream vs Silver (plugin enums themselves disagree),
+Ultra 17205/17206 Silver vs White, Ring 17188-17191
+(4 codes/3 colours, possible Two Tone), Fit3
+17193/17194, Watch9 17213-17215, Ultra2 17217/17218
+(launch prose Silver-first breaks darkest-first),
+Fit4 17220-17222. A device log of any of these, like
+Cường's FE log, pins it proven and can flip an
+inferred neighbour; user colour choice still wins.

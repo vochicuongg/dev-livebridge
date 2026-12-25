@@ -27,9 +27,11 @@ import java.util.Locale
  *     the owner's own naming of the real case;
  *  3. Round 549: the Easy Setup deviceCode variant byte
  *     (GalaxyWatchEasySetup), for the subset whose colour
- *     order is proven. FE/Watch7/8/Ultra codes are known
- *     per model but their colour order is not, so they stay
- *     neutral until a device log pins them.
+ *     order is proven. Round 554 pins FE 17201 = Black from
+ *     Cuong's black FE log (25/12/2026, purpose=3 frame),
+ *     plus the high-confidence inferred codes below whose
+ *     order every Samsung source agrees on; split-evidence
+ *     codes stay neutral - no guessing there.
  * Otherwise null: the caller keeps the neutral capsule blue,
  * which claims nothing about the case. A per-watch user
  * choice (ConverterPrefs) overrides everything.
@@ -178,19 +180,37 @@ internal object GalaxyWatchTheme {
     fun automaticColorArgb(vararg names: String?): Int? =
         skuColorArgb(*names) ?: explicitColorArgb(*names)
 
-    // Round 549: Easy Setup deviceCode colours, proven
-    // subset only. A code is listed only where the public
-    // Easy Setup catalog label (scraped Samsung popup name,
-    // e.g. 0x01 = "White Watch4 Classic 44mm" -> code
-    // 0x4301 = 17153) and watchmanager's own model map
-    // agree on the model. Labels that conflict with the
-    // Samsung map (Golf/TB editions, 0x0C, 0x20) and every
-    // model with no label source (FE 17201-17203, Watch7
-    // 17197-17199, Watch8/Classic, Ultra/Ultra2, Watch9,
-    // Ring, Fit4) are absent on purpose: unknown code =
-    // neutral, raw code logged for the device test.
+    // Round 549: Easy Setup deviceCode colours. Proven
+    // subset: public Easy Setup catalog label (scraped
+    // Samsung popup name, e.g. 0x01 = "White Watch4 Classic
+    // 44mm" -> code 0x4301 = 17153) agreeing with
+    // watchmanager's own model map, plus FE 17201 = Black
+    // pinned by direct device evidence (Cuong's black
+    // Watch FE advertised deviceCode=17201, 25/12/2026).
+    //
+    // Round 554 inference, high-confidence only: no public
+    // labelled catalog exists past Watch6, so remaining
+    // codes were tested against every ordering source -
+    // plugin WatchImageType/WatchFrameModel enum order
+    // (watchuniteplugin REA), Samsung Newsroom launch
+    // order, store prose, support FAQ, MSRP/SKU order.
+    // No source matches all proven orders (plugin enums
+    // and Newsroom each match 3/4, failing Watch5 middle
+    // pair / Watch6 Gold-Silver respectively; MSRP is SKU
+    // lexicographic and fails FE). A code below marked
+    // inferred is listed only where all sources that
+    // cover it agree AND it fits the proven pattern
+    // (darkest/hero colour first in every proven model).
+    // Split-evidence codes stay absent = neutral, raw
+    // code logged: Watch7 17198/17199 Cream vs Silver,
+    // Ultra 17205/17206 Silver vs White, Ring 17188-17191
+    // (4 codes, 3 colours), Fit3 17193/17194, Watch9,
+    // Ultra2, Fit4. See docs/rea-watch-color.md.
     private val DEVICE_CODE_COLORS: Map<Int, Int> = mapOf(
-        // Watch4 Classic: White 44 / Black 40 / White 40.
+        // Watch4 Classic: Black 46 (inferred: size-descending
+        // block head, darkest first, MSRP order), then proven
+        // White 46 / Black 42 / White 42.
+        17152 to BLACK,
         17153 to WHITE, 17154 to BLACK, 17155 to WHITE,
         // Watch4: Black/Silver/Green 44, Black/White/Pink Gold 40.
         17156 to BLACK, 17157 to SILVER, 17158 to GREEN,
@@ -200,9 +220,31 @@ internal object GalaxyWatchTheme {
         17169 to BLACK, 17170 to SAPPHIRE,
         17171 to 0xFF7B6BA6.toInt(), 17172 to PINK_GOLD,
         17175 to WHITE, 17173 to BLACK, 17174 to GRAY,
-        // Watch6: Graphite/Gold/Silver; Watch6 Classic Black.
+        // Watch6: Graphite/Gold/Silver; Watch6 Classic Black
+        // proven, Silver inferred (only other case colour,
+        // launch/MSRP Black-then-Silver in both sizes).
         17179 to GRAPHITE, 17180 to GOLD, 17181 to SILVER,
-        17182 to BLACK
+        17182 to BLACK, 17183 to SILVER,
+        // Fit3 Gray inferred (darkest first + launch order
+        // "gray, silver and pink gold"); 17193/17194 split.
+        17192 to GRAY,
+        // Watch7 Green inferred (darkest/hero, both sizes,
+        // every source first); 17198/17199 Cream/Silver split.
+        17197 to GREEN,
+        // Watch FE: 17201 Black device-pinned; Pink Gold /
+        // Silver inferred (Newsroom, store and both plugin
+        // enums agree "Black, Pink Gold, Silver").
+        17201 to BLACK, 17202 to PINK_GOLD, 17203 to SILVER,
+        // Watch Ultra: Titanium Gray inferred first (both
+        // enums, FAQ, store, darkest first), Titanium Blue
+        // inferred last (2025 addition, Cloud-catalog only,
+        // last in both enums); 17205/17206 Silver/White split.
+        17204 to GRAY, 17207 to TITANIUM_BLUE,
+        // Watch8 Graphite/Silver and Watch8 Classic
+        // Black/White inferred (unanimous: Newsroom, both
+        // enums, FAQ, darkest first).
+        17208 to GRAPHITE, 17209 to SILVER,
+        17210 to BLACK, 17211 to WHITE
     )
 
     /** Proven case colour for an Easy Setup deviceCode, or null. */

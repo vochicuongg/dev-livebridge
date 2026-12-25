@@ -38,9 +38,11 @@ import java.util.Locale
  * are the three Watch FE codes. Colour order is only proven
  * where the public Easy Setup catalog labels (scraped popup
  * names) agree with Samsung's model map; those codes live in
- * GalaxyWatchTheme.deviceCodeColorArgb. Every other code -
- * FE/Watch7/8/Ultra included - stays neutral and is logged
- * raw so one device test can pin it. No guessing.
+ * GalaxyWatchTheme.deviceCodeColorArgb, plus FE 17201 =
+ * Black pinned by Cuong's black FE log (Round 554). Every
+ * other code - 17202/17203, Watch7/8/Ultra included -
+ * stays neutral and is logged raw so one device test can
+ * pin it. No guessing.
  */
 internal object GalaxyWatchEasySetup {
 
