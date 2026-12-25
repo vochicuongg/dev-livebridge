@@ -304,14 +304,36 @@ object LiveUpdateNotifier {
     @Volatile
     private var lastBudsCapsuleRankingWhenMs: Long = 0L
 
+    // Round 549: same anchor for the Watch capsule, so the
+    // owner's order Buds -> Watch -> Charging (and Watch ->
+    // Charging without Buds) holds even though charging
+    // reposts on a 30s tick while the Watch capsule only
+    // reposts on change. Before this, charging anchored
+    // below Buds only: with no Buds its when=now tick was
+    // newer than the Watch capsule's, and with Buds it sat
+    // at budsWhen-1, which can still be newer than the
+    // Watch post - either way a when-based rank could lift
+    // charging above Watch despite the sort keys.
+    @Volatile
+    private var lastWatchCapsuleRankingWhenMs: Long = 0L
+
     internal fun chargingInfoRankingWhenMs(
         nowMs: Long,
         budsRankingWhenMs: Long,
-        budsCapsuleActive: Boolean
-    ): Long = if (budsCapsuleActive && budsRankingWhenMs > 1L) {
-        minOf(nowMs, budsRankingWhenMs - 1L)
-    } else {
-        nowMs
+        budsCapsuleActive: Boolean,
+        watchRankingWhenMs: Long = 0L,
+        watchCapsuleActive: Boolean = false
+    ): Long {
+        val anchors = listOfNotNull(
+            budsRankingWhenMs.takeIf {
+                budsCapsuleActive && it > 1L
+            },
+            watchRankingWhenMs.takeIf {
+                watchCapsuleActive && it > 1L
+            }
+        )
+        val anchor = anchors.minOrNull() ?: return nowMs
+        return minOf(nowMs, anchor - 1L)
     }
     private const val DEVICES_CAPSULE_COLOR = 0xFF2E7CF6.toInt()
 
@@ -2548,7 +2570,9 @@ object LiveUpdateNotifier {
         ) {
             // Round 520: text bolt restored; style bump
             // forces one repost replacing Round 519 form.
-            "watchStyle=547|"
+            // Round 549: deviceCode colour source + Watch
+            // ranking anchor; repost once on upgrade.
+            "watchStyle=549|"
         } else {
             ""
         }
@@ -2588,6 +2612,27 @@ object LiveUpdateNotifier {
                     it.id in BUDS_CAPSULE_ID_BASE..BUDS_CAPSULE_ID_BASE + 0x3FF
                 }
                 .maxOfOrNull { it.notification.`when` } ?: 0L
+        }.getOrDefault(0L)
+    }
+
+    // Round 549: surviving Watch capsule's ranking time
+    // after a process restart (the in-memory anchor is
+    // gone). The devices capsule only counts when its sort
+    // key says it is the Watch capsule, not generic devices.
+    private fun activeWatchCapsuleRankingWhenMs(
+        context: Context
+    ): Long {
+        val manager = context.getSystemService(
+            Context.NOTIFICATION_SERVICE
+        ) as? NotificationManager ?: return 0L
+        return runCatching {
+            manager.activeNotifications
+                .firstOrNull {
+                    it.id == DEVICES_CAPSULE_ID &&
+                        it.notification.sortKey ==
+                        NOWBAR_SORT_KEY_WATCH
+                }
+                ?.notification?.`when` ?: 0L
         }.getOrDefault(0L)
     }
 
@@ -2817,7 +2862,15 @@ object LiveUpdateNotifier {
             IconCompat.createWithBitmap(bitmap)
         } ?: icon
         val rankingWhenMs = System.currentTimeMillis().also { nowMs ->
-            if (budsCapsule) lastBudsCapsuleRankingWhenMs = nowMs
+            if (budsCapsule) {
+                lastBudsCapsuleRankingWhenMs = nowMs
+            } else if (devices.any {
+                    it.kind == ConnectedDeviceKind.WATCH
+                }
+            ) {
+                // Round 549: charging anchors below this.
+                lastWatchCapsuleRankingWhenMs = nowMs
+            }
         }
         val builder = NotificationCompat.Builder(
             context,
@@ -4891,6 +4944,12 @@ object LiveUpdateNotifier {
                 chargingInfoChipRemainingText(context, minutes)
             } ?: collapsedText.ifBlank { title }
         }
+        // Round 549: only a Watch capsule that is actually
+        // active anchors charging; a stale in-memory anchor
+        // after disconnect must not pin charging to an old
+        // ranking time when it stands alone.
+        val activeWatchWhenMs =
+            activeWatchCapsuleRankingWhenMs(context)
         val builder = NotificationCompat.Builder(
             context,
             MirrorNotificationChannel.CHARGING_INFO.id
@@ -4917,7 +4976,14 @@ object LiveUpdateNotifier {
                         activeBudsCapsuleRankingWhenMs(context)
                     ),
                     budsCapsuleActive =
-                        activeBudsCapsuleIds(context).isNotEmpty()
+                        activeBudsCapsuleIds(context).isNotEmpty(),
+                    // Round 549: Buds -> Watch -> Charging;
+                    // Watch -> Charging without Buds.
+                    watchRankingWhenMs = maxOf(
+                        lastWatchCapsuleRankingWhenMs,
+                        activeWatchWhenMs
+                    ),
+                    watchCapsuleActive = activeWatchWhenMs > 0L
                 )
             )
             .setShowWhen(false)

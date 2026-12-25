@@ -1,50 +1,237 @@
-# REA: Galaxy Watch case colour (Round 547)
+# REA: Galaxy Watch case colour (Rounds 547-548)
 
 Question: can the Watch Now Bar theme follow the physical
 case colour of the connected Galaxy Watch, for the whole
 model catalog, without Shizuku/Accessibility/root and
 without installing anything on the watch?
 
-## Evidence
+## Round 548 deep REA (watchmanager 2.2.72.26092361)
 
-- Galaxy Wearable (`com.samsung.android.app.watchmanager`
-  2.2.72.26092361, REA 2026-12-25): no colour classes, no
-  `device_color` / `watch_color` / `color_code` /
-  `deviceColor` / `watchColor` strings, no `SM-R...` model
-  codes in dex strings.
-- `DashboardContentProvider`
-  (`com.samsung.android.wearable.deviceinfocontentprovider.provider`,
-  see `docs/rea-wearable-watch-battery.md`): `dashboard_table`
-  has no colour column, and reads are signature-gated
-  (`ACCESS_UNIFIED_HOST_MANAGER`).
-- Samsung Battery widget (hidden host, Rounds 510-546):
-  carries label + percent + charging bolt node only.
-- Bluetooth stack: name/alias, service UUIDs, class, stack
-  battery. Unlike Galaxy Buds (device-ID service UUID
-  `d908aab5-...` maps to model+colour, Round 431), no Watch
-  device-ID-to-colour mapping was found in watchmanager or
-  public sources.
-- Model alone cannot prove case colour: Watch FE ships
-  Black / Pink Gold / Silver; Watch8 Graphite / Silver;
-  Watch8 Classic Black / White; Watch Ultra Titanium
-  Blue / Silver / Gray / White (Samsung, 2026-12-25).
+Tools: REA connector (jadx-headless inspect/trace) + dex
+string/type/field/method parser + `unzip`/`strings` on
+resources/assets. APK sha256 `2efebda0...40036`, 52,191 dex
+strings, 45,793 fields, 6,440 class defs.
 
-## Conclusion / implemented behaviour
+- **No case-colour field exists.** The only product-colour
+  code is a dead SCSP catalog library
+  (`com.samsung.scsp.odm.dos.product.ModelNameAndColor`,
+  `ProductInfoV2WithColor{color, modelCode, ...}`,
+  `ScspProduct.listV2WithColor`): xref shows **0 callers**
+  in watchmanager. `caseColor` hits are Material
+  "WhiteCase" UI. Grep 0 hits: `deviceColor`, `case_color`,
+  `device_color`, `bandColor`, `strapColor`, `watchColor`,
+  `colorCode`, `productCode`, `modelNumber`, `SM-R`, `SKU`,
+  `imei`, Data Layer classes.
+- **No full model code.** Room table `Device` (`uhm.db`):
+  `_id, device_name, device_fixed_name, bt_id, package_name,
+  last_launch, connected, model_name, ...` — `model_name`
+  is a short name from the plugin, no colour/serial/SKU.
+  `dashboard_table` 13 columns (`alias_name, battery_info,
+  connection_status, device_id, device_name, device_order,
+  fota_update_available, image, last_launch, package_name,
+  paring_time, revision, watchface`) — no model, no colour.
+- **Providers are signature-gated anyway.** Both
+  `BaseContentProvider` and `DashboardContentProvider` call
+  `ContentProviderAccessChecker` first; only
+  `ACCESS_UNIFIED_HOST_MANAGER` (protectionLevel signature)
+  or Samsung Health's release signature passes, everyone
+  else gets `null`. Same for `DEVICE_DASHBOARD_PERMISSION`,
+  `GALAXY_WEARABLE_PLUGIN`, `CONTROL_WEARABLE_STATUS`.
+- **No Wear Data Layer** in watchmanager (0 hits for
+  DataClient/MessageClient/NodeClient); Samsung-account
+  code registers the *phone* with SCSP, CSC is the phone's.
+  Colour, if anywhere, would be in the per-model plugin
+  APKs (`com.samsung.wearable.watch7plugin` etc.), which
+  are not on this VM and whose data surfaces are the same
+  signature-gated providers above.
 
-Exact case colour is not readable for every watch. Round
-547 therefore applies, in order:
+## Research: every other legal route
 
-1. User choice per watch (Thiết bị trên Now Bar → Màu Now
-   Bar đồng hồ), stored by capsule key, always wins.
-2. Explicit colour word in the Bluetooth name/alias
-   (English + Vietnamese, e.g. "Pink Gold", "xanh lá").
-3. Signature theme colour for the recognised model (same
-   model set as the ETA catalog) — a model theme, not a
-   claim about the physical case.
-4. Default capsule blue for an unrecognised watch.
+- **Full retail SKU does encode colour**, per base model:
+  `SM-R861NZKA`=FE Black, `SM-R861NIDA`=Pink Gold,
+  `SM-R861NZSA`=Silver (Samsung MSRP 03/2025 + Samsung
+  store pages). The 2-letter code is **not universal**
+  (ZK=Black on FE, Graphite on Watch6; Pink Gold=ID on
+  FE/Fit3, ZD on Watch4/5; DA=Graphite Watch8, Pink Gold
+  segment on Watch5), so mapping must be per base model.
+  Short code `SM-R861` / About-watch carries no colour.
+- **BluetoothDevice API**: name/alias/UUIDs/class/type/
+  appearance only; no colour/model/serial. Hidden metadata
+  needs `BLUETOOTH_PRIVILEGED` and has no colour key.
+- **BLE DIS (0x180A)**: Fit3 exposes stack defaults
+  (`RW-BLE-1.0`), no SKU; no evidence Wear OS watches
+  expose DIS with model/serial to third parties.
+- **BLE advertisement** (Samsung company ID 0x0075, Easy
+  Setup): model family at pairing, no colour/SKU bytes.
+- **Wear Data Layer**: same package+signature only;
+  `Node` gives displayName/id/isNearby, nothing else.
+- **Samsung Health Data SDK**: `Device` has model *name*,
+  no colour/serial/SKU; partner registration required.
+  Galaxy Wearable has no public third-party SDK for this.
+- **GSMA TAC/IMEI**: model identity only, no colour, BT
+  models have no IMEI.
 
-Theme colours are dark/saturated so white pill text stays
-readable. Only the single-Watch capsule bridge/chip colour
-changes; Buds, ranking (Buds first, Watch immediately
-after), pill/card geometry, ETA and ~1s charging refresh
-are untouched.
+Conclusion: the physical case colour is **not readable**
+by a third-party app through any legal route found.
+Round 547's per-model signature theme (Watch FE = Pink
+Gold) was therefore a guess that misled on Black/Silver
+units and is removed in Round 548.
+
+## Implemented behaviour (Round 548)
+
+Automatic colour, in order:
+
+1. Per-watch user choice (Thiết bị trên Now Bar → Màu Now
+   Bar đồng hồ) — always wins, stored by capsule key.
+2. Proven full-SKU colour if a retail SKU ever appears in
+   the Bluetooth name/alias (`SM-R861NZKA...`), mapped per
+   base model in `GalaxyWatchTheme.SKU_COLORS`
+   (FE/Fit3/Watch4/5/6/7/8/Classic/Ultra); unknown
+   base/code pairs stay neutral.
+3. Explicit colour word in the name/alias (English +
+   Vietnamese) — the owner's own naming.
+4. Otherwise **neutral capsule blue** — claims nothing
+   about the case. No model signature guessing.
+
+`watchStyle=548` in the capsule signature reposts once so
+the pink FE pill clears on upgrade. Buds, ranking (Buds
+first, Watch immediately after), pill/card geometry, ETA
+and ~1s charging refresh are untouched.
+
+## Round 549: Easy Setup deviceCode (supersedes the BLE line above)
+
+The Round 548 research missed the Easy Setup variant byte.
+REA of the same watchmanager APK (jadx via REA connector,
+sha256 `2efebda0...40036`) proves:
+
+- `WatchMFFormat` parses the 0x0075 manufacturer payload
+  (after `ManufacturerUtil.addHeaderFromScanResult` prepends
+  a 4-byte AD header; offsets here are payload-relative):
+  `[0]=1` version, `[2]=2` service, `[4]=1` plugin,
+  `[5]=purpose` (1 = setup, else auto-connection),
+  `[6]=0xFF` type means deviceId present, `[9..10]` =
+  2-byte deviceId, `[11]` category, `[12]` OS version.
+- `SamsungMFFormat` parses the same bytes as SS_LE
+  (`[1]=9,[3]=2,[4]=feature bits`, fields from `[5]`:
+  packet 1B, proximity 2B, device 6B with
+  `MANUFACTURER_OFFSET_SS_LE_DEVICE_ICON=1` inside it,
+  connectivity 18B, associated-service-data length byte
+  then the same 2-byte deviceId), old type 1
+  (`[1]=0,[2]=2`, deviceId `[3..4]`) and BR/EDR type 2
+  (`[1]=9,[3]=0`, category `[6]`, icon `[7]`,
+  `MANUFACTURER_OFFSET_SS_BREDR_DEVICE_ICON=11` in
+  header-added offsets, deviceId after length byte `[27]`).
+- `WearableDevice.convertByteToInt`:
+  `deviceCode = (deviceId[0]<<8)|deviceId[1]`, looked up in
+  SharedPreferences `support_devices_info` or the built-in
+  DeviceNameManager map (`b7.d`, 107 entries). That map is
+  model-only: watchmanager never decodes colour, and the
+  pairing image is chosen by category name, not by code.
+- The low byte is a per-variant index (model + size + case
+  colour). Watch codes: Watch4 Classic 17152-17155/17163,
+  Watch4 17156-17162/17164, Watch5 17169-17172/17175,
+  Watch5 Pro 17173-17174, Watch5 Golf 17176-17177,
+  Watch6 17179-17181, Watch6 Classic 17182-17183,
+  Watch6 Golf 17184-17185, Watch6 TB 17187, Ring
+  17188-17190, Watch7 17197-17199, **Watch FE
+  17201-17203**, Ultra 17204-17206, Watch8 17208-17209,
+  Watch8 Classic 17210-17211, Watch9 17213-17215,
+  Ultra2 17217-17218, Fit4 17220-17222.
+- Colour order is proven only where the public Easy Setup
+  catalog labels (scraped Samsung popup names, e.g.
+  `0x01` = "White Watch4 Classic 44mm" on frame
+  `01 00 02 00 01 01 FF 00 00 43 <variant>`, code
+  `0x4301`=17153) agree with Samsung's model map:
+  Watch4 Classic White/Black/White (17153-17155), Watch4
+  Black/Silver/Green 44 + Black/White/Pink Gold 40
+  (17156-17161), Watch5 Black/Sapphire/Bora Purple/Pink
+  Gold/White (17169-17172, 17175), Watch5 Pro Black/Gray
+  (17173-17174), Watch6 Graphite/Gold/Silver
+  (17179-17181), Watch6 Classic Black (17182). Labels
+  conflicting with the Samsung map (Golf/TB, `0x0C`,
+  `0x20`) are excluded. **FE Black/Pink Gold/Silver order
+  (17201/17202/17203), Watch7/8/Classic/Ultra/9 order:
+  not proven by any source found** - no guessing.
+
+Implemented: the existing passive Buds BLE scan (same
+`BLUETOOTH_SCAN`, no new scan/connection) also parses watch
+frames, logs `Watch EasySetup adv ... deviceCode=...
+model=... colour=known|unknown` once per change, and a
+proven-subset colour fills a still-neutral Watch theme.
+User choice and SKU/explicit-name colour win; unknown code
+stays neutral. Matching: exact address, advertised-name
+match, or (single bonded watch only) fresh strong-signal
+same-model observation. Whether a bonded Watch advertises
+this frame while connected is exactly what the device log
+must settle; `purpose` is logged for that.
+
+Ranking (same round): Buds (IMPORTANCE_MAX channel,
+sortKey `000_..._buds`) -> Watch (DEFAULT,
+`000_..._watch`) -> Charging (DEFAULT, `001_..._charging`)
+now also holds by ranking time: charging anchors 1ms below
+the older active Buds/Watch post instead of below Buds
+only, so its 30s tick cannot lift it above Watch with or
+without Buds. Charging alone keeps `when=now`.
+
+## Samsung Find REA (2.0.01.12, Galaxy Store build)
+
+APKMirror latest 2.0.02.15 was not downloadable from the VM
+(Cloudflare); the newest obtainable build was 2.0.01.12 via
+Galaxy Store (file kept outside the repo). REA result: Find
+has no Watch FE/black image catalog in the APK. The black
+image is selected server-side by the full `deviceModelCode`
+of the Samsung-Account-registered device and cached
+internally. No exported provider/intent/deep-link lets a
+third-party app read the device list, model code or image
+without Samsung credentials. So Find confirms Samsung knows
+the colour in its account registry, but that route is closed
+to LiveBridge; the Easy Setup deviceCode above is the open
+route, with FE colour order still to be proven by the
+on-device log (Cường's black FE code settles 17201-17203).
+
+## Full deviceCode catalog (25/12/2026)
+
+Sources: **S** = Samsung Cloud device-name catalog
+(`api.samsungcloud.com/resource/device/v1/names?deviceGroups=33`,
+the endpoint watchmanager's DeviceNameManager itself uses,
+fetched read-only 25/12/2026), **B** = watchmanager
+2.2.72 built-in map `b7.d`. Model per code is
+Samsung-proven; neither source is a superset, union used
+in `GalaxyWatchEasySetup.MODEL_NAMES` (59 codes).
+
+| Code | Model | Src | Colour order |
+|---|---|---|---|
+| 17152-17155, 17163 | Watch4 Classic | S+B | 17153 White, 17154 Black, 17155 White labelled; 17152/17163 unknown |
+| 17156-17162, 17164 | Watch4 | S+B | 17156 Black, 17157 Silver, 17158 Green, 17159 Black, 17160 White, 17161 Pink Gold labelled; 17162 French ed., 17164 conflict, unknown |
+| 17169-17172, 17175 | Watch5 | S+B | Black/Sapphire/Bora Purple/Pink Gold/White labelled |
+| 17173-17174 | Watch5 Pro | S+B | Black/Gray labelled |
+| 17176-17177 | Watch5 Golf Edition | S+B | unknown (labels conflict) |
+| 17179-17181 | Watch6 | S+B | Graphite/Gold/Silver labelled |
+| 17182-17183, 17185 | Watch6 Classic | S+B, S fixes 17185 (B: Golf) | 17182 Black labelled; 17183/17185 unknown ("Green" label = band, not case) |
+| 17184 | Watch6 Golf Edition | S+B | unknown |
+| 17187 | Watch6 TB Edition | S+B | unknown |
+| 17188-17191 | Galaxy Ring | S+B, 17191 S only | unknown (4 codes; retail Titanium Black/Silver/Gold) |
+| 17192-17194 | Galaxy Fit3 | S only | unknown (retail Gray/Silver/Pink Gold, order unproven) |
+| 17197-17199 | Watch7 | S+B | unknown (retail Green/Cream/Silver) |
+| 17201-17203 | Watch FE | S+B | unknown (retail Black/Pink Gold/Silver; Cường's black FE log pins one) |
+| 17204-17207 | Watch Ultra | S+B, 17207 S only | unknown (2024 Gray/Silver/White + 2025 Blue = 4, order unproven) |
+| 17208-17209 | Watch8 | S+B | unknown (Graphite/Silver) |
+| 17210-17211 | Watch8 Classic | S+B | unknown (Black/White) |
+| 17213-17215 | Watch9 | S+B | unknown, unreleased |
+| 17217-17218 | Watch Ultra2 | S+B | unknown, unreleased |
+| 17220-17222 | Galaxy Fit4 | B only | unknown, unreleased |
+
+Gaps with no Samsung assignment: 17165-17168, 17178
+(public label "Fallback Watch", unconfirmed), 17186,
+17195-17196, 17200, 17212, 17216, 17219. No Fit/Fit2 or
+pre-Watch4 codes exist in either source.
+
+Rules proven by retail counts (Samsung store/MSRP):
+from Watch6 on, code count = unique case colours, so size
+and BT/LTE are merged and colour is the only axis; Watch4
+splits by size/edition, Watch5 by marketing variant.
+Listing/SKU order does **not** prove code order (Samsung
+reorders colours between MSRP and store), so every
+unlabelled code above stays neutral and is only logged.
+Plugins (watch/fit/ring), EasySetup, BeaconManager, Find
+and SystemUI contain no deviceCode colour mapping.

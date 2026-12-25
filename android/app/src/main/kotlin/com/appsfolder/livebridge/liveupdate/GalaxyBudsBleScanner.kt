@@ -56,6 +56,60 @@ internal object GalaxyBudsBleScanner {
     @Volatile var latestNoiseModeAtElapsedMs: Long = 0L
     @Volatile private var lastPayloadTriggerAtElapsedMs: Long = 0L
 
+    // Round 549: Watch Easy Setup deviceCode observations
+    // from the same passive 0x0075 scan (no extra scan, no
+    // connection). Keyed by advertised address; the raw code
+    // is logged once per change so a device test can pin
+    // codes whose colour order is not proven yet (FE etc).
+    private val watchObservations =
+        mutableMapOf<String, GalaxyWatchEasySetup.Observation>()
+    @Volatile var onWatchCodeChanged: (() -> Unit)? = null
+
+    fun watchObservationsSnapshot():
+        List<GalaxyWatchEasySetup.Observation> =
+        synchronized(watchObservations) {
+            watchObservations.values.toList()
+        }
+
+    private fun observeWatchCode(
+        address: String,
+        advertisedName: String?,
+        rssi: Int,
+        samsung: ByteArray?
+    ) {
+        val parsed = GalaxyWatchEasySetup.parse(samsung) ?: return
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        val observation = parsed.copy(
+            address = address,
+            advertisedName = advertisedName,
+            rssi = rssi,
+            atElapsedMs = nowMs
+        )
+        val changed = synchronized(watchObservations) {
+            val previous = watchObservations[address]
+            watchObservations[address] = observation
+            previous?.deviceCode != observation.deviceCode ||
+                previous?.purpose != observation.purpose
+        }
+        if (changed) {
+            val colour = GalaxyWatchTheme
+                .deviceCodeColorArgb(observation.deviceCode)
+            Log.i(
+                TAG,
+                "Watch EasySetup adv ${address.takeLast(5)} " +
+                    "name=$advertisedName rssi=$rssi " +
+                    "frame=${observation.frame} " +
+                    "purpose=${observation.purpose} " +
+                    "iconIndex=${observation.iconIndex} " +
+                    "deviceCode=${observation.deviceCode} " +
+                    "(0x${observation.deviceCode.toString(16)}) " +
+                    "model=${observation.modelName} " +
+                    "colour=${if (colour != null) "known" else "unknown"}"
+            )
+            onWatchCodeChanged?.invoke()
+        }
+    }
+
     fun ensureScanning(context: Context) {
         if (scanning) return
         if (ContextCompat.checkSelfPermission(
@@ -75,6 +129,12 @@ internal object GalaxyBudsBleScanner {
                 val samsung = record.getManufacturerSpecificData(0x0075)
                 if (fastPair == null && samsung == null) return
                 val address = result.device.address ?: return
+                // Round 549: Watch deviceCode rides the same
+                // advertisement stream; parse before the Buds
+                // name gate so a nameless Watch frame counts.
+                observeWatchCode(
+                    address, record.deviceName, result.rssi, samsung
+                )
                 val payload = "fp=${fastPair?.toHex()} samsung=${samsung?.toHex()}"
                 if (samsung != null && record.deviceName
                         ?.contains("Buds", ignoreCase = true) == true &&

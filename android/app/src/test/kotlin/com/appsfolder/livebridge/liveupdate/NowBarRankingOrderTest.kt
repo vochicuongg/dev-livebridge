@@ -7,17 +7,20 @@ import org.junit.Test
 
 class NowBarRankingOrderTest {
 
-    @Test fun budsSortsBeforeChargingAndOtherCapsules() {
+    @Test fun budsWatchChargingSortInOwnerOrder() {
+        // Round 549 audit: (a) Buds -> Watch -> Charging.
         val keys = listOf(
             LiveUpdateNotifier.NOWBAR_SORT_KEY_NOTIFICATION,
             LiveUpdateNotifier.NOWBAR_SORT_KEY_DEVICES,
             LiveUpdateNotifier.NOWBAR_SORT_KEY_CHARGING,
+            LiveUpdateNotifier.NOWBAR_SORT_KEY_WATCH,
             LiveUpdateNotifier.NOWBAR_SORT_KEY_BUDS
         ).sorted()
 
         assertEquals(
             listOf(
                 LiveUpdateNotifier.NOWBAR_SORT_KEY_BUDS,
+                LiveUpdateNotifier.NOWBAR_SORT_KEY_WATCH,
                 LiveUpdateNotifier.NOWBAR_SORT_KEY_CHARGING,
                 LiveUpdateNotifier.NOWBAR_SORT_KEY_DEVICES,
                 LiveUpdateNotifier.NOWBAR_SORT_KEY_NOTIFICATION
@@ -59,6 +62,7 @@ class NowBarRankingOrderTest {
     }
 
     @Test fun chargingUsesNowWhenBudsCapsuleIsAbsent() {
+        // (c) Charging alone: no anchor, ranking time is now.
         assertEquals(
             2_000_000L,
             LiveUpdateNotifier.chargingInfoRankingWhenMs(
@@ -67,5 +71,37 @@ class NowBarRankingOrderTest {
                 budsCapsuleActive = false
             )
         )
+    }
+
+    @Test fun chargingTickStaysBelowWatchWithoutBuds() {
+        // (b) Watch -> Charging: the 30s charging tick must
+        // not outrank the Watch capsule it follows.
+        val watchWhen = 1_000_000L
+        val chargingWhen = LiveUpdateNotifier.chargingInfoRankingWhenMs(
+            nowMs = watchWhen + 30_000L,
+            budsRankingWhenMs = 0L,
+            budsCapsuleActive = false,
+            watchRankingWhenMs = watchWhen,
+            watchCapsuleActive = true
+        )
+        assertEquals(watchWhen - 1L, chargingWhen)
+        assertTrue(chargingWhen < watchWhen)
+    }
+
+    @Test fun chargingAnchorsBelowOlderOfBudsAndWatch() {
+        // (a) Buds -> Watch -> Charging even when Buds
+        // reposted after Watch: anchor is the older post.
+        val watchWhen = 1_000_000L
+        val budsWhen = 1_060_000L
+        val chargingWhen = LiveUpdateNotifier.chargingInfoRankingWhenMs(
+            nowMs = budsWhen + 30_000L,
+            budsRankingWhenMs = budsWhen,
+            budsCapsuleActive = true,
+            watchRankingWhenMs = watchWhen,
+            watchCapsuleActive = true
+        )
+        assertEquals(watchWhen - 1L, chargingWhen)
+        assertTrue(chargingWhen < watchWhen)
+        assertTrue(chargingWhen < budsWhen)
     }
 }

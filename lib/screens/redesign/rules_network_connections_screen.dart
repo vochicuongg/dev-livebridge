@@ -315,11 +315,11 @@ class _RulesNetworkConnectionsScreenState
     await LiveBridgePlatform.setNowBarDeviceEnabled(device.key, value);
   }
 
-  // Round 547: Watch Now Bar theme colour. Automatic colour
-  // comes from a colour word in the watch name, else the
-  // model signature theme; the physical case colour is not
-  // readable from Bluetooth/Wearable, so this picker is the
-  // exact-colour path and always wins over automatic.
+  // Round 548: Watch Now Bar theme colour. Automatic colour
+  // is only proven data (full SKU or colour word in the
+  // name); the physical case colour is not readable from
+  // Bluetooth/Wearable (docs/rea-watch-color.md), so this
+  // picker is the exact-colour path and always wins.
   Future<void> _openWatchThemeColorPicker(
     NowBarDevice device,
     AppStrings strings,
@@ -695,7 +695,7 @@ class _RulesNetworkConnectionsScreenState
             title: 'Màu Now Bar đồng hồ',
             description: device.themeColorIsUserChoice
                 ? 'Đang dùng màu bạn chọn · bấm để đổi'
-                : 'Màu tự động theo tên/model · bấm để đổi đúng màu vỏ',
+                : 'Màu tự động theo tên/mã máy · bấm để chọn đúng màu vỏ',
             showChevron: false,
             enabled: _externalDevicesEnabled,
             trailingWidget: NotificationColorSwatch(
@@ -713,7 +713,7 @@ class _RulesNetworkConnectionsScreenState
         if (device.kind == 'WATCH' && device.themeColorIsUserChoice)
           LbListItemData(
             title: 'Về màu tự động',
-            description: 'Bỏ màu đã chọn, dùng lại màu theo tên/model',
+            description: 'Bỏ màu đã chọn, dùng lại màu tự động',
             showChevron: false,
             enabled: _externalDevicesEnabled,
             onTap: _externalDevicesEnabled

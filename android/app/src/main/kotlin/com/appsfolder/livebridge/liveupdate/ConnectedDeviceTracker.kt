@@ -113,10 +113,10 @@ internal data class ConnectedDeviceInfo(
     // Round 518: Watch charging observed from the Samsung
     // Battery widget (keyword or rising level).
     val watchCharging: Boolean = false,
-    // Round 547: automatic Watch theme colour (explicit
-    // colour word in name/alias, else model signature
-    // theme). Null keeps the default capsule blue. A
-    // per-watch user choice overrides it in the notifier.
+    // Round 548: automatic Watch theme colour, proven data
+    // only (full SKU in name/alias, else explicit colour
+    // word; no model guessing). Null keeps the neutral
+    // capsule blue. User choice overrides in the notifier.
     val watchThemeColorArgb: Int? = null
 ) {
     val hasBudsDetail: Boolean

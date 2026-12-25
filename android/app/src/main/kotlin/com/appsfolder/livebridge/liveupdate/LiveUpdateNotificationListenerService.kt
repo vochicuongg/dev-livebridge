@@ -1584,11 +1584,47 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                             applicationContext, device.kind
                         )
                     } else null
+                    // Round 549: Easy Setup deviceCode colour
+                    // fills only a still-neutral Watch theme;
+                    // SKU/explicit-name colour (tracker) and
+                    // the per-watch user choice (notifier)
+                    // both win over it. Unknown code = neutral.
+                    val withCodeColour = if (
+                        device.kind == ConnectedDeviceKind.WATCH &&
+                        device.watchThemeColorArgb == null
+                    ) {
+                        val observation =
+                            GalaxyWatchEasySetup.chooseObservation(
+                                observations = GalaxyBudsBleScanner
+                                    .watchObservationsSnapshot(),
+                                address = device.address,
+                                deviceName = device.name,
+                                allowModelFallback = scanned.count {
+                                    it.kind ==
+                                        ConnectedDeviceKind.WATCH
+                                } == 1,
+                                nowElapsedMs =
+                                    android.os.SystemClock
+                                        .elapsedRealtime()
+                            )
+                        val colour = observation?.let {
+                            GalaxyWatchTheme.deviceCodeColorArgb(
+                                it.deviceCode
+                            )
+                        }
+                        if (colour != null) {
+                            device.copy(watchThemeColorArgb = colour)
+                        } else {
+                            device
+                        }
+                    } else {
+                        device
+                    }
                     val withWidget = if (
-                        device.batteryLevel == null &&
+                        withCodeColour.batteryLevel == null &&
                         widgetLevel != null
                     ) {
-                        device.copy(
+                        withCodeColour.copy(
                             batteryLevel = widgetLevel,
                             watchEtaMinutes =
                                 SamsungBatteryWidgetHost.etaMinutes(
@@ -1600,7 +1636,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                                 )
                         )
                     } else {
-                        device
+                        withCodeColour
                     }
                     if (aclDisconnected) {
                         withWidget.copy(
@@ -1712,6 +1748,12 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                     chargingCase =
                         GalaxyBudsBleScanner.latestCaseCharging
                 )
+                syncConnectedDevicesMonitoring()
+            }
+            // Round 549: a newly seen Watch deviceCode
+            // re-syncs so its proven colour (if any) lands
+            // on the pill without waiting for the next poll.
+            GalaxyBudsBleScanner.onWatchCodeChanged = {
                 syncConnectedDevicesMonitoring()
             }
             GalaxyBudsBleScanner.ensureScanning(applicationContext)
