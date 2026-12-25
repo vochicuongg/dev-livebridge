@@ -2613,9 +2613,7 @@ object LiveUpdateNotifier {
             // Round 560: opaque full-frame card disc for
             // every Watch colour (559 rounded/transparent
             // corners rendered as a white disc on device).
-            // Round 561: card disc matches pill colours
-            // even for neutral-blue Watch; pill untouched.
-            "watchStyle=561|"
+            "watchStyle=560|"
         } else {
             ""
         }
@@ -3021,21 +3019,10 @@ object LiveUpdateNotifier {
         // small icon, not the large one (rounds 81-82).
         // Chip/Now Bar extras keep the plain glyph that
         // already renders correctly on the pill.
-        // Round 561 (owner request): pill icon is already
-        // correct and stays untouched above; the card icon
-        // must carry the same colours as the pill. That
-        // includes a Watch with no recognised case colour,
-        // whose pill disc is the neutral capsule blue, so
-        // the card disc uses the same fallback instead of
-        // falling back to One UI's white disc.
         val cardDiscBitmap = if (
-            samsungBitmap != null && single && !budsCapsule &&
-            first.kind == ConnectedDeviceKind.WATCH
+            samsungBitmap != null && watchThemeColor != null
         ) {
-            watchCardDiscBitmap(
-                samsungBitmap,
-                watchThemeColor ?: DEVICES_CAPSULE_COLOR
-            )
+            watchCardDiscBitmap(samsungBitmap, watchThemeColor)
         } else {
             null
         }
