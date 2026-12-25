@@ -281,35 +281,6 @@ internal object GalaxyWatchTheme {
         relativeLuminance(themeColorArgb) >
             BLACK_ICON_LUMINANCE_THRESHOLD
 
-    // Round 567 (owner request): the post-558 icon
-    // fixes (near-black non-grayscale pill glyph, lock
-    // pill re-framing, card glyph scaling) apply ONLY
-    // to the continuous Silver-to-White range, because
-    // the colour can be customised. That range is not
-    // just the two palette points: any low-saturation
-    // custom colour at least as bright as palette
-    // Silver, all the way to pure White, counts.
-    // Every colour outside the range keeps exact
-    // Round 558 behaviour: saturated light colours
-    // (Bora Purple, Pink Gold, Gold, Green...) fail
-    // the saturation bound, and darker neutrals
-    // (Titanium Gray, Graphite, Black) fail the
-    // brightness bound.
-    fun isSilverOrWhiteDisc(themeColorArgb: Int): Boolean {
-        val r = themeColorArgb shr 16 and 0xFF
-        val g = themeColorArgb shr 8 and 0xFF
-        val b = themeColorArgb and 0xFF
-        val max = maxOf(r, g, b)
-        val saturation = if (max == 0) {
-            0.0
-        } else {
-            (max - minOf(r, g, b)).toDouble() / max
-        }
-        return saturation <= 0.21 &&
-            relativeLuminance(themeColorArgb) >=
-            relativeLuminance(SILVER)
-    }
-
     /** sRGB relative luminance (WCAG), 0.0 black to 1.0 white. */
     internal fun relativeLuminance(argb: Int): Double {
         fun linear(channel: Int): Double {

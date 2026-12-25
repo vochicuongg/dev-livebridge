@@ -2629,7 +2629,14 @@ object LiveUpdateNotifier {
             // Round 567: post-558 icon fixes narrowed
             // to Silver/White only; other colours back
             // to exact Round 558 behaviour. Repost once.
-            "watchStyle=567|"
+            // Round 568 (owner request): card icon frame
+            // takes the Now Bar theme colour for EVERY
+            // colour. Light discs use an adaptive icon
+            // whose white background layer is multiply-
+            // tinted with the theme colour, near-black
+            // Samsung glyph in the foreground; dark
+            // discs keep the 20:11 standard form.
+            "watchStyle=568|"
         } else {
             ""
         }
@@ -2912,18 +2919,14 @@ object LiveUpdateNotifier {
         val watchBlackIcon = watchThemeColor?.let {
             GalaxyWatchTheme.useBlackIcon(it)
         } == true
-        // Round 567 (owner request): rounds 559-566 icon
-        // fixes only for Silver/White; every other
-        // colour keeps exact Round 558 behaviour (pure
-        // black glyph bitmap/resource on light discs,
-        // one bitmap for chip/Now Bar/card).
-        val watchSilverWhite = watchThemeColor?.let {
-            GalaxyWatchTheme.isSilverOrWhiteDisc(it)
-        } == true
-        val iconRes = if (watchSilverWhite) {
+        // Round 568 (owner request): the rounds 559-566
+        // icon fixes apply to every light colour, not
+        // only the Silver/White range of Round 567, so
+        // a custom light colour such as #CFBEE0 gets
+        // the same black glyph and theme-colour card
+        // frame as Silver/White.
+        val iconRes = if (watchBlackIcon) {
             R.drawable.ic_device_watch_near_black
-        } else if (watchBlackIcon) {
-            R.drawable.ic_device_watch_black
         } else {
             connectedDevicesIconRes(first.kind)
         }
@@ -2948,7 +2951,7 @@ object LiveUpdateNotifier {
         // tolerance (20): visually black, classified
         // colour, left untouched. Card bitmap above
         // stays pure black on its squircle disc.
-        val pillBitmap = if (watchSilverWhite && !budsCapsule) {
+        val pillBitmap = if (watchBlackIcon && !budsCapsule) {
             SamsungDeviceIcons.iconBitmap(
                 context, first.kind, first.name,
                 tintColor = 0xFF1F0033.toInt()
@@ -2978,7 +2981,7 @@ object LiveUpdateNotifier {
         // disc with it (glyph ~100% of disc vs FE-black
         // ~58%), so only nowBarIcon gets the glyph
         // re-framed at the FE ratio.
-        val nowBarIcon = if (watchSilverWhite && !budsCapsule && pillBitmap != null) {
+        val nowBarIcon = if (watchBlackIcon && !budsCapsule && pillBitmap != null) {
             IconCompat.createWithBitmap(watchLockPillBitmap(pillBitmap))
         } else {
             icon
@@ -3083,13 +3086,22 @@ object LiveUpdateNotifier {
         // dark Watch colours keep the plain Samsung
         // glyph and let One UI draw disc + white glyph.
         // Only a light disc (where that white glyph
-        // would sink) gets a pre-composited squircle
-        // disc with the black glyph baked in. No
-        // adaptive bitmap: createWithAdaptiveBitmap
-        // insets the image on a white background,
-        // which was the 562 white frame/disc.
+        // would sink) gets a different card icon.
+        // Round 568: that icon is an adaptive bitmap
+        // whose foreground is the transparent
+        // near-black Samsung glyph at full frame
+        // height (Round 566 scale) and whose white
+        // background layer is multiply-tinted with
+        // the exact theme colour in the small-icon
+        // swap below, so the card frame itself takes
+        // the Now Bar colour for every light colour
+        // (#CFBEE0 included) instead of staying the
+        // white disc of the owner screenshot. The
+        // adaptive mask fills the squircle edge to
+        // edge; Round 562's white frame came from
+        // baking the disc into the foreground.
         val cardDiscBitmap = if (
-            watchSilverWhite &&
+            watchBlackIcon &&
             samsungBitmap != null && watchThemeColor != null
         ) {
             watchCardDiscBitmap(pillBitmap ?: samsungBitmap, watchThemeColor)
@@ -3263,14 +3275,24 @@ object LiveUpdateNotifier {
             // Dark disc: plain glyph small icon, One UI
             // draws the notification.color squircle and
             // white glyph itself (20:11 standard).
-            // Light disc: squircle disc bitmap with
-            // black glyph baked in. Chip/Now Bar extras
+            // Light disc: adaptive icon, white
+            // background layer multiply-tinted with the
+            // theme colour so the frame takes the Now
+            // Bar colour, near-black glyph foreground
+            // untouched in size. Chip/Now Bar extras
             // keep the plain glyph on chipBgColor.
-            recoverBuilder.setSmallIcon(
-                Icon.createWithBitmap(
-                    cardDiscBitmap ?: samsungBitmap
+            if (cardDiscBitmap != null && watchThemeColor != null) {
+                val cardIcon = Icon
+                    .createWithAdaptiveBitmap(cardDiscBitmap)
+                    .setTint(watchThemeColor)
+                    .setTintMode(PorterDuff.Mode.MULTIPLY)
+                recoverBuilder.setSmallIcon(cardIcon)
+                recoverBuilder.setLargeIcon(cardIcon)
+            } else {
+                recoverBuilder.setSmallIcon(
+                    Icon.createWithBitmap(samsungBitmap)
                 )
-            )
+            }
             val rebuilt = recoverBuilder.build()
             Log.i(TAG, "Devices capsule: small icon type after swap: ${rebuilt.smallIcon?.type}")
             // Round 403: recoverBuilder does not carry Samsung's
