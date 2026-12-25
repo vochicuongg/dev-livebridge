@@ -2629,14 +2629,13 @@ object LiveUpdateNotifier {
             // Round 567: post-558 icon fixes narrowed
             // to Silver/White only; other colours back
             // to exact Round 558 behaviour. Repost once.
-            // Round 568 (owner request): card icon frame
-            // takes the Now Bar theme colour for EVERY
-            // colour. Light discs use an adaptive icon
-            // whose white background layer is multiply-
-            // tinted with the theme colour, near-black
-            // Samsung glyph in the foreground; dark
-            // discs keep the 20:11 standard form.
-            "watchStyle=568|"
+            // Round 568 adaptive tint was wrong on
+            // device (white frame, black blob): reverted.
+            // Round 569: card frame takes the theme
+            // colour for every light colour via a
+            // full-bleed adaptive foreground; pills keep
+            // exact Round 567 behaviour. Repost once.
+            "watchStyle=569|"
         } else {
             ""
         }
@@ -2919,14 +2918,18 @@ object LiveUpdateNotifier {
         val watchBlackIcon = watchThemeColor?.let {
             GalaxyWatchTheme.useBlackIcon(it)
         } == true
-        // Round 568 (owner request): the rounds 559-566
-        // icon fixes apply to every light colour, not
-        // only the Silver/White range of Round 567, so
-        // a custom light colour such as #CFBEE0 gets
-        // the same black glyph and theme-colour card
-        // frame as Silver/White.
-        val iconRes = if (watchBlackIcon) {
+        // Round 567 (owner request): rounds 559-566 icon
+        // fixes only for Silver/White; every other
+        // colour keeps exact Round 558 behaviour (pure
+        // black glyph bitmap/resource on light discs,
+        // one bitmap for chip/Now Bar/card).
+        val watchSilverWhite = watchThemeColor?.let {
+            GalaxyWatchTheme.isSilverOrWhiteDisc(it)
+        } == true
+        val iconRes = if (watchSilverWhite) {
             R.drawable.ic_device_watch_near_black
+        } else if (watchBlackIcon) {
+            R.drawable.ic_device_watch_black
         } else {
             connectedDevicesIconRes(first.kind)
         }
@@ -2951,7 +2954,7 @@ object LiveUpdateNotifier {
         // tolerance (20): visually black, classified
         // colour, left untouched. Card bitmap above
         // stays pure black on its squircle disc.
-        val pillBitmap = if (watchBlackIcon && !budsCapsule) {
+        val pillBitmap = if (watchSilverWhite && !budsCapsule) {
             SamsungDeviceIcons.iconBitmap(
                 context, first.kind, first.name,
                 tintColor = 0xFF1F0033.toInt()
@@ -2981,7 +2984,7 @@ object LiveUpdateNotifier {
         // disc with it (glyph ~100% of disc vs FE-black
         // ~58%), so only nowBarIcon gets the glyph
         // re-framed at the FE ratio.
-        val nowBarIcon = if (watchBlackIcon && !budsCapsule && pillBitmap != null) {
+        val nowBarIcon = if (watchSilverWhite && !budsCapsule && pillBitmap != null) {
             IconCompat.createWithBitmap(watchLockPillBitmap(pillBitmap))
         } else {
             icon
@@ -3087,28 +3090,60 @@ object LiveUpdateNotifier {
         // glyph and let One UI draw disc + white glyph.
         // Only a light disc (where that white glyph
         // would sink) gets a different card icon.
-        // Round 568: that icon is an adaptive bitmap
-        // whose foreground is the transparent
-        // near-black Samsung glyph at full frame
-        // height (Round 566 scale) and whose white
-        // background layer is multiply-tinted with
-        // the exact theme colour in the small-icon
-        // swap below, so the card frame itself takes
-        // the Now Bar colour for every light colour
-        // (#CFBEE0 included) instead of staying the
-        // white disc of the owner screenshot. The
-        // adaptive mask fills the squircle edge to
-        // edge; Round 562's white frame came from
-        // baking the disc into the foreground.
-        val cardDiscBitmap = if (
-            watchBlackIcon &&
-            samsungBitmap != null && watchThemeColor != null
-        ) {
-            watchCardDiscBitmap(pillBitmap ?: samsungBitmap, watchThemeColor)
+        // Round 569 (owner #CFBEE0 screenshot): the
+        // card frame stayed white because a
+        // transparent-glyph bitmap is treated as an
+        // app icon on a white squircle, and Round
+        // 568's multiply tint on a transparent
+        // adaptive foreground tinted the glyph into
+        // a black blob over that same white frame.
+        // Correct route for light colours outside
+        // the Silver/White range: paint the theme
+        // colour full-bleed into the adaptive
+        // foreground itself, glyph near-black at
+        // the FE ratio of the adaptive visible
+        // area. The mask then crops a theme-colour
+        // squircle edge to edge; no tint applied.
+        // Silver/White keeps the exact Round 567
+        // card path (transparent full-height glyph,
+        // One UI insets it onto the theme disc),
+        // which the owner already confirmed stable;
+        // pills keep exact Round 567 bitmaps/gates.
+        val watchSilverWhiteCard = watchThemeColor?.let {
+            GalaxyWatchTheme.isSilverOrWhiteCardDisc(it)
+        } == true
+        val watchCardAdaptive = watchBlackIcon &&
+            !watchSilverWhiteCard && !budsCapsule
+        val cardGlyphBitmap = if (watchCardAdaptive) {
+            // Explicit near-black fetch: pillBitmap is
+            // pure black outside Silver/White, and a
+            // grayscale glyph risks the white filter.
+            SamsungDeviceIcons.iconBitmap(
+                context, first.kind, first.name,
+                tintColor = 0xFF1F0033.toInt()
+            ) ?: pillBitmap
         } else {
             null
         }
-        val cardLargeIcon = cardDiscBitmap ?: samsungBitmap
+        val cardDiscBitmap = if (
+            watchCardAdaptive &&
+            cardGlyphBitmap != null && watchThemeColor != null
+        ) {
+            watchCardDiscBitmap(cardGlyphBitmap, watchThemeColor)
+        } else {
+            null
+        }
+        val silverWhiteCardBitmap = if (
+            watchSilverWhiteCard && !budsCapsule &&
+            samsungBitmap != null
+        ) {
+            watchCardGlyphBitmap(pillBitmap ?: samsungBitmap)
+        } else {
+            null
+        }
+        // Large icon never gets the square full-bleed
+        // adaptive foreground as a plain bitmap.
+        val cardLargeIcon = silverWhiteCardBitmap ?: samsungBitmap
         cardLargeIcon?.let(builder::setLargeIcon)
         // Round 289: Buds tap opens LiveBridge Galaxy Buds;
         // Watch/other devices keep their existing destination.
@@ -3269,26 +3304,29 @@ object LiveUpdateNotifier {
         // extras and all — and its setSmallIcon(Icon) is public
         // API. The resulting icon type is logged so the swap is
         // verifiable (1 = bitmap, 2 = resource).
-        if (samsungBitmap != null) {
+        if (samsungBitmap != null || cardDiscBitmap != null) {
             val recoverBuilder =
                 Notification.Builder.recoverBuilder(context, notification)
             // Dark disc: plain glyph small icon, One UI
             // draws the notification.color squircle and
             // white glyph itself (20:11 standard).
-            // Light disc: adaptive icon, white
-            // background layer multiply-tinted with the
-            // theme colour so the frame takes the Now
-            // Bar colour, near-black glyph foreground
-            // untouched in size. Chip/Now Bar extras
-            // keep the plain glyph on chipBgColor.
-            if (cardDiscBitmap != null && watchThemeColor != null) {
-                val cardIcon = Icon
-                    .createWithAdaptiveBitmap(cardDiscBitmap)
-                    .setTint(watchThemeColor)
-                    .setTintMode(PorterDuff.Mode.MULTIPLY)
+            // Silver/White: exact Round 567 transparent
+            // full-height glyph bitmap. Other light
+            // colours: adaptive icon whose foreground
+            // is already full-bleed theme colour with
+            // the near-black glyph baked in (Round 569);
+            // no tint. Chip/Now Bar extras keep the
+            // plain glyph on chipBgColor.
+            if (cardDiscBitmap != null) {
+                val cardIcon =
+                    Icon.createWithAdaptiveBitmap(cardDiscBitmap)
                 recoverBuilder.setSmallIcon(cardIcon)
                 recoverBuilder.setLargeIcon(cardIcon)
-            } else {
+            } else if (silverWhiteCardBitmap != null) {
+                recoverBuilder.setSmallIcon(
+                    Icon.createWithBitmap(silverWhiteCardBitmap)
+                )
+            } else if (samsungBitmap != null) {
                 recoverBuilder.setSmallIcon(
                     Icon.createWithBitmap(samsungBitmap)
                 )
@@ -3414,18 +3452,34 @@ object LiveUpdateNotifier {
         return out
     }
 
-    // Round 566 (owner photos): white card glyph was
-    // still tiny beside the FE-black standard. One UI
-    // insets a non-grayscale card bitmap to roughly
-    // 55% of the disc it draws from notification.color,
-    // so a glyph at 58% of the bitmap landed at ~32%
-    // of the disc. Hand the card a transparent bitmap
-    // whose glyph fills the frame height; after One
-    // UI's inset it lands at the FE ~58% disc ratio,
-    // and the disc itself is the theme colour One UI
-    // already draws. Glyph is the near-black
-    // non-grayscale tint, so it is not re-tinted white.
-    // Pills keep their own bitmaps, untouched.
+    // Round 566/567 Silver/White card glyph, kept
+    // exact: transparent bitmap, glyph fills the
+    // frame height; One UI insets a non-grayscale
+    // card bitmap to roughly 55% of the disc it
+    // draws from notification.color, landing at
+    // the FE ~58% disc ratio. Pills untouched.
+    private fun watchCardGlyphBitmap(glyph: Bitmap): Bitmap {
+        val size = maxOf(glyph.width, glyph.height, 192)
+        val out = Bitmap.createBitmap(
+            size, size, Bitmap.Config.ARGB_8888
+        )
+        val canvas = Canvas(out)
+        drawGlyphAtDiscRatio(canvas, glyph, size, ratio = 1.0f)
+        return out
+    }
+
+    // Round 569: adaptive-icon foreground for the
+    // light-disc card. The theme colour is painted
+    // full-bleed across the whole foreground canvas,
+    // so the adaptive squircle mask crops theme
+    // colour edge to edge and the white adaptive
+    // background never shows (Rounds 562/568 white
+    // frame). Adaptive icons show the centre
+    // 72/108 of the foreground; the glyph is drawn
+    // at 58% of that visible area (FE-black
+    // standard), i.e. ~0.39 of the canvas height.
+    // Glyph is near-black non-grayscale, so it is
+    // not re-tinted white. Pills untouched.
     private fun watchCardDiscBitmap(
         glyph: Bitmap,
         discColor: Int
@@ -3435,7 +3489,8 @@ object LiveUpdateNotifier {
             size, size, Bitmap.Config.ARGB_8888
         )
         val canvas = Canvas(out)
-        drawGlyphAtDiscRatio(canvas, glyph, size, ratio = 1.0f)
+        canvas.drawColor(discColor)
+        drawGlyphAtDiscRatio(canvas, glyph, size, ratio = 0.39f)
         return out
     }
 
