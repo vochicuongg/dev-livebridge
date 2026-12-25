@@ -92,7 +92,7 @@ class NetworkSpeedNotificationBuilder(
             .setShowWhen(false)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-            .setSortKey("005_livebridge_utility")
+            .setSortKey("006_livebridge_utility")
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
 

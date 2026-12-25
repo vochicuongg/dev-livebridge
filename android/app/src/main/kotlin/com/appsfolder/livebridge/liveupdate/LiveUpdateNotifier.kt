@@ -158,14 +158,24 @@ object LiveUpdateNotifier {
     // between them. Buds keeps its IMPORTANCE_MAX channel;
     // Watch is the first DEFAULT-importance capsule, ahead
     // of charging and every other LiveBridge card.
+    // Round 555: distinct numeric ranks. Buds and Watch
+    // previously shared the 000 prefix, and the Watch ETA
+    // tick reposts about once a minute while a settled
+    // Buds capsule is deduped, so in the notification
+    // shade the fresher Watch post climbed above Buds
+    // (owner screenshot 25/12: Google, Watch, Buds).
+    // Distinct sortKeys plus the Watch ranking-time
+    // anchor below Buds (watchCapsuleRankingWhenMs)
+    // keep Buds -> Watch -> Charging in the shade as
+    // well as on the Now Bar pill.
     internal const val NOWBAR_SORT_KEY_BUDS = "000_livebridge_buds"
-    internal const val NOWBAR_SORT_KEY_WATCH = "000_livebridge_watch"
-    internal const val NOWBAR_SORT_KEY_CHARGING = "001_livebridge_charging"
-    internal const val NOWBAR_SORT_KEY_DEVICES = "002_livebridge_devices"
+    internal const val NOWBAR_SORT_KEY_WATCH = "001_livebridge_watch"
+    internal const val NOWBAR_SORT_KEY_CHARGING = "002_livebridge_charging"
+    internal const val NOWBAR_SORT_KEY_DEVICES = "003_livebridge_devices"
     internal const val NOWBAR_SORT_KEY_NOTIFICATION =
-        "003_livebridge_notification"
+        "004_livebridge_notification"
     internal const val NOWBAR_SORT_KEY_MIRROR =
-        "004_livebridge_mirror"
+        "005_livebridge_mirror"
 
     // Round 398 (owner request): Alerts must not pop up / auto-open
     // the Now Bar. IMPORTANCE_HIGH is what makes Samsung show the
@@ -334,6 +344,22 @@ object LiveUpdateNotifier {
         )
         val anchor = anchors.minOrNull() ?: return nowMs
         return minOf(nowMs, anchor - 1L)
+    }
+
+    // Round 555: Watch ranking time anchors 1ms below an
+    // active Buds capsule, so the once-a-minute Watch ETA
+    // repost cannot climb above Buds in the shade. With
+    // no Buds active the Watch capsule ranks at now, and
+    // charging anchors below it as before.
+    internal fun watchCapsuleRankingWhenMs(
+        nowMs: Long,
+        budsRankingWhenMs: Long,
+        budsCapsuleActive: Boolean
+    ): Long {
+        if (!budsCapsuleActive || budsRankingWhenMs <= 1L) {
+            return nowMs
+        }
+        return minOf(nowMs, budsRankingWhenMs - 1L)
     }
     private const val DEVICES_CAPSULE_COLOR = 0xFF2E7CF6.toInt()
 
@@ -2574,7 +2600,9 @@ object LiveUpdateNotifier {
             // ranking anchor; repost once on upgrade.
             // Round 554: FE 17201 pinned Black; repost once
             // so a held 17201 turns black on upgrade.
-            "watchStyle=554|"
+            // Round 555: distinct Watch sortKey + ranking
+            // anchor below Buds; repost once on upgrade.
+            "watchStyle=555|"
         } else {
             ""
         }
@@ -2631,8 +2659,11 @@ object LiveUpdateNotifier {
             manager.activeNotifications
                 .firstOrNull {
                     it.id == DEVICES_CAPSULE_ID &&
-                        it.notification.sortKey ==
-                        NOWBAR_SORT_KEY_WATCH
+                        (it.notification.sortKey ==
+                            NOWBAR_SORT_KEY_WATCH ||
+                            // Pre-Round 555 surviving capsule.
+                            it.notification.sortKey ==
+                            "000_livebridge_watch")
                 }
                 ?.notification?.`when` ?: 0L
         }.getOrDefault(0L)
@@ -2863,16 +2894,31 @@ object LiveUpdateNotifier {
         val chipIcon = smallPillBitmap?.let { bitmap ->
             IconCompat.createWithBitmap(bitmap)
         } ?: icon
-        val rankingWhenMs = System.currentTimeMillis().also { nowMs ->
-            if (budsCapsule) {
-                lastBudsCapsuleRankingWhenMs = nowMs
-            } else if (devices.any {
-                    it.kind == ConnectedDeviceKind.WATCH
-                }
-            ) {
-                // Round 549: charging anchors below this.
-                lastWatchCapsuleRankingWhenMs = nowMs
+        val nowMs = System.currentTimeMillis()
+        val rankingWhenMs = if (budsCapsule) {
+            lastBudsCapsuleRankingWhenMs = nowMs
+            nowMs
+        } else if (devices.any {
+                it.kind == ConnectedDeviceKind.WATCH
             }
+        ) {
+            // Round 555: anchor below an active Buds
+            // capsule (real or simulated, same path) so
+            // the Watch ETA tick stays under Buds in the
+            // shade; charging anchors below this in turn.
+            watchCapsuleRankingWhenMs(
+                nowMs = nowMs,
+                budsRankingWhenMs = maxOf(
+                    lastBudsCapsuleRankingWhenMs,
+                    activeBudsCapsuleRankingWhenMs(context)
+                ),
+                budsCapsuleActive =
+                    activeBudsCapsuleIds(context).isNotEmpty()
+            ).also { anchoredMs ->
+                lastWatchCapsuleRankingWhenMs = anchoredMs
+            }
+        } else {
+            nowMs
         }
         val builder = NotificationCompat.Builder(
             context,

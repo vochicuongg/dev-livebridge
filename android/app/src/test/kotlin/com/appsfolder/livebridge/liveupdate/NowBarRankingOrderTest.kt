@@ -88,6 +88,40 @@ class NowBarRankingOrderTest {
         assertTrue(chargingWhen < watchWhen)
     }
 
+    @Test fun watchEtaTickStaysBelowBudsInShade() {
+        // Round 555: Watch reposts on its ETA tick while
+        // Buds is deduped; its ranking time must stay
+        // below Buds so the shade keeps Buds first.
+        val budsWhen = 1_000_000L
+        val watchWhen = LiveUpdateNotifier.watchCapsuleRankingWhenMs(
+            nowMs = budsWhen + 60_000L,
+            budsRankingWhenMs = budsWhen,
+            budsCapsuleActive = true
+        )
+        assertEquals(budsWhen - 1L, watchWhen)
+        assertTrue(watchWhen < budsWhen)
+        // Charging then anchors below Watch in turn.
+        val chargingWhen = LiveUpdateNotifier.chargingInfoRankingWhenMs(
+            nowMs = budsWhen + 90_000L,
+            budsRankingWhenMs = budsWhen,
+            budsCapsuleActive = true,
+            watchRankingWhenMs = watchWhen,
+            watchCapsuleActive = true
+        )
+        assertTrue(chargingWhen < watchWhen)
+    }
+
+    @Test fun watchUsesNowWhenBudsCapsuleIsAbsent() {
+        assertEquals(
+            2_000_000L,
+            LiveUpdateNotifier.watchCapsuleRankingWhenMs(
+                nowMs = 2_000_000L,
+                budsRankingWhenMs = 1_000_000L,
+                budsCapsuleActive = false
+            )
+        )
+    }
+
     @Test fun chargingAnchorsBelowOlderOfBudsAndWatch() {
         // (a) Buds -> Watch -> Charging even when Buds
         // reposted after Watch: anchor is the older post.
