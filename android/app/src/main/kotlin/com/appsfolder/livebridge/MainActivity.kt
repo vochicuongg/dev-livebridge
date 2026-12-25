@@ -1585,6 +1585,55 @@ class MainActivity : FlutterActivity() {
                         ) ?: group.first()
                     }
                 val devices = deduped.map { device ->
+                    // Round 572: keep the automatic device
+                    // colour separate from the effective
+                    // colour, so the picker preview for
+                    // "Màu thiết bị" stays truthful while a
+                    // custom colour is active.
+                    val userThemeColorArgb =
+                        prefs.getWatchThemeColorArgb(
+                            device.capsuleKey
+                        )
+                    val deviceThemeColorArgb =
+                        if (
+                            device.kind ==
+                                ConnectedDeviceKind.WATCH
+                        ) {
+                            GalaxyWatchEasySetup
+                                .chooseObservation(
+                                    observations =
+                                        GalaxyBudsBleScanner
+                                            .watchObservationsSnapshot() +
+                                            GalaxyWatchCodeProbe
+                                                .observationsSnapshot() +
+                                            GalaxyWatchCodeProbe
+                                                .persistedObservations(
+                                                    applicationContext
+                                                ),
+                                    address = device.address,
+                                    deviceName = device.name,
+                                    allowModelFallback =
+                                        scanned.filter {
+                                            it.kind ==
+                                                ConnectedDeviceKind.WATCH
+                                        }.map {
+                                            it.name.orEmpty()
+                                                .trim()
+                                                .lowercase()
+                                        }.distinct()
+                                            .size == 1,
+                                    nowElapsedMs =
+                                        SystemClock
+                                            .elapsedRealtime()
+                                )?.let {
+                                    GalaxyWatchTheme
+                                        .deviceCodeColorArgb(
+                                            it.deviceCode
+                                        )
+                                } ?: device.watchThemeColorArgb
+                        } else {
+                            device.watchThemeColorArgb
+                        }
                     mapOf<String, Any?>(
                         "key" to device.capsuleKey,
                         "name" to device.name,
@@ -1593,59 +1642,14 @@ class MainActivity : FlutterActivity() {
                         "enabled" to prefs.isDeviceCapsuleEnabled(
                             device
                         ),
-                        // Round 547/556: effective Watch
-                        // theme colour (user choice, then
-                        // captured deviceCode, then name).
-                        // The held code must show here too,
-                        // or the row claims "not recognised"
-                        // while the pill is already coloured.
                         "themeColorArgb" to (
-                            prefs.getWatchThemeColorArgb(
-                                device.capsuleKey
-                            ) ?: if (
-                                device.kind ==
-                                    ConnectedDeviceKind.WATCH
-                            ) {
-                                GalaxyWatchEasySetup
-                                    .chooseObservation(
-                                        observations =
-                                            GalaxyBudsBleScanner
-                                                .watchObservationsSnapshot() +
-                                                GalaxyWatchCodeProbe
-                                                    .observationsSnapshot() +
-                                                GalaxyWatchCodeProbe
-                                                    .persistedObservations(
-                                                        applicationContext
-                                                    ),
-                                        address = device.address,
-                                        deviceName = device.name,
-                                        allowModelFallback =
-                                            scanned.filter {
-                                                it.kind ==
-                                                    ConnectedDeviceKind.WATCH
-                                            }.map {
-                                                it.name.orEmpty()
-                                                    .trim()
-                                                    .lowercase()
-                                            }.distinct()
-                                                .size == 1,
-                                        nowElapsedMs =
-                                            SystemClock
-                                                .elapsedRealtime()
-                                    )?.let {
-                                        GalaxyWatchTheme
-                                            .deviceCodeColorArgb(
-                                                it.deviceCode
-                                            )
-                                    } ?: device.watchThemeColorArgb
-                            } else {
-                                device.watchThemeColorArgb
-                            }
+                            userThemeColorArgb
+                                ?: deviceThemeColorArgb
                         ),
+                        "deviceThemeColorArgb" to
+                            deviceThemeColorArgb,
                         "themeColorIsUserChoice" to (
-                            prefs.getWatchThemeColorArgb(
-                                device.capsuleKey
-                            ) != null
+                            userThemeColorArgb != null
                         )
                     )
                 }

@@ -14,6 +14,7 @@ class NowBarDevice {
     required this.batteryLevel,
     required this.enabled,
     this.themeColorArgb,
+    this.deviceThemeColorArgb,
     this.themeColorIsUserChoice = false,
   });
 
@@ -24,11 +25,15 @@ class NowBarDevice {
   final bool enabled;
   // Round 547: effective Watch Now Bar theme colour.
   final int? themeColorArgb;
+  // Round 572: automatic device colour, kept separate so
+  // the picker preview stays truthful under a custom colour.
+  final int? deviceThemeColorArgb;
   final bool themeColorIsUserChoice;
 
   NowBarDevice copyWith({
     bool? enabled,
     int? themeColorArgb,
+    int? deviceThemeColorArgb,
     bool? themeColorIsUserChoice,
   }) {
     return NowBarDevice(
@@ -38,6 +43,8 @@ class NowBarDevice {
       batteryLevel: batteryLevel,
       enabled: enabled ?? this.enabled,
       themeColorArgb: themeColorArgb ?? this.themeColorArgb,
+      deviceThemeColorArgb:
+          deviceThemeColorArgb ?? this.deviceThemeColorArgb,
       themeColorIsUserChoice:
           themeColorIsUserChoice ?? this.themeColorIsUserChoice,
     );
@@ -780,6 +787,8 @@ class LiveBridgePlatform {
             batteryLevel: battery is num ? battery.toInt() : null,
             enabled: map['enabled'] as bool? ?? true,
             themeColorArgb: (map['themeColorArgb'] as num?)?.toInt(),
+            deviceThemeColorArgb:
+                (map['deviceThemeColorArgb'] as num?)?.toInt(),
             themeColorIsUserChoice:
                 map['themeColorIsUserChoice'] as bool? ?? false,
           );

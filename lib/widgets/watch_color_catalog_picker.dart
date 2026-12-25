@@ -57,18 +57,18 @@ const int _orange = 0xFFE86F28;
 /// Size-only variants are merged per line; special
 /// editions keep their real colour name.
 const List<WatchCatalogLine> watchColorCatalog = <WatchCatalogLine>[
-  WatchCatalogLine('Galaxy Watch (2018)', <WatchCatalogColor>[
+  WatchCatalogLine('Galaxy Watch', <WatchCatalogColor>[
     WatchCatalogColor('Silver', _silver),
     WatchCatalogColor('Midnight Black', _midnightBlack),
     WatchCatalogColor('Rose Gold', _pinkGold),
   ]),
-  WatchCatalogLine('Galaxy Watch Active (2019)', <WatchCatalogColor>[
+  WatchCatalogLine('Galaxy Watch Active', <WatchCatalogColor>[
     WatchCatalogColor('Silver', _silver),
     WatchCatalogColor('Black', _black),
     WatchCatalogColor('Rose Gold', _pinkGold),
     WatchCatalogColor('Sea Green', _seaGreen),
   ]),
-  WatchCatalogLine('Galaxy Watch Active2 (2019)', <WatchCatalogColor>[
+  WatchCatalogLine('Galaxy Watch Active2', <WatchCatalogColor>[
     WatchCatalogColor('Cloud Silver', _cloudSilver),
     WatchCatalogColor('Aqua Black', _aquaBlack),
     WatchCatalogColor('Pink Gold', _pinkGold),
@@ -76,80 +76,80 @@ const List<WatchCatalogLine> watchColorCatalog = <WatchCatalogLine>[
     WatchCatalogColor('Black', _black),
     WatchCatalogColor('Gold', _gold),
   ]),
-  WatchCatalogLine('Galaxy Watch3 (2020)', <WatchCatalogColor>[
+  WatchCatalogLine('Galaxy Watch3', <WatchCatalogColor>[
     WatchCatalogColor('Mystic Bronze', _mysticBronze),
     WatchCatalogColor('Mystic Silver', _mysticSilver),
     WatchCatalogColor('Mystic Black', _black),
   ]),
-  WatchCatalogLine('Galaxy Watch4 (2021)', <WatchCatalogColor>[
+  WatchCatalogLine('Galaxy Watch4', <WatchCatalogColor>[
     WatchCatalogColor('Black', _black),
     WatchCatalogColor('Silver', _silver),
     WatchCatalogColor('Pink Gold', _pinkGold),
     WatchCatalogColor('Green', _green),
     WatchCatalogColor('Moonrock Beige', _moonrockBeige),
   ]),
-  WatchCatalogLine('Galaxy Watch4 Classic (2021)', <WatchCatalogColor>[
+  WatchCatalogLine('Galaxy Watch4 Classic', <WatchCatalogColor>[
     WatchCatalogColor('Black', _black),
     WatchCatalogColor('Silver', _silver),
     WatchCatalogColor('Thom Browne Silver', _thomBrowneSilver),
   ]),
-  WatchCatalogLine('Galaxy Watch5 (2022)', <WatchCatalogColor>[
+  WatchCatalogLine('Galaxy Watch5', <WatchCatalogColor>[
     WatchCatalogColor('Graphite', _graphite),
     WatchCatalogColor('Silver', _silver),
     WatchCatalogColor('Pink Gold', _pinkGold),
     WatchCatalogColor('Sapphire', _sapphire),
     WatchCatalogColor('Bora Purple', _boraPurple),
   ]),
-  WatchCatalogLine('Galaxy Watch5 Pro (2022)', <WatchCatalogColor>[
+  WatchCatalogLine('Galaxy Watch5 Pro', <WatchCatalogColor>[
     WatchCatalogColor('Black Titanium', _blackTitanium),
     WatchCatalogColor('Gray Titanium', _grayTitanium),
   ]),
-  WatchCatalogLine('Galaxy Watch6 (2023)', <WatchCatalogColor>[
+  WatchCatalogLine('Galaxy Watch6', <WatchCatalogColor>[
     WatchCatalogColor('Graphite', _graphite),
     WatchCatalogColor('Gold', _gold),
     WatchCatalogColor('Silver', _silver),
   ]),
-  WatchCatalogLine('Galaxy Watch6 Classic (2023)', <WatchCatalogColor>[
+  WatchCatalogLine('Galaxy Watch6 Classic', <WatchCatalogColor>[
     WatchCatalogColor('Black', _black),
     WatchCatalogColor('Silver', _silver),
   ]),
-  WatchCatalogLine('Galaxy Watch FE (2024)', <WatchCatalogColor>[
+  WatchCatalogLine('Galaxy Watch FE', <WatchCatalogColor>[
     WatchCatalogColor('Black', _black),
     WatchCatalogColor('Pink Gold', _pinkGold),
     WatchCatalogColor('Silver', _silver),
   ]),
-  WatchCatalogLine('Galaxy Watch7 (2024)', <WatchCatalogColor>[
+  WatchCatalogLine('Galaxy Watch7', <WatchCatalogColor>[
     WatchCatalogColor('Green', _green),
     WatchCatalogColor('Cream', _cream),
     WatchCatalogColor('Silver', _silver),
   ]),
-  WatchCatalogLine('Galaxy Watch Ultra (2024)', <WatchCatalogColor>[
+  WatchCatalogLine('Galaxy Watch Ultra', <WatchCatalogColor>[
     WatchCatalogColor('Titanium Silver', _silver),
     WatchCatalogColor('Titanium Gray', _grayTitanium),
     WatchCatalogColor('Titanium White', _white),
     WatchCatalogColor('Titanium Orange', _orange),
   ]),
-  WatchCatalogLine('Galaxy Watch8 (2025)', <WatchCatalogColor>[
+  WatchCatalogLine('Galaxy Watch8', <WatchCatalogColor>[
     WatchCatalogColor('Graphite', _graphite),
     WatchCatalogColor('Silver', _silver),
   ]),
-  WatchCatalogLine('Galaxy Watch8 Classic (2025)', <WatchCatalogColor>[
+  WatchCatalogLine('Galaxy Watch8 Classic', <WatchCatalogColor>[
     WatchCatalogColor('Black', _black),
     WatchCatalogColor('White', _white),
   ]),
-  WatchCatalogLine('Galaxy Watch Ultra (2025)', <WatchCatalogColor>[
+  WatchCatalogLine('Galaxy Watch Ultra', <WatchCatalogColor>[
     WatchCatalogColor('Titanium Blue', _titaniumBlue),
     WatchCatalogColor('Titanium Gray', _grayTitanium),
     WatchCatalogColor('Titanium Silver', _silver),
     WatchCatalogColor('Titanium White', _white),
     WatchCatalogColor('Titanium Orange', _orange),
   ]),
-  WatchCatalogLine('Galaxy Watch9 (2026)', <WatchCatalogColor>[
+  WatchCatalogLine('Galaxy Watch9', <WatchCatalogColor>[
     WatchCatalogColor('Graphite', _graphite),
     WatchCatalogColor('Cream', _cream),
     WatchCatalogColor('Silver', _silver),
   ]),
-  WatchCatalogLine('Galaxy Watch Ultra2 (2026)', <WatchCatalogColor>[
+  WatchCatalogLine('Galaxy Watch Ultra2', <WatchCatalogColor>[
     WatchCatalogColor('Titanium Silver', _silver),
     WatchCatalogColor('Titanium Gray', _grayTitanium),
   ]),
@@ -159,11 +159,16 @@ class WatchColorCatalogPickerSheet extends StatelessWidget {
   const WatchColorCatalogPickerSheet({
     super.key,
     required this.currentColorArgb,
+    required this.deviceColorArgb,
     required this.isUserChoice,
   });
 
   /// Effective colour now (automatic or user choice).
   final int? currentColorArgb;
+
+  /// Round 572: automatic device colour, previewed on the
+  /// "Màu thiết bị" row even while a custom colour is active.
+  final int? deviceColorArgb;
   final bool isUserChoice;
 
   @override
@@ -187,7 +192,7 @@ class WatchColorCatalogPickerSheet extends StatelessWidget {
           _ChoiceRow(
             label: 'Màu thiết bị',
             description: 'Tự nhận diện màu vỏ/dây thật',
-            colorArgb: currentColorArgb ?? watchDefaultBlueArgb,
+            colorArgb: deviceColorArgb ?? watchDefaultBlueArgb,
             selected: !isUserChoice,
             onTap: () => Navigator.of(context)
                 .pop(const WatchColorSelection.device()),

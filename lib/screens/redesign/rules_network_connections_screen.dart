@@ -332,6 +332,7 @@ class _RulesNetworkConnectionsScreenState
       builder: (BuildContext context) {
         return WatchColorCatalogPickerSheet(
           currentColorArgb: device.themeColorArgb,
+          deviceColorArgb: device.deviceThemeColorArgb,
           isUserChoice: device.themeColorIsUserChoice,
         );
       },

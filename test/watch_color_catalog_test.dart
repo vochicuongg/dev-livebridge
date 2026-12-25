@@ -4,10 +4,11 @@ import 'package:livebridge/widgets/watch_color_catalog_picker.dart';
 void main() {
   test('catalog covers all 18 Galaxy Watch lines', () {
     expect(watchColorCatalog, hasLength(18));
-    expect(watchColorCatalog.first.line, 'Galaxy Watch (2018)');
-    expect(watchColorCatalog.last.line, 'Galaxy Watch Ultra2 (2026)');
+    expect(watchColorCatalog.first.line, 'Galaxy Watch');
+    expect(watchColorCatalog.last.line, 'Galaxy Watch Ultra2');
     for (final WatchCatalogLine line in watchColorCatalog) {
       expect(line.colors, isNotEmpty, reason: line.line);
+      expect(line.line, isNot(contains(RegExp(r'\(20\d\d\)'))));
     }
   });
 
