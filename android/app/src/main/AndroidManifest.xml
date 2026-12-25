@@ -106,6 +106,15 @@
             </intent-filter>
         </service>
 
+        <!-- Round 547: overlay install recovery for Watch/Buds Now Bar -->
+        <receiver
+            android:name=".liveupdate.PackageReplacedRecoveryReceiver"
+            android:exported="true"
+        >
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <receiver
             android:name=".liveupdate.OtpCopyReceiver"
             android:exported="false"

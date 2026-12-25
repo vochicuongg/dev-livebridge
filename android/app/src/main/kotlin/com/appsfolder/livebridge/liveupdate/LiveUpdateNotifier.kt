@@ -2075,7 +2075,21 @@ object LiveUpdateNotifier {
         // building/logging the full state string every time
         // added log I/O under capsulePostLock. Noise-phase
         // posts carry the minimal timing diagnostic below.
-        val otherDevices = visibleDevices.filter { it.budsModel == null }
+        // Round 547: a user-chosen Watch theme colour
+        // overrides the automatic one before signature/build,
+        // so picking a colour reposts the pill exactly once.
+        val otherDevices = visibleDevices
+            .filter { it.budsModel == null }
+            .map { device ->
+                if (device.kind == ConnectedDeviceKind.WATCH) {
+                    prefs.getWatchThemeColorArgb(device.capsuleKey)
+                        ?.let { chosen ->
+                            device.copy(watchThemeColorArgb = chosen)
+                        } ?: device
+                } else {
+                    device
+                }
+            }
         val manager = NotificationManagerCompat.from(context)
         var posted = false
         // Rendered-content dedupe: Samsung re-animates the pill
@@ -2534,13 +2548,14 @@ object LiveUpdateNotifier {
         ) {
             // Round 520: text bolt restored; style bump
             // forces one repost replacing Round 519 form.
-            "watchStyle=533|"
+            "watchStyle=547|"
         } else {
             ""
         }
         ) + devices.joinToString("|") { d ->
         listOf(
-            d.name, d.kind, d.batteryLevel, d.watchEtaMinutes, d.watchCharging, d.budsModel,
+            d.name, d.kind, d.batteryLevel, d.watchEtaMinutes, d.watchCharging,
+            d.watchThemeColorArgb, d.budsModel,
             d.budsBatteryLeft, d.budsBatteryRight, d.budsBatteryCase,
             d.budsNoiseMode,
             GalaxyBudsSppClient.confirmedNoiseMode(d.address, d.budsModel),
@@ -2663,6 +2678,18 @@ object LiveUpdateNotifier {
     ): Notification {
         val first = devices.first()
         val single = devices.size == 1
+        // Round 547: single-Watch capsule theme colour. The
+        // bridge colour becomes chipBgColor in the Samsung
+        // reparser, so pill disc/accent follow the watch;
+        // Buds and multi-device capsules are unchanged.
+        val watchThemeColor = if (
+            single && !budsCapsule &&
+            first.kind == ConnectedDeviceKind.WATCH
+        ) {
+            first.watchThemeColorArgb
+        } else {
+            null
+        }
         // Round 154 (owner request): the Buds pill's title is the
         // battery split itself — "L 100% · R 100% · Hộp 64%" —
         // with the pair name and noise mode on the second line.
@@ -2803,7 +2830,7 @@ object LiveUpdateNotifier {
             .setSmallIcon(iconRes)
             .setContentTitle(title)
             .setContentText(collapsedText)
-            .setColor(DEVICES_SHADE_BADGE_COLOR)
+            .setColor(watchThemeColor ?: DEVICES_SHADE_BADGE_COLOR)
             .setOngoing(true)
             .setAutoCancel(false)
             .setOnlyAlertOnce(true)
@@ -2914,7 +2941,7 @@ object LiveUpdateNotifier {
 
         @Suppress("DEPRECATION")
         val bridgeSource = Notification().apply {
-            color = DEVICES_CAPSULE_COLOR
+            color = watchThemeColor ?: DEVICES_CAPSULE_COLOR
             extras = Bundle()
             // Round 158: the bridge only stamps the Now Bar
             // action extras when the source carries actions, and

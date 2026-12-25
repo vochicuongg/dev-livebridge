@@ -857,6 +857,36 @@ class ConverterPrefs(context: Context) {
             .apply()
     }
 
+    /** Round 547: user-chosen Watch theme colour, or null. */
+    fun getWatchThemeColorArgb(capsuleKey: String): Int? {
+        val raw = prefs.getString(KEY_WATCH_THEME_COLORS, null)
+            ?: return null
+        return raw.split(';').firstNotNullOfOrNull { entry ->
+            val parts = entry.split('=', limit = 2)
+            if (parts.size == 2 && parts[0] == capsuleKey) {
+                parts[1].toIntOrNull()
+            } else {
+                null
+            }
+        }
+    }
+
+    /** Round 547: store (or clear with null) the user choice. */
+    fun setWatchThemeColorArgb(capsuleKey: String, colorArgb: Int?) {
+        val entries = (prefs.getString(KEY_WATCH_THEME_COLORS, null)
+            ?: "")
+            .split(';')
+            .filter { it.isNotBlank() && !it.startsWith("$capsuleKey=") }
+            .toMutableList()
+        if (colorArgb != null) {
+            entries.add("$capsuleKey=${colorArgb or
+                0xFF000000.toInt()}")
+        }
+        prefs.edit()
+            .putString(KEY_WATCH_THEME_COLORS, entries.joinToString(";"))
+            .apply()
+    }
+
     fun getSmartExternalDevicesIgnoreDebugging(): Boolean {
         return prefs.getBoolean(KEY_SMART_EXTERNAL_DEVICES_IGNORE_DEBUGGING, true)
     }
@@ -1748,6 +1778,11 @@ class ConverterPrefs(context: Context) {
             "disabled_device_capsule_keys"
         private const val KEY_ENABLED_DEVICE_CAPSULE_KEYS =
             "enabled_device_capsule_keys"
+        // Round 547: per-watch Now Bar theme colour chosen by
+        // the user, keyed by capsule key. Absent = automatic
+        // (explicit colour word in name, else model theme).
+        private const val KEY_WATCH_THEME_COLORS =
+            "watch_theme_colors_v1"
         private const val KEY_SMART_VPN_ENABLED = "smart_vpn_enabled"
         private const val KEY_SMART_VPN_LOCKSCREEN_ONLY = "smart_vpn_lockscreen_only"
         private const val KEY_SMART_FLASHLIGHT_ENABLED = "smart_flashlight_enabled"

@@ -97,6 +97,14 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
     // switches delayed even though the first were fast.
     private val connectedDevicesSyncQueued = AtomicBoolean(false)
     private val connectedDevicesSyncDirty = AtomicBoolean(false)
+    // Round 547: recovery (overlay install / process restart /
+    // theme colour pick) forces one capsule refresh even when
+    // the merged device list is unchanged, because after an
+    // overlay install the pill may be gone while every saved
+    // toggle is still on.
+    private val connectedDevicesForceRefresh = AtomicBoolean(false)
+    @Volatile
+    private var lastExternalDevicesRecoveryAtMs = 0L
     private val connectedDevicesSyncExecutor =
         Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "buds-device-sync").apply {
@@ -405,6 +413,11 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         syncTorchMonitoring()
         syncChargingInfoMonitoring()
         syncConnectedDevicesMonitoring()
+        // Round 547: overlay install kills the process; when
+        // Android recreates this service, rescan with retries
+        // (profile proxies bind late) so Watch + Buds pills
+        // return without toggling Thiết bị ngoài.
+        scheduleExternalDevicesRecovery("listener-create")
         LiveUpdateNotifier.ensureChannel(applicationContext)
         syncNetworkSpeedService()
         drainPendingReplySourceCancels()
@@ -420,6 +433,11 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         KeepAliveForegroundService.sync(applicationContext, prefs)
         syncNetworkSpeedService()
         scheduleSnapshotSync()
+        // Round 547: listener (re)connected after overlay
+        // install / process restart: restore external-device
+        // pills immediately, not only on the next snapshot
+        // tick or a manual toggle.
+        scheduleExternalDevicesRecovery("listener-connected")
 
         if (isUnsupportedDevice()) {
             FlashlightSourceState.clear()
@@ -1389,8 +1407,61 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
     // The capsule is re-pushed only when the scanned set changes;
     // the 4s snapshot sync calls this as a backstop for any
     // broadcast the receiver missed.
-    private fun syncConnectedDevicesMonitoring() {
+    /**
+     * Round 547: rescan external devices with Round 397-style
+     * retries. Overlay install / process restart leaves every
+     * saved toggle on but kills the listener and the Bluetooth
+     * profile proxies; the first scan can miss Watch/Buds
+     * until HEADSET/A2DP proxies bind, so retry at
+     * 0 / 0.4 / 1.2 / 2.5 / 5s. No-op when Thiết bị ngoài or
+     * the converter is off (fresh-install defaults stay off)
+     * and never enables a per-device item.
+     */
+    internal fun scheduleExternalDevicesRecovery(
+        reason: String,
+        bypassThrottle: Boolean = false
+    ) {
         if (destroyed) return
+        // App-resume / listener-connected can fire in bursts;
+        // one retry train per 6s is enough. A theme-colour
+        // pick bypasses so the pill recolours at once.
+        val nowMs = SystemClock.elapsedRealtime()
+        if (
+            !bypassThrottle &&
+            nowMs - lastExternalDevicesRecoveryAtMs < 6_000L
+        ) {
+            return
+        }
+        lastExternalDevicesRecoveryAtMs = nowMs
+        if (
+            !prefs.getSmartExternalDevicesEnabled() ||
+            !prefs.getConverterEnabled() ||
+            isUnsupportedDevice()
+        ) {
+            return
+        }
+        Log.i(TAG, "External devices recovery ($reason)")
+        for (delayMs in longArrayOf(0L, 400L, 1_200L, 2_500L, 5_000L)) {
+            mainHandler.postDelayed(
+                {
+                    if (!destroyed) {
+                        syncConnectedDevicesMonitoring(
+                            forceRefresh = true
+                        )
+                    }
+                },
+                delayMs
+            )
+        }
+    }
+
+    private fun syncConnectedDevicesMonitoring(
+        forceRefresh: Boolean = false
+    ) {
+        if (destroyed) return
+        if (forceRefresh) {
+            connectedDevicesForceRefresh.set(true)
+        }
         connectedDevicesSyncDirty.set(true)
         if (!connectedDevicesSyncQueued.compareAndSet(false, true)) {
             return
@@ -1589,6 +1660,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             // here, and settled verification reposts the
             // latest state once the switch completes.
             if (
+                connectedDevicesForceRefresh.getAndSet(false) ||
                 merged.map { it.copy(budsEventAtElapsedMs = 0L) } !=
                     connectedDevices.map {
                         it.copy(budsEventAtElapsedMs = 0L)
@@ -2693,6 +2765,191 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             activeInstance?.requestImmediateSnapshotSync()
         }
 
+        /**
+         * Round 547: entry point that works even when the
+         * listener instance does not exist yet (overlay
+         * install killed the process and Android has not
+         * recreated the service). Requests a rebind, restarts
+         * keep-alive, and — if there is still no listener —
+         * scans/posts the Watch + Buds capsules directly with
+         * retries, so recovery never depends on the user
+         * toggling Thiết bị ngoài or opening the device
+         * screen. Saved toggles are only read, never changed:
+         * fresh-install defaults and per-device items the
+         * user never enabled stay off.
+         */
+        fun requestExternalDevicesRecovery(
+            context: Context,
+            reason: String
+        ) {
+            val appContext = context.applicationContext
+            val prefs = ConverterPrefs(appContext)
+            if (
+                !prefs.getSmartExternalDevicesEnabled() ||
+                !prefs.getConverterEnabled() ||
+                DeviceBlocker.isBlockedDevice()
+            ) {
+                return
+            }
+            Log.i(TAG, "Request external devices recovery ($reason)")
+            requestRebindIfEnabled(appContext, reason)
+            runCatching {
+                KeepAliveForegroundService.sync(appContext, prefs)
+            }.onFailure { error ->
+                Log.w(TAG, "Keep-alive sync failed ($reason)", error)
+            }
+            val listener = activeInstance
+            if (listener != null) {
+                listener.scheduleExternalDevicesRecovery(
+                    reason,
+                    bypassThrottle = reason == "watch-theme-color"
+                )
+                return
+            }
+            // No listener yet: direct scan/post retries. The
+            // listener, once rebound, re-syncs the same state
+            // through its normal path (signature dedupe keeps
+            // this to one visible pill per device).
+            val handler = Handler(Looper.getMainLooper())
+            for (delayMs in longArrayOf(
+                0L, 400L, 1_200L, 2_500L, 5_000L
+            )) {
+                handler.postDelayed(
+                    {
+                        if (activeInstance != null) {
+                            activeInstance
+                                ?.scheduleExternalDevicesRecovery(
+                                    reason
+                                )
+                        } else {
+                            recoverExternalDevicesDirectly(
+                                appContext, reason
+                            )
+                        }
+                    },
+                    delayMs
+                )
+            }
+        }
+
+        private fun recoverExternalDevicesDirectly(
+            appContext: Context,
+            reason: String
+        ) {
+            Thread(
+                {
+                    runCatching {
+                        val prefs = ConverterPrefs(appContext)
+                        if (
+                            !prefs.getSmartExternalDevicesEnabled() ||
+                            !prefs.getConverterEnabled() ||
+                            DeviceBlocker.isBlockedDevice()
+                        ) {
+                            return@runCatching
+                        }
+                        SamsungBatteryWidgetHost.onBatteryChanged = {
+                            requestExternalDevicesRecovery(
+                                appContext, "widget-battery"
+                            )
+                        }
+                        SamsungBatteryWidgetHost
+                            .ensureListening(appContext)
+                        GalaxyBudsSppClient.ensureLoaded(appContext)
+                        GalaxyBudsBleScanner
+                            .ensureScanning(appContext)
+                        val scanned =
+                            ConnectedDeviceScanner.scan(appContext)
+                        val merged =
+                            GalaxyBudsSppClient.mergeInto(scanned)
+                                .map { device ->
+                                    val widgetLevel = if (
+                                        device.kind ==
+                                            ConnectedDeviceKind.WATCH ||
+                                        device.kind ==
+                                            ConnectedDeviceKind.BAND
+                                    ) {
+                                        SamsungBatteryWidgetHost.level(
+                                            appContext, device.kind
+                                        )
+                                    } else {
+                                        null
+                                    }
+                                    if (
+                                        device.batteryLevel == null &&
+                                        widgetLevel != null
+                                    ) {
+                                        device.copy(
+                                            batteryLevel = widgetLevel,
+                                            watchEtaMinutes =
+                                                SamsungBatteryWidgetHost
+                                                    .etaMinutes(
+                                                        appContext,
+                                                        device.kind
+                                                    ),
+                                            watchCharging =
+                                                SamsungBatteryWidgetHost
+                                                    .charging(
+                                                        appContext,
+                                                        device.kind
+                                                    )
+                                        )
+                                    } else {
+                                        device
+                                    }
+                                }
+                        Log.i(
+                            TAG,
+                            "External devices direct recovery " +
+                                "($reason): " +
+                                merged.joinToString {
+                                    "\${it.kind}:\${it.name}"
+                                }
+                        )
+                        LiveUpdateNotifier
+                            .refreshConnectedDevicesCapsule(
+                                appContext, prefs, merged
+                            )
+                        // Restore Buds detail/SPP for pairs the
+                        // user already enabled; UNKNOWN stays
+                        // read-only, disabled pairs untouched.
+                        if (!GalaxyBudsSimulator.enabled) {
+                            merged
+                                .filter {
+                                    it.kind ==
+                                        ConnectedDeviceKind.BUDS &&
+                                        it.budsModel != null &&
+                                        it.budsModel !=
+                                            GalaxyBudsModel.UNKNOWN &&
+                                        prefs.isDeviceCapsuleEnabled(it)
+                                }
+                                .distinctBy { it.capsuleKey }
+                                .forEach { device ->
+                                    GalaxyBudsSppClient.refreshAsync(
+                                        appContext,
+                                        device.address,
+                                        device.budsModel
+                                            ?: GalaxyBudsModel.UNKNOWN,
+                                        force = true
+                                    ) {
+                                        requestExternalDevicesRecovery(
+                                            appContext, "buds-spp"
+                                        )
+                                    }
+                                }
+                        }
+                    }.onFailure { error ->
+                        Log.w(
+                            TAG,
+                            "External devices direct recovery " +
+                                "failed ($reason)",
+                            error
+                        )
+                    }
+                },
+                "external-devices-recovery"
+            ).apply { isDaemon = true }.start()
+        }
+
         fun requestChargingInfoSync() {
             activeInstance?.requestImmediateChargingInfoSync()
         }
@@ -2819,5 +3076,28 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                 .mapNotNull(ComponentName::unflattenFromString)
                 .any { it == service }
         }
+    }
+}
+
+/**
+ * Round 547: overlay install (cài đè bản mới) kills the
+ * process and Android does not reliably recreate the
+ * notification listener until a notification event or app
+ * interaction, so Watch + Buds Now Bar pills stayed missing
+ * until the user toggled Thiết bị ngoài off/on. This
+ * receiver is the missing entry point: when the package is
+ * replaced, restore external-device pills from the saved
+ * toggles. It only reads prefs; fresh-install defaults and
+ * per-device items stay exactly as the user left them.
+ */
+class PackageReplacedRecoveryReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) {
+            return
+        }
+        LiveUpdateNotificationListenerService
+            .requestExternalDevicesRecovery(
+                context, "my-package-replaced"
+            )
     }
 }

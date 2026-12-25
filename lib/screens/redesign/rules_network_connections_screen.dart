@@ -315,6 +315,54 @@ class _RulesNetworkConnectionsScreenState
     await LiveBridgePlatform.setNowBarDeviceEnabled(device.key, value);
   }
 
+  // Round 547: Watch Now Bar theme colour. Automatic colour
+  // comes from a colour word in the watch name, else the
+  // model signature theme; the physical case colour is not
+  // readable from Bluetooth/Wearable, so this picker is the
+  // exact-colour path and always wins over automatic.
+  Future<void> _openWatchThemeColorPicker(
+    NowBarDevice device,
+    AppStrings strings,
+  ) async {
+    final int? selectedColor = await showLbModalBottomSheet<int>(
+      context: context,
+      builder: (BuildContext context) {
+        return NotificationColorPickerSheet(
+          title: 'Màu Now Bar đồng hồ',
+          doneLabel: strings.save,
+          initialColorArgb:
+              device.themeColorArgb ?? 0xFF2E7CF6,
+        );
+      },
+    );
+    if (selectedColor == null || !mounted) {
+      return;
+    }
+    unawaited(LiveBridgeHaptics.selection());
+    setState(() {
+      _nowBarDevices = _nowBarDevices
+          .map(
+            (NowBarDevice item) => item.key == device.key
+                ? item.copyWith(
+                    themeColorArgb: selectedColor,
+                    themeColorIsUserChoice: true,
+                  )
+                : item,
+          )
+          .toList();
+    });
+    await LiveBridgePlatform.setNowBarDeviceThemeColor(
+      device.key,
+      selectedColor,
+    );
+  }
+
+  Future<void> _resetWatchThemeColor(NowBarDevice device) async {
+    unawaited(LiveBridgeHaptics.warning());
+    await LiveBridgePlatform.setNowBarDeviceThemeColor(device.key, null);
+    await _refreshNowBarDevices();
+  }
+
   Future<void> _setNetworkSpeedEnabled(bool value) async {
     if (value == _networkSpeedEnabled) {
       return;
@@ -617,7 +665,7 @@ class _RulesNetworkConnectionsScreenState
           showChevron: false,
           enabled: false,
         ),
-      for (final NowBarDevice device in _nowBarDevices)
+      for (final NowBarDevice device in _nowBarDevices) ...<LbListItemData>[
         LbListItemData(
           title: device.name ?? device.kind,
           description: device.batteryLevel != null
@@ -639,6 +687,42 @@ class _RulesNetworkConnectionsScreenState
                 }
               : null,
         ),
+        // Round 547: visible colour row under each Watch so
+        // non-technical users can match the real case colour
+        // in one tap; automatic colour needs no action.
+        if (device.kind == 'WATCH')
+          LbListItemData(
+            title: 'Màu Now Bar đồng hồ',
+            description: device.themeColorIsUserChoice
+                ? 'Đang dùng màu bạn chọn · bấm để đổi'
+                : 'Màu tự động theo tên/model · bấm để đổi đúng màu vỏ',
+            showChevron: false,
+            enabled: _externalDevicesEnabled,
+            trailingWidget: NotificationColorSwatch(
+              colorArgb:
+                  device.themeColorArgb ?? 0xFF2E7CF6,
+            ),
+            onTap: _externalDevicesEnabled
+                ? () {
+                    unawaited(
+                      _openWatchThemeColorPicker(device, strings),
+                    );
+                  }
+                : null,
+          ),
+        if (device.kind == 'WATCH' && device.themeColorIsUserChoice)
+          LbListItemData(
+            title: 'Về màu tự động',
+            description: 'Bỏ màu đã chọn, dùng lại màu theo tên/model',
+            showChevron: false,
+            enabled: _externalDevicesEnabled,
+            onTap: _externalDevicesEnabled
+                ? () {
+                    unawaited(_resetWatchThemeColor(device));
+                  }
+                : null,
+          ),
+      ],
       // Round 510: Watch percent via Samsung Battery widget,
       // hosted hidden; one consent tap, nothing on home screen.
       LbListItemData(

@@ -13,6 +13,8 @@ class NowBarDevice {
     required this.kind,
     required this.batteryLevel,
     required this.enabled,
+    this.themeColorArgb,
+    this.themeColorIsUserChoice = false,
   });
 
   final String key;
@@ -20,14 +22,24 @@ class NowBarDevice {
   final String kind;
   final int? batteryLevel;
   final bool enabled;
+  // Round 547: effective Watch Now Bar theme colour.
+  final int? themeColorArgb;
+  final bool themeColorIsUserChoice;
 
-  NowBarDevice copyWith({bool? enabled}) {
+  NowBarDevice copyWith({
+    bool? enabled,
+    int? themeColorArgb,
+    bool? themeColorIsUserChoice,
+  }) {
     return NowBarDevice(
       key: key,
       name: name,
       kind: kind,
       batteryLevel: batteryLevel,
       enabled: enabled ?? this.enabled,
+      themeColorArgb: themeColorArgb ?? this.themeColorArgb,
+      themeColorIsUserChoice:
+          themeColorIsUserChoice ?? this.themeColorIsUserChoice,
     );
   }
 }
@@ -767,6 +779,9 @@ class LiveBridgePlatform {
             kind: map['kind'] as String? ?? 'GENERIC',
             batteryLevel: battery is num ? battery.toInt() : null,
             enabled: map['enabled'] as bool? ?? true,
+            themeColorArgb: (map['themeColorArgb'] as num?)?.toInt(),
+            themeColorIsUserChoice:
+                map['themeColorIsUserChoice'] as bool? ?? false,
           );
         })
         .where((device) => device.key.isNotEmpty)
@@ -775,6 +790,15 @@ class LiveBridgePlatform {
 
   static Future<bool> setNowBarDeviceEnabled(String key, bool value) =>
       _askBool('setNowBarDeviceEnabled', {'key': key, 'value': value});
+
+  // Round 547: per-watch theme colour; null = automatic.
+  static Future<bool> setNowBarDeviceThemeColor(
+    String key,
+    int? colorArgb,
+  ) => _askBool('setNowBarDeviceThemeColor', {
+    'key': key,
+    'colorArgb': colorArgb,
+  });
 
   // Round 510: hidden Samsung Battery widget host status:
   // unavailable / unbound / bound / ready.

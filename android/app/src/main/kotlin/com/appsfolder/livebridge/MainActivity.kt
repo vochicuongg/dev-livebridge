@@ -609,6 +609,13 @@ class MainActivity : FlutterActivity() {
             LiveUpdateNotificationListenerService.requestRebindIfEnabled(applicationContext, "app_resumed")
         }
         LiveUpdateNotificationListenerService.invalidateSnapshotCache()
+        // Round 547: app restart / overlay install with
+        // Thiết bị ngoài already on must rescan Watch/Buds
+        // by itself; recovery reads saved toggles only.
+        LiveUpdateNotificationListenerService
+            .requestExternalDevicesRecovery(
+                applicationContext, "app-resumed"
+            )
     }
 
     private fun syncRecentsVisibility() {
@@ -1569,6 +1576,18 @@ class MainActivity : FlutterActivity() {
                         "batteryLevel" to device.batteryLevel,
                         "enabled" to prefs.isDeviceCapsuleEnabled(
                             device
+                        ),
+                        // Round 547: effective Watch theme
+                        // colour (user choice over automatic).
+                        "themeColorArgb" to (
+                            prefs.getWatchThemeColorArgb(
+                                device.capsuleKey
+                            ) ?: device.watchThemeColorArgb
+                        ),
+                        "themeColorIsUserChoice" to (
+                            prefs.getWatchThemeColorArgb(
+                                device.capsuleKey
+                            ) != null
                         )
                     )
                 }
@@ -1592,6 +1611,22 @@ class MainActivity : FlutterActivity() {
                 if (key != null) {
                     prefs.setDeviceCapsuleEnabled(key, value)
                     LiveUpdateNotificationListenerService.requestSnapshotSync()
+                }
+                res.success(true)
+            }
+            // Round 547: per-watch Now Bar theme colour.
+            // Null clears the user choice back to automatic
+            // (colour word in name, else model theme).
+            "setNowBarDeviceThemeColor" -> {
+                val key = call.argument<String>("key")
+                val color = call.argument<Number>("colorArgb")
+                    ?.toInt()
+                if (key != null) {
+                    prefs.setWatchThemeColorArgb(key, color)
+                    LiveUpdateNotificationListenerService
+                        .requestExternalDevicesRecovery(
+                            applicationContext, "watch-theme-color"
+                        )
                 }
                 res.success(true)
             }

@@ -112,7 +112,12 @@ internal data class ConnectedDeviceInfo(
     val watchEtaMinutes: Int? = null,
     // Round 518: Watch charging observed from the Samsung
     // Battery widget (keyword or rising level).
-    val watchCharging: Boolean = false
+    val watchCharging: Boolean = false,
+    // Round 547: automatic Watch theme colour (explicit
+    // colour word in name/alias, else model signature
+    // theme). Null keeps the default capsule blue. A
+    // per-watch user choice overrides it in the notifier.
+    val watchThemeColorArgb: Int? = null
 ) {
     val hasBudsDetail: Boolean
         get() = budsBatteryLeft != null || budsBatteryRight != null ||
@@ -293,7 +298,15 @@ internal object ConnectedDeviceScanner {
             kind = kind,
             batteryLevel = DeviceBatteryReader.read(device),
             budsModel = identity?.model,
-            budsColorName = identity?.colorName
+            budsColorName = identity?.colorName,
+            watchThemeColorArgb =
+                if (kind == ConnectedDeviceKind.WATCH) {
+                    GalaxyWatchTheme.automaticColorArgb(
+                        alias, rawName
+                    )
+                } else {
+                    null
+                }
         )
     }
 
