@@ -2363,7 +2363,9 @@ class MainActivity : FlutterActivity() {
     private fun afterSettingsBackupImported(prefs: ConverterPrefs) {
         GalaxyBudsSimulator.load(applicationContext)
         LiveUpdateNotificationListenerService
-            .requestExternalDevicesRecovery(applicationContext)
+            .requestExternalDevicesRecovery(
+                applicationContext, "settings-backup-imported"
+            )
         LiveUpdateNotifier.refreshWearOsBridging(applicationContext)
         AppPresentationOverridesLoader.invalidate()
         LiveParserDictionaryLoader.invalidate()
