@@ -2610,7 +2610,12 @@ object LiveUpdateNotifier {
             // Round 559: expanded-card large icon is a
             // pre-composited disc so One UI cannot
             // re-tint the black glyph white; repost once.
-            "watchStyle=559|"
+            // Round 560: opaque full-frame card disc for
+            // every Watch colour (559 rounded/transparent
+            // corners rendered as a white disc on device).
+            // Round 561: card disc matches pill colours
+            // even for neutral-blue Watch; pill untouched.
+            "watchStyle=561|"
         } else {
             ""
         }
@@ -3002,22 +3007,39 @@ object LiveUpdateNotifier {
             ).minOrNull() ?: first.batteryLevel ?: 0
         }.coerceIn(0, 100)
         builder.setProgress(100, capsuleProgress, false)
-        // Round 559 (owner report): chip/Now Bar glyph
-        // turned black on light discs, but the expanded
-        // card header stayed white — One UI re-tints the
-        // transparent large-icon glyph there. Hand the
-        // card a pre-composited disc (theme colour +
-        // black glyph baked in) as its large icon; chip,
-        // Now Bar and small icon keep the plain glyph
-        // that already renders correctly.
-        val cardLargeIcon = if (
-            watchBlackIcon && samsungBitmap != null &&
-            watchThemeColor != null
+        // Round 559/560 (owner screenshots): chip/Now Bar
+        // glyph turned black on light discs, but the card
+        // header disc rendered white with a white glyph.
+        // One UI masks/tints a transparent glyph icon in
+        // the card and ignores the theme disc colour
+        // there. Hand the card an opaque full-frame disc
+        // (theme colour edge to edge + contrasting glyph
+        // baked in) for EVERY Watch colour: light disc
+        // black glyph, FE black disc white glyph. The
+        // same bitmap becomes the swapped small icon
+        // below, because the card header renders the
+        // small icon, not the large one (rounds 81-82).
+        // Chip/Now Bar extras keep the plain glyph that
+        // already renders correctly on the pill.
+        // Round 561 (owner request): pill icon is already
+        // correct and stays untouched above; the card icon
+        // must carry the same colours as the pill. That
+        // includes a Watch with no recognised case colour,
+        // whose pill disc is the neutral capsule blue, so
+        // the card disc uses the same fallback instead of
+        // falling back to One UI's white disc.
+        val cardDiscBitmap = if (
+            samsungBitmap != null && single && !budsCapsule &&
+            first.kind == ConnectedDeviceKind.WATCH
         ) {
-            watchCardDiscBitmap(samsungBitmap, watchThemeColor)
+            watchCardDiscBitmap(
+                samsungBitmap,
+                watchThemeColor ?: DEVICES_CAPSULE_COLOR
+            )
         } else {
-            samsungBitmap
+            null
         }
+        val cardLargeIcon = cardDiscBitmap ?: samsungBitmap
         cardLargeIcon?.let(builder::setLargeIcon)
         // Round 289: Buds tap opens LiveBridge Galaxy Buds;
         // Watch/other devices keep their existing destination.
@@ -3180,7 +3202,11 @@ object LiveUpdateNotifier {
         // verifiable (1 = bitmap, 2 = resource).
         if (samsungBitmap != null) {
             val rebuilt = Notification.Builder.recoverBuilder(context, notification)
-                .setSmallIcon(Icon.createWithBitmap(samsungBitmap))
+                .setSmallIcon(
+                    Icon.createWithBitmap(
+                        cardDiscBitmap ?: samsungBitmap
+                    )
+                )
                 .build()
             Log.i(TAG, "Devices capsule: small icon type after swap: ${rebuilt.smallIcon?.type}")
             // Round 403: recoverBuilder does not carry Samsung's
@@ -3198,9 +3224,12 @@ object LiveUpdateNotifier {
     // invented number. Null when the device has no Buds detail.
     // Round 510: "34% ~ 13h" once drain is learned, plain
     // "34%" before that; never an invented estimate.
-    // Round 559: theme-colour rounded disc with the
-    // black Watch glyph baked in, for the expanded
-    // card's large icon only.
+    // Round 559/560: opaque full-frame theme-colour
+    // disc with the contrasting Watch glyph baked in,
+    // for the expanded card icon. Full-frame opaque
+    // (no transparent corners) so One UI treats it as
+    // an image and masks it itself instead of tinting
+    // a transparent glyph onto a white disc.
     private fun watchCardDiscBitmap(
         glyph: Bitmap,
         discColor: Int
@@ -3214,12 +3243,10 @@ object LiveUpdateNotifier {
             color = discColor
             style = Paint.Style.FILL
         }
-        val radius = size * 0.28f
-        canvas.drawRoundRect(
-            RectF(0f, 0f, size.toFloat(), size.toFloat()),
-            radius, radius, discPaint
+        canvas.drawRect(
+            0f, 0f, size.toFloat(), size.toFloat(), discPaint
         )
-        val inset = size * 0.16f
+        val inset = size * 0.18f
         canvas.drawBitmap(
             glyph,
             null,
