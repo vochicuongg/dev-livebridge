@@ -286,7 +286,14 @@ class _RulesNetworkConnectionsScreenState
     if (value == _externalDevicesEnabled) {
       return;
     }
-    setState(() => _externalDevicesEnabled = value);
+    setState(() {
+      _externalDevicesEnabled = value;
+      // Round 576: turning the master off hides every
+      // device island at once; turning it back on starts
+      // from a fresh scan instead of flashing stale rows.
+      _nowBarDevices = const <NowBarDevice>[];
+      _nowBarDeviceEmptyScans = 0;
+    });
     if (!value) {
       _nowBarDeviceRefreshGeneration++;
     }
@@ -679,7 +686,8 @@ class _RulesNetworkConnectionsScreenState
           unawaited(_setExternalDevicesEnabled(nextValue));
         },
       ),
-      LbListItemData(
+      if (_externalDevicesEnabled)
+        LbListItemData(
         title: strings.ignoreDebuggingDevicesTitle,
         description: strings.ignoreDebuggingDevicesDescription,
         showChevron: false,
@@ -861,22 +869,25 @@ class _RulesNetworkConnectionsScreenState
         )
         .toList();
 
+    // Round 576: master off hides the whole connected
+    // devices section (only the master toggle above stays
+    // reachable to turn it back on). A disconnected Watch
+    // or Buds has no island at all: no placeholder Pin /
+    // customise rows. The header island only exists while
+    // at least one device is connected.
     final List<List<LbListItemData>> deviceIslands =
-        <List<LbListItemData>>[
-          <LbListItemData>[
-            LbListItemData(
-              title: strings.nowBarDevicesTitle,
-              description: strings.nowBarDevicesDescription,
-              showChevron: false,
-              enabled: _externalDevicesEnabled,
-            ),
-            if (_nowBarDevices.isEmpty)
+        !_externalDevicesEnabled
+        ? const <List<LbListItemData>>[]
+        : <List<LbListItemData>>[
+          if (_nowBarDevices.isNotEmpty)
+            <LbListItemData>[
               LbListItemData(
-                title: strings.nowBarDevicesEmpty,
+                title: strings.nowBarDevicesTitle,
+                description: strings.nowBarDevicesDescription,
                 showChevron: false,
-                enabled: false,
+                enabled: _externalDevicesEnabled,
               ),
-          ],
+            ],
           for (final NowBarDevice device in watchDevices)
             <LbListItemData>[
               deviceToggleItem(device),
@@ -918,10 +929,6 @@ class _RulesNetworkConnectionsScreenState
             <LbListItemData>[deviceToggleItem(device), budsCustomizeItem()],
           for (final NowBarDevice device in otherDevices)
             <LbListItemData>[deviceToggleItem(device)],
-          if (watchDevices.isEmpty)
-            <LbListItemData>[batteryWidgetItem()],
-          if (budsDevices.isEmpty)
-            <LbListItemData>[budsCustomizeItem()],
         ];
 
     final List<LbListItemData> networkSpeedItems = <LbListItemData>[

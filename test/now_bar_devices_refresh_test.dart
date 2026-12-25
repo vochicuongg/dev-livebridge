@@ -35,7 +35,7 @@ void main() {
           return true;
         case 'getNowBarDevices':
           deviceScans++;
-          if (!permissionGranted || !budsConnected) {
+          if (!permissionGranted || (!budsConnected && !watchConnected)) {
             return const <Object?>[];
           }
           return <Object?>[
@@ -49,7 +49,8 @@ void main() {
                 'themeColorArgb': 0xFF383D42,
                 'deviceThemeColorArgb': 0xFF383D42,
               },
-            const <String, Object?>{
+            if (budsConnected)
+              const <String, Object?>{
               'key': 'buds:buds3:BUDS_3',
               'name': 'Buds3',
               'kind': 'BUDS',
@@ -94,7 +95,7 @@ void main() {
       // Round 399: external devices start OFF; the user turns
       // the toggle on themselves.
       expect(item(tester, 'External devices').toggleValue, isFalse);
-      expect(item(tester, 'No connected devices right now'), isNotNull);
+      expect(find.text('No connected devices right now'), findsNothing);
 
       item(tester, 'External devices').onToggle!(true);
       await tester.pump();
@@ -121,11 +122,9 @@ void main() {
       item(tester, 'External devices').onToggle!(true);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
-      expect(item(tester, 'No connected devices right now'), isNotNull);
+      expect(find.text('No connected devices right now'), findsNothing);
 
       budsConnected = true;
-    watchConnected = false;
-    batteryWidgetBinds = 0;
       await tester.pump(const Duration(seconds: 2));
       await tester.pump();
       expect(item(tester, 'Buds3').toggleValue, isFalse);
@@ -173,4 +172,41 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets('master off and disconnected devices hide islands',
+      (tester) async {
+    externalEnabled = true;
+    permissionGranted = true;
+    watchConnected = true;
+    await tester.pumpWidget(
+      const MaterialApp(home: RulesNetworkConnectionsScreen()),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Watch FE'), findsWidgets);
+    expect(find.text('Buds3'), findsWidgets);
+
+    // Buds disconnects: its island disappears, Watch stays.
+    budsConnected = false;
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(find.text('Buds3'), findsNothing);
+    expect(find.text('Tùy chỉnh Galaxy Buds'), findsNothing);
+    expect(find.text('Watch FE'), findsWidgets);
+
+    // Master off: every island hides, toggle stays reachable.
+    item(tester, 'External devices').onToggle!(false);
+    await tester.pump();
+    expect(find.text('Watch FE'), findsNothing);
+    expect(find.text('Pin qua widget Samsung'), findsNothing);
+    expect(item(tester, 'External devices').toggleValue, isFalse);
+
+    // Master back on rescans and shows connected Watch.
+    item(tester, 'External devices').onToggle!(true);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Watch FE'), findsWidgets);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
 }
