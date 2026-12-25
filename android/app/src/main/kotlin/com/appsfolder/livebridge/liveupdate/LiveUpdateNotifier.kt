@@ -2613,7 +2613,11 @@ object LiveUpdateNotifier {
             // Round 560: opaque full-frame card disc for
             // every Watch colour (559 rounded/transparent
             // corners rendered as a white disc on device).
-            "watchStyle=560|"
+            // Round 562: card icon is an adaptive bitmap
+            // (561 plain bitmap sat as a square inside a
+            // white frame on the card and as a white disc
+            // on the lock pill); pill extras untouched.
+            "watchStyle=562|"
         } else {
             ""
         }
@@ -3022,7 +3026,13 @@ object LiveUpdateNotifier {
         val cardDiscBitmap = if (
             samsungBitmap != null && watchThemeColor != null
         ) {
-            watchCardDiscBitmap(samsungBitmap, watchThemeColor)
+            watchCardDiscBitmap(
+                samsungBitmap,
+                watchThemeColor,
+                // Adaptive-icon safe zone: keep the glyph
+                // clear of One UI's squircle/circle masks.
+                insetFraction = 0.22f
+            )
         } else {
             null
         }
@@ -3188,13 +3198,33 @@ object LiveUpdateNotifier {
         // API. The resulting icon type is logged so the swap is
         // verifiable (1 = bitmap, 2 = resource).
         if (samsungBitmap != null) {
-            val rebuilt = Notification.Builder.recoverBuilder(context, notification)
-                .setSmallIcon(
+            val recoverBuilder =
+                Notification.Builder.recoverBuilder(context, notification)
+            if (cardDiscBitmap != null) {
+                // Round 562: a plain bitmap small icon is
+                // drawn by One UI as a square inside a white
+                // rounded frame on the card and as a white
+                // disc on the lock pill (owner 561
+                // screenshots, FE black included). An
+                // adaptive bitmap is masked by the system
+                // itself, so the theme disc fills the shape
+                // edge to edge like the pill, contrasting
+                // glyph baked in, no white frame/disc.
+                // Chip/Now Bar extras keep the plain glyph
+                // that already renders correctly.
+                val adaptiveIcon =
+                    Icon.createWithAdaptiveBitmap(cardDiscBitmap)
+                recoverBuilder
+                    .setSmallIcon(adaptiveIcon)
+                    .setLargeIcon(adaptiveIcon)
+            } else {
+                recoverBuilder.setSmallIcon(
                     Icon.createWithBitmap(
                         cardDiscBitmap ?: samsungBitmap
                     )
                 )
-                .build()
+            }
+            val rebuilt = recoverBuilder.build()
             Log.i(TAG, "Devices capsule: small icon type after swap: ${rebuilt.smallIcon?.type}")
             // Round 403: recoverBuilder does not carry Samsung's
             // semFlags, so eligibility must be re-marked on the
@@ -3219,7 +3249,8 @@ object LiveUpdateNotifier {
     // a transparent glyph onto a white disc.
     private fun watchCardDiscBitmap(
         glyph: Bitmap,
-        discColor: Int
+        discColor: Int,
+        insetFraction: Float = 0.18f
     ): Bitmap {
         val size = maxOf(glyph.width, glyph.height, 96)
         val out = Bitmap.createBitmap(
@@ -3233,7 +3264,7 @@ object LiveUpdateNotifier {
         canvas.drawRect(
             0f, 0f, size.toFloat(), size.toFloat(), discPaint
         )
-        val inset = size * 0.18f
+        val inset = size * insetFraction
         canvas.drawBitmap(
             glyph,
             null,
