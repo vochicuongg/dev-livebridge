@@ -29,12 +29,10 @@ class NowBarRankingOrderTest {
         )
     }
 
-    @Test fun budsChannelImportanceOutranksCharging() {
-        // Round 421/432: Android O+ ranking uses channel
-        // importance, not notification priority. Buds keeps
-        // its silent IMPORTANCE_MAX channel; charging and
-        // every other capsule are IMPORTANCE_DEFAULT so they
-        // cannot peek, and Buds remains first in the shade.
+    @Test fun trioChannelImportanceOutranksOtherCapsules() {
+        // Round 575: Buds/Watch/Charging share silent
+        // IMPORTANCE_MAX so ordinary capsules cannot sit
+        // between them; sortKeys order inside the tier.
         assertEquals(
             NotificationManager.IMPORTANCE_MAX,
             LiveUpdateNotifier.budsCapsuleChannelImportance()
@@ -43,8 +41,12 @@ class NowBarRankingOrderTest {
             NotificationManager.IMPORTANCE_DEFAULT,
             LiveUpdateNotifier.capsuleChannelImportance()
         )
+        assertEquals(
+            NotificationManager.IMPORTANCE_MAX,
+            LiveUpdateNotifier.trioCapsuleChannelImportance()
+        )
         assertTrue(
-            LiveUpdateNotifier.budsCapsuleChannelImportance() >
+            LiveUpdateNotifier.trioCapsuleChannelImportance() >
                 LiveUpdateNotifier.capsuleChannelImportance()
         )
     }

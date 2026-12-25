@@ -11,12 +11,16 @@ void main() {
   bool permissionGranted = false;
   int deviceScans = 0;
   bool budsConnected = true;
+  bool watchConnected = false;
+  int batteryWidgetBinds = 0;
 
   setUp(() {
     externalEnabled = false;
     permissionGranted = false;
     deviceScans = 0;
     budsConnected = true;
+    watchConnected = false;
+    batteryWidgetBinds = 0;
     binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
       call,
     ) async {
@@ -34,8 +38,18 @@ void main() {
           if (!permissionGranted || !budsConnected) {
             return const <Object?>[];
           }
-          return const <Object?>[
-            <String, Object?>{
+          return <Object?>[
+            if (watchConnected)
+              const <String, Object?>{
+                'key': 'watch:fe',
+                'name': 'Watch FE',
+                'kind': 'WATCH',
+                'batteryLevel': 38,
+                'enabled': true,
+                'themeColorArgb': 0xFF383D42,
+                'deviceThemeColorArgb': 0xFF383D42,
+              },
+            const <String, Object?>{
               'key': 'buds:buds3:BUDS_3',
               'name': 'Buds3',
               'kind': 'BUDS',
@@ -43,6 +57,11 @@ void main() {
               'enabled': false,
             },
           ];
+        case 'getSamsungBatteryWidgetStatus':
+          return 'ready';
+        case 'requestSamsungBatteryWidgetBind':
+          batteryWidgetBinds++;
+          return true;
         case 'getNetworkSpeedMinThresholdBytesPerSecond':
           return 0;
         case 'getNetworkSpeedDisplayMode':
@@ -105,10 +124,53 @@ void main() {
       expect(item(tester, 'No connected devices right now'), isNotNull);
 
       budsConnected = true;
+    watchConnected = false;
+    batteryWidgetBinds = 0;
       await tester.pump(const Duration(seconds: 2));
       await tester.pump();
       expect(item(tester, 'Buds3').toggleValue, isFalse);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('Watch and Buds render as separate islands', (tester) async {
+    externalEnabled = true;
+    permissionGranted = true;
+    watchConnected = true;
+    await tester.pumpWidget(
+      const MaterialApp(home: RulesNetworkConnectionsScreen()),
+    );
+    await tester.pumpAndSettle();
+
+    final lists = tester
+        .widgetList<LbListComponent>(find.byType(LbListComponent))
+        .map((list) => list.items.map((item) => item.title).toList())
+        .toList();
+    expect(
+      lists.any(
+        (titles) =>
+            titles.contains('Watch FE') &&
+            titles.contains('Màu Now Bar đồng hồ') &&
+            titles.contains('Pin qua widget Samsung') &&
+            !titles.contains('Buds3'),
+      ),
+      isTrue,
+    );
+    expect(
+      lists.any(
+        (titles) =>
+            titles.contains('Buds3') &&
+            titles.contains('Tùy chỉnh Galaxy Buds') &&
+            !titles.contains('Watch FE'),
+      ),
+      isTrue,
+    );
+
+    await tester.ensureVisible(find.byTooltip('Làm mới pin đồng hồ'));
+    await tester.tap(find.byTooltip('Làm mới pin đồng hồ'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(batteryWidgetBinds, 1);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

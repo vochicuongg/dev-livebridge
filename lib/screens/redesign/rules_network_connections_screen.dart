@@ -47,6 +47,10 @@ class _RulesNetworkConnectionsScreenState
   // in flight, so the row shows progress instead of
   // inviting a second tap.
   final Set<String> _capturingWatchColourKeys = <String>{};
+  // Round 573: circular refresh button at the end of the
+  // Samsung Battery widget row; one full turn per tap.
+  bool _refreshingBatteryWidget = false;
+  double _batteryWidgetRefreshTurns = 0;
   bool _networkSpeedEnabled = false;
   bool _networkSpeedHideWhenLocked = false;
   bool _savingHideWhenLocked = false;
@@ -389,6 +393,29 @@ class _RulesNetworkConnectionsScreenState
     );
   }
 
+  Future<void> _refreshBatteryWidget() async {
+    if (_refreshingBatteryWidget ||
+        !_externalDevicesEnabled ||
+        _batteryWidgetStatus == 'unavailable') {
+      return;
+    }
+    unawaited(LiveBridgeHaptics.selection());
+    setState(() {
+      _refreshingBatteryWidget = true;
+      _batteryWidgetRefreshTurns += 1;
+    });
+    try {
+      await LiveBridgePlatform.requestSamsungBatteryWidgetBind();
+      await _pollNowBarDevices();
+      await Future<void>.delayed(const Duration(milliseconds: 650));
+    } catch (_) {
+    } finally {
+      if (mounted) {
+        setState(() => _refreshingBatteryWidget = false);
+      }
+    }
+  }
+
   Future<void> _setNetworkSpeedEnabled(bool value) async {
     if (value == _networkSpeedEnabled) {
       return;
@@ -673,117 +700,229 @@ class _RulesNetworkConnectionsScreenState
       ),
     ];
 
-    // Round 401: one switch per connected device, OFF by
-    // default; nothing is auto-enabled. The list is what is
-    // connected right now and refreshes continuously while
-    // the master toggle is on; a device the user enables
-    // stays enabled across reconnects.
-    final List<LbListItemData> nowBarDeviceItems = <LbListItemData>[
-      LbListItemData(
-        title: strings.nowBarDevicesTitle,
-        description: strings.nowBarDevicesDescription,
+    // Round 573: separate islands per device family, as
+    // approved in the demo. Watch island carries its toggle,
+    // Now Bar colour and the Samsung Battery widget row with
+    // a circular refresh button at the end; Buds island
+    // carries its toggle and Galaxy Buds customisation.
+    // Other connected kinds keep their own island so no
+    // existing toggle is lost.
+    String kindLabel(String kind) => switch (kind) {
+      'WATCH' => 'Đồng hồ',
+      'BUDS' => 'Tai nghe',
+      'BAND' => 'Vòng đeo',
+      'RING' => 'Nhẫn',
+      'GLASSES' => 'Kính',
+      'HEADPHONES' => 'Tai nghe chụp tai',
+      'SPEAKER' => 'Loa',
+      'PHONE' => 'Điện thoại',
+      _ => 'Thiết bị',
+    };
+
+    IconData kindIcon(String kind) => switch (kind) {
+      'WATCH' || 'BAND' => Icons.watch_outlined,
+      'BUDS' || 'HEADPHONES' => Icons.headphones_outlined,
+      'SPEAKER' => Icons.speaker_outlined,
+      'PHONE' => Icons.smartphone_outlined,
+      _ => Icons.bluetooth_outlined,
+    };
+
+    Widget deviceDisc(NowBarDevice device) {
+      final Color background = device.kind == 'WATCH'
+          ? Color(device.themeColorArgb ?? watchDefaultBlueArgb)
+          : palette.surfaceSoft;
+      final Color foreground = device.kind == 'WATCH'
+          ? (background.computeLuminance() > 0.45
+                ? Colors.black
+                : Colors.white)
+          : palette.accent;
+      return Container(
+        width: LbSpacing.listLeadingSize,
+        height: LbSpacing.listLeadingSize,
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Icon(kindIcon(device.kind), size: 21, color: foreground),
+      );
+    }
+
+    LbListItemData deviceToggleItem(NowBarDevice device) {
+      return LbListItemData(
+        title: device.name ?? kindLabel(device.kind),
+        subtitle: device.batteryLevel != null
+            ? '${kindLabel(device.kind)} · ${device.batteryLevel}%'
+            : kindLabel(device.kind),
         showChevron: false,
         enabled: _externalDevicesEnabled,
-      ),
-      if (_nowBarDevices.isEmpty)
-        LbListItemData(
-          title: strings.nowBarDevicesEmpty,
-          showChevron: false,
-          enabled: false,
-        ),
-      for (final NowBarDevice device in _nowBarDevices) ...<LbListItemData>[
-        LbListItemData(
-          title: device.name ?? device.kind,
-          description: device.batteryLevel != null
-              ? '${device.kind} · ${device.batteryLevel}%'
-              : device.kind,
-          showChevron: false,
-          enabled: _externalDevicesEnabled,
-          toggleValue: device.enabled,
-          onToggle: _externalDevicesEnabled
-              ? (bool value) {
-                  unawaited(_setNowBarDeviceEnabled(device, value));
-                }
-              : null,
-          onTap: _externalDevicesEnabled
-              ? () {
-                  final bool nextValue = !device.enabled;
-                  unawaited(LiveBridgeHaptics.toggle(nextValue));
-                  unawaited(_setNowBarDeviceEnabled(device, nextValue));
-                }
-              : null,
-        ),
-        // Round 547: visible colour row under each Watch so
-        // non-technical users can match the real case colour
-        // in one tap; automatic colour needs no action.
-        if (device.kind == 'WATCH')
-          LbListItemData(
-            title: 'Màu Now Bar đồng hồ',
-            description: device.themeColorIsUserChoice
-                ? 'Đang dùng màu bạn chọn · bấm để đổi'
-                : device.themeColorArgb != null
-                    ? 'Đã tự nhận diện màu vỏ đồng hồ · bấm để chọn màu khác'
-                    : 'Chưa nhận diện được màu vỏ · bấm Tự nhận màu ở dưới, hoặc bấm đây để chọn màu',
-            showChevron: false,
-            enabled: _externalDevicesEnabled,
-            trailingWidget: NotificationColorSwatch(
-              colorArgb:
-                  device.themeColorArgb ?? watchDefaultBlueArgb,
-            ),
-            onTap: _externalDevicesEnabled
-                ? () {
-                    unawaited(
-                      _openWatchThemeColorPicker(device),
-                    );
-                  }
-                : null,
-          ),
-        // Round 557: one-tap automatic colour capture,
-        // shown only while the colour is still unknown.
-        if (device.kind == 'WATCH' &&
-            !device.themeColorIsUserChoice &&
-            device.themeColorArgb == null)
-          LbListItemData(
-            title: _capturingWatchColourKeys.contains(device.key)
-                ? 'Đang tự nhận màu…'
-                : 'Tự nhận màu đồng hồ',
-            description:
-                'Bấm một lần, app kết nối lại đồng hồ trong vài giây để nhận màu vỏ thật',
-            showChevron: false,
-            enabled: _externalDevicesEnabled &&
-                !_capturingWatchColourKeys.contains(device.key),
-            onTap: _externalDevicesEnabled
-                ? () {
-                    unawaited(_captureWatchColour(device));
-                  }
-                : null,
-          ),
-      ],
-      // Round 510: Watch percent via Samsung Battery widget,
-      // hosted hidden; one consent tap, nothing on home screen.
-      LbListItemData(
-        title: 'Pin đồng hồ qua widget Pin Samsung',
-        description: switch (_batteryWidgetStatus) {
+        leadingChild: deviceDisc(device),
+        toggleValue: device.enabled,
+        onToggle: _externalDevicesEnabled
+            ? (bool value) {
+                unawaited(_setNowBarDeviceEnabled(device, value));
+              }
+            : null,
+        onTap: _externalDevicesEnabled
+            ? () {
+                final bool nextValue = !device.enabled;
+                unawaited(LiveBridgeHaptics.toggle(nextValue));
+                unawaited(_setNowBarDeviceEnabled(device, nextValue));
+              }
+            : null,
+      );
+    }
+
+    LbListItemData batteryWidgetItem() {
+      final bool canRefresh =
+          _externalDevicesEnabled &&
+          _batteryWidgetStatus != 'unavailable' &&
+          !_refreshingBatteryWidget;
+      return LbListItemData(
+        title: 'Pin qua widget Samsung',
+        subtitle: switch (_batteryWidgetStatus) {
           'ready' => 'Đang nhận % pin đồng hồ',
           'bound' => 'Đã bind widget Pin danh sách, đang chờ % pin đồng hồ',
-          'unbound' => 'Bấm vào đây để đồng ý bind widget Pin danh sách, chạy ẩn',
+          'unbound' =>
+            'Bấm nút xoay để đồng ý bind widget Pin danh sách, chạy ẩn',
           _ => 'Máy này không có widget Pin Samsung',
         },
         showChevron: false,
-        // Round 515: bound-but-no-percent must stay tappable so
-        // a tap relistens / re-asks consent instead of greying out.
-        enabled: _externalDevicesEnabled &&
+        enabled:
+            _externalDevicesEnabled &&
             _batteryWidgetStatus != 'unavailable',
-        onTap: _externalDevicesEnabled &&
-                _batteryWidgetStatus != 'unavailable'
+        trailingWidgetWidth: 44,
+        trailingWidget: Material(
+          color: palette.surfaceSoft,
+          shape: CircleBorder(
+            side: BorderSide(color: palette.recentSeparator),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: IconButton(
+            tooltip: 'Làm mới pin đồng hồ',
+            onPressed: canRefresh
+                ? () => unawaited(_refreshBatteryWidget())
+                : null,
+            icon: AnimatedRotation(
+              turns: _batteryWidgetRefreshTurns,
+              duration: const Duration(milliseconds: 650),
+              curve: Curves.easeOutCubic,
+              child: LbIcon(
+                symbol: LbIconSymbol.refresh,
+                size: 20,
+                color: canRefresh
+                    ? palette.textPrimary
+                    : palette.textMuted,
+              ),
+            ),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(
+              width: 38,
+              height: 38,
+            ),
+          ),
+        ),
+        onTap: canRefresh
+            ? () => unawaited(_refreshBatteryWidget())
+            : null,
+      );
+    }
+
+    LbListItemData budsCustomizeItem() {
+      return LbListItemData(
+        title: 'Tùy chỉnh Galaxy Buds',
+        subtitle: 'Pin, ANC, Equalizer và cài đặt tai nghe',
+        enabled: _externalDevicesEnabled,
+        onTap: _externalDevicesEnabled
             ? () {
                 unawaited(
-                  LiveBridgePlatform.requestSamsungBatteryWidgetBind(),
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      settings: const RouteSettings(name: '/galaxy-buds'),
+                      builder: (BuildContext context) =>
+                          const BudsHomeScreen(),
+                    ),
+                  ),
                 );
               }
             : null,
-      ),
-    ];
+      );
+    }
+
+    final List<NowBarDevice> watchDevices = _nowBarDevices
+        .where((NowBarDevice device) => device.kind == 'WATCH')
+        .toList();
+    final List<NowBarDevice> budsDevices = _nowBarDevices
+        .where((NowBarDevice device) => device.kind == 'BUDS')
+        .toList();
+    final List<NowBarDevice> otherDevices = _nowBarDevices
+        .where(
+          (NowBarDevice device) =>
+              device.kind != 'WATCH' && device.kind != 'BUDS',
+        )
+        .toList();
+
+    final List<List<LbListItemData>> deviceIslands =
+        <List<LbListItemData>>[
+          <LbListItemData>[
+            LbListItemData(
+              title: strings.nowBarDevicesTitle,
+              description: strings.nowBarDevicesDescription,
+              showChevron: false,
+              enabled: _externalDevicesEnabled,
+            ),
+            if (_nowBarDevices.isEmpty)
+              LbListItemData(
+                title: strings.nowBarDevicesEmpty,
+                showChevron: false,
+                enabled: false,
+              ),
+          ],
+          for (final NowBarDevice device in watchDevices)
+            <LbListItemData>[
+              deviceToggleItem(device),
+              LbListItemData(
+                title: 'Màu Now Bar đồng hồ',
+                subtitle: device.themeColorIsUserChoice
+                    ? 'Đang dùng màu bạn chọn · bấm để đổi'
+                    : device.themeColorArgb != null
+                    ? 'Đã tự nhận diện màu vỏ đồng hồ · bấm để chọn màu khác'
+                    : 'Chưa nhận diện được màu vỏ · bấm Tự nhận màu ở dưới, hoặc bấm đây để chọn màu',
+                showChevron: false,
+                enabled: _externalDevicesEnabled,
+                trailingWidget: NotificationColorSwatch(
+                  colorArgb: device.themeColorArgb ?? watchDefaultBlueArgb,
+                ),
+                onTap: _externalDevicesEnabled
+                    ? () => unawaited(_openWatchThemeColorPicker(device))
+                    : null,
+              ),
+              if (!device.themeColorIsUserChoice &&
+                  device.themeColorArgb == null)
+                LbListItemData(
+                  title: _capturingWatchColourKeys.contains(device.key)
+                      ? 'Đang tự nhận màu…'
+                      : 'Tự nhận màu đồng hồ',
+                  subtitle:
+                      'Bấm một lần, app kết nối lại đồng hồ trong vài giây để nhận màu vỏ thật',
+                  showChevron: false,
+                  enabled:
+                      _externalDevicesEnabled &&
+                      !_capturingWatchColourKeys.contains(device.key),
+                  onTap: _externalDevicesEnabled
+                      ? () => unawaited(_captureWatchColour(device))
+                      : null,
+                ),
+              batteryWidgetItem(),
+            ],
+          for (final NowBarDevice device in budsDevices)
+            <LbListItemData>[deviceToggleItem(device), budsCustomizeItem()],
+          for (final NowBarDevice device in otherDevices)
+            <LbListItemData>[deviceToggleItem(device)],
+          if (watchDevices.isEmpty)
+            <LbListItemData>[batteryWidgetItem()],
+          if (budsDevices.isEmpty)
+            <LbListItemData>[budsCustomizeItem()],
+        ];
 
     final List<LbListItemData> networkSpeedItems = <LbListItemData>[
       LbListItemData(
@@ -932,34 +1071,10 @@ class _RulesNetworkConnectionsScreenState
       title: strings.networkConnectionsTitle,
       children: <Widget>[
         LbListComponent(items: primaryItems, extendDividersToEnd: true),
-        const SizedBox(height: LbSpacing.detailSectionGap),
-        LbListComponent(items: nowBarDeviceItems, extendDividersToEnd: true),
-        const SizedBox(height: LbSpacing.detailSectionGap),
-        LbListComponent(
-          items: <LbListItemData>[
-            LbListItemData(
-              title: 'Galaxy Buds',
-              description: 'Pin, ANC, Equalizer và cài đặt tai nghe',
-              enabled: _externalDevicesEnabled,
-              onTap: _externalDevicesEnabled
-                  ? () {
-                      unawaited(
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            settings: const RouteSettings(
-                              name: '/galaxy-buds',
-                            ),
-                            builder: (BuildContext context) =>
-                                const BudsHomeScreen(),
-                          ),
-                        ),
-                      );
-                    }
-                  : null,
-            ),
-          ],
-          extendDividersToEnd: true,
-        ),
+        for (final List<LbListItemData> island in deviceIslands) ...<Widget>[
+          const SizedBox(height: LbSpacing.detailSectionGap),
+          LbListComponent(items: island, extendDividersToEnd: true),
+        ],
         const SizedBox(height: LbSpacing.detailSectionGap),
         Container(
           width: double.infinity,

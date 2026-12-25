@@ -73,6 +73,28 @@ internal object GalaxyWatchTheme {
     // lib/widgets/watch_color_catalog_picker.dart.
     const val DEFAULT_BLUE = 0xFF2E7CF6.toInt()
 
+    // Round 574 (owner request): battery state overrides
+    // the case/custom colour on the Now Bar. Charging wins
+    // over low battery (the bolt + teal say it is already
+    // recovering); at 15% or below while discharging the
+    // disc turns red. Deep red keeps the white glyph,
+    // bright teal takes the black glyph via useBlackIcon.
+    const val LOW_BATTERY_RED = 0xFFD32F2F.toInt()
+    const val CHARGING_TEAL = 0xFF00BFA5.toInt()
+    const val LOW_BATTERY_THRESHOLD = 15
+
+    fun statusColorArgb(
+        baseColorArgb: Int?,
+        batteryLevel: Int?,
+        charging: Boolean
+    ): Int? = when {
+        charging -> CHARGING_TEAL
+        batteryLevel != null &&
+            batteryLevel <= LOW_BATTERY_THRESHOLD ->
+            LOW_BATTERY_RED
+        else -> baseColorArgb
+    }
+
     private val CATALOG_COLORS: Set<Int> = setOf(
         BLACK, 0xFF2F343A.toInt(), PINK_GOLD, SILVER,
         0xFF3FA58A.toInt(), 0xFFA7B4BE.toInt(),

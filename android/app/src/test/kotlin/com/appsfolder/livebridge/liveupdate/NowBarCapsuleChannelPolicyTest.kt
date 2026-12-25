@@ -15,7 +15,7 @@ class NowBarCapsuleChannelPolicyTest {
         // the source app's route. Fresh ids are required because
         // Android will not lower an existing HIGH channel.
         assertEquals(
-            "livebridge_charging_info_v4",
+            "livebridge_charging_info_v5",
             LiveUpdateNotifier.CHARGING_INFO_CHANNEL_ID
         )
         assertEquals(
@@ -46,6 +46,7 @@ class NowBarCapsuleChannelPolicyTest {
             "livebridge_miscellaneous_conversions",
             "livebridge_notification_capsule",
             "livebridge_charging_info_v3",
+            "livebridge_charging_info_v4",
             "livebridge_connected_devices_v3",
             "livebridge_bypass_applications"
         ).forEach { assertTrue("missing $it", legacy.contains(it)) }
@@ -53,6 +54,23 @@ class NowBarCapsuleChannelPolicyTest {
         assertFalse(legacy.contains(LiveUpdateNotifier.CHARGING_INFO_CHANNEL_ID))
         assertFalse(legacy.contains(LiveUpdateNotifier.CONNECTED_DEVICES_CHANNEL_ID))
         assertFalse(legacy.contains(LiveUpdateNotifier.BUDS_CAPSULE_CHANNEL_ID))
+    }
+
+    @Test
+    fun trioSharesTopSilentTierSoNothingInterleaves() {
+        // Round 575: Buds -> Watch -> Charging contiguous.
+        assertEquals(
+            "livebridge_watch_nowbar_v1",
+            LiveUpdateNotifier.WATCH_CAPSULE_CHANNEL_ID
+        )
+        assertEquals(
+            NotificationManager.IMPORTANCE_MAX,
+            LiveUpdateNotifier.trioCapsuleChannelImportance()
+        )
+        assertTrue(
+            LiveUpdateNotifier.trioCapsuleChannelImportance() >
+                LiveUpdateNotifier.capsuleChannelImportance()
+        )
     }
 
     @Test

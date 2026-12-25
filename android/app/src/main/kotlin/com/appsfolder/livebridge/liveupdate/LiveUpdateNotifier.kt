@@ -218,8 +218,13 @@ object LiveUpdateNotifier {
     // silent Buds capsule is deliberately untouched: its MAX
     // channel is the Round 421 ranking mechanism and the
     // Tắt/ANC golden path must not change.
+    // Round 575: charging joins Buds/Watch on a silent
+    // IMPORTANCE_MAX channel (fresh id: an existing
+    // channel's importance cannot be changed by the app).
     internal const val CHARGING_INFO_CHANNEL_ID =
-        "livebridge_charging_info_v4"
+        "livebridge_charging_info_v5"
+    internal const val WATCH_CAPSULE_CHANNEL_ID =
+        "livebridge_watch_nowbar_v1"
     internal const val CONNECTED_DEVICES_CHANNEL_ID =
         "livebridge_connected_devices_v4"
     internal val LEGACY_HIGH_IMPORTANCE_CHANNEL_IDS = listOf(
@@ -235,6 +240,7 @@ object LiveUpdateNotifier {
         "livebridge_charging_info",
         "livebridge_charging_info_v2",
         "livebridge_charging_info_v3",
+        "livebridge_charging_info_v4",
         "livebridge_connected_devices",
         "livebridge_connected_devices_v2",
         "livebridge_connected_devices_v3",
@@ -253,6 +259,17 @@ object LiveUpdateNotifier {
     internal fun capsuleChannelImportance(): Int =
         NotificationManager.IMPORTANCE_DEFAULT
     internal fun budsCapsuleChannelImportance(): Int =
+        NotificationManager.IMPORTANCE_MAX
+    // Round 575 (owner request): no other Now Bar may sit
+    // between Buds -> Watch -> Charging. The trio therefore
+    // shares the top silent importance tier; sortKeys and
+    // ranking-time anchors order them inside the tier, and
+    // ordinary DEFAULT/HIGH capsules from other apps rank
+    // below all three instead of interleaving. Android/
+    // Samsung still own final cross-app rank: another
+    // IMPORTANCE_MAX, call, or system alert can interleave
+    // or sit above - no app API can forbid that.
+    internal fun trioCapsuleChannelImportance(): Int =
         NotificationManager.IMPORTANCE_MAX
 
     // Round 405: pill missing while shade card present is a
@@ -1429,14 +1446,25 @@ object LiveUpdateNotifier {
         // Round 398: but it must not pop up. IMPORTANCE_DEFAULT keeps
         // sound/vibration and shade/Now Bar presence without the
         // heads-up pop-up IMPORTANCE_HIGH triggers on Samsung.
-        val effectiveAudible = audible || channel == MirrorNotificationChannel.ALERTS
-        val effectiveVibrating = vibrating || channel == MirrorNotificationChannel.ALERTS
+        // Round 575: trio channels stay silent even when the
+        // converted-notification sound/vibration prefs are on,
+        // so IMPORTANCE_MAX ranks without peeking/auto-open.
+        val trioChannel = channel == MirrorNotificationChannel.BUDS_CAPSULE ||
+            channel == MirrorNotificationChannel.WATCH_CAPSULE ||
+            channel == MirrorNotificationChannel.CHARGING_INFO
+        val effectiveAudible = !trioChannel &&
+            (audible || channel == MirrorNotificationChannel.ALERTS)
+        val effectiveVibrating = !trioChannel &&
+            (vibrating || channel == MirrorNotificationChannel.ALERTS)
         val channelText = mirrorChannelText(context, channel, audible, vibrating)
         return NotificationChannel(
             channel.id(audible, vibrating),
             channelText.name,
-            if (channel == MirrorNotificationChannel.BUDS_CAPSULE) {
-                budsCapsuleChannelImportance()
+            if (channel == MirrorNotificationChannel.BUDS_CAPSULE ||
+                channel == MirrorNotificationChannel.WATCH_CAPSULE ||
+                channel == MirrorNotificationChannel.CHARGING_INFO
+            ) {
+                trioCapsuleChannelImportance()
             } else {
                 // Alerts and every other converted/capsule route:
                 // DEFAULT, never HIGH, so no app route can peek.
@@ -2607,7 +2635,9 @@ object LiveUpdateNotifier {
             // Round 558: Watch palette brighter and more
             // vivid, black icon on light discs; repost
             // once so the pill/card lift on upgrade.
-            "watchStyle=571|"
+            // Round 574: low-battery red / charging teal
+            // status colour; repost once on upgrade.
+            "watchStyle=575|"
         } else {
             ""
         }
@@ -2765,11 +2795,21 @@ object LiveUpdateNotifier {
         // bridge colour becomes chipBgColor in the Samsung
         // reparser, so pill disc/accent follow the watch;
         // Buds and multi-device capsules are unchanged.
+        // Round 574: charging teal / low-battery red
+        // override the case/custom colour here, the one
+        // value feeding pill disc, card badge, bridge
+        // chipBgColor and icon tint, so every surface
+        // switches together. In-app preview keeps the
+        // real device colour.
         val watchThemeColor = if (
             single && !budsCapsule &&
             first.kind == ConnectedDeviceKind.WATCH
         ) {
-            first.watchThemeColorArgb
+            GalaxyWatchTheme.statusColorArgb(
+                baseColorArgb = first.watchThemeColorArgb,
+                batteryLevel = first.batteryLevel,
+                charging = first.watchCharging
+            )
         } else {
             null
         }
@@ -2950,10 +2990,14 @@ object LiveUpdateNotifier {
         }
         val builder = NotificationCompat.Builder(
             context,
-            if (budsCapsule) {
-                MirrorNotificationChannel.BUDS_CAPSULE.id
-            } else {
-                MirrorNotificationChannel.CONNECTED_DEVICES.id
+            when {
+                budsCapsule ->
+                    MirrorNotificationChannel.BUDS_CAPSULE.id
+                devices.any {
+                    it.kind == ConnectedDeviceKind.WATCH
+                } -> MirrorNotificationChannel.WATCH_CAPSULE.id
+                else ->
+                    MirrorNotificationChannel.CONNECTED_DEVICES.id
             }
         )
             .setSmallIcon(iconRes)
@@ -2973,7 +3017,10 @@ object LiveUpdateNotifier {
             // view only reached the lockscreen card.
             .setCategory(Notification.CATEGORY_PROGRESS)
             .setPriority(
-                if (budsCapsule) {
+                if (budsCapsule || devices.any {
+                        it.kind == ConnectedDeviceKind.WATCH
+                    }
+                ) {
                     NotificationCompat.PRIORITY_MAX
                 } else {
                     NotificationCompat.PRIORITY_DEFAULT
@@ -5065,7 +5112,7 @@ object LiveUpdateNotifier {
             .setShowWhen(false)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setCategory(Notification.CATEGORY_PROGRESS)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
             .setSortKey(NOWBAR_SORT_KEY_CHARGING)
             .setRequestPromotedOngoing(true)
             .setShortCriticalText(capsuleChipText)
@@ -7524,6 +7571,11 @@ object LiveUpdateNotifier {
 
             MirrorNotificationChannel.CONNECTED_DEVICES ->
                 connectedDevicesChannelText(context)
+            MirrorNotificationChannel.WATCH_CAPSULE ->
+                MirrorChannelText(
+                    name = "Galaxy Watch",
+                    description = "Galaxy Watch battery on the Now Bar"
+                )
             MirrorNotificationChannel.BUDS_CAPSULE ->
                 MirrorChannelText(
                     name = "Galaxy Buds",
@@ -7572,6 +7624,7 @@ object LiveUpdateNotifier {
             MirrorNotificationChannel.NOTIFICATION_CAPSULE -> notificationCapsuleChannelText(context)
             MirrorNotificationChannel.CHARGING_INFO -> chargingInfoChannelText(context)
             MirrorNotificationChannel.CONNECTED_DEVICES -> connectedDevicesChannelText(context)
+            MirrorNotificationChannel.WATCH_CAPSULE -> base
             MirrorNotificationChannel.BUDS_CAPSULE -> base
             MirrorNotificationChannel.ALERTS -> MirrorChannelText(NativeAppStrings.text(context, base.name, base.name, "Alertas", "Warnungen"), NativeAppStrings.text(context, base.description, base.description, "Notificaciones de chat que siempre alertan", "Chat-Benachrichtigungen, die immer alarmieren"))
         }
@@ -14584,14 +14637,15 @@ object LiveUpdateNotifier {
             "livebridge_notification_capsule"
         ),
         CHARGING_INFO(
-            "livebridge_charging_info_v4",
-            "livebridge_charging_info_v3"
+            "livebridge_charging_info_v5",
+            "livebridge_charging_info_v4"
         ),
         CONNECTED_DEVICES(
             "livebridge_connected_devices_v4",
             "livebridge_connected_devices_v3"
         ),
         BUDS_CAPSULE("livebridge_buds_nowbar_v1"),
+        WATCH_CAPSULE("livebridge_watch_nowbar_v1"),
         ALERTS("livebridge_alerts_v4"),
         BYPASS(
             "livebridge_bypass_applications_v2",

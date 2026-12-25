@@ -107,6 +107,42 @@ class GalaxyWatchThemeTest {
     }
 
     @Test
+    fun lowBatteryRedChargingTealWins() {
+        val base = 0xFF383D42.toInt()
+        assertEquals(
+            GalaxyWatchTheme.LOW_BATTERY_RED,
+            GalaxyWatchTheme.statusColorArgb(base, 15, false)
+        )
+        assertEquals(
+            base,
+            GalaxyWatchTheme.statusColorArgb(base, 16, false)
+        )
+        // Charging wins even at/below the low threshold.
+        assertEquals(
+            GalaxyWatchTheme.CHARGING_TEAL,
+            GalaxyWatchTheme.statusColorArgb(base, 10, true)
+        )
+        assertEquals(
+            GalaxyWatchTheme.CHARGING_TEAL,
+            GalaxyWatchTheme.statusColorArgb(null, 80, true)
+        )
+        assertNull(
+            GalaxyWatchTheme.statusColorArgb(null, null, false)
+        )
+        // Icon contrast: white on red, black on teal.
+        assertFalse(
+            GalaxyWatchTheme.useBlackIcon(
+                GalaxyWatchTheme.LOW_BATTERY_RED
+            )
+        )
+        assertTrue(
+            GalaxyWatchTheme.useBlackIcon(
+                GalaxyWatchTheme.CHARGING_TEAL
+            )
+        )
+    }
+
+    @Test
     fun userColourIsCatalogOrDefaultBlueOnly() {
         // Round 571: no free-form user colour.
         assertTrue(
