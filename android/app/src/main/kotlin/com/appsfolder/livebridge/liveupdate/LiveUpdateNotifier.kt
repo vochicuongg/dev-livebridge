@@ -2638,11 +2638,13 @@ object LiveUpdateNotifier {
             // Round 574: low-battery red / charging teal
             // status colour; repost once on upgrade.
             // Round 583: Watch 100% charging stays teal
-            // with "Đã sạc đầy"; 100% unplugged returns
-            // to device colour with ~ remaining ETA.
+            // with "Đã sạc đầy".
             // Round 584: full-on-dock detection when the
             // widget bolt vanishes at 100%; repost once.
-            "watchStyle=584|"
+            // Round 585: unplugging at 100% returns to
+            // the device colour and drops the bolt,
+            // keeping "100% · Đã sạc đầy"; repost once.
+            "watchStyle=585|"
         } else {
             ""
         }
@@ -3236,11 +3238,11 @@ object LiveUpdateNotifier {
     ): String {
         val level = device.batteryLevel ?: return ""
         val bolt = if (device.watchCharging) "⚡︎ " else ""
-        // Round 583: full + charging = "Đã sạc đầy", no
-        // ETA (teal comes from statusColorArgb). Full +
-        // unplugged falls through to ~ remaining-use ETA
-        // in the device colour.
-        if (level >= 100 && device.watchCharging) {
+        // Round 585: at 100% the title always says fully
+        // charged. On the dock it keeps the bolt + teal;
+        // unplugged it returns to the device colour with
+        // no bolt and no ETA.
+        if (level >= 100) {
             return "$bolt$level% · Đã sạc đầy"
         }
         val eta = device.watchEtaMinutes ?: return "$bolt$level%"
@@ -3253,8 +3255,7 @@ object LiveUpdateNotifier {
             minutes == 0 -> "${hours}h"
             else -> "${hours}h ${minutes}p"
         }
-        return if (level >= 100) "$bolt$level% ~ $etaText"
-        else "$bolt$level% ≈ $etaText"
+        return "$bolt$level% ≈ $etaText"
     }
 
     private fun budsDetailText(context: Context, device: ConnectedDeviceInfo): String? {

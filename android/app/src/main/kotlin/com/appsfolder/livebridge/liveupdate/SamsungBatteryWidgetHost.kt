@@ -1306,16 +1306,16 @@ internal object SamsungBatteryWidgetHost {
     /**
      * Learned time-to-empty estimate in minutes, or null.
      * Round 523: at 99% and below the estimate is always
-     * time until 0%, never time until full. Round 583:
-     * 100% charging has no ETA (title says fully charged,
-     * teal); 100% unplugged estimates remaining use.
+     * time until 0%, never time until full. Round 585:
+     * 100% has no ETA in either state; the title says
+     * fully charged, with bolt + teal only on the dock.
      */
     fun etaMinutes(
         context: Context,
         kind: ConnectedDeviceKind
     ): Int? {
         val level = level(context, kind) ?: return null
-        if (level >= 100 && charging(context, kind)) return null
+        if (level >= 100) return null
         // Round 527: while charging the estimate is time
         // until full (owner request on plug-in); while
         // discharging it stays time until 0% (Round 523).

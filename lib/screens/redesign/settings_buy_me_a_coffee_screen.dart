@@ -18,7 +18,7 @@ class SettingsBuyMeACoffeeScreen extends StatelessWidget {
   static const String title = 'Nuôi tác giả bằng cà phê';
   static const String subtitle = 'Buy me a coffee';
   static const String message =
-      'LiveBridge vốn là ứng dụng nước ngoài, được mình mang về Việt hóa và phát triển thêm tính năng riêng cho người dùng Samsung tại Việt Nam. Vì còn phải đối diện với nhiều thứ khó khăn trong cuộc sống, đôi khi tính năng mới sẽ chậm hơn mong muốn. Nếu những gì mình làm đã giúp bạn sử dụng tiện lợi hơn, thú vị hơn, một ly cà phê nhỏ sẽ là động lực lớn để mình tiếp tục. Cảm ơn bạn đã ở đây và đón chờ những tính năng mới từ mình nhé <3.';
+      'LiveBridge vốn là ứng dụng nước ngoài, được mình mang về Việt hóa và phát triển thêm tính năng riêng cho người dùng Samsung tại Việt Nam. Vì còn phải đối diện với nhiều thứ khó khăn trong cuộc sống, đôi khi tính năng mới sẽ chậm hơn mong muốn. Và đặc biệt, mình lắng nghe ý kiến đóng góp để làm cho ứng dụng được tốt hơn, phát triển các tính năng "xịn" hơn để phù hợp với nhu cầu của mọi người.\n\nNếu những gì mình làm đã giúp bạn sử dụng tiện lợi hơn, thú vị hơn, một ly cà phê nhỏ sẽ là động lực lớn để mình tiếp tục. Cảm ơn bạn đã ở đây và đón chờ những tính năng mới từ mình nhé <3.';
   static const String _qrAsset =
       'assets/support/buy-me-a-coffee-qr.png.b64';
 
