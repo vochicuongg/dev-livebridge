@@ -235,3 +235,43 @@ reorders colours between MSRP and store), so every
 unlabelled code above stays neutral and is only logged.
 Plugins (watch/fit/ring), EasySetup, BeaconManager, Find
 and SystemUI contain no deviceCode colour mapping.
+
+## Round 550: code while connected (SDP/GATT probe)
+
+Cường's Round 549 test: bonded Watch FE stayed neutral
+blue, no deviceCode logged. Expected cause: the Easy
+Setup advertisement is a setup/auto-connect frame
+(purpose 1/2); a watch already connected over ACL/GATT
+has no reason to emit it, so the passive BLE scan can
+stay silent indefinitely while connected. Round 549's
+route therefore only fires on disconnect/reconnect or
+pairing - not acceptable as the sole route.
+
+Round 550 adds connected-state routes in
+`GalaxyWatchCodeProbe`, each logged under
+`Watch code probe ...`:
+
+1. `sdp-cache`: `BluetoothDevice.getUuids()` - the SDP
+   service list cached at pairing. Samsung's device-ID
+   UUID `d908aab5-7a90-4cbe-8641-86a553db<code>` is
+   proven for Buds (Round 300); if the Watch publishes
+   the same UUID, tail `4331/4332/4333` is the FE
+   deviceCode, readable with zero radio traffic.
+2. `sdp-fetch`: `fetchUuidsWithSdp()` + `ACTION_UUID`,
+   fresh SDP over the existing ACL, 10-minute throttle.
+3. `gatt`: short LE GATT connect + service discovery
+   (device-ID UUID among services) + Device Information
+   0x180A model/serial/manufacturer reads logged raw,
+   30-minute throttle, 20s timeout, always closed.
+4. `adv none while connected` diagnostic line confirms
+   or refutes the silent-advertisement cause on device.
+
+Whether Watch publishes the device-ID UUID over SDP/GATT
+is exactly what the log settles; it is proven for Buds,
+not yet for Watch. Even with the code captured, FE
+17201-17203 colour order (Black/Pink Gold/Silver) remains
+unproven by any source, so the pill stays neutral until
+Cường's black FE code is read once and pinned - after
+that pin, that code is Black by direct device evidence
+and FE black units auto-colour with no disconnect. No
+guessing in the meantime; user choice still wins.

@@ -114,6 +114,59 @@ class GalaxyWatchEasySetupTest {
         assertNull(GalaxyWatchEasySetup.parse(bytes(0x01, 0x02)))
     }
 
+    @Test fun deviceCodeFromSdpUuidTail() {
+        // Round 550: SDP/GATT device-ID UUID tail is the
+        // deviceCode, readable while connected. FE codes
+        // parse; colour order still unproven, so neutral.
+        for ((tail, code) in listOf(
+            "4331" to 17201, "4332" to 17202, "4333" to 17203
+        )) {
+            assertEquals(
+                code,
+                GalaxyWatchEasySetup.deviceCodeFromServiceUuids(
+                    listOf(
+                        "0000111e-0000-1000-8000-00805f9b34fb",
+                        "d908aab5-7a90-4cbe-8641-86a553db$tail"
+                    )
+                )
+            )
+            assertNull(
+                GalaxyWatchTheme.deviceCodeColorArgb(code)
+            )
+        }
+        // Byte-swapped tail lands on the same known code.
+        assertEquals(
+            17201,
+            GalaxyWatchEasySetup.deviceCodeFromServiceUuids(
+                listOf("d908aab5-7a90-4cbe-8641-86a553db3143")
+            )
+        )
+        // Proven subset colour flows from an SDP code too.
+        assertEquals(
+            17179,
+            GalaxyWatchEasySetup.deviceCodeFromServiceUuids(
+                listOf("D908AAB5-7A90-4CBE-8641-86A553DB431B")
+            )
+        )
+        // Buds device-ID UUID (small code) is never a watch,
+        // and unrelated UUIDs yield nothing.
+        assertNull(
+            GalaxyWatchEasySetup.deviceCodeFromServiceUuids(
+                listOf("d908aab5-7a90-4cbe-8641-86a553db0165")
+            )
+        )
+        assertNull(
+            GalaxyWatchEasySetup.deviceCodeFromServiceUuids(
+                listOf("0000180a-0000-1000-8000-00805f9b34fb")
+            )
+        )
+        assertNull(
+            GalaxyWatchEasySetup.deviceCodeFromServiceUuids(
+                emptyList()
+            )
+        )
+    }
+
     @Test fun chooseObservationMatchingRules() {
         val fe = GalaxyWatchEasySetup.Observation(
             deviceCode = 17201,

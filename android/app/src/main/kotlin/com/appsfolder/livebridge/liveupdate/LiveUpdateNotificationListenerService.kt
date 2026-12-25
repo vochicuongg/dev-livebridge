@@ -1595,8 +1595,13 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                     ) {
                         val observation =
                             GalaxyWatchEasySetup.chooseObservation(
+                                // Round 550: adv observations
+                                // plus SDP/GATT probe codes read
+                                // while the watch stays connected.
                                 observations = GalaxyBudsBleScanner
-                                    .watchObservationsSnapshot(),
+                                    .watchObservationsSnapshot() +
+                                    GalaxyWatchCodeProbe
+                                        .observationsSnapshot(),
                                 address = device.address,
                                 deviceName = device.name,
                                 allowModelFallback = scanned.count {
@@ -1754,6 +1759,10 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             // re-syncs so its proven colour (if any) lands
             // on the pill without waiting for the next poll.
             GalaxyBudsBleScanner.onWatchCodeChanged = {
+                syncConnectedDevicesMonitoring()
+            }
+            // Round 550: same for a code captured via SDP/GATT.
+            GalaxyWatchCodeProbe.onCodeChanged = {
                 syncConnectedDevicesMonitoring()
             }
             GalaxyBudsBleScanner.ensureScanning(applicationContext)

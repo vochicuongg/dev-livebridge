@@ -378,6 +378,17 @@ internal object ConnectedDeviceScanner {
         for (device in gattDevices + headsetDevices + a2dpDevices) {
             byAddress[device.address] = device
         }
+        // Round 550: a bonded watch may never emit the BLE
+        // Easy Setup advertisement while connected, so read
+        // its deviceCode off the SDP/GATT routes instead.
+        // Probe is throttled and log-only until a proven
+        // colour exists; it never touches the scan result.
+        for (device in byAddress.values) {
+            val info = infoFor(device)
+            if (info.kind == ConnectedDeviceKind.WATCH) {
+                GalaxyWatchCodeProbe.ensureProbe(context, device)
+            }
+        }
         val result = byAddress.values
             .map { device -> infoFor(device) }
             .sortedWith(

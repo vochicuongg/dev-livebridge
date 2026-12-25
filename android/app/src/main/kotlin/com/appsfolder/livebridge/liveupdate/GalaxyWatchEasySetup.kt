@@ -97,6 +97,60 @@ internal object GalaxyWatchEasySetup {
 
     fun modelName(deviceCode: Int): String? = MODEL_NAMES[deviceCode]
 
+    // Round 550: the same deviceCode may also ride the
+    // Samsung device-ID service UUID (proven for Buds,
+    // Round 300; for Watch this is the hypothesis the
+    // Round 550 probe logs settle):
+    // d908aab5-7a90-4cbe-8641-86a553db + 16-bit code, e.g.
+    // ...db4331 = 0x4331 = 17201 Watch FE. Unlike the BLE
+    // Easy Setup advertisement - which a bonded watch may
+    // only emit while disconnected/pairing - the SDP UUID
+    // list is cached by the stack and readable while the
+    // watch stays connected (BluetoothDevice.getUuids /
+    // fetchUuidsWithSdp), and the same UUID can appear as a
+    // GATT service. Accept either byte order, only when it
+    // lands on a known Watch/Ring/Fit code, so a Buds UUID
+    // (codes 257..371) can never read as a watch.
+    private const val DEVICE_ID_UUID_PREFIX =
+        "d908aab5-7a90-4cbe-8641-86a553db"
+
+    fun deviceCodeFromServiceUuids(
+        serviceUuids: Collection<String>
+    ): Int? {
+        for (uuid in serviceUuids) {
+            val normalized = uuid.lowercase(Locale.ROOT)
+            if (!normalized.startsWith(DEVICE_ID_UUID_PREFIX)) {
+                continue
+            }
+            val raw = normalized
+                .removePrefix(DEVICE_ID_UUID_PREFIX)
+                .toIntOrNull(16) ?: continue
+            val swapped = ((raw and 0xFF) shl 8) or (raw shr 8)
+            for (code in listOf(raw, swapped)) {
+                if (code in MODEL_NAMES) return code
+            }
+        }
+        return null
+    }
+
+    /** Observation from a code read off SDP/GATT, not an adv. */
+    fun observationFromCode(
+        deviceCode: Int,
+        frame: String,
+        address: String,
+        atElapsedMs: Long
+    ): Observation? = MODEL_NAMES[deviceCode]?.let { model ->
+        Observation(
+            deviceCode = deviceCode,
+            modelName = model,
+            purpose = null,
+            iconIndex = null,
+            frame = frame,
+            address = address,
+            atElapsedMs = atElapsedMs
+        )
+    }
+
     private fun ByteArray.u8(index: Int): Int =
         this[index].toInt() and 0xFF
 
