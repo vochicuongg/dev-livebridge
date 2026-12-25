@@ -16,6 +16,7 @@ import '../../widgets/redesign/lb_modal_bottom_sheet.dart';
 import '../../widgets/redesign/lb_selection_indicator.dart';
 import '../../widgets/redesign/lb_slider.dart';
 import '../../widgets/redesign/lb_toast.dart';
+import '../../widgets/watch_color_catalog_picker.dart';
 import 'buds_home_screen.dart';
 
 class RulesNetworkConnectionsScreen extends StatefulWidget {
@@ -319,46 +320,31 @@ class _RulesNetworkConnectionsScreenState
     await LiveBridgePlatform.setNowBarDeviceEnabled(device.key, value);
   }
 
-  // Round 548: Watch Now Bar theme colour. Automatic colour
-  // is only proven data (full SKU or colour word in the
-  // name); the physical case colour is not readable from
-  // Bluetooth/Wearable (docs/rea-watch-color.md), so this
-  // picker is the exact-colour path and always wins.
+  // Round 571: no free-form Watch colour. The picker is
+  // device colour, an official colour from the 18 Galaxy
+  // Watch lines (strap colours included), or default blue.
   Future<void> _openWatchThemeColorPicker(
     NowBarDevice device,
-    AppStrings strings,
   ) async {
-    final int? selectedColor = await showLbModalBottomSheet<int>(
+    final WatchColorSelection? selection =
+        await showLbModalBottomSheet<WatchColorSelection>(
       context: context,
       builder: (BuildContext context) {
-        return NotificationColorPickerSheet(
-          title: 'Màu Now Bar đồng hồ',
-          doneLabel: strings.save,
-          initialColorArgb:
-              device.themeColorArgb ?? 0xFF2E7CF6,
+        return WatchColorCatalogPickerSheet(
+          currentColorArgb: device.themeColorArgb,
+          isUserChoice: device.themeColorIsUserChoice,
         );
       },
     );
-    if (selectedColor == null || !mounted) {
+    if (selection == null || !mounted) {
       return;
     }
     unawaited(LiveBridgeHaptics.selection());
-    setState(() {
-      _nowBarDevices = _nowBarDevices
-          .map(
-            (NowBarDevice item) => item.key == device.key
-                ? item.copyWith(
-                    themeColorArgb: selectedColor,
-                    themeColorIsUserChoice: true,
-                  )
-                : item,
-          )
-          .toList();
-    });
     await LiveBridgePlatform.setNowBarDeviceThemeColor(
       device.key,
-      selectedColor,
+      selection.colorArgb,
     );
+    await _refreshNowBarDevices();
   }
 
   // Round 557: one tap instead of toggling Bluetooth on
@@ -400,12 +386,6 @@ class _RulesNetworkConnectionsScreenState
         unawaited(_refreshNowBarDevices());
       }),
     );
-  }
-
-  Future<void> _resetWatchThemeColor(NowBarDevice device) async {
-    unawaited(LiveBridgeHaptics.warning());
-    await LiveBridgePlatform.setNowBarDeviceThemeColor(device.key, null);
-    await _refreshNowBarDevices();
   }
 
   Future<void> _setNetworkSpeedEnabled(bool value) async {
@@ -747,12 +727,12 @@ class _RulesNetworkConnectionsScreenState
             enabled: _externalDevicesEnabled,
             trailingWidget: NotificationColorSwatch(
               colorArgb:
-                  device.themeColorArgb ?? 0xFF2E7CF6,
+                  device.themeColorArgb ?? watchDefaultBlueArgb,
             ),
             onTap: _externalDevicesEnabled
                 ? () {
                     unawaited(
-                      _openWatchThemeColorPicker(device, strings),
+                      _openWatchThemeColorPicker(device),
                     );
                   }
                 : null,
@@ -774,18 +754,6 @@ class _RulesNetworkConnectionsScreenState
             onTap: _externalDevicesEnabled
                 ? () {
                     unawaited(_captureWatchColour(device));
-                  }
-                : null,
-          ),
-        if (device.kind == 'WATCH' && device.themeColorIsUserChoice)
-          LbListItemData(
-            title: 'Về màu tự động',
-            description: 'Bỏ màu đã chọn, dùng lại màu tự động',
-            showChevron: false,
-            enabled: _externalDevicesEnabled,
-            onTap: _externalDevicesEnabled
-                ? () {
-                    unawaited(_resetWatchThemeColor(device));
                   }
                 : null,
           ),

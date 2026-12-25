@@ -63,6 +63,33 @@ internal object GalaxyWatchTheme {
     private const val WHITE = 0xFF9FAAB5.toInt()
     private const val TITANIUM_BLUE = 0xFF2E71B7.toInt()
 
+    // Round 571: user colour is no longer free-form.
+    // Only the official colours of the 18 Galaxy Watch
+    // lines (strap colours Bora Purple / Orange included)
+    // plus the default blue may be stored; anything else
+    // (e.g. a free-form colour from an older build) is
+    // ignored and the device colour applies. Keep this
+    // set in sync with watchColorCatalog in
+    // lib/widgets/watch_color_catalog_picker.dart.
+    const val DEFAULT_BLUE = 0xFF2E7CF6.toInt()
+
+    private val CATALOG_COLORS: Set<Int> = setOf(
+        BLACK, 0xFF2F343A.toInt(), PINK_GOLD, SILVER,
+        0xFF3FA58A.toInt(), 0xFFA7B4BE.toInt(),
+        0xFF35424A.toInt(), GOLD, 0xFFC57C35.toInt(),
+        0xFF98A3AD.toInt(), GREEN, 0xFFCBB79A.toInt(),
+        0xFFB8C0C8.toInt(), GRAPHITE, SAPPHIRE,
+        0xFF8C78C4.toInt(), 0xFF3A3F45.toInt(), GRAY,
+        0xFFD6BE96.toInt(), WHITE, TITANIUM_BLUE,
+        0xFFE86F28.toInt()
+    )
+
+    /** True for a catalog colour or the default blue. */
+    fun isAllowedUserColor(argb: Int): Boolean {
+        val opaque = argb or 0xFF000000.toInt()
+        return opaque == DEFAULT_BLUE || opaque in CATALOG_COLORS
+    }
+
     private val EXPLICIT_COLORS: List<Pair<String, Int>> = listOf(
         "pink gold" to 0xFFD07482.toInt(),
         "rose gold" to 0xFFD07482.toInt(),
@@ -280,35 +307,6 @@ internal object GalaxyWatchTheme {
     fun useBlackIcon(themeColorArgb: Int): Boolean =
         relativeLuminance(themeColorArgb) >
             BLACK_ICON_LUMINANCE_THRESHOLD
-
-    // Round 567 (owner request): the post-558 icon
-    // fixes (near-black non-grayscale pill glyph, lock
-    // pill re-framing, card glyph scaling) apply ONLY
-    // to the continuous Silver-to-White range, because
-    // the colour can be customised. That range is not
-    // just the two palette points: any low-saturation
-    // custom colour at least as bright as palette
-    // Silver, all the way to pure White, counts.
-    // Every colour outside the range keeps exact
-    // Round 558 behaviour: saturated light colours
-    // (Bora Purple, Pink Gold, Gold, Green...) fail
-    // the saturation bound, and darker neutrals
-    // (Titanium Gray, Graphite, Black) fail the
-    // brightness bound.
-    fun isSilverOrWhiteDisc(themeColorArgb: Int): Boolean {
-        val r = themeColorArgb shr 16 and 0xFF
-        val g = themeColorArgb shr 8 and 0xFF
-        val b = themeColorArgb and 0xFF
-        val max = maxOf(r, g, b)
-        val saturation = if (max == 0) {
-            0.0
-        } else {
-            (max - minOf(r, g, b)).toDouble() / max
-        }
-        return saturation <= 0.21 &&
-            relativeLuminance(themeColorArgb) >=
-            relativeLuminance(SILVER)
-    }
 
     /** sRGB relative luminance (WCAG), 0.0 black to 1.0 white. */
     internal fun relativeLuminance(argb: Int): Double {

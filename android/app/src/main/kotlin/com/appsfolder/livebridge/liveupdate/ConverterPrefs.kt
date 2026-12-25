@@ -863,10 +863,17 @@ class ConverterPrefs(context: Context) {
             ?: return null
         return raw.split(';').firstNotNullOfOrNull { entry ->
             val parts = entry.split('=', limit = 2)
-            if (parts.size == 2 && parts[0] == capsuleKey) {
+            val stored = if (parts.size == 2 &&
+                parts[0] == capsuleKey
+            ) {
                 parts[1].toIntOrNull()
             } else {
                 null
+            }
+            // Round 571: a free-form colour stored by an
+            // older build is no longer a valid choice.
+            stored?.takeIf {
+                GalaxyWatchTheme.isAllowedUserColor(it)
             }
         }
     }
@@ -878,7 +885,9 @@ class ConverterPrefs(context: Context) {
             .split(';')
             .filter { it.isNotBlank() && !it.startsWith("$capsuleKey=") }
             .toMutableList()
-        if (colorArgb != null) {
+        if (colorArgb != null &&
+            GalaxyWatchTheme.isAllowedUserColor(colorArgb)
+        ) {
             entries.add("$capsuleKey=${colorArgb or
                 0xFF000000.toInt()}")
         }
