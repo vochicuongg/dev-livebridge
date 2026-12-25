@@ -58,6 +58,14 @@ internal object GalaxyWatchCodeProbe {
     private const val GATT_THROTTLE_MS = 30 * 60_000L
     private const val GATT_TIMEOUT_MS = 20_000L
     private const val ADV_LOG_THROTTLE_MS = 10 * 60_000L
+    // Round 551: Cường's Round 550 log had no probe line at
+    // all. The probe logged once per process (signature
+    // dedupe) and then went silent behind 10/30-minute
+    // throttles, while Battery widget spam rotated the
+    // logcat buffer, so a later log grab showed nothing.
+    // Status/skip lines now repeat at most once a minute:
+    // any log grab contains a probe line or its skip reason.
+    private const val STATUS_LOG_THROTTLE_MS = 60_000L
 
     private val DIS_SERVICE: UUID =
         UUID.fromString("0000180a-0000-1000-8000-00805f9b34fb")
@@ -74,6 +82,9 @@ internal object GalaxyWatchCodeProbe {
     private val lastFetchAtMs = mutableMapOf<String, Long>()
     private val lastGattAtMs = mutableMapOf<String, Long>()
     private val lastAdvLogAtMs = mutableMapOf<String, Long>()
+    private val lastStatusLogAtMs = mutableMapOf<String, Long>()
+    private val lastRecordLogAtMs = mutableMapOf<String, Long>()
+    @Volatile private var lastSkipLogAtMs = 0L
     private val gattInFlight = mutableSetOf<String>()
     private var uuidReceiverRegistered = false
 
@@ -91,10 +102,21 @@ internal object GalaxyWatchCodeProbe {
         val code = GalaxyWatchEasySetup
             .deviceCodeFromServiceUuids(uuidStrings)
         val signature = "$source|$code|${uuidStrings.sorted()}"
+        val nowMs = SystemClock.elapsedRealtime()
         val logChanged = synchronized(lastLogSignature) {
             val previous = lastLogSignature[address]
             lastLogSignature[address] = signature
-            previous != signature
+            val lastLog = synchronized(lastRecordLogAtMs) {
+                lastRecordLogAtMs[address] ?: 0L
+            }
+            val due = previous != signature ||
+                nowMs - lastLog >= STATUS_LOG_THROTTLE_MS
+            if (due) {
+                synchronized(lastRecordLogAtMs) {
+                    lastRecordLogAtMs[address] = nowMs
+                }
+            }
+            due
         }
         if (logChanged) {
             val colour = code?.let {
@@ -135,15 +157,61 @@ internal object GalaxyWatchCodeProbe {
      * scan: cached UUIDs are a map read, fetch/GATT are
      * throttled per address and skipped once a code is held.
      */
-    fun ensureProbe(context: Context, device: BluetoothDevice) {
+    fun ensureProbe(
+        context: Context,
+        device: BluetoothDevice,
+        connected: Boolean = true
+    ) {
+        val nowMs = SystemClock.elapsedRealtime()
         if (!ConnectedDeviceScanner
                 .hasBluetoothConnectPermission(context)
         ) {
+            if (nowMs - lastSkipLogAtMs >=
+                STATUS_LOG_THROTTLE_MS
+            ) {
+                lastSkipLogAtMs = nowMs
+                Log.i(
+                    TAG,
+                    "Watch code probe skip: " +
+                        "no BLUETOOTH_CONNECT permission"
+                )
+            }
             return
         }
         val address = runCatching { device.address }
-            .getOrNull() ?: return
-        val nowMs = SystemClock.elapsedRealtime()
+            .getOrNull()
+        if (address == null) {
+            if (nowMs - lastSkipLogAtMs >=
+                STATUS_LOG_THROTTLE_MS
+            ) {
+                lastSkipLogAtMs = nowMs
+                Log.i(
+                    TAG,
+                    "Watch code probe skip: address unreadable"
+                )
+            }
+            return
+        }
+        val statusDue = synchronized(lastStatusLogAtMs) {
+            val last = lastStatusLogAtMs[address] ?: 0L
+            if (nowMs - last >= STATUS_LOG_THROTTLE_MS) {
+                lastStatusLogAtMs[address] = nowMs
+                true
+            } else {
+                false
+            }
+        }
+        if (statusDue) {
+            val held = synchronized(observations) {
+                observations[address]?.deviceCode
+            }
+            Log.i(
+                TAG,
+                "Watch code probe status " +
+                    "${address.takeLast(5)} " +
+                    "connected=$connected heldCode=$held"
+            )
+        }
 
         // Route 0, diagnostic only: is the Round 549 adv
         // route seeing anything at all while connected?
@@ -176,6 +244,18 @@ internal object GalaxyWatchCodeProbe {
             return
         }
 
+        if (!connected) {
+            if (statusDue) {
+                Log.i(
+                    TAG,
+                    "Watch code probe skip " +
+                        "${address.takeLast(5)} sdp-fetch/gatt: " +
+                        "bonded but not connected, " +
+                        "cache route only"
+                )
+            }
+            return
+        }
         // Route 2: fresh SDP query over the existing ACL.
         val fetchDue = synchronized(lastFetchAtMs) {
             val last = lastFetchAtMs[address] ?: 0L
@@ -196,6 +276,12 @@ internal object GalaxyWatchCodeProbe {
                 "Watch code probe sdp-fetch ${address.takeLast(5)} " +
                     "started=$started"
             )
+        } else if (statusDue) {
+            Log.i(
+                TAG,
+                "Watch code probe skip ${address.takeLast(5)} " +
+                    "sdp-fetch: throttled"
+            )
         }
 
         // Route 3: short GATT service discovery + DIS reads.
@@ -213,6 +299,12 @@ internal object GalaxyWatchCodeProbe {
         }
         if (gattDue) {
             startGattProbe(context, device, address)
+        } else if (statusDue) {
+            Log.i(
+                TAG,
+                "Watch code probe skip ${address.takeLast(5)} " +
+                    "gatt: throttled or in flight"
+            )
         }
     }
 

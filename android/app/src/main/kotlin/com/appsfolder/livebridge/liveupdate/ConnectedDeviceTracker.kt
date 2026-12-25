@@ -224,6 +224,7 @@ internal object ConnectedDeviceScanner {
     var onProfileProxyChanged: (() -> Unit)? = null
 
     private var lastScanLogSignature: String? = null
+    @Volatile private var lastProbeSkipLogMs = 0L
 
     private val profileServiceListener = object : BluetoothProfile.ServiceListener {
         override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
@@ -383,10 +384,47 @@ internal object ConnectedDeviceScanner {
         // its deviceCode off the SDP/GATT routes instead.
         // Probe is throttled and log-only until a proven
         // colour exists; it never touches the scan result.
-        for (device in byAddress.values) {
-            val info = infoFor(device)
-            if (info.kind == ConnectedDeviceKind.WATCH) {
-                GalaxyWatchCodeProbe.ensureProbe(context, device)
+        // Round 551: probe must not depend on the classic
+        // profile proxies having bound. A bonded Watch that
+        // the connected sources miss still gets the cached
+        // SDP route (getUuids works while bonded), and every
+        // skip is logged with its reason at most once a
+        // minute instead of silence.
+        val externalEnabled = runCatching {
+            ConverterPrefs(context)
+                .getSmartExternalDevicesEnabled()
+        }.getOrDefault(false)
+        if (!externalEnabled) {
+            val nowMs = android.os.SystemClock.elapsedRealtime()
+            if (nowMs - lastProbeSkipLogMs >= 60_000L) {
+                lastProbeSkipLogMs = nowMs
+                Log.i(
+                    TAG,
+                    "Watch code probe skip: " +
+                        "external devices toggle off"
+                )
+            }
+        } else {
+            for (device in byAddress.values) {
+                val info = infoFor(device)
+                if (info.kind == ConnectedDeviceKind.WATCH) {
+                    GalaxyWatchCodeProbe.ensureProbe(
+                        context, device, connected = true
+                    )
+                }
+            }
+            val bonded = runCatching {
+                adapter.bondedDevices
+            }.getOrNull().orEmpty()
+            for (device in bonded) {
+                if (device.address in byAddress) continue
+                val info = runCatching { infoFor(device) }
+                    .getOrNull() ?: continue
+                if (info.kind == ConnectedDeviceKind.WATCH) {
+                    GalaxyWatchCodeProbe.ensureProbe(
+                        context, device, connected = false
+                    )
+                }
             }
         }
         val result = byAddress.values

@@ -615,6 +615,8 @@ internal object SamsungBatteryWidgetHost {
     // before both signatures are learned and differ.
     @Volatile
     private var lastVisibilitySignature: String? = null
+    private var lastViewTextsLog: String? = null
+    private var lastVisibilityLog: String? = null
 
     // Round 530: Cường clarified real-time means charging/
     // unplug state and percent, as fast as legally possible
@@ -1321,7 +1323,15 @@ internal object SamsungBatteryWidgetHost {
             }
         }
         runCatching { hostView?.let { walk(it) } }
-        Log.i(TAG, "Battery widget viewTexts=$viewTexts")
+        // Round 551: identical viewTexts every capture
+        // (~6/sec) rotated the logcat buffer and pushed
+        // rarer lines (Watch code probe) out before a log
+        // grab. Log on change only; capture is unchanged.
+        val viewTextsLog = viewTexts.toString()
+        if (viewTextsLog != lastViewTextsLog) {
+            lastViewTextsLog = viewTextsLog
+            Log.i(TAG, "Battery widget viewTexts=$viewTexts")
+        }
         // Round 526: merge both sources. Preferring action
         // texts discarded the rendered tree, which is where
         // a charging label/content-description lives, so
@@ -1601,12 +1611,13 @@ internal object SamsungBatteryWidgetHost {
         val signatureDischarging = signature != null &&
             signature == learnedDischargingSignature &&
             signature != learnedChargingSignature
-        Log.i(
-            TAG,
-            "Battery widget $kind visibilitySignature=" +
-                signature + " signatureCharging=" +
-                signatureCharging
-        )
+        val visibilityLog = "Battery widget $kind " +
+            "visibilitySignature=" + signature +
+            " signatureCharging=" + signatureCharging
+        if (visibilityLog != lastVisibilityLog) {
+            lastVisibilityLog = visibilityLog
+            Log.i(TAG, visibilityLog)
+        }
         // Round 534: the rendered entry's bolt node is the
         // direct signal and overrides every inference. Only
         // when the entry cannot be read do keyword/rising/
