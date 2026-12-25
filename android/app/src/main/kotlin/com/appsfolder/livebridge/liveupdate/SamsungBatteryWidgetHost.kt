@@ -41,12 +41,27 @@ import java.util.Locale
  */
 internal object WatchFullDockPolicy {
     const val ADOPTION_WINDOW_MS = 3L * 60L * 1000L
+    // Round 587: a changed entry signature is only a
+    // removal candidate until the same new signature is
+    // seen again after this delay. One jittered capture
+    // (host recreation, transient view state) must not
+    // drop teal while the Watch is still on its dock.
+    const val REMOVAL_CONFIRM_MS = 15L * 1000L
+    // Round 587 recovery: Round 586 could clear the
+    // full-dock state on upgrade (legacy -> rich
+    // signature after the adoption window), leaving a
+    // docked 100% Watch in the theme colour with no
+    // stored signature to re-enter from. Recent charging
+    // evidence at an unchanged 100% re-adopts the dock.
+    const val RECOVERY_WINDOW_MS = 30L * 60L * 1000L
 
     data class Decision(
         val charging: Boolean,
         val fullSignature: String?,
         val explicitAtMs: Long,
-        val reason: String
+        val reason: String,
+        val candidateSignature: String? = null,
+        val candidateSinceMs: Long = 0L
     )
 
     fun resolve(
@@ -60,7 +75,10 @@ internal object WatchFullDockPolicy {
         signature: String?,
         storedFullSignature: String?,
         explicitAtMs: Long,
-        nowMs: Long
+        nowMs: Long,
+        candidateSignature: String? = null,
+        candidateSinceMs: Long = 0L,
+        chargingEvidenceAgeMs: Long = Long.MAX_VALUE
     ): Decision {
         if (level < 100) {
             return Decision(false, null, 0L, "below-full")
@@ -89,18 +107,37 @@ internal object WatchFullDockPolicy {
             )
         }
         if (previousCharging &&
-            explicitAtMs > 0L &&
-            nowMs - explicitAtMs <= ADOPTION_WINDOW_MS &&
             storedFullSignature != null &&
-            !storedFullSignature.startsWith("rich586|") &&
-            signature?.startsWith("rich586|") == true
+            !storedFullSignature.startsWith("rich587|") &&
+            signature?.startsWith("rich587|") == true
         ) {
-            // Round 586 signature-format migration: adopt
-            // the rich signature once instead of treating
-            // the format change as removal from the dock.
+            // Signature-format migration (586 -> 587 and
+            // legacy -> rich): the stored form can never
+            // equal the new form, so comparing them reads
+            // as removal. Round 586 gated this on the
+            // adoption window, but explicitAtMs is the
+            // first-full time, so a Watch docked for over
+            // three minutes cleared to the theme colour
+            // on upgrade while still on its dock. Trust
+            // the persisted charging state and adopt.
             return Decision(
-                true, signature, explicitAtMs,
+                true, signature,
+                if (explicitAtMs > 0L) explicitAtMs else nowMs,
                 "rich-signature-adopted"
+            )
+        }
+        if (!previousCharging &&
+            previousLevel >= 100 &&
+            storedFullSignature == null &&
+            chargingEvidenceAgeMs <= RECOVERY_WINDOW_MS
+        ) {
+            // Round 586 already cleared this docked Watch
+            // before the fix arrived; recent charging
+            // evidence at an unchanged 100% restores teal
+            // instead of waiting for a 99% cycle.
+            return Decision(
+                true, signature, nowMs,
+                "full-recovery-adopted"
             )
         }
         if (storedFullSignature != null &&
@@ -129,6 +166,36 @@ internal object WatchFullDockPolicy {
                 true, signature, nowMs,
                 "full-evidence-adopted"
             )
+        }
+        if (previousCharging &&
+            storedFullSignature != null &&
+            signature != null &&
+            signature != storedFullSignature
+        ) {
+            // Changed signature after settling: confirm
+            // before clearing. Jitter that reverts to the
+            // stored form cancels via full-signature-held
+            // above; a stable new form is removal.
+            if (candidateSignature != signature ||
+                candidateSinceMs <= 0L
+            ) {
+                return Decision(
+                    true, storedFullSignature, explicitAtMs,
+                    "removal-candidate",
+                    candidateSignature = signature,
+                    candidateSinceMs = nowMs
+                )
+            }
+            if (nowMs - candidateSinceMs <
+                REMOVAL_CONFIRM_MS
+            ) {
+                return Decision(
+                    true, storedFullSignature, explicitAtMs,
+                    "removal-confirming",
+                    candidateSignature = signature,
+                    candidateSinceMs = candidateSinceMs
+                )
+            }
         }
         return Decision(false, null, 0L, "full-not-charging")
     }
@@ -468,6 +535,14 @@ internal object SamsungBatteryWidgetHost {
         if (kind == ConnectedDeviceKind.BAND) {
             "band_full_dock_explicit_at_ms"
         } else "watch_full_dock_explicit_at_ms"
+    private fun fullDockCandidateKey(kind: ConnectedDeviceKind) =
+        if (kind == ConnectedDeviceKind.BAND) {
+            "band_full_dock_candidate_signature"
+        } else "watch_full_dock_candidate_signature"
+    private fun fullDockCandidateAtKey(kind: ConnectedDeviceKind) =
+        if (kind == ConnectedDeviceKind.BAND) {
+            "band_full_dock_candidate_at_ms"
+        } else "watch_full_dock_candidate_at_ms"
 
     // Round 544: fractional level inside the displayed
     // percent point. Owner device: Round 543 discharge
@@ -1547,8 +1622,7 @@ internal object SamsungBatteryWidgetHost {
                         ?: "none") + "@" +
                         (drawable?.intrinsicWidth ?: 0) +
                         "x" +
-                        (drawable?.intrinsicHeight ?: 0) +
-                        ":a" + view.imageAlpha
+                        (drawable?.intrinsicHeight ?: 0)
                 } else ""
                 val compound = if (
                     view is android.widget.TextView
@@ -1564,9 +1638,12 @@ internal object SamsungBatteryWidgetHost {
                     view.javaClass.simpleName + ":" +
                         view.id + ":" + resourceName +
                         ":" + view.visibility +
-                        ":alpha" + view.alpha +
-                        ":sel" + view.isSelected +
-                        ":act" + view.isActivated +
+                        // Round 587: alpha/selected/activated
+                        // are transient host states; including
+                        // them made the dock signature jitter
+                        // and read as removal. Structure,
+                        // visibility, drawable and text are
+                        // the stable discriminator.
                         ":" + drawableState +
                         ":" + compound + ":" + desc
                 )
@@ -1645,7 +1722,7 @@ internal object SamsungBatteryWidgetHost {
             val bolt = boltBetween || descKeyword ||
                 (percent != null && percent >= 100 &&
                     statusImageAfterLabel)
-            val signature = "rich586|" + (states + events)
+            val signature = "rich587|" + (states + events)
                 .joinToString(",") { event ->
                     event.replace(Regex("\\d+"), "#")
                 }
@@ -1881,7 +1958,15 @@ internal object SamsungBatteryWidgetHost {
                 explicitAtMs = store.getLong(
                     fullDockExplicitAtKey(kind), 0L
                 ),
-                nowMs = nowMs
+                nowMs = nowMs,
+                candidateSignature = store.getString(
+                    fullDockCandidateKey(kind), null
+                ),
+                candidateSinceMs = store.getLong(
+                    fullDockCandidateAtKey(kind), 0L
+                ),
+                chargingEvidenceAgeMs = nowMs -
+                    store.getLong(chargingAtKey(kind), 0L)
             )
         } else null
         val charging = fullDecision?.charging
@@ -1912,9 +1997,24 @@ internal object SamsungBatteryWidgetHost {
                 fullDockExplicitAtKey(kind),
                 fullDecision.explicitAtMs
             )
+            if (fullDecision.candidateSignature != null) {
+                editor.putString(
+                    fullDockCandidateKey(kind),
+                    fullDecision.candidateSignature
+                )
+                editor.putLong(
+                    fullDockCandidateAtKey(kind),
+                    fullDecision.candidateSinceMs
+                )
+            } else {
+                editor.remove(fullDockCandidateKey(kind))
+                editor.remove(fullDockCandidateAtKey(kind))
+            }
         } else {
             editor.remove(fullDockSignatureKey(kind))
             editor.remove(fullDockExplicitAtKey(kind))
+            editor.remove(fullDockCandidateKey(kind))
+            editor.remove(fullDockCandidateAtKey(kind))
         }
         if (charging) {
             editor.putBoolean(chargingKey(kind), true)

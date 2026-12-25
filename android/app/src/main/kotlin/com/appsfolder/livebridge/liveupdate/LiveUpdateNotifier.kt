@@ -2646,7 +2646,10 @@ object LiveUpdateNotifier {
             // keeping "100% · Đã sạc đầy"; repost once.
             // Round 586: rich full-dock entry signature
             // so removal is recognised; repost once.
-            "watchStyle=586|"
+            // Round 587: docked 100% keeps teal (signature
+            // migration/jitter no longer clears it);
+            // repost once.
+            "watchStyle=587|"
         } else {
             ""
         }

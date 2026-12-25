@@ -16,7 +16,10 @@ class WatchFullDockPolicyTest {
         signature: String? = "dock",
         storedFullSignature: String? = null,
         explicitAtMs: Long = 0L,
-        nowMs: Long = 1_000_000L
+        nowMs: Long = 1_000_000L,
+        candidateSignature: String? = null,
+        candidateSinceMs: Long = 0L,
+        chargingEvidenceAgeMs: Long = Long.MAX_VALUE
     ) = WatchFullDockPolicy.resolve(
         level = 100,
         previousLevel = previousLevel,
@@ -28,7 +31,10 @@ class WatchFullDockPolicyTest {
         signature = signature,
         storedFullSignature = storedFullSignature,
         explicitAtMs = explicitAtMs,
-        nowMs = nowMs
+        nowMs = nowMs,
+        candidateSignature = candidateSignature,
+        candidateSinceMs = candidateSinceMs,
+        chargingEvidenceAgeMs = chargingEvidenceAgeMs
     )
 
     @Test
@@ -69,13 +75,28 @@ class WatchFullDockPolicyTest {
         assertTrue(adopted.charging)
         assertEquals("no-bolt", adopted.fullSignature)
 
+        val candidateAt = 900_000L +
+            WatchFullDockPolicy.ADOPTION_WINDOW_MS + 1L
+        val candidate = resolve(
+            previousCharging = true,
+            signature = "worn",
+            storedFullSignature = "no-bolt",
+            explicitAtMs = 900_000L,
+            nowMs = candidateAt
+        )
+        // One changed capture is not removal yet.
+        assertTrue(candidate.charging)
+        assertEquals("worn", candidate.candidateSignature)
+
         val removed = resolve(
             previousCharging = true,
             signature = "worn",
             storedFullSignature = "no-bolt",
             explicitAtMs = 900_000L,
-            nowMs = 900_000L +
-                WatchFullDockPolicy.ADOPTION_WINDOW_MS + 1L
+            nowMs = candidateAt +
+                WatchFullDockPolicy.REMOVAL_CONFIRM_MS,
+            candidateSignature = "worn",
+            candidateSinceMs = candidateAt
         )
         assertFalse(removed.charging)
         assertEquals(null, removed.fullSignature)
@@ -83,28 +104,70 @@ class WatchFullDockPolicyTest {
 
     @Test
     fun richSignatureChangeAfterSettlingClears() {
-        val decision = resolve(
+        val candidate = resolve(
             previousCharging = true,
-            signature = "rich586|worn",
-            storedFullSignature = "rich586|dock",
+            signature = "rich587|worn",
+            storedFullSignature = "rich587|dock",
             explicitAtMs = 1L,
             nowMs = 10L * 60L * 1000L
+        )
+        assertTrue(candidate.charging)
+        val decision = resolve(
+            previousCharging = true,
+            signature = "rich587|worn",
+            storedFullSignature = "rich587|dock",
+            explicitAtMs = 1L,
+            nowMs = 10L * 60L * 1000L +
+                WatchFullDockPolicy.REMOVAL_CONFIRM_MS,
+            candidateSignature = "rich587|worn",
+            candidateSinceMs = 10L * 60L * 1000L
         )
         assertFalse(decision.charging)
         assertEquals(null, decision.fullSignature)
     }
 
     @Test
-    fun staleLegacySignatureDoesNotHoldTeal() {
-        // Round 586 upgrade on a watch already removed
-        // from its dock: the poor legacy signature must
-        // not keep teal + bolt forever.
+    fun signatureMigrationAfterLongDockAdopts() {
+        // Owner device Round 586: Watch docked at 100%
+        // for over three minutes upgraded and dropped
+        // to the theme colour while still on its dock,
+        // because migration was gated on the adoption
+        // window measured from first-full.
         val decision = resolve(
             previousCharging = true,
-            signature = "rich586|worn",
-            storedFullSignature = "legacy-dock",
+            signature = "rich587|dock",
+            storedFullSignature = "rich586|dock",
             explicitAtMs = 1L,
-            nowMs = 10L * 60L * 1000L
+            nowMs = 60L * 60L * 1000L
+        )
+        assertTrue(decision.charging)
+        assertEquals("rich587|dock", decision.fullSignature)
+        assertEquals("rich-signature-adopted", decision.reason)
+    }
+
+    @Test
+    fun clearedDockRecoversFromRecentEvidence() {
+        // Round 586 already cleared the state before the
+        // fix: no stored signature, not charging, but
+        // charging evidence is recent at unchanged 100%.
+        val decision = resolve(
+            previousCharging = false,
+            signature = "rich587|dock",
+            storedFullSignature = null,
+            chargingEvidenceAgeMs = 5L * 60L * 1000L
+        )
+        assertTrue(decision.charging)
+        assertEquals("full-recovery-adopted", decision.reason)
+    }
+
+    @Test
+    fun oldEvidenceDoesNotRecoverWornFull() {
+        val decision = resolve(
+            previousCharging = false,
+            signature = "rich587|worn",
+            storedFullSignature = null,
+            chargingEvidenceAgeMs =
+                WatchFullDockPolicy.RECOVERY_WINDOW_MS + 1L
         )
         assertFalse(decision.charging)
     }
