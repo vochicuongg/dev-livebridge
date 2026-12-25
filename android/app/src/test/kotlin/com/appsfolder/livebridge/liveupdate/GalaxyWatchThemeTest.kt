@@ -136,28 +136,47 @@ class GalaxyWatchThemeTest {
     }
 
     @Test
-    fun silverWhiteCardGateExcludesPaleLavender() {
-        // Round 569: #CFBEE0 passes the wider pill
-        // gate but its card frame must take the
-        // theme colour via the adaptive path.
-        assertTrue(
-            GalaxyWatchTheme.isSilverOrWhiteDisc(0xFFCFBEE0.toInt())
-        )
-        assertFalse(
-            GalaxyWatchTheme.isSilverOrWhiteCardDisc(
-                0xFFCFBEE0.toInt()
-            )
-        )
-        for (silverWhite in listOf(
-            0xFF8F9BA8.toInt(), // Silver
-            0xFF9FAAB5.toInt(), // White
-            0xFFFFFFFF.toInt(), // pure white
-            0xFF8FA3B5.toInt() // blue-tinted custom silver
+    fun nearThresholdTonesKeepReadableIconContrast() {
+        // Round 570: tones just either side of the
+        // black/white crossover are the weakest case.
+        // The chosen glyph must still clear 4.5:1.
+        for (tone in listOf(
+            0xFF737373.toInt(), // just below: white icon
+            0xFF787878.toInt(), // just above: black icon
+            0xFF2E71B7.toInt(), // Titanium Blue: white
+            0xFFDA4646.toInt(), // Red: black
+            0xFF66717D.toInt(), // Titanium Gray: white
+            0xFF8C78C4.toInt() // Bora Purple: black
         )) {
-            assertTrue(
-                GalaxyWatchTheme.isSilverOrWhiteCardDisc(silverWhite)
-            )
+            val luminance =
+                GalaxyWatchTheme.relativeLuminance(tone)
+            val contrast = if (
+                GalaxyWatchTheme.useBlackIcon(tone)
+            ) {
+                (luminance + 0.05) / 0.05
+            } else {
+                1.05 / (luminance + 0.05)
+            }
+            assertTrue(contrast >= 4.5)
         }
+        assertFalse(
+            GalaxyWatchTheme.useBlackIcon(0xFF737373.toInt())
+        )
+        assertTrue(
+            GalaxyWatchTheme.useBlackIcon(0xFF787878.toInt())
+        )
+    }
+
+    @Test
+    fun paleLavenderUsesLightCardRoute() {
+        // Round 570: #CFBEE0 is a light colour, so
+        // its card uses notification.color theme
+        // disc + near-black full-height glyph, the
+        // same stable route as Silver/White. No
+        // adaptive bitmap (Round 569 was inset).
+        assertTrue(
+            GalaxyWatchTheme.useBlackIcon(0xFFCFBEE0.toInt())
+        )
     }
 
     @Test

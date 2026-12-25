@@ -310,22 +310,6 @@ internal object GalaxyWatchTheme {
             relativeLuminance(SILVER)
     }
 
-    // Round 569 audit: pale saturated customs such
-    // as #CFBEE0 (light lavender) also pass the
-    // Silver/White saturation bound, but their card
-    // frame must take the theme colour, not the
-    // Round 567 white-disc path. Only blue-gray
-    // silver/white (b >= g >= r, as in the palette
-    // Silver/White) keeps that card path; pills
-    // keep the wider Round 567 gate above.
-    fun isSilverOrWhiteCardDisc(themeColorArgb: Int): Boolean {
-        val r = themeColorArgb shr 16 and 0xFF
-        val g = themeColorArgb shr 8 and 0xFF
-        val b = themeColorArgb and 0xFF
-        return isSilverOrWhiteDisc(themeColorArgb) &&
-            b >= g && g >= r
-    }
-
     /** sRGB relative luminance (WCAG), 0.0 black to 1.0 white. */
     internal fun relativeLuminance(argb: Int): Double {
         fun linear(channel: Int): Double {
