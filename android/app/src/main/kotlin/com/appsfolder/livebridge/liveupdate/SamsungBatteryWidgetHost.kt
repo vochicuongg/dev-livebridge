@@ -41,19 +41,13 @@ import java.util.Locale
  */
 internal object WatchFullDockPolicy {
     const val ADOPTION_WINDOW_MS = 3L * 60L * 1000L
-    // Round 587: a changed entry signature is only a
+    // Round 588: a changed entry signature is only a
     // removal candidate until the same new signature is
-    // seen again after this delay. One jittered capture
-    // (host recreation, transient view state) must not
-    // drop teal while the Watch is still on its dock.
-    const val REMOVAL_CONFIRM_MS = 15L * 1000L
-    // Round 587 recovery: Round 586 could clear the
-    // full-dock state on upgrade (legacy -> rich
-    // signature after the adoption window), leaving a
-    // docked 100% Watch in the theme colour with no
-    // stored signature to re-enter from. Recent charging
-    // evidence at an unchanged 100% re-adopts the dock.
-    const val RECOVERY_WINDOW_MS = 30L * 60L * 1000L
+    // seen again after this delay. The signature is now
+    // stable across host recreations (no view id / alpha),
+    // so three seconds of identical captures is enough;
+    // jitter that reverts cancels the candidate.
+    const val REMOVAL_CONFIRM_MS = 3L * 1000L
 
     data class Decision(
         val charging: Boolean,
@@ -77,8 +71,7 @@ internal object WatchFullDockPolicy {
         explicitAtMs: Long,
         nowMs: Long,
         candidateSignature: String? = null,
-        candidateSinceMs: Long = 0L,
-        chargingEvidenceAgeMs: Long = Long.MAX_VALUE
+        candidateSinceMs: Long = 0L
     ): Decision {
         if (level < 100) {
             return Decision(false, null, 0L, "below-full")
@@ -106,40 +99,17 @@ internal object WatchFullDockPolicy {
                 nowMs, "entered-full-charging"
             )
         }
-        if (previousCharging &&
-            storedFullSignature != null &&
-            !storedFullSignature.startsWith("rich587|") &&
-            signature?.startsWith("rich587|") == true
-        ) {
-            // Signature-format migration (586 -> 587 and
-            // legacy -> rich): the stored form can never
-            // equal the new form, so comparing them reads
-            // as removal. Round 586 gated this on the
-            // adoption window, but explicitAtMs is the
-            // first-full time, so a Watch docked for over
-            // three minutes cleared to the theme colour
-            // on upgrade while still on its dock. Trust
-            // the persisted charging state and adopt.
-            return Decision(
-                true, signature,
-                if (explicitAtMs > 0L) explicitAtMs else nowMs,
-                "rich-signature-adopted"
-            )
-        }
-        if (!previousCharging &&
-            previousLevel >= 100 &&
-            storedFullSignature == null &&
-            chargingEvidenceAgeMs <= RECOVERY_WINDOW_MS
-        ) {
-            // Round 586 already cleared this docked Watch
-            // before the fix arrived; recent charging
-            // evidence at an unchanged 100% restores teal
-            // instead of waiting for a 99% cycle.
-            return Decision(
-                true, signature, nowMs,
-                "full-recovery-adopted"
-            )
-        }
+        // Round 588: no recovery re-adoption. Round 587
+        // re-adopted a just-removed Watch on the next
+        // capture because charging evidence was still
+        // recent, then held the worn signature as the
+        // dock signature forever. A cleared full state
+        // only re-enters on explicit evidence or by
+        // charging into full again. A legacy rich587
+        // signature is likewise not adopted without
+        // explicit evidence: it may be the worn form
+        // Round 587 recovery stored, so it goes through
+        // the removal candidate below and clears.
         if (storedFullSignature != null &&
             signature == storedFullSignature
         ) {
@@ -150,7 +120,9 @@ internal object WatchFullDockPolicy {
         }
         val withinAdoption = explicitAtMs > 0L &&
             nowMs - explicitAtMs <= ADOPTION_WINDOW_MS
-        if (previousCharging && withinAdoption) {
+        if (previousCharging && withinAdoption &&
+            storedFullSignature?.startsWith("rich588|") == true
+        ) {
             // Bolt-off-at-full transition: adopt the new
             // entry signature as the dock signature. A
             // later signature change is removal.
@@ -1636,7 +1608,7 @@ internal object SamsungBatteryWidgetHost {
                     .lowercase(Locale.ROOT)
                 states.add(
                     view.javaClass.simpleName + ":" +
-                        view.id + ":" + resourceName +
+                        resourceName +
                         ":" + view.visibility +
                         // Round 587: alpha/selected/activated
                         // are transient host states; including
@@ -1666,8 +1638,7 @@ internal object SamsungBatteryWidgetHost {
                     events.add(
                         "I|$desc|" +
                             "${view.drawable.intrinsicWidth}x" +
-                            "${view.drawable.intrinsicHeight}" +
-                            "|a${view.imageAlpha}"
+                            "${view.drawable.intrinsicHeight}"
                     )
                 }
                 if (view is android.widget.TextView) {
@@ -1700,14 +1671,8 @@ internal object SamsungBatteryWidgetHost {
                         Regex("""\d{1,3}\s*%""")
                             .containsMatchIn(events[index])
                 } ?: continue
-            val percent = Regex("""(\d{1,3})\s*%""")
-                .find(events[percentIndex])
-                ?.groupValues?.getOrNull(1)?.toIntOrNull()
             val boltBetween =
                 (labelIndex + 1 until percentIndex)
-                    .any { events[it].startsWith("I|") }
-            val statusImageAfterLabel =
-                (labelIndex + 1 until events.size)
                     .any { events[it].startsWith("I|") }
             val descKeyword = events.any { event ->
                 event.startsWith("I|") && (
@@ -1716,13 +1681,15 @@ internal object SamsungBatteryWidgetHost {
                         "bolt" in event
                     )
             }
-            // At 100% Samsung may swap the bolt for a
-            // full/check icon after the percent; any
-            // status image after the label counts then.
-            val bolt = boltBetween || descKeyword ||
-                (percent != null && percent >= 100 &&
-                    statusImageAfterLabel)
-            val signature = "rich587|" + (states + events)
+            // Round 588: a status/check image after the
+            // percent at 100% is part of the entry
+            // signature, not explicit charging evidence.
+            // Counting it as explicit kept a removed
+            // Watch teal whenever the icon stayed in the
+            // worn entry; the signature change on removal
+            // is the discriminator instead.
+            val bolt = boltBetween || descKeyword
+            val signature = "rich588|" + (states + events)
                 .joinToString(",") { event ->
                     event.replace(Regex("\\d+"), "#")
                 }
@@ -1759,8 +1726,21 @@ internal object SamsungBatteryWidgetHost {
                 "${it.charging}:${it.signature}"
             }
         val nowMs = System.currentTimeMillis()
+        // Round 588: identical captures are deduped for
+        // 60s, which starved the removal candidate of
+        // its confirming capture. While a candidate is
+        // pending, let one capture per second through
+        // so confirmation lands in seconds, not a minute.
+        val store = prefs(context)
+        val candidatePending = listOf(
+            ConnectedDeviceKind.WATCH,
+            ConnectedDeviceKind.BAND
+        ).any {
+            store.getString(fullDockCandidateKey(it), null) != null
+        }
         if (key == lastCaptureKey &&
-            nowMs - lastCaptureAtMs < 60_000L
+            nowMs - lastCaptureAtMs <
+            if (candidatePending) 1_000L else 60_000L
         ) {
             return
         }
@@ -1964,9 +1944,7 @@ internal object SamsungBatteryWidgetHost {
                 ),
                 candidateSinceMs = store.getLong(
                     fullDockCandidateAtKey(kind), 0L
-                ),
-                chargingEvidenceAgeMs = nowMs -
-                    store.getLong(chargingAtKey(kind), 0L)
+                )
             )
         } else null
         val charging = fullDecision?.charging
@@ -1980,7 +1958,11 @@ internal object SamsungBatteryWidgetHost {
                 "${fullDecision.charging} " +
                 "reason=${fullDecision.reason} " +
                 "direct=$directCharging " +
-                "fullKeyword=$fullKeyword"
+                "fullKeyword=$fullKeyword " +
+                "candidateAgeMs=" +
+                if (fullDecision.candidateSinceMs > 0L) {
+                    nowMs - fullDecision.candidateSinceMs
+                } else -1L
             if (lastFullDockLog[kind] != fullLog) {
                 lastFullDockLog[kind] = fullLog
                 Log.i(TAG, fullLog)
