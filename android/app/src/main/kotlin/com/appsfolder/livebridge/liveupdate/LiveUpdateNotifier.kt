@@ -2626,7 +2626,10 @@ object LiveUpdateNotifier {
             // card; standby chip untouched.
             // Round 566: card white glyph still tiny;
             // full-frame card glyph, pills untouched.
-            "watchStyle=566|"
+            // Round 567: post-558 icon fixes narrowed
+            // to Silver/White only; other colours back
+            // to exact Round 558 behaviour. Repost once.
+            "watchStyle=567|"
         } else {
             ""
         }
@@ -2909,7 +2912,17 @@ object LiveUpdateNotifier {
         val watchBlackIcon = watchThemeColor?.let {
             GalaxyWatchTheme.useBlackIcon(it)
         } == true
-        val iconRes = if (watchBlackIcon) {
+        // Round 567 (owner request): rounds 559-566 icon
+        // fixes only for Silver/White; every other
+        // colour keeps exact Round 558 behaviour (pure
+        // black glyph bitmap/resource on light discs,
+        // one bitmap for chip/Now Bar/card).
+        val watchSilverWhite = watchThemeColor?.let {
+            GalaxyWatchTheme.isSilverOrWhiteDisc(it)
+        } == true
+        val iconRes = if (watchSilverWhite) {
+            R.drawable.ic_device_watch_near_black
+        } else if (watchBlackIcon) {
             R.drawable.ic_device_watch_black
         } else {
             connectedDevicesIconRes(first.kind)
@@ -2935,7 +2948,7 @@ object LiveUpdateNotifier {
         // tolerance (20): visually black, classified
         // colour, left untouched. Card bitmap above
         // stays pure black on its squircle disc.
-        val pillBitmap = if (watchBlackIcon && !budsCapsule) {
+        val pillBitmap = if (watchSilverWhite && !budsCapsule) {
             SamsungDeviceIcons.iconBitmap(
                 context, first.kind, first.name,
                 tintColor = 0xFF1F0033.toInt()
@@ -2965,7 +2978,7 @@ object LiveUpdateNotifier {
         // disc with it (glyph ~100% of disc vs FE-black
         // ~58%), so only nowBarIcon gets the glyph
         // re-framed at the FE ratio.
-        val nowBarIcon = if (watchBlackIcon && !budsCapsule && pillBitmap != null) {
+        val nowBarIcon = if (watchSilverWhite && !budsCapsule && pillBitmap != null) {
             IconCompat.createWithBitmap(watchLockPillBitmap(pillBitmap))
         } else {
             icon
@@ -3076,7 +3089,7 @@ object LiveUpdateNotifier {
         // insets the image on a white background,
         // which was the 562 white frame/disc.
         val cardDiscBitmap = if (
-            watchBlackIcon &&
+            watchSilverWhite &&
             samsungBitmap != null && watchThemeColor != null
         ) {
             watchCardDiscBitmap(pillBitmap ?: samsungBitmap, watchThemeColor)
