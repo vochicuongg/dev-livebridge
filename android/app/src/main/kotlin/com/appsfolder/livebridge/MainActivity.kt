@@ -507,6 +507,16 @@ class MainActivity : FlutterActivity() {
                 budsSetting(model, "spatialAudio", false),
             "headTracking" to
                 budsSetting(model, "headTracking", false),
+            // Round 583: catalog + ext-revision gate from
+            // native policy (Buds2 Pro head tracking needs
+            // ext revision >= 8); Dart must not guess by name.
+            "headTrackingAvailable" to (model != null &&
+                GalaxyBudsCommandPolicy.allows(
+                    model, "headTracking", 1, 0, 0,
+                    GalaxyBudsSppClient.extRevision(
+                        device?.address, model
+                    )
+                )),
             "spatialSupported" to
                 GalaxyBudsAdvanced.spatialSupported(this),
             "gyroBiasPresent" to device?.budsGyroBiasPresent,
@@ -587,7 +597,7 @@ class MainActivity : FlutterActivity() {
             "savedBands" to
                 GalaxyBudsSimulator.eqBands(applicationContext),
             "preset" to GalaxyBudsSimulator.eqPreset(applicationContext),
-            "enabled" to true,
+            "enabled" to GalaxyBudsSimulator.eqEnabled(applicationContext),
             "ownership" to true,
             "confirmed" to true,
             "error" to null,
@@ -710,8 +720,19 @@ class MainActivity : FlutterActivity() {
                     eventExecutor.execute {
                         try {
                             while (eventDirty.getAndSet(false)) {
+                                // Round 583: deliver only to the
+                                // sink this publish started for;
+                                // a cancel/re-listen in between
+                                // must not get a stale map (Dart
+                                // multiplexes home+feature onto
+                                // this one platform listen).
+                                val sink = activeSink
                                 val map = budsHomeMap(budsHomeDevice())
-                                runOnUiThread { activeSink?.success(map) }
+                                runOnUiThread {
+                                    if (activeSink === sink) {
+                                        sink?.success(map)
+                                    }
+                                }
                             }
                         } finally {
                             eventRunning.set(false)
@@ -1851,6 +1872,13 @@ class MainActivity : FlutterActivity() {
                     },
                     call.argument<String>("color")
                 )
+                // Round 583: real phone engines stop at the
+                // toggle either way; off lets the next real
+                // snapshot restore them from prefs.
+                GalaxyBudsSppClient.onSimulatorToggled(
+                    applicationContext,
+                    GalaxyBudsSimulator.enabled
+                )
                 if (GalaxyBudsSimulator.enabled) {
                     // Fake pair only: pre-enable its Now Bar
                     // toggle so the capsule can post at once.
@@ -1969,7 +1997,10 @@ class MainActivity : FlutterActivity() {
                 val left = call.argument<Number>("left")?.toInt() ?: 0
                 val right = call.argument<Number>("right")?.toInt() ?: 0
                 if (device == null || model == null) {
-                    res.success(budsHomeMap(device))
+                    res.success(
+                        budsHomeMap(device) +
+                            ("featureCommandSent" to false)
+                    )
                 } else {
                     // Reset gate: catalogued model, connected,
                     // battery >= 15% (case, else L, else R).
@@ -2010,7 +2041,18 @@ class MainActivity : FlutterActivity() {
                             left, right
                         )
                     }
-                    if (sent || (allowed && command == "inEar")) {
+                    // Round 583: an allowed setting with no
+                    // live session persists as desired state
+                    // and reapplies on reconnect; Dart shows
+                    // feedback from featureCommandSent=false.
+                    // One-shot actions have no desired state.
+                    val oneShot = command in setOf(
+                        "findStart", "findStop", "findMute",
+                        "findMuteLeft", "findMuteRight",
+                        "fitTest", "resetBuds", "bladeLightsOff",
+                        "gyroCalibration", "neckCalibration"
+                    )
+                    if (allowed && phoneGate && !oneShot) {
                         val e = budsSettings().edit()
                         val prefix = budsSettingPrefix(model)
                         when (command) {
@@ -2026,6 +2068,10 @@ class MainActivity : FlutterActivity() {
                                 e.putInt(prefix + "touchHoldLeft", left)
                                 e.putInt(prefix + "touchHoldRight", right)
                             }
+                            "touchHoldLeft" -> e.putInt(
+                                prefix + "touchHoldLeft", value)
+                            "touchHoldRight" -> e.putInt(
+                                prefix + "touchHoldRight", value)
                             "gaming" -> e.putBoolean(
                                 prefix + "gaming", value != 0)
                             "inEar" -> e.putBoolean(
@@ -2047,19 +2093,22 @@ class MainActivity : FlutterActivity() {
                                     prefix + "loudnessNormalization",
                                     right != 0)
                             }
+                            "voiceBoost" -> e.putBoolean(
+                                prefix + "voiceBoost", value != 0)
+                            "loudnessNormalization" -> e.putBoolean(
+                                prefix + "loudnessNormalization",
+                                value != 0)
                             "seamless" -> e.putBoolean(
                                 prefix + "seamless", value != 0)
                             "bladeLightStyle" -> e.putInt(
                                 prefix + "bladeLightStyle", value)
-                            "hearingAmbient" -> {
-                                e.putBoolean(
-                                    prefix + "hearingAmbient",
-                                    value != 0)
-                                e.putInt(
-                                    prefix + "hearingLeft", left)
-                                e.putInt(
-                                    prefix + "hearingRight", right)
-                            }
+                            "hearingAmbient" -> e.putBoolean(
+                                prefix + "hearingAmbient",
+                                value != 0)
+                            "hearingLeft" -> e.putInt(
+                                prefix + "hearingLeft", value)
+                            "hearingRight" -> e.putInt(
+                                prefix + "hearingRight", value)
                             "hearingBoost" -> e.putBoolean(
                                 prefix + "hearingBoost", value != 0)
                             "hearingNoiseReduction" -> {
@@ -2108,7 +2157,9 @@ class MainActivity : FlutterActivity() {
                     // fake checking phase and time out silently;
                     // restart the session so Dart's one retry
                     // can land msg 157 for real.
-                    if (!sent && command == "fitTest" && value != 0) {
+                    if (!sent && allowed && phoneGate &&
+                        !GalaxyBudsSimulator.enabled
+                    ) {
                         GalaxyBudsSppClient.ensureSession(
                             applicationContext, device.address, model
                         )

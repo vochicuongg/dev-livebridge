@@ -36,11 +36,26 @@ internal object GalaxyBudsAdvanced {
 
     // ---- availability probes (REA Samsung gates) ----
 
-    /** ShtCore gate: Samsung phone, SDK>=30, floating feature. */
+    @Volatile private var spatialGateCache: Boolean? = null
+
+    /**
+     * ShtCore gate. The floating-feature probe is fail-open on
+     * Samsung hardware when reflection is unavailable: hidden-API
+     * denial must not lock a Flip-class phone that Samsung itself
+     * enables. An explicit false still locks, unless Android's
+     * public Spatializer says the current route can spatialize.
+     */
     fun spatialSupported(context: Context): Boolean {
-        if (!Build.MANUFACTURER.equals("samsung", true)) return false
-        if (Build.VERSION.SDK_INT < 30) return false
-        return runCatching {
+        spatialGateCache?.let { return it }
+        if (!Build.MANUFACTURER.equals("samsung", true)) {
+            spatialGateCache = false
+            return false
+        }
+        if (Build.VERSION.SDK_INT < 30) {
+            spatialGateCache = false
+            return false
+        }
+        val floating = runCatching {
             val cls = Class.forName(
                 "com.samsung.android.feature.SemFloatingFeature"
             )
@@ -51,7 +66,31 @@ internal object GalaxyBudsAdvanced {
                 inst,
                 "SEC_FLOATING_FEATURE_AUDIO_SUPPORT_HEADTRACKING_EFFECT"
             ) as Boolean
+        }.onFailure {
+            Log.i(
+                TAG,
+                "Buds 360 floating gate unknown: " +
+                    "${it.javaClass.simpleName} ${it.message}"
+            )
+        }.getOrNull()
+        val spatializerAvailable = runCatching {
+            val am = context.getSystemService(
+                Context.AUDIO_SERVICE
+            ) as AudioManager
+            am.spatializer.isAvailable
         }.getOrDefault(false)
+        val supported = floating == true ||
+            spatializerAvailable || floating == null
+        Log.i(
+            TAG,
+            "Buds 360 gate floating=$floating " +
+                "spatializer=$spatializerAvailable " +
+                "supported=$supported"
+        )
+        // Route availability can change when Buds connect;
+        // only cache a positive gate.
+        if (supported) spatialGateCache = true
+        return supported
     }
 
     /** Bixby AOM gate: agent + wakeup service + provisioned. */
@@ -162,35 +201,68 @@ internal object GalaxyBudsAdvanced {
                 Log.i(TAG, "Buds 360 setParameters failed ${it.message}")
             }.isSuccess
         // Hidden Spatializer.semSetEnabled, as Samsung calls it.
-        runCatching {
-            val spatializer = am.javaClass
-                .getMethod("getSpatializer").invoke(am)
+        // Boolean::class.java is boxed and never matches the
+        // primitive boolean signature; use javaPrimitiveType.
+        val semOk = runCatching {
+            val spatializer = am.spatializer
             spatializer.javaClass
-                .getMethod("semSetEnabled", Boolean::class.java)
+                .getMethod(
+                    "semSetEnabled",
+                    Boolean::class.javaPrimitiveType
+                )
                 .invoke(spatializer, spatial)
+            true
         }.onFailure {
-            Log.i(TAG, "Buds 360 semSetEnabled unavailable")
-        }
-        Log.i(TAG, "Buds 360 spatial=$spatial head=$headOn ok=$ok")
+            Log.i(
+                TAG,
+                "Buds 360 semSetEnabled failed: " +
+                    "${it.javaClass.simpleName} ${it.message}"
+            )
+        }.getOrDefault(false)
+        val readback = runCatching {
+            "available=${am.spatializer.isAvailable} " +
+                "enabled=${am.spatializer.isEnabled} " +
+                "head=${am.spatializer.isHeadTrackerAvailable}"
+        }.getOrDefault("readback-unavailable")
+        Log.i(
+            TAG,
+            "Buds 360 spatial=$spatial head=$headOn " +
+                "paramsOk=$ok semOk=$semOk $readback"
+        )
         return ok
     }
 
-    /** GRV quaternion (w,x,y,z) -> headtracking position param. */
+    /**
+     * GRV quaternion arrives x,y,z,w. Neck pitch uses that order;
+     * ShtCore position is fed w,x,y,z. Locale.US is mandatory:
+     * vi-VN decimal commas would corrupt the comma-separated pose.
+     */
     fun onHeadPose(context: Context, q: FloatArray) {
-        if (!spatialOn || q.size < 4) return
+        if (q.size < 4) return
+        // Round 583 malformed GRV guard: a zero/NaN/huge
+        // quaternion is not a head pose; feeding it to neck
+        // pitch or ShtCore would invent movement.
+        val norm = kotlin.math.sqrt(
+            q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]
+        )
+        if (!norm.isFinite() || norm < 0.5f || norm > 1.5f) return
+        NeckEngine.onPose(context, q)
+        if (!spatialOn || !headOn) return
         val now = SystemClock.elapsedRealtime()
-        if (now - lastPositionAtMs < 50L) return
+        if (now - lastPositionAtMs < 33L) return
         lastPositionAtMs = now
         val am = context.getSystemService(
             Context.AUDIO_SERVICE
         ) as AudioManager
+        val ordered = floatArrayOf(q[3], q[0], q[1], q[2])
         runCatching {
             am.setParameters(
                 "g_effect_headtracking_fx;position=" +
-                    q.joinToString(",") { "%.4f".format(it) } + ";"
+                    ordered.joinToString(",") {
+                        String.format(Locale.US, "%.4f", it)
+                    } + ";"
             )
         }
-        NeckEngine.onPose(context, q)
     }
 
     // ---- Neck posture reminders ----
@@ -204,29 +276,65 @@ internal object GalaxyBudsAdvanced {
         @Volatile private var baselinePitch: Float? = null
         @Volatile var calibrating = false
         private var calSamples = mutableListOf<Float>()
+        @Volatile private var modelName: String? = null
+
+        private fun prefs(context: Context) =
+            context.applicationContext.getSharedPreferences(
+                "buds_feature_settings", Context.MODE_PRIVATE
+            )
 
         fun setEnabled(
-            context: Context, on: Boolean, interval: Int
+            context: Context, on: Boolean, interval: Int,
+            model: GalaxyBudsModel? = null
         ) {
             enabled = on
             intervalMinutes = interval
             wearingSinceMs = 0L
             badSinceMs = 0L
+            if (model != null) modelName = model.name
+            // Round 583: restore the persisted baseline.
+            // neckCalibrated survived restarts but the pitch
+            // itself was RAM-only, so reminders silently
+            // never fired after a process restart.
+            val name = modelName
+            if (name != null && baselinePitch == null) {
+                val store = prefs(context)
+                if (store.getBoolean(name + "_neckCalibrated", false) &&
+                    store.contains(name + "_neckBaselinePitch")
+                ) {
+                    baselinePitch = store.getFloat(
+                        name + "_neckBaselinePitch", 0f
+                    )
+                }
+            }
             if (!on) cancelNotification(context)
             Log.i(TAG, "Buds neck engine on=$on interval=$interval")
         }
 
-        fun startCalibration() {
+        fun startCalibration(model: GalaxyBudsModel? = null) {
+            if (model != null) modelName = model.name
             calibrating = true
             calSamples = mutableListOf()
         }
 
+        /** Disconnect/simulator: no reminders from a dead pair. */
+        fun shutdown(context: Context) {
+            enabled = false
+            calibrating = false
+            calSamples = mutableListOf()
+            wearingSinceMs = 0L
+            badSinceMs = 0L
+            cancelNotification(context)
+            Log.i(TAG, "Buds neck engine shutdown")
+        }
+
         /** Returns true when calibration collected enough. */
         fun onPose(context: Context, q: FloatArray): Boolean {
-            // Pitch from quaternion (x-axis rotation), degrees.
+            // Raw GRV order is x,y,z,w. Pitch uses
+            // 2*(w*x - z*y) in that representation.
             val pitch = Math.toDegrees(
                 kotlin.math.asin(
-                    (2.0 * (q[0] * q[1] - q[3] * q[2]))
+                    (2.0 * (q[3] * q[0] - q[2] * q[1]))
                         .coerceIn(-1.0, 1.0)
                 )
             ).toFloat()
@@ -235,6 +343,17 @@ internal object GalaxyBudsAdvanced {
                 if (calSamples.size >= 40) {
                     baselinePitch = calSamples.average().toFloat()
                     calibrating = false
+                    // Persist with the calibrated flag so a
+                    // restart restores the same baseline.
+                    modelName?.let { name ->
+                        prefs(context).edit()
+                            .putFloat(
+                                name + "_neckBaselinePitch",
+                                baselinePitch ?: 0f
+                            )
+                            .putBoolean(name + "_neckCalibrated", true)
+                            .apply()
+                    }
                     Log.i(
                         TAG,
                         "Buds neck calibrated base=$baselinePitch"
@@ -387,6 +506,18 @@ internal object GalaxyBudsAdvanced {
         fun stop() {
             tts?.stop()
             statusSink?.invoke(false)
+        }
+
+        /** Disconnect/simulator: never speak for a dead pair. */
+        fun shutdown(context: Context) {
+            enabled = false
+            ignoreScreenOn = false
+            tts?.stop()
+            // Clear the sink before invoking it would send a
+            // status frame to the disconnected pair.
+            statusSink = null
+            abandonFocus(context.applicationContext)
+            Log.i(TAG, "Buds voice noti shutdown")
         }
 
         private fun requestFocus(context: Context) {

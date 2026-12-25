@@ -229,8 +229,14 @@ class BudsOfficialImage extends StatelessWidget {
               bytes,
               width: width,
               height: height,
+              cacheWidth: (width *
+                      MediaQuery.devicePixelRatioOf(context))
+                  .round(),
+              cacheHeight: (height *
+                      MediaQuery.devicePixelRatioOf(context))
+                  .round(),
               fit: BoxFit.contain,
-              filterQuality: FilterQuality.high,
+              filterQuality: FilterQuality.medium,
               semanticLabel: state.modelName ?? 'Galaxy Buds',
               errorBuilder: (_, __, ___) => fallback,
             ),

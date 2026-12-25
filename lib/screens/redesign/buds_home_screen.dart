@@ -1278,81 +1278,14 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
     setState(() {
       final BudsHomeState? s = _state;
       if (s != null) {
-        _state = BudsHomeState(
-          connected: s.connected,
-          deviceName: s.deviceName,
-          model: s.model,
-          modelName: s.modelName,
-          colorName: s.colorName,
-          manualCode: s.manualCode,
-          touchProfile: s.touchProfile,
-          eqPresetCount: s.eqPresetCount,
-          batteryLeft: s.batteryLeft,
-          batteryRight: s.batteryRight,
-          batteryCase: s.batteryCase,
-          chargingLeft: s.chargingLeft,
-          chargingRight: s.chargingRight,
-          chargingCase: s.chargingCase,
-          etaLeftMinutes: s.etaLeftMinutes,
-          etaRightMinutes: s.etaRightMinutes,
-          etaCaseMinutes: s.etaCaseMinutes,
-          etaLearningLeftDay: s.etaLearningLeftDay,
-          etaLearningRightDay: s.etaLearningRightDay,
-          etaLearningCaseDay: s.etaLearningCaseDay,
-          connectedLeft: s.connectedLeft,
-          connectedRight: s.connectedRight,
-          connectedCase: s.connectedCase,
-          wearingLeft: s.wearingLeft,
-          wearingRight: s.wearingRight,
-          inCaseLeft: s.inCaseLeft,
-          inCaseRight: s.inCaseRight,
-          sessionConnected: s.sessionConnected,
-          reportsCaseBattery: s.reportsCaseBattery,
-          noiseMode: s.noiseMode,
-          noiseModes: s.noiseModes,
+        // Round 583: copyWith keeps every field; the old
+        // hand rebuild dropped media/call/voice settings.
+        _state = s.copyWith(
           noisePendingMode: mode,
           noisePendingFromMode: s.noisePendingMode ?? s.noiseMode,
           noisePendingProgress: 0,
+          noisePendingArriving: false,
           noisePendingGeneration: s.noisePendingGeneration + 1,
-          features: s.features,
-          touchLocked: s.touchLocked,
-          touchHoldLeft: s.touchHoldLeft,
-          touchHoldRight: s.touchHoldRight,
-          inEarDetection: s.inEarDetection,
-          gamingMode: s.gamingMode,
-          fitResultLeft: s.fitResultLeft,
-          fitResultRight: s.fitResultRight,
-          fitResultAtMs: s.fitResultAtMs,
-          findRinging: s.findRinging,
-          findMuteLeft: s.findMuteLeft,
-          findMuteRight: s.findMuteRight,
-          bladeLightStyle: s.bladeLightStyle,
-          bladeLightsOn: s.bladeLightsOn,
-          hearingAmbient: s.hearingAmbient,
-          hearingLeft: s.hearingLeft,
-          hearingRight: s.hearingRight,
-          hearingBoost: s.hearingBoost,
-          hearingNoiseReduction: s.hearingNoiseReduction,
-          spatialAudio: s.spatialAudio,
-          headTracking: s.headTracking,
-          spatialSupported: s.spatialSupported,
-          gyroBiasPresent: s.gyroBiasPresent,
-          neckStretch: s.neckStretch,
-          neckInterval: s.neckInterval,
-          neckCalibrated: s.neckCalibrated,
-          bixbyWakeUp: s.bixbyWakeUp,
-          bixbySupported: s.bixbySupported,
-          bixbyLanguage: s.bixbyLanguage,
-          bixbyKeyword: s.bixbyKeyword,
-          hotCommand: s.hotCommand,
-          hotCommandLanguage: s.hotCommandLanguage,
-          voiceNotifications: s.voiceNotifications,
-          voiceNotiIgnoreScreen: s.voiceNotiIgnoreScreen,
-          callActive: s.callActive,
-          simulatorEnabled: s.simulatorEnabled,
-          simulatorModel: s.simulatorModel,
-          simulatorColor: s.simulatorColor,
-          simulatorModels: s.simulatorModels,
         );
       }
     });
@@ -1582,13 +1515,13 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                   ),
                 )
               else ...<Widget>[
-                _hero(state),
+                RepaintBoundary(child: _hero(state)),
                 if (state.hasFeature('NOISE_CONTROL')) ...<Widget>[
                   const SizedBox(height: 16),
-                  _noiseCard(state),
+                  RepaintBoundary(child: _noiseCard(state)),
                 ],
                 const SizedBox(height: 16),
-                _entries(state),
+                RepaintBoundary(child: _entries(state)),
               ],
             ],
           ),
@@ -1836,6 +1769,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
 
   void _openFeature(
     String title,
+    Set<String> requiredFeatures,
     Widget Function(
       BudsHomeState,
       Future<BudsHomeState> Function(String, {int value, int left, int right}),
@@ -1848,7 +1782,12 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
       Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (BuildContext context) =>
-              BudsFeatureScreen(title: title, initial: state, builder: builder),
+              BudsFeatureScreen(
+                title: title,
+                initial: state,
+                builder: builder,
+                requiredFeatures: requiredFeatures,
+              ),
         ),
       ),
     );
@@ -1872,6 +1811,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                     customEq: customEq,
                     presetCount: state.eqPresetCount,
                     modelName: state.modelName,
+                    simulatorEnabled: state.simulatorEnabled,
                   ),
                 ),
               ),
@@ -1883,14 +1823,14 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           icon: Icons.touch_app_outlined,
           title: 'Điều khiển cảm ứng',
           subtitle: 'Nhấn giữ tai trái/phải, khóa cảm ứng',
-          onTap: () => _openFeature('Điều khiển cảm ứng', touchControlsBody),
+          onTap: () => _openFeature('Điều khiển cảm ứng', {'TOUCH_CONTROLS'}, touchControlsBody),
         ),
       if (state.hasFeature('IN_EAR_DETECTION'))
         _entry(
           icon: Icons.hearing_outlined,
           title: 'Nhận diện đeo tai',
           subtitle: 'Tự tạm dừng / phát nhạc',
-          onTap: () => _openFeature('Nhận diện đeo tai', inEarBody),
+          onTap: () => _openFeature('Nhận diện đeo tai', {'IN_EAR_DETECTION'}, inEarBody),
         ),
       if (state.hasFeature('FIND_EARBUDS'))
         _entry(
@@ -1899,6 +1839,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           subtitle: 'Phát tiếng tai trái / phải',
           onTap: () => _openFeature(
             'Tìm tai nghe',
+            {'FIND_EARBUDS'},
             (BudsHomeState s, send) => FindEarbudsBody(state: s, send: send),
           ),
         ),
@@ -1912,14 +1853,14 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           icon: Icons.spatial_audio_outlined,
           title: 'Âm thanh',
           subtitle: 'Âm thanh của ${state.modelName ?? 'Galaxy Buds'}',
-          onTap: () => _openFeature('Âm thanh', audioBody),
+          onTap: () => _openFeature('Âm thanh', {'AUDIO'}, audioBody),
         ),
       if (state.hasFeature('EARBUD_LIGHTS'))
         _entry(
           icon: Icons.lightbulb_circle_outlined,
           title: 'Đèn tai nghe',
           subtitle: 'Blade Lights, kiểu sáng',
-          onTap: () => _openFeature('Đèn tai nghe', bladeLightsBody),
+          onTap: () => _openFeature('Đèn tai nghe', {'EARBUD_LIGHTS'}, bladeLightsBody),
         ),
       if (state.hasFeature('HEARING_ENHANCEMENTS'))
         _entry(
@@ -1927,21 +1868,21 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           title: 'Tăng cường thính giác',
           subtitle: 'Xuyên âm theo từng tai',
           onTap: () =>
-              _openFeature('Tăng cường thính giác', hearingBody),
+              _openFeature('Tăng cường thính giác', {'HEARING_ENHANCEMENTS'}, hearingBody),
         ),
       if (state.hasFeature('AUDIO_360'))
         _entry(
           icon: Icons.spatial_audio,
           title: 'Âm thanh 360',
           subtitle: 'Âm thanh vòm, theo dõi đầu',
-          onTap: () => _openFeature('Âm thanh 360', spatialBody),
+          onTap: () => _openFeature('Âm thanh 360', {'AUDIO_360'}, spatialBody),
         ),
       if (state.hasFeature('NECK_STRETCH'))
         _entry(
           icon: Icons.self_improvement_outlined,
           title: 'Giãn cổ',
           subtitle: 'Nhắc tư thế cổ',
-          onTap: () => _openFeature('Giãn cổ', neckBody),
+          onTap: () => _openFeature('Giãn cổ', {'NECK_STRETCH'}, neckBody),
         ),
       if (state.hasFeature('VOICE_CONTROLS'))
         _entry(
@@ -1949,7 +1890,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           title: 'Điều khiển giọng nói',
           subtitle: 'Bixby và lệnh giọng nói',
           onTap: () =>
-              _openFeature('Điều khiển giọng nói', voiceControlsBody),
+              _openFeature('Điều khiển giọng nói', {'VOICE_CONTROLS'}, voiceControlsBody),
         ),
       if (state.hasFeature('NOTIFICATIONS'))
         _entry(
@@ -1958,6 +1899,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           subtitle: 'Đọc thông báo qua tai nghe',
           onTap: () => _openFeature(
             'Thông báo giọng nói',
+            {'NOTIFICATIONS'},
             voiceNotificationsBody,
           ),
         ),
@@ -1968,6 +1910,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           subtitle: 'Đeo cả hai tai để kiểm tra',
           onTap: () => _openFeature(
             'Kiểm tra độ vừa tai',
+            {'FIT_TEST'},
             (BudsHomeState s, send) => FitTestBody(state: s, send: send),
           ),
         ),
@@ -1976,21 +1919,21 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           icon: Icons.swap_horiz,
           title: 'Kết nối liền mạch',
           subtitle: 'Tự chuyển giữa thiết bị Samsung',
-          onTap: () => _openFeature('Kết nối liền mạch', seamlessBody),
+          onTap: () => _openFeature('Kết nối liền mạch', {'SEAMLESS_CONNECTION'}, seamlessBody),
         ),
       if (state.hasFeature('GAMING_MODE'))
         _entry(
           icon: Icons.sports_esports_outlined,
           title: 'Chế độ chơi game',
           subtitle: 'Giảm độ trễ âm thanh',
-          onTap: () => _openFeature('Chế độ chơi game', gamingBody),
+          onTap: () => _openFeature('Chế độ chơi game', {'GAMING_MODE'}, gamingBody),
         ),
       if (state.hasFeature('TIPS'))
         _entry(
           icon: Icons.lightbulb_outline,
           title: 'Mẹo và hướng dẫn',
           subtitle: 'Cử chỉ, ghép nối, manual',
-          onTap: () => _openFeature('Mẹo và hướng dẫn', tipsBody),
+          onTap: () => _openFeature('Mẹo và hướng dẫn', {'TIPS'}, tipsBody),
         ),
       if (state.hasFeature('ABOUT'))
         _entry(
@@ -1999,6 +1942,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
           subtitle: state.modelName ?? 'Galaxy Buds',
           onTap: () => _openFeature(
             'Thông tin tai nghe',
+            {'ABOUT'},
             (BudsHomeState s, send) => aboutBody(s, send),
           ),
         ),

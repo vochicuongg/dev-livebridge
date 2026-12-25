@@ -100,6 +100,12 @@ class _RulesNetworkConnectionsScreenState
     if (!mounted || !_externalDevicesEnabled) {
       return;
     }
+    // Do not scan Bluetooth on the main thread while another
+    // page (Galaxy Buds) covers this one; scrolling there was
+    // stuttering every poll tick.
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) {
+      return;
+    }
     try {
       final List<NowBarDevice> devices =
           await LiveBridgePlatform.getNowBarDevices();

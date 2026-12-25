@@ -1134,8 +1134,14 @@ class GalaxyBudsModelTest {
         fun modelsWith(feature: GalaxyBudsFeature) =
             GalaxyBudsModel.entries
                 .filter { feature in it.features }.toSet()
+        // Round 583: matrix aligned with Round 579 REA
+        // catalog (lights 3 Pro + 3 FE); the older
+        // spot-check contradicted round579 test below.
         assertEquals(
-            setOf(GalaxyBudsModel.BUDS3_PRO),
+            setOf(
+                GalaxyBudsModel.BUDS3_PRO,
+                GalaxyBudsModel.BUDS3_FE
+            ),
             modelsWith(GalaxyBudsFeature.EARBUD_LIGHTS)
         )
         assertEquals(
@@ -1185,7 +1191,7 @@ class GalaxyBudsModelTest {
             GalaxyBudsFeature.NECK_STRETCH in
                 GalaxyBudsModel.BUDS2_PRO.features
         )
-        assertFalse(
+        assertTrue(
             GalaxyBudsFeature.NECK_STRETCH in
                 GalaxyBudsModel.BUDS3_FE.features
         )
@@ -1505,5 +1511,32 @@ class GalaxyBudsModelTest {
                 GalaxyBudsModel.UNKNOWN, 2, true
             )
         )
+    }
+
+    @Test fun round583SingleSideCommandsAndOrphanRemoved() {
+        val buds3 = GalaxyBudsModel.BUDS3
+        // Single-side paired commands are policy-known.
+        assertTrue(GalaxyBudsCommandPolicy.allows(
+            buds3, "touchHoldLeft", 2))
+        assertTrue(GalaxyBudsCommandPolicy.allows(
+            buds3, "touchHoldRight", 2))
+        assertTrue(GalaxyBudsCommandPolicy.allows(
+            buds3, "findMuteLeft", 1))
+        assertTrue(GalaxyBudsCommandPolicy.allows(
+            GalaxyBudsModel.BUDS3_PRO, "hearingLeft", 4))
+        assertFalse(GalaxyBudsCommandPolicy.allows(
+            GalaxyBudsModel.BUDS3_PRO, "hearingRight", 5))
+        // Hearing toggle is value-only now (levels merge
+        // native-side); stale L/R args cannot block it.
+        assertTrue(GalaxyBudsCommandPolicy.allows(
+            GalaxyBudsModel.BUDS3_PRO, "hearingAmbient", 1, 9, 9))
+        // Orphan with no UI/state/readback is gone.
+        assertFalse(GalaxyBudsCommandPolicy.allows(
+            buds3, "touchNoiseCycle", 1))
+        // Buds2 Pro head tracking revision gate.
+        assertFalse(GalaxyBudsCommandPolicy.allows(
+            GalaxyBudsModel.BUDS2_PRO, "headTracking", 1, 0, 0, 7))
+        assertTrue(GalaxyBudsCommandPolicy.allows(
+            GalaxyBudsModel.BUDS2_PRO, "headTracking", 1, 0, 0, 8))
     }
 }

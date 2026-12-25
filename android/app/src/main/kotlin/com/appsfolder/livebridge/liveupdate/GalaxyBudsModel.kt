@@ -1569,7 +1569,8 @@ internal object GalaxyBudsCommandPolicy {
     fun requiredFeature(command: String): GalaxyBudsFeature? =
         when (command) {
             "touchLock", "mediaControls", "touchHold",
-            "touchNoiseCycle" -> GalaxyBudsFeature.TOUCH_CONTROLS
+            "touchHoldLeft", "touchHoldRight" ->
+                GalaxyBudsFeature.TOUCH_CONTROLS
             "callPinch", "callPinchHold" ->
                 GalaxyBudsFeature.TOUCH_CALL_CONTROLS
             "inEar" -> GalaxyBudsFeature.IN_EAR_DETECTION
@@ -1579,13 +1580,14 @@ internal object GalaxyBudsCommandPolicy {
             "adaptiveEq" -> GalaxyBudsFeature.ADAPTIVE_EQ
             "soundBalance" -> GalaxyBudsFeature.SOUND_BALANCE
             "oneEarNoise" -> GalaxyBudsFeature.ONE_EAR_NOISE
-            "voiceBoostPair" -> GalaxyBudsFeature.VOICE_BOOST
+            "voiceBoostPair", "voiceBoost",
+            "loudnessNormalization" -> GalaxyBudsFeature.VOICE_BOOST
             "fitTest" -> GalaxyBudsFeature.FIT_TEST
             "seamless" -> GalaxyBudsFeature.SEAMLESS_CONNECTION
             "bladeLightStyle", "bladeLightsOff" ->
                 GalaxyBudsFeature.EARBUD_LIGHTS
-            "hearingAmbient", "hearingBoost",
-            "hearingNoiseReduction" ->
+            "hearingAmbient", "hearingLeft", "hearingRight",
+            "hearingBoost", "hearingNoiseReduction" ->
                 GalaxyBudsFeature.HEARING_ENHANCEMENTS
             "spatialAudio", "headTracking",
             "gyroCalibration" -> GalaxyBudsFeature.AUDIO_360
@@ -1597,7 +1599,8 @@ internal object GalaxyBudsCommandPolicy {
             "voiceNotifications", "voiceNotiIgnoreScreen" ->
                 GalaxyBudsFeature.NOTIFICATIONS
             "resetBuds" -> GalaxyBudsFeature.RESET
-            "findStart", "findStop", "findMute" ->
+            "findStart", "findStop", "findMute",
+            "findMuteLeft", "findMuteRight" ->
                 GalaxyBudsFeature.FIND_EARBUDS
             else -> null
         }
@@ -1620,16 +1623,21 @@ internal object GalaxyBudsCommandPolicy {
                     (v == 0 && model != GalaxyBudsModel.BUDS)
                 ok(left) && ok(right)
             }
-            "touchNoiseCycle" ->
-                model.touchProfile == GalaxyBudsTouchProfile.PINCH ||
-                    model.touchProfile ==
-                    GalaxyBudsTouchProfile.PINCH_BUDS4
+            // Round 583: touchNoiseCycle removed. It was an
+            // orphan command with no UI, no persisted state
+            // and no REA-proven payload semantics/readback;
+            // inventing a cycle UI would guess the wire.
+            "touchHoldLeft", "touchHoldRight" ->
+                value in model.touchHoldOptions ||
+                    (value == 0 &&
+                        model != GalaxyBudsModel.BUDS)
+            "findMuteLeft", "findMuteRight" -> value in 0..1
+            "hearingLeft", "hearingRight" -> value in 0..4
             "voiceDetectDuration" -> value in 0..2
             "soundBalance" -> value in 0..32
             "findMute" -> left in 0..1 && right in 0..1
             "bladeLightStyle" -> value in 1..3
-            "hearingAmbient" -> value in 0..1 &&
-                left in 0..4 && right in 0..4
+            "hearingAmbient" -> value in 0..1
             "hearingNoiseReduction" -> value in 0..14
             "bixbyLanguage" -> value in 0..10
             "hotCommandLanguage" -> value in 0..1

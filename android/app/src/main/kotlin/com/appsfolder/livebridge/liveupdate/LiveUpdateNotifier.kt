@@ -2637,7 +2637,10 @@ object LiveUpdateNotifier {
             // once so the pill/card lift on upgrade.
             // Round 574: low-battery red / charging teal
             // status colour; repost once on upgrade.
-            "watchStyle=575|"
+            // Round 583: Watch 100% charging stays teal
+            // with "Đã sạc đầy"; 100% unplugged returns
+            // to device colour with ~ remaining ETA.
+            "watchStyle=583|"
         } else {
             ""
         }
@@ -3231,8 +3234,13 @@ object LiveUpdateNotifier {
     ): String {
         val level = device.batteryLevel ?: return ""
         val bolt = if (device.watchCharging) "⚡︎ " else ""
-        // Round 523: full means no ETA, title says so.
-        if (level >= 100) return "$bolt$level% · Đã sạc đầy"
+        // Round 583: full + charging = "Đã sạc đầy", no
+        // ETA (teal comes from statusColorArgb). Full +
+        // unplugged falls through to ~ remaining-use ETA
+        // in the device colour.
+        if (level >= 100 && device.watchCharging) {
+            return "$bolt$level% · Đã sạc đầy"
+        }
         val eta = device.watchEtaMinutes ?: return "$bolt$level%"
         val hours = eta / 60
         val minutes = eta % 60
@@ -3243,7 +3251,8 @@ object LiveUpdateNotifier {
             minutes == 0 -> "${hours}h"
             else -> "${hours}h ${minutes}p"
         }
-        return "$bolt$level% ≈ $etaText"
+        return if (level >= 100) "$bolt$level% ~ $etaText"
+        else "$bolt$level% ≈ $etaText"
     }
 
     private fun budsDetailText(context: Context, device: ConnectedDeviceInfo): String? {
@@ -4147,10 +4156,24 @@ object LiveUpdateNotifier {
                         setViewVisibility(segmentId, View.GONE)
                     } else {
                         setViewVisibility(segmentId, View.VISIBLE)
-                        setOnClickPendingIntent(
-                            segmentId,
-                            budsNoiseModePendingIntent(context, device, mode)
-                        )
+                        // Round 583: a reported mode outside
+                        // the model catalog is shown as the
+                        // current state but is not tappable;
+                        // the receiver would refuse it and
+                        // the segment looked broken. Geometry
+                        // and golden Tắt/ANC are untouched.
+                        val catalogModes =
+                            (device.budsModel
+                                ?: GalaxyBudsModel.UNKNOWN)
+                                .noiseModes
+                        if (mode in catalogModes) {
+                            setOnClickPendingIntent(
+                                segmentId,
+                                budsNoiseModePendingIntent(
+                                    context, device, mode
+                                )
+                            )
+                        }
                     }
                 }
             }

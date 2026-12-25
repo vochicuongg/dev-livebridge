@@ -43,8 +43,7 @@ class NowBarDevice {
       batteryLevel: batteryLevel,
       enabled: enabled ?? this.enabled,
       themeColorArgb: themeColorArgb ?? this.themeColorArgb,
-      deviceThemeColorArgb:
-          deviceThemeColorArgb ?? this.deviceThemeColorArgb,
+      deviceThemeColorArgb: deviceThemeColorArgb ?? this.deviceThemeColorArgb,
       themeColorIsUserChoice:
           themeColorIsUserChoice ?? this.themeColorIsUserChoice,
     );
@@ -82,13 +81,18 @@ class BudsEqState {
   final String? deviceName;
 
   static BudsEqState fromMap(Map<dynamic, dynamic>? map) {
+    // Round 583: malformed native values degrade to
+    // defaults, never throw a cast error into the UI.
+    bool boolOf(Object? value, [bool fallback = false]) =>
+        value is bool ? value : fallback;
+    int? intOrNull(Object? value) => value is num ? value.toInt() : null;
     List<int>? bandsOf(Object? value) => value is List
         ? value.whereType<num>().map((num v) => v.toInt()).toList()
         : null;
     final Map<dynamic, dynamic> m = map ?? const <dynamic, dynamic>{};
     return BudsEqState(
-      supported: m['supported'] as bool? ?? false,
-      connected: m['connected'] as bool? ?? false,
+      supported: boolOf(m['supported']),
+      connected: boolOf(m['connected']),
       bands: bandsOf(m['bands']),
       presetBands: m['presetBands'] is List
           ? (m['presetBands'] as List)
@@ -96,12 +100,12 @@ class BudsEqState {
                 .toList()
           : const <List<int>>[],
       savedBands: bandsOf(m['savedBands']),
-      preset: (m['preset'] as num?)?.toInt(),
-      enabled: m['enabled'] as bool? ?? true,
-      ownership: m['ownership'] as bool? ?? false,
-      confirmed: m['confirmed'] as bool? ?? false,
-      error: m['error'] as String?,
-      deviceName: m['deviceName'] as String?,
+      preset: intOrNull(m['preset']),
+      enabled: boolOf(m['enabled'], true),
+      ownership: boolOf(m['ownership']),
+      confirmed: boolOf(m['confirmed']),
+      error: m['error'] is String ? m['error'] as String : null,
+      deviceName: m['deviceName'] is String ? m['deviceName'] as String : null,
     );
   }
 }
@@ -185,6 +189,7 @@ class BudsHomeState {
     this.hearingNoiseReduction = 7,
     this.spatialAudio = false,
     this.headTracking = false,
+    this.headTrackingAvailable = false,
     this.spatialSupported = false,
     this.gyroBiasPresent = null,
     this.neckStretch = false,
@@ -296,6 +301,10 @@ class BudsHomeState {
   final int hearingNoiseReduction;
   final bool spatialAudio;
   final bool headTracking;
+  // Round 583: native catalog+revision gate (Buds2 Pro
+  // head tracking needs ext revision >= 8); Dart must not
+  // re-derive it from the model name alone.
+  final bool headTrackingAvailable;
   final bool spatialSupported;
   final bool? gyroBiasPresent;
   final bool neckStretch;
@@ -324,105 +333,319 @@ class BudsHomeState {
 
   bool hasFeature(String feature) => features.contains(feature);
 
+  /// Round 583: full-field copy. The home optimistic noise
+  /// state used to rebuild this object by hand and silently
+  /// dropped fields added later (media/call/voice/audio),
+  /// so a noise tap reset unrelated controls on screen.
+  BudsHomeState copyWith({
+    bool? connected,
+    String? deviceName,
+    String? model,
+    String? modelName,
+    String? colorName,
+    String? manualCode,
+    String? touchProfile,
+    int? eqPresetCount,
+    int? batteryLeft,
+    int? batteryRight,
+    int? batteryCase,
+    bool? chargingLeft,
+    bool? chargingRight,
+    bool? chargingCase,
+    int? etaLeftMinutes,
+    int? etaRightMinutes,
+    int? etaCaseMinutes,
+    int? etaLearningLeftDay,
+    int? etaLearningRightDay,
+    int? etaLearningCaseDay,
+    bool? connectedLeft,
+    bool? connectedRight,
+    bool? connectedCase,
+    bool? wearingLeft,
+    bool? wearingRight,
+    bool? inCaseLeft,
+    bool? inCaseRight,
+    bool? sessionConnected,
+    bool? reportsCaseBattery,
+    String? noiseMode,
+    List<String>? noiseModes,
+    String? noisePendingMode,
+    String? noisePendingFromMode,
+    double? noisePendingProgress,
+    bool? noisePendingArriving,
+    int? noisePendingGeneration,
+    int? noiseCooldownMs,
+    bool? noiseTapAccepted,
+    Set<String>? features,
+    bool? touchLocked,
+    int? touchHoldLeft,
+    int? touchHoldRight,
+    bool? mediaControls,
+    bool? callPinch,
+    bool? callPinchHold,
+    bool? spotifyAvailable,
+    bool? mindfulnessAvailable,
+    bool? interpreterAvailable,
+    bool? inEarDetection,
+    bool? gamingMode,
+    bool? voiceDetect,
+    int? voiceDetectDuration,
+    bool? adaptiveEq,
+    int? soundBalance,
+    bool? oneEarNoise,
+    bool? voiceBoost,
+    bool? loudnessNormalization,
+    bool? voiceBoostAvailable,
+    bool? seamlessConnection,
+    int? fitResultLeft,
+    int? fitResultRight,
+    int? fitResultAtMs,
+    bool? findRinging,
+    bool? findMuteLeft,
+    bool? findMuteRight,
+    int? bladeLightStyle,
+    bool? bladeLightsOn,
+    bool? hearingAmbient,
+    int? hearingLeft,
+    int? hearingRight,
+    bool? hearingBoost,
+    int? hearingNoiseReduction,
+    bool? spatialAudio,
+    bool? headTracking,
+    bool? headTrackingAvailable,
+    bool? spatialSupported,
+    bool? gyroBiasPresent,
+    bool? neckStretch,
+    int? neckInterval,
+    bool? neckCalibrated,
+    bool? bixbyWakeUp,
+    bool? bixbySupported,
+    int? bixbyLanguage,
+    int? bixbyKeyword,
+    bool? hotCommand,
+    int? hotCommandLanguage,
+    bool? voiceNotifications,
+    bool? voiceNotiIgnoreScreen,
+    bool? callActive,
+    bool? featureCommandSent,
+    bool? simulatorEnabled,
+    String? simulatorModel,
+    String? simulatorColor,
+    List<Map<String, Object?>>? simulatorModels,
+  }) {
+    return BudsHomeState(
+      connected: connected ?? this.connected,
+      deviceName: deviceName ?? this.deviceName,
+      model: model ?? this.model,
+      modelName: modelName ?? this.modelName,
+      colorName: colorName ?? this.colorName,
+      manualCode: manualCode ?? this.manualCode,
+      touchProfile: touchProfile ?? this.touchProfile,
+      eqPresetCount: eqPresetCount ?? this.eqPresetCount,
+      batteryLeft: batteryLeft ?? this.batteryLeft,
+      batteryRight: batteryRight ?? this.batteryRight,
+      batteryCase: batteryCase ?? this.batteryCase,
+      chargingLeft: chargingLeft ?? this.chargingLeft,
+      chargingRight: chargingRight ?? this.chargingRight,
+      chargingCase: chargingCase ?? this.chargingCase,
+      etaLeftMinutes: etaLeftMinutes ?? this.etaLeftMinutes,
+      etaRightMinutes: etaRightMinutes ?? this.etaRightMinutes,
+      etaCaseMinutes: etaCaseMinutes ?? this.etaCaseMinutes,
+      etaLearningLeftDay: etaLearningLeftDay ?? this.etaLearningLeftDay,
+      etaLearningRightDay: etaLearningRightDay ?? this.etaLearningRightDay,
+      etaLearningCaseDay: etaLearningCaseDay ?? this.etaLearningCaseDay,
+      connectedLeft: connectedLeft ?? this.connectedLeft,
+      connectedRight: connectedRight ?? this.connectedRight,
+      connectedCase: connectedCase ?? this.connectedCase,
+      wearingLeft: wearingLeft ?? this.wearingLeft,
+      wearingRight: wearingRight ?? this.wearingRight,
+      inCaseLeft: inCaseLeft ?? this.inCaseLeft,
+      inCaseRight: inCaseRight ?? this.inCaseRight,
+      sessionConnected: sessionConnected ?? this.sessionConnected,
+      reportsCaseBattery: reportsCaseBattery ?? this.reportsCaseBattery,
+      noiseMode: noiseMode ?? this.noiseMode,
+      noiseModes: noiseModes ?? this.noiseModes,
+      noisePendingMode: noisePendingMode ?? this.noisePendingMode,
+      noisePendingFromMode: noisePendingFromMode ?? this.noisePendingFromMode,
+      noisePendingProgress: noisePendingProgress ?? this.noisePendingProgress,
+      noisePendingArriving: noisePendingArriving ?? this.noisePendingArriving,
+      noisePendingGeneration:
+          noisePendingGeneration ?? this.noisePendingGeneration,
+      noiseCooldownMs: noiseCooldownMs ?? this.noiseCooldownMs,
+      noiseTapAccepted: noiseTapAccepted ?? this.noiseTapAccepted,
+      features: features ?? this.features,
+      touchLocked: touchLocked ?? this.touchLocked,
+      touchHoldLeft: touchHoldLeft ?? this.touchHoldLeft,
+      touchHoldRight: touchHoldRight ?? this.touchHoldRight,
+      mediaControls: mediaControls ?? this.mediaControls,
+      callPinch: callPinch ?? this.callPinch,
+      callPinchHold: callPinchHold ?? this.callPinchHold,
+      spotifyAvailable: spotifyAvailable ?? this.spotifyAvailable,
+      mindfulnessAvailable: mindfulnessAvailable ?? this.mindfulnessAvailable,
+      interpreterAvailable: interpreterAvailable ?? this.interpreterAvailable,
+      inEarDetection: inEarDetection ?? this.inEarDetection,
+      gamingMode: gamingMode ?? this.gamingMode,
+      voiceDetect: voiceDetect ?? this.voiceDetect,
+      voiceDetectDuration: voiceDetectDuration ?? this.voiceDetectDuration,
+      adaptiveEq: adaptiveEq ?? this.adaptiveEq,
+      soundBalance: soundBalance ?? this.soundBalance,
+      oneEarNoise: oneEarNoise ?? this.oneEarNoise,
+      voiceBoost: voiceBoost ?? this.voiceBoost,
+      loudnessNormalization:
+          loudnessNormalization ?? this.loudnessNormalization,
+      voiceBoostAvailable: voiceBoostAvailable ?? this.voiceBoostAvailable,
+      seamlessConnection: seamlessConnection ?? this.seamlessConnection,
+      fitResultLeft: fitResultLeft ?? this.fitResultLeft,
+      fitResultRight: fitResultRight ?? this.fitResultRight,
+      fitResultAtMs: fitResultAtMs ?? this.fitResultAtMs,
+      findRinging: findRinging ?? this.findRinging,
+      findMuteLeft: findMuteLeft ?? this.findMuteLeft,
+      findMuteRight: findMuteRight ?? this.findMuteRight,
+      bladeLightStyle: bladeLightStyle ?? this.bladeLightStyle,
+      bladeLightsOn: bladeLightsOn ?? this.bladeLightsOn,
+      hearingAmbient: hearingAmbient ?? this.hearingAmbient,
+      hearingLeft: hearingLeft ?? this.hearingLeft,
+      hearingRight: hearingRight ?? this.hearingRight,
+      hearingBoost: hearingBoost ?? this.hearingBoost,
+      hearingNoiseReduction:
+          hearingNoiseReduction ?? this.hearingNoiseReduction,
+      spatialAudio: spatialAudio ?? this.spatialAudio,
+      headTracking: headTracking ?? this.headTracking,
+      headTrackingAvailable:
+          headTrackingAvailable ?? this.headTrackingAvailable,
+      spatialSupported: spatialSupported ?? this.spatialSupported,
+      gyroBiasPresent: gyroBiasPresent ?? this.gyroBiasPresent,
+      neckStretch: neckStretch ?? this.neckStretch,
+      neckInterval: neckInterval ?? this.neckInterval,
+      neckCalibrated: neckCalibrated ?? this.neckCalibrated,
+      bixbyWakeUp: bixbyWakeUp ?? this.bixbyWakeUp,
+      bixbySupported: bixbySupported ?? this.bixbySupported,
+      bixbyLanguage: bixbyLanguage ?? this.bixbyLanguage,
+      bixbyKeyword: bixbyKeyword ?? this.bixbyKeyword,
+      hotCommand: hotCommand ?? this.hotCommand,
+      hotCommandLanguage: hotCommandLanguage ?? this.hotCommandLanguage,
+      voiceNotifications: voiceNotifications ?? this.voiceNotifications,
+      voiceNotiIgnoreScreen:
+          voiceNotiIgnoreScreen ?? this.voiceNotiIgnoreScreen,
+      callActive: callActive ?? this.callActive,
+      featureCommandSent: featureCommandSent ?? this.featureCommandSent,
+      simulatorEnabled: simulatorEnabled ?? this.simulatorEnabled,
+      simulatorModel: simulatorModel ?? this.simulatorModel,
+      simulatorColor: simulatorColor ?? this.simulatorColor,
+      simulatorModels: simulatorModels ?? this.simulatorModels,
+    );
+  }
+
   static BudsHomeState fromMap(Map<dynamic, dynamic>? map) {
     final Map<dynamic, dynamic> m = map ?? const <dynamic, dynamic>{};
+    bool boolOf(Object? value, [bool fallback = false]) =>
+        value is bool ? value : fallback;
+    String? stringOf(Object? value) => value is String ? value : null;
+    int intOf(Object? value, int fallback) =>
+        value is num ? value.toInt() : fallback;
+    int? intOrNull(Object? value) => value is num ? value.toInt() : null;
     List<String> stringsOf(Object? value) =>
         value is List ? value.whereType<String>().toList() : const <String>[];
     return BudsHomeState(
-      connected: m['connected'] as bool? ?? false,
-      deviceName: m['deviceName'] as String?,
-      model: m['model'] as String?,
-      modelName: m['modelName'] as String?,
-      colorName: m['colorName'] as String?,
-      manualCode: m['manualCode'] as String?,
-      touchProfile: m['touchProfile'] as String?,
-      eqPresetCount: (m['eqPresetCount'] as num?)?.toInt() ?? 0,
-      batteryLeft: (m['batteryLeft'] as num?)?.toInt(),
-      batteryRight: (m['batteryRight'] as num?)?.toInt(),
-      batteryCase: (m['batteryCase'] as num?)?.toInt(),
-      chargingLeft: m['chargingLeft'] as bool? ?? false,
-      chargingRight: m['chargingRight'] as bool? ?? false,
-      chargingCase: m['chargingCase'] as bool? ?? false,
-      etaLeftMinutes: (m['etaLeftMinutes'] as num?)?.toInt(),
-      etaRightMinutes: (m['etaRightMinutes'] as num?)?.toInt(),
-      etaCaseMinutes: (m['etaCaseMinutes'] as num?)?.toInt(),
-      etaLearningLeftDay: (m['etaLearningLeftDay'] as num?)?.toInt(),
-      etaLearningRightDay: (m['etaLearningRightDay'] as num?)?.toInt(),
-      etaLearningCaseDay: (m['etaLearningCaseDay'] as num?)?.toInt(),
-      connectedLeft: m['connectedLeft'] as bool? ?? false,
-      connectedRight: m['connectedRight'] as bool? ?? false,
-      connectedCase: m['connectedCase'] as bool? ?? false,
-      wearingLeft: m['wearingLeft'] as bool? ?? false,
-      wearingRight: m['wearingRight'] as bool? ?? false,
-      inCaseLeft: m['inCaseLeft'] as bool? ?? false,
-      inCaseRight: m['inCaseRight'] as bool? ?? false,
-      sessionConnected: m['sessionConnected'] as bool? ?? false,
-      reportsCaseBattery: m['reportsCaseBattery'] as bool? ?? true,
-      noiseMode: m['noiseMode'] as String?,
+      connected: boolOf(m['connected']),
+      deviceName: stringOf(m['deviceName']),
+      model: stringOf(m['model']),
+      modelName: stringOf(m['modelName']),
+      colorName: stringOf(m['colorName']),
+      manualCode: stringOf(m['manualCode']),
+      touchProfile: stringOf(m['touchProfile']),
+      eqPresetCount: intOf(m['eqPresetCount'], 0),
+      batteryLeft: intOrNull(m['batteryLeft']),
+      batteryRight: intOrNull(m['batteryRight']),
+      batteryCase: intOrNull(m['batteryCase']),
+      chargingLeft: boolOf(m['chargingLeft']),
+      chargingRight: boolOf(m['chargingRight']),
+      chargingCase: boolOf(m['chargingCase']),
+      etaLeftMinutes: intOrNull(m['etaLeftMinutes']),
+      etaRightMinutes: intOrNull(m['etaRightMinutes']),
+      etaCaseMinutes: intOrNull(m['etaCaseMinutes']),
+      etaLearningLeftDay: intOrNull(m['etaLearningLeftDay']),
+      etaLearningRightDay: intOrNull(m['etaLearningRightDay']),
+      etaLearningCaseDay: intOrNull(m['etaLearningCaseDay']),
+      connectedLeft: boolOf(m['connectedLeft']),
+      connectedRight: boolOf(m['connectedRight']),
+      connectedCase: boolOf(m['connectedCase']),
+      wearingLeft: boolOf(m['wearingLeft']),
+      wearingRight: boolOf(m['wearingRight']),
+      inCaseLeft: boolOf(m['inCaseLeft']),
+      inCaseRight: boolOf(m['inCaseRight']),
+      sessionConnected: boolOf(m['sessionConnected']),
+      reportsCaseBattery: boolOf(m['reportsCaseBattery'], true),
+      noiseMode: stringOf(m['noiseMode']),
       noiseModes: stringsOf(m['noiseModes']),
-      noisePendingMode: m['noisePendingMode'] as String?,
-      noisePendingFromMode: m['noisePendingFromMode'] as String?,
-      noisePendingProgress:
-          (m['noisePendingProgress'] as num?)?.toDouble() ?? 0,
-      noisePendingArriving: m['noisePendingArriving'] as bool? ?? false,
-      noisePendingGeneration:
-          (m['noisePendingGeneration'] as num?)?.toInt() ?? 0,
-      noiseCooldownMs: (m['noiseCooldownMs'] as num?)?.toInt() ?? 0,
-      noiseTapAccepted: m['noiseTapAccepted'] as bool? ?? false,
+      noisePendingMode: stringOf(m['noisePendingMode']),
+      noisePendingFromMode: stringOf(m['noisePendingFromMode']),
+      noisePendingProgress: m['noisePendingProgress'] is num
+          ? (m['noisePendingProgress'] as num).toDouble()
+          : 0,
+      noisePendingArriving: boolOf(m['noisePendingArriving']),
+      noisePendingGeneration: intOf(m['noisePendingGeneration'], 0),
+      noiseCooldownMs: intOf(m['noiseCooldownMs'], 0),
+      noiseTapAccepted: boolOf(m['noiseTapAccepted']),
       features: stringsOf(m['features']).toSet(),
-      touchLocked: m['touchLocked'] as bool? ?? false,
-      touchHoldLeft: (m['touchHoldLeft'] as num?)?.toInt() ?? 2,
-      touchHoldRight: (m['touchHoldRight'] as num?)?.toInt() ?? 2,
-      mediaControls: m['mediaControls'] as bool? ?? true,
-      callPinch: m['callPinch'] as bool? ?? true,
-      callPinchHold: m['callPinchHold'] as bool? ?? true,
-      spotifyAvailable: m['spotifyAvailable'] as bool? ?? false,
-      mindfulnessAvailable: m['mindfulnessAvailable'] as bool? ?? false,
-      interpreterAvailable: m['interpreterAvailable'] as bool? ?? false,
-      inEarDetection: m['inEarDetection'] as bool? ?? true,
-      gamingMode: m['gamingMode'] as bool? ?? false,
-      voiceDetect: m['voiceDetect'] as bool? ?? false,
-      voiceDetectDuration: (m['voiceDetectDuration'] as num?)?.toInt() ?? 1,
-      adaptiveEq: m['adaptiveEq'] as bool? ?? false,
-      soundBalance: (m['soundBalance'] as num?)?.toInt() ?? 16,
-      oneEarNoise: m['oneEarNoise'] as bool? ?? false,
-      voiceBoost: m['voiceBoost'] as bool? ?? false,
-      loudnessNormalization: m['loudnessNormalization'] as bool? ?? false,
-      voiceBoostAvailable: m['voiceBoostAvailable'] as bool? ?? false,
-      seamlessConnection: m['seamlessConnection'] as bool? ?? false,
-      fitResultLeft: (m['fitResultLeft'] as num?)?.toInt() ?? -1,
-      fitResultRight: (m['fitResultRight'] as num?)?.toInt() ?? -1,
-      fitResultAtMs: (m['fitResultAtMs'] as num?)?.toInt() ?? 0,
-      findRinging: m['findRinging'] as bool? ?? false,
-      findMuteLeft: m['findMuteLeft'] as bool? ?? false,
-      findMuteRight: m['findMuteRight'] as bool? ?? false,
-      bladeLightStyle: m['bladeLightStyle'] as int? ?? 1,
-      bladeLightsOn: m['bladeLightsOn'] as bool?,
-      hearingAmbient: m['hearingAmbient'] as bool? ?? false,
-      hearingLeft: m['hearingLeft'] as int? ?? 2,
-      hearingRight: m['hearingRight'] as int? ?? 2,
-      hearingBoost: m['hearingBoost'] as bool? ?? false,
-      hearingNoiseReduction: m['hearingNoiseReduction'] as int? ?? 7,
-      spatialAudio: m['spatialAudio'] as bool? ?? false,
-      headTracking: m['headTracking'] as bool? ?? false,
-      spatialSupported: m['spatialSupported'] as bool? ?? false,
-      gyroBiasPresent: m['gyroBiasPresent'] as bool?,
-      neckStretch: m['neckStretch'] as bool? ?? false,
-      neckInterval: m['neckInterval'] as int? ?? 20,
-      neckCalibrated: m['neckCalibrated'] as bool? ?? false,
-      bixbyWakeUp: m['bixbyWakeUp'] as bool? ?? false,
-      bixbySupported: m['bixbySupported'] as bool? ?? false,
-      bixbyLanguage: m['bixbyLanguage'] as int? ?? 0,
-      bixbyKeyword: m['bixbyKeyword'] as int? ?? 0,
-      hotCommand: m['hotCommand'] as bool? ?? false,
-      hotCommandLanguage: m['hotCommandLanguage'] as int? ?? 0,
-      voiceNotifications: m['voiceNotifications'] as bool? ?? false,
-      voiceNotiIgnoreScreen: m['voiceNotiIgnoreScreen'] as bool? ?? false,
-      callActive: m['callActive'] as bool? ?? false,
-      featureCommandSent: m['featureCommandSent'] as bool? ?? true,
-      simulatorEnabled: m['simulatorEnabled'] as bool? ?? false,
-      simulatorModel: m['simulatorModel'] as String?,
-      simulatorColor: m['simulatorColor'] as String?,
+      touchLocked: boolOf(m['touchLocked']),
+      touchHoldLeft: intOrNull(m['touchHoldLeft']) ?? 2,
+      touchHoldRight: intOrNull(m['touchHoldRight']) ?? 2,
+      mediaControls: boolOf(m['mediaControls'], true),
+      callPinch: boolOf(m['callPinch'], true),
+      callPinchHold: boolOf(m['callPinchHold'], true),
+      spotifyAvailable: boolOf(m['spotifyAvailable']),
+      mindfulnessAvailable: boolOf(m['mindfulnessAvailable']),
+      interpreterAvailable: boolOf(m['interpreterAvailable']),
+      inEarDetection: boolOf(m['inEarDetection'], true),
+      gamingMode: boolOf(m['gamingMode']),
+      voiceDetect: boolOf(m['voiceDetect']),
+      voiceDetectDuration: intOrNull(m['voiceDetectDuration']) ?? 1,
+      adaptiveEq: boolOf(m['adaptiveEq']),
+      soundBalance: intOrNull(m['soundBalance']) ?? 16,
+      oneEarNoise: boolOf(m['oneEarNoise']),
+      voiceBoost: boolOf(m['voiceBoost']),
+      loudnessNormalization: boolOf(m['loudnessNormalization']),
+      voiceBoostAvailable: boolOf(m['voiceBoostAvailable']),
+      seamlessConnection: boolOf(m['seamlessConnection']),
+      fitResultLeft: intOrNull(m['fitResultLeft']) ?? -1,
+      fitResultRight: intOrNull(m['fitResultRight']) ?? -1,
+      fitResultAtMs: intOf(m['fitResultAtMs'], 0),
+      findRinging: boolOf(m['findRinging']),
+      findMuteLeft: boolOf(m['findMuteLeft']),
+      findMuteRight: boolOf(m['findMuteRight']),
+      bladeLightStyle: intOf(m['bladeLightStyle'], 1),
+      bladeLightsOn: m['bladeLightsOn'] is bool
+          ? m['bladeLightsOn'] as bool
+          : null,
+      hearingAmbient: boolOf(m['hearingAmbient']),
+      hearingLeft: intOf(m['hearingLeft'], 2),
+      hearingRight: intOf(m['hearingRight'], 2),
+      hearingBoost: boolOf(m['hearingBoost']),
+      hearingNoiseReduction: intOf(m['hearingNoiseReduction'], 7),
+      spatialAudio: boolOf(m['spatialAudio']),
+      headTracking: boolOf(m['headTracking']),
+      headTrackingAvailable: boolOf(m['headTrackingAvailable']),
+      spatialSupported: boolOf(m['spatialSupported']),
+      gyroBiasPresent: m['gyroBiasPresent'] is bool
+          ? m['gyroBiasPresent'] as bool
+          : null,
+      neckStretch: boolOf(m['neckStretch']),
+      neckInterval: intOf(m['neckInterval'], 20),
+      neckCalibrated: boolOf(m['neckCalibrated']),
+      bixbyWakeUp: boolOf(m['bixbyWakeUp']),
+      bixbySupported: boolOf(m['bixbySupported']),
+      bixbyLanguage: intOf(m['bixbyLanguage'], 0),
+      bixbyKeyword: intOf(m['bixbyKeyword'], 0),
+      hotCommand: boolOf(m['hotCommand']),
+      hotCommandLanguage: intOf(m['hotCommandLanguage'], 0),
+      voiceNotifications: boolOf(m['voiceNotifications']),
+      voiceNotiIgnoreScreen: boolOf(m['voiceNotiIgnoreScreen']),
+      callActive: boolOf(m['callActive']),
+      featureCommandSent: boolOf(m['featureCommandSent'], true),
+      simulatorEnabled: boolOf(m['simulatorEnabled']),
+      simulatorModel: stringOf(m['simulatorModel']),
+      simulatorColor: stringOf(m['simulatorColor']),
       simulatorModels: m['simulatorModels'] is List
           ? (m['simulatorModels'] as List)
                 .whereType<Map<dynamic, dynamic>>()
@@ -431,9 +654,7 @@ class BudsHomeState {
                     'model': e['model'],
                     'name': e['name'],
                     'colors': e['colors'] is List
-                        ? (e['colors'] as List)
-                              .whereType<String>()
-                              .toList()
+                        ? (e['colors'] as List).whereType<String>().toList()
                         : const <String>[],
                   },
                 )
@@ -849,16 +1070,20 @@ class LiveBridgePlatform {
         .map((map) {
           final Object? battery = map['batteryLevel'];
           return NowBarDevice(
-            key: map['key'] as String? ?? '',
-            name: map['name'] as String?,
-            kind: map['kind'] as String? ?? 'GENERIC',
+            key: map['key'] is String ? map['key'] as String : '',
+            name: map['name'] is String ? map['name'] as String : null,
+            kind: map['kind'] is String ? map['kind'] as String : 'GENERIC',
             batteryLevel: battery is num ? battery.toInt() : null,
-            enabled: map['enabled'] as bool? ?? true,
-            themeColorArgb: (map['themeColorArgb'] as num?)?.toInt(),
-            deviceThemeColorArgb:
-                (map['deviceThemeColorArgb'] as num?)?.toInt(),
-            themeColorIsUserChoice:
-                map['themeColorIsUserChoice'] as bool? ?? false,
+            enabled: map['enabled'] is bool ? map['enabled'] as bool : true,
+            themeColorArgb: map['themeColorArgb'] is num
+                ? (map['themeColorArgb'] as num).toInt()
+                : null,
+            deviceThemeColorArgb: map['deviceThemeColorArgb'] is num
+                ? (map['deviceThemeColorArgb'] as num).toInt()
+                : null,
+            themeColorIsUserChoice: map['themeColorIsUserChoice'] is bool
+                ? map['themeColorIsUserChoice'] as bool
+                : false,
           );
         })
         .where((device) => device.key.isNotEmpty)
@@ -869,13 +1094,11 @@ class LiveBridgePlatform {
       _askBool('setNowBarDeviceEnabled', {'key': key, 'value': value});
 
   // Round 547: per-watch theme colour; null = automatic.
-  static Future<bool> setNowBarDeviceThemeColor(
-    String key,
-    int? colorArgb,
-  ) => _askBool('setNowBarDeviceThemeColor', {
-    'key': key,
-    'colorArgb': colorArgb,
-  });
+  static Future<bool> setNowBarDeviceThemeColor(String key, int? colorArgb) =>
+      _askBool('setNowBarDeviceThemeColor', {
+        'key': key,
+        'colorArgb': colorArgb,
+      });
 
   // Round 557: one-tap Watch colour capture; native side
   // cycles only that Watch's profiles for a few seconds.
@@ -943,9 +1166,7 @@ class LiveBridgePlatform {
   /// The bolt is never redrawn in this app.
   static Future<Uint8List?> getBudsChargingBoltIcon() async {
     try {
-      return await _channel.invokeMethod<Uint8List>(
-        'getBudsChargingBoltIcon',
-      );
+      return await _channel.invokeMethod<Uint8List>('getBudsChargingBoltIcon');
     } catch (_) {
       return null;
     }
@@ -953,11 +1174,25 @@ class LiveBridgePlatform {
 
   static Future<BudsHomeState> getBudsHomeState({bool refresh = false}) =>
       _budsHome('getBudsHomeState', {'refresh': refresh});
-  static Stream<BudsHomeState> budsHomeEvents() =>
-      const EventChannel('livebridge/buds_events').receiveBroadcastStream().map(
-        (Object? e) =>
-            BudsHomeState.fromMap(e is Map ? e.cast<dynamic, dynamic>() : null),
-      );
+  // Round 583: one shared broadcast stream for every
+  // listener. Each receiveBroadcastStream() call used to
+  // register its own platform handler, so opening a feature
+  // page stole the home page's events and cancelling either
+  // subscription killed the other. asBroadcastStream keeps
+  // exactly one platform listen while anyone is subscribed
+  // and re-listens after the last cancel.
+  static Stream<BudsHomeState>? _budsHomeEvents;
+  static Stream<BudsHomeState> budsHomeEvents() {
+    return _budsHomeEvents ??= const EventChannel('livebridge/buds_events')
+        .receiveBroadcastStream()
+        .map((Object? e) {
+          return BudsHomeState.fromMap(
+            e is Map ? e.cast<dynamic, dynamic>() : null,
+          );
+        })
+        .asBroadcastStream();
+  }
+
   static Future<BudsHomeState> setBudsNoiseMode(String mode) =>
       _budsHome('setBudsNoiseMode', {'mode': mode});
   static Future<BudsHomeState> setBudsSimulator({

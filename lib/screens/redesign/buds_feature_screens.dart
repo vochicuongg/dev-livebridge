@@ -18,10 +18,16 @@ class BudsFeatureScreen extends StatefulWidget {
     required this.title,
     required this.initial,
     required this.builder,
+    this.requiredFeatures = const <String>{},
   });
 
   final String title;
   final BudsHomeState initial;
+  // Round 583: catalog features this page needs. If the
+  // model/simulator changes under an open page, or a
+  // required feature disappears, the page closes itself
+  // instead of showing another model's controls.
+  final Set<String> requiredFeatures;
   final Widget Function(
     BudsHomeState state,
     Future<BudsHomeState> Function(String, {int value, int left, int right})
@@ -36,12 +42,45 @@ class BudsFeatureScreen extends StatefulWidget {
 class _BudsFeatureScreenState extends State<BudsFeatureScreen> {
   late BudsHomeState _state = widget.initial;
   StreamSubscription<BudsHomeState>? _events;
+  bool _closing = false;
+  Future<void> _sendQueue = Future<void>.value();
+
+  // One-shot actions have no persisted desired state; every
+  // other command is a setting native persists and reapplies
+  // on reconnect (Round 583), so feedback can say so.
+  static const Set<String> _oneShotCommands = <String>{
+    'findStart',
+    'findStop',
+    'findMute',
+    'findMuteLeft',
+    'findMuteRight',
+    'fitTest',
+    'resetBuds',
+    'bladeLightsOff',
+    'gyroCalibration',
+    'neckCalibration',
+  };
+
+  void _maybeCloseForModelChange(BudsHomeState s) {
+    if (_closing || !mounted) return;
+    final bool modelChanged =
+        s.model != widget.initial.model ||
+        s.simulatorEnabled != widget.initial.simulatorEnabled;
+    final bool featureGone = !widget.requiredFeatures.every(s.hasFeature);
+    if (!modelChanged && !featureGone) return;
+    _closing = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.of(context).maybePop();
+    });
+  }
 
   @override
   void initState() {
     super.initState();
     _events = LiveBridgePlatform.budsHomeEvents().listen((BudsHomeState s) {
-      if (mounted) setState(() => _state = s);
+      if (!mounted) return;
+      setState(() => _state = s);
+      _maybeCloseForModelChange(s);
     }, onError: (_) {});
   }
 
@@ -56,15 +95,43 @@ class _BudsFeatureScreenState extends State<BudsFeatureScreen> {
     int value = 0,
     int left = 0,
     int right = 0,
-  }) async {
-    final BudsHomeState s = await LiveBridgePlatform.budsFeatureCommand(
-      command,
-      value: value,
-      left: left,
-      right: right,
-    );
-    if (mounted) setState(() => _state = s);
-    return s;
+  }) {
+    // Round 583: serialize feature commands so a second tap
+    // never races the first tap's persist/reply; paired
+    // controls additionally send single-side commands and
+    // native merges the untouched side from persisted state.
+    final Future<BudsHomeState> result = _sendQueue.then((_) async {
+      final BudsHomeState s = await LiveBridgePlatform.budsFeatureCommand(
+        command,
+        value: value,
+        left: left,
+        right: right,
+      );
+      if (mounted) {
+        setState(() => _state = s);
+        _feedback(command, s);
+        _maybeCloseForModelChange(s);
+      }
+      return s;
+    });
+    _sendQueue = result.then<void>((_) {}, onError: (_) {});
+    return result;
+  }
+
+  void _feedback(String command, BudsHomeState s) {
+    final bool oneShot = _oneShotCommands.contains(command);
+    String? message;
+    if (s.simulatorEnabled && oneShot) {
+      message = 'Đang giả lập: lệnh này không gửi tới tai nghe thật.';
+    } else if (!s.featureCommandSent) {
+      message = oneShot
+          ? 'Chưa gửi được lệnh tới tai nghe. Kiểm tra kết nối rồi thử lại.'
+          : 'Đã lưu cài đặt, sẽ áp dụng khi tai nghe kết nối lại.';
+    }
+    if (message == null) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -282,9 +349,8 @@ Widget touchControlsBody(
           enabled: !originalBuds,
           onChanged: (bool v) => unawaited(
             send(
-              'touchHold',
-              left: isLeft ? (v ? defaultAction : 0) : state.touchHoldLeft,
-              right: isLeft ? state.touchHoldRight : (v ? defaultAction : 0),
+              isLeft ? 'touchHoldLeft' : 'touchHoldRight',
+              value: v ? defaultAction : 0,
             ),
           ),
         ),
@@ -294,11 +360,7 @@ Widget touchControlsBody(
             options: actions,
             selected: selected,
             onSelected: (int v) => unawaited(
-              send(
-                'touchHold',
-                left: isLeft ? v : state.touchHoldLeft,
-                right: isLeft ? state.touchHoldRight : v,
-              ),
+              send(isLeft ? 'touchHoldLeft' : 'touchHoldRight', value: v),
             ),
           ),
         ],
@@ -480,10 +542,11 @@ class _FindEarbudsBodyState extends State<FindEarbudsBody> {
 
   Future<void> _mute({bool? left, bool? right}) async {
     try {
+      // Single-side command: native merges the other ear
+      // from live state, never from this stale closure.
       await widget.send(
-        'findMute',
-        left: (left ?? widget.state.findMuteLeft) ? 1 : 0,
-        right: (right ?? widget.state.findMuteRight) ? 1 : 0,
+        left != null ? 'findMuteLeft' : 'findMuteRight',
+        value: (left ?? right ?? false) ? 1 : 0,
       );
     } catch (_) {
       // Switches reflect native state, so a failed send
@@ -890,26 +953,16 @@ Widget audioBody(
               title: 'Tăng giọng nói',
               subtitle: 'Làm rõ giọng trong cuộc gọi',
               value: state.voiceBoost,
-              onChanged: (bool v) => unawaited(
-                send(
-                  'voiceBoostPair',
-                  left: v ? 1 : 0,
-                  right: state.loudnessNormalization ? 1 : 0,
-                ),
-              ),
+              onChanged: (bool v) =>
+                  unawaited(send('voiceBoost', value: v ? 1 : 0)),
             ),
             const SizedBox(height: 18),
             budsSwitchRow(
               title: 'Chuẩn hóa âm lượng',
               subtitle: 'Giữ âm lượng đều giữa các nội dung',
               value: state.loudnessNormalization,
-              onChanged: (bool v) => unawaited(
-                send(
-                  'voiceBoostPair',
-                  left: state.voiceBoost ? 1 : 0,
-                  right: v ? 1 : 0,
-                ),
-              ),
+              onChanged: (bool v) =>
+                  unawaited(send('loudnessNormalization', value: v ? 1 : 0)),
             ),
           ],
         ),
@@ -1076,6 +1129,14 @@ class _FitTestBodyState extends State<FitTestBody>
 
   Future<void> _start() async {
     if (_phase == _FitPhase.checking) return;
+    if (widget.state.simulatorEnabled) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Đang giả lập: không kiểm tra độ vừa tai thật.'),
+        ),
+      );
+      return;
+    }
     if (widget.state.callActive) {
       _toastCall();
       return;
@@ -1465,29 +1526,39 @@ class _BalanceSlider extends StatefulWidget {
 
 class _BalanceSliderState extends State<_BalanceSlider> {
   late double _value = widget.initial.toDouble();
+  bool _dragging = false;
+
+  @override
+  void didUpdateWidget(_BalanceSlider oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Round 583: follow native/model changes when not
+    // dragging; the old slider kept its first value forever.
+    if (!_dragging && widget.initial != oldWidget.initial) {
+      _value = widget.initial.toDouble();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Slider(
-      value: _value,
+      value: _value.clamp(0, 32).toDouble(),
       min: 0,
       max: 32,
       divisions: 32,
       activeColor: const Color(0xFF2E7CF6),
+      onChangeStart: (_) => _dragging = true,
       onChanged: (double v) => setState(() => _value = v),
-      onChangeEnd: (double v) =>
-          unawaited(widget.send('soundBalance', value: v.round())),
+      onChangeEnd: (double v) {
+        _dragging = false;
+        unawaited(widget.send('soundBalance', value: v.round()));
+      },
     );
   }
 }
 
 // Round 579: six formerly hidden features, independent control.
 typedef BudsSend =
-    Future<BudsHomeState> Function(
-      String, {
-      int value,
-      int left,
-      int right,
-    });
+    Future<BudsHomeState> Function(String, {int value, int left, int right});
 
 Widget _note(String text) => Padding(
   padding: const EdgeInsets.only(top: 12),
@@ -1514,6 +1585,17 @@ class _StepSlider extends StatefulWidget {
 
 class _StepSliderState extends State<_StepSlider> {
   late double _v = widget.initial.toDouble();
+  bool _dragging = false;
+
+  @override
+  void didUpdateWidget(_StepSlider oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_dragging &&
+        (widget.initial != oldWidget.initial || widget.max != oldWidget.max)) {
+      _v = widget.initial.clamp(0, widget.max).toDouble();
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1523,13 +1605,17 @@ class _StepSliderState extends State<_StepSlider> {
         style: const TextStyle(color: Colors.white, fontSize: 15),
       ),
       Slider(
-        value: _v,
+        value: _v.clamp(0, widget.max.toDouble()).toDouble(),
         min: 0,
         max: widget.max.toDouble(),
         divisions: widget.max,
         activeColor: const Color(0xFF2E7CF6),
+        onChangeStart: (_) => _dragging = true,
         onChanged: (double v) => setState(() => _v = v),
-        onChangeEnd: (double v) => widget.onEnd(v.round()),
+        onChangeEnd: (double v) {
+          _dragging = false;
+          widget.onEnd(v.round());
+        },
       ),
     ],
   );
@@ -1562,18 +1648,31 @@ Widget bladeLightsBody(BudsHomeState state, BudsSend send) {
             3: 'Mờ dần',
           },
           selected: state.bladeLightStyle,
-          onSelected: (int v) =>
-              unawaited(send('bladeLightStyle', value: v)),
+          onSelected: (int v) => unawaited(send('bladeLightStyle', value: v)),
         ),
         const SizedBox(height: 16),
-        _budsActionRow(
-          'Tắt đèn',
-          state.bladeLightsOn == true
-              ? 'Gửi lệnh tắt đèn tới tai nghe'
-              : 'Chỉ tắt được khi đèn đang bật',
-          state.bladeLightsOn == true
-              ? () => unawaited(send('bladeLightsOff'))
-              : () {},
+        Builder(
+          builder: (BuildContext context) => _budsActionRow(
+            'Tắt đèn',
+            state.simulatorEnabled
+                ? 'Đang giả lập, không gửi lệnh thật'
+                : state.bladeLightsOn == true
+                ? 'Gửi lệnh tắt đèn tới tai nghe'
+                : 'Chỉ tắt được khi đèn đang bật',
+            state.bladeLightsOn == true && !state.simulatorEnabled
+                ? () => unawaited(send('bladeLightsOff'))
+                : () {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          state.simulatorEnabled
+                              ? 'Đang giả lập: không tắt đèn tai nghe thật.'
+                              : 'Đèn chưa bật nên không có gì để tắt.',
+                        ),
+                      ),
+                    );
+                  },
+          ),
         ),
         _note(
           lowBattery
@@ -1588,9 +1687,10 @@ Widget bladeLightsBody(BudsHomeState state, BudsSend send) {
 }
 
 Widget hearingBody(BudsHomeState state, BudsSend send) {
-  void ambient(bool on, int l, int r) => unawaited(
-    send('hearingAmbient', value: on ? 1 : 0, left: l, right: r),
-  );
+  // Toggle sends no levels and each slider sends only its
+  // own ear; native merges the rest from persisted state,
+  // so a stale page closure cannot overwrite the other ear.
+  void ambient(bool on) => unawaited(send('hearingAmbient', value: on ? 1 : 0));
   return BudsCard(
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1599,8 +1699,7 @@ Widget hearingBody(BudsHomeState state, BudsSend send) {
           title: 'Tăng cường thính giác',
           subtitle: 'Tùy chỉnh âm thanh xung quanh theo từng tai',
           value: state.hearingAmbient,
-          onChanged: (bool v) =>
-              ambient(v, state.hearingLeft, state.hearingRight),
+          onChanged: (bool v) => ambient(v),
         ),
         if (state.hearingAmbient) ...<Widget>[
           const SizedBox(height: 16),
@@ -1608,13 +1707,13 @@ Widget hearingBody(BudsHomeState state, BudsSend send) {
             title: 'Mức xuyên âm trái',
             initial: state.hearingLeft,
             max: 4,
-            onEnd: (int v) => ambient(true, v, state.hearingRight),
+            onEnd: (int v) => unawaited(send('hearingLeft', value: v)),
           ),
           _StepSlider(
             title: 'Mức xuyên âm phải',
             initial: state.hearingRight,
             max: 4,
-            onEnd: (int v) => ambient(true, state.hearingLeft, v),
+            onEnd: (int v) => unawaited(send('hearingRight', value: v)),
           ),
           budsSwitchRow(
             title: 'Tăng âm thanh đến',
@@ -1639,12 +1738,9 @@ Widget hearingBody(BudsHomeState state, BudsSend send) {
 }
 
 Widget spatialBody(BudsHomeState state, BudsSend send) {
-  final bool headSupported = !<String>{
-    'BUDS_LIVE',
-    'BUDS_PRO',
-    'BUDS2',
-    'BUDS3_FE',
-  }.contains(state.model);
+  // Native catalog+revision gate (Buds2 Pro needs ext
+  // revision >= 8); model name alone is not enough.
+  final bool headSupported = state.headTrackingAvailable;
   return BudsCard(
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1707,8 +1803,7 @@ Widget neckBody(BudsHomeState state, BudsSend send) {
             30: '30 phút',
           },
           selected: state.neckInterval,
-          onSelected: (int v) =>
-              unawaited(send('neckInterval', value: v)),
+          onSelected: (int v) => unawaited(send('neckInterval', value: v)),
         ),
         const SizedBox(height: 16),
         _budsActionRow(
@@ -1758,22 +1853,31 @@ Widget voiceControlsBody(BudsHomeState state, BudsSend send) {
           budsChips(
             options: const <int, String>{0: 'Hi Bixby', 1: 'Bixby'},
             selected: state.bixbyKeyword,
-            onSelected: (int v) =>
-                unawaited(send('bixbyKeyword', value: v)),
+            onSelected: (int v) => unawaited(send('bixbyKeyword', value: v)),
           ),
         ],
         const SizedBox(height: 16),
         budsChips(
+          // Full native locale table (GalaxyBudsAdvanced
+          // .bixbyLocaleIndex): 0 = system default/unknown,
+          // then de/en-GB/en-US/es/fr/it/ko/pt-BR/zh/es-MX.
+          // The old five chips left most selected values
+          // with no selected chip at all.
           options: const <int, String>{
-            3: 'English (US)',
-            7: '한국어',
-            2: 'English (UK)',
+            0: 'Mặc định',
             1: 'Deutsch',
+            2: 'English (UK)',
+            3: 'English (US)',
+            4: 'Español (ES)',
             5: 'Français',
+            6: 'Italiano',
+            7: '한국어',
+            8: 'Português (BR)',
+            9: '中文 (简体)',
+            10: 'Español (MX)',
           },
           selected: state.bixbyLanguage,
-          onSelected: (int v) =>
-              unawaited(send('bixbyLanguage', value: v)),
+          onSelected: (int v) => unawaited(send('bixbyLanguage', value: v)),
         ),
         if (hotSupported) ...<Widget>[
           const SizedBox(height: 20),
@@ -1788,10 +1892,7 @@ Widget voiceControlsBody(BudsHomeState state, BudsSend send) {
           ),
           const SizedBox(height: 16),
           budsChips(
-            options: const <int, String>{
-              0: 'English (US)',
-              1: '한국어',
-            },
+            options: const <int, String>{0: 'English (US)', 1: '한국어'},
             selected: state.hotCommandLanguage,
             onSelected: (int v) =>
                 unawaited(send('hotCommandLanguage', value: v)),

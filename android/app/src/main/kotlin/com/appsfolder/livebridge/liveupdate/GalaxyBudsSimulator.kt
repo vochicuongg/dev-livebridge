@@ -179,15 +179,20 @@ internal object GalaxyBudsSimulator {
         bands: List<Int>,
         explicitCustomSelection: Boolean = false
     ) {
+        // Round 583 catalog guard: preset-only simulated
+        // models have no Custom table to write, exactly
+        // like the real pair; malformed band lists too.
+        if (!model.supportsCustomEq || bands.size != 9) return
         // Round 577: a slider edit outside Custom is a no-op;
         // only explicitly selecting Custom may switch/write it.
         if (!explicitCustomSelection && eqPreset(context) != 6) return
         prefs(context).edit()
             .putString(
                 "eqBands_${model.name}",
-                bands.take(9).joinToString(",")
+                bands.map { it.coerceIn(-10, 10) }.joinToString(",")
             )
             .putInt("eqPreset_${model.name}", 6)
+            .putBoolean("eqEnabled_${model.name}", true)
             .apply()
     }
 
@@ -195,9 +200,22 @@ internal object GalaxyBudsSimulator {
         prefs(context).getInt("eqPreset_${model.name}", 0)
             .let { if (it == 7) 6 else it }
 
+    fun eqEnabled(context: Context): Boolean =
+        prefs(context).getBoolean("eqEnabled_${model.name}", true)
+
     fun setEqPreset(context: Context, preset: Int?) {
+        // Round 583 catalog guard: Custom (6) only where
+        // the model has a custom table, presets only inside
+        // the model's preset count; null is legacy EQ off
+        // and is stored as enabled=false, not preset 0.
+        val count = GalaxyBudsCommandPolicy.eqPresetCount(model)
+        val valid = preset == null ||
+            (preset == 6 && model.supportsCustomEq) ||
+            preset in 0 until count
+        if (!valid) return
         prefs(context).edit()
             .putInt("eqPreset_${model.name}", preset ?: 0)
+            .putBoolean("eqEnabled_${model.name}", preset != null)
             .apply()
     }
 }

@@ -15,12 +15,16 @@ class BudsEqScreen extends StatefulWidget {
     this.customEq = true,
     this.presetCount = 6,
     this.modelName,
+    this.simulatorEnabled = false,
   });
 
   /// False = preset-only model: no 9-band graph/custom pill.
   final bool customEq;
   final int presetCount;
   final String? modelName;
+  // Round 583: simulator and real pair of the same model
+  // must never share the cached EQ selection/bands.
+  final bool simulatorEnabled;
 
   @override
   State<BudsEqScreen> createState() => _BudsEqScreenState();
@@ -66,6 +70,7 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
   static List<int>? _cachedBands;
   static int? _cachedPreset;
   static String? _cachedModelName;
+  static bool _cachedSimulatorEnabled = false;
 
   BudsEqState? _state;
   List<int> _bands = List<int>.filled(9, 0);
@@ -87,7 +92,8 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
   @override
   void initState() {
     super.initState();
-    if (_cachedModelName == widget.modelName) {
+    if (_cachedModelName == widget.modelName &&
+        _cachedSimulatorEnabled == widget.simulatorEnabled) {
       _state = _cachedState;
       if (_cachedBands != null && _cachedBands!.length == 9) {
         _bands = List<int>.from(_cachedBands!);
@@ -103,6 +109,7 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
 
   void _remember() {
     _cachedModelName = widget.modelName;
+    _cachedSimulatorEnabled = widget.simulatorEnabled;
     _cachedState = _state;
     _cachedBands = List<int>.from(_bands);
     _cachedPreset = _selectedPreset;
@@ -139,6 +146,17 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
     );
   }
 
+  /// Selection this model's catalog can actually show:
+  /// Custom (6) only with a custom table, presets only
+  /// inside the preset count, null while EQ is off.
+  int? _sanitizePreset(BudsEqState state) {
+    if (!state.enabled) return null;
+    final int? preset = state.preset;
+    if (preset == null) return null;
+    if (preset == 6) return widget.customEq ? 6 : null;
+    return preset >= 0 && preset < widget.presetCount ? preset : null;
+  }
+
   Future<void> _load() async {
     final int version = _interactionVersion;
     _loadAttempts++;
@@ -152,7 +170,7 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
       if (_interactionVersion == version) {
         setState(() {
           _state = cached;
-          _selectedPreset = cached.enabled ? cached.preset : null;
+          _selectedPreset = _sanitizePreset(cached);
           _bands = _bandsForState(cached);
           _stablePreset = _selectedPreset;
           _stableBands = List<int>.from(_bands);
@@ -171,7 +189,7 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
       setState(() {
         _state = refreshed;
         if (_interactionVersion == version && !_customPending) {
-          _selectedPreset = refreshed.enabled ? refreshed.preset : null;
+          _selectedPreset = _sanitizePreset(refreshed);
           _bands = _bandsForState(refreshed);
           _stablePreset = _selectedPreset;
           _stableBands = List<int>.from(_bands);
@@ -246,7 +264,10 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
             ),
           );
           if (!mounted) return;
-          if (state.error != null) {
+          if (state.error != null &&
+              state.error != 'no_session' &&
+              state.error != 'write_failed' &&
+              state.error != 'read_failed') {
             if (_pendingBands == null && _pendingPreset == null) {
               setState(() {
                 _state = state;
@@ -257,6 +278,11 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
               _state = state;
             }
           } else {
+            // Round 583: a transient session/write/read
+            // failure keeps Custom selected with the edited
+            // bands (native persists them for reapply);
+            // reverting to the previous preset made Custom
+            // look forgotten after every reconnect flap.
             _stablePreset = 6;
             _stableBands = List<int>.from(sending);
             if (_pendingBands == null && _pendingPreset == null) {
@@ -271,12 +297,17 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
           }
           _remember();
         } catch (_) {
+          // Channel hiccup: keep Custom + edited bands,
+          // exactly like the transient native errors above.
+          _stablePreset = 6;
+          _stableBands = List<int>.from(sending);
           if (_pendingBands == null && _pendingPreset == null) {
             setState(() {
-              _selectedPreset = _stablePreset;
-              _bands = List<int>.from(_stableBands);
+              _selectedPreset = 6;
+              _bands = List<int>.from(sending);
             });
           }
+          _remember();
         }
         while (_pendingPreset != null) {
           final ({int? preset, bool enabled}) pending = _pendingPreset!;
@@ -314,7 +345,13 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
         await LiveBridgePlatform.applyBudsEqPreset(preset, enabled),
       );
       if (!mounted) return;
-      if (state.error != null) {
+      // Round 581: only a truly unsupported preset reverts.
+      // no_session/write_failed mean native saved the tap
+      // for reapply on reconnect; bouncing back to Custom
+      // made every other mode look unselectable. Sliders
+      // stay locked outside Custom and saved Custom bands
+      // are never written by a preset tap.
+      if (state.error == 'unsupported_preset') {
         if (_pendingPreset == null && _pendingBands == null) {
           setState(() {
             _state = state;
@@ -339,12 +376,17 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
       }
       _remember();
     } catch (_) {
+      // Channel hiccup: keep the tapped preset painted;
+      // native selection/reapply owns the wire state.
+      _stablePreset = enabled ? preset : null;
+      _stableBands = List<int>.from(_bandsForPreset(_state, preset, enabled));
       if (_pendingPreset == null && _pendingBands == null) {
         setState(() {
           _selectedPreset = _stablePreset;
           _bands = List<int>.from(_stableBands);
         });
       }
+      _remember();
     }
   }
 

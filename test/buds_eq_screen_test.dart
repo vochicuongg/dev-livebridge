@@ -225,4 +225,57 @@ void main() {
     expect(pillColor(tester, 'Mượt'), const Color(0xFF2E7CF6));
     expect(pillColor(tester, 'Tùy chỉnh'), const Color(0xFF3A3A3C));
   });
+
+  testWidgets('preset from Custom stays selected on transient error', (
+    WidgetTester tester,
+  ) async {
+    int customCalls = 0;
+    final List<int?> applied = <int?>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(_channel, (MethodCall call) async {
+          switch (call.method) {
+            case 'getBudsEqState':
+              return eqState(connected: true, preset: 6);
+            case 'applyBudsEqPreset':
+              final Map<dynamic, dynamic> args =
+                  call.arguments as Map<dynamic, dynamic>;
+              applied.add((args['preset'] as num?)?.toInt());
+              // Native saved the tap for reconnect reapply
+              // but the socket write failed this time.
+              return eqState(
+                connected: false,
+                preset: 6,
+                confirmed: false,
+                error: applied.length == 1
+                    ? 'write_failed'
+                    : 'no_session',
+              );
+            case 'applyBudsEq':
+              customCalls++;
+              return eqState(connected: true, preset: 6);
+            default:
+              return null;
+          }
+        });
+    await pumpEq(tester, 'Galaxy Buds3 preset transient error');
+    expect(pillColor(tester, 'Tùy chỉnh'), const Color(0xFF2E7CF6));
+
+    await tester.tap(find.text('Mượt'));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(applied, <int?>[2]);
+    expect(pillColor(tester, 'Mượt'), const Color(0xFF2E7CF6));
+    expect(pillColor(tester, 'Tùy chỉnh'), const Color(0xFF3A3A3C));
+
+    // Slider locked in preset: no Custom write, mode kept.
+    await tester.drag(find.text('+4').first, const Offset(0, -120));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(customCalls, 0);
+    expect(pillColor(tester, 'Mượt'), const Color(0xFF2E7CF6));
+
+    await tester.tap(find.text('Động'));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(applied, <int?>[2, 3]);
+    expect(pillColor(tester, 'Động'), const Color(0xFF2E7CF6));
+    expect(customCalls, 0);
+  });
 }

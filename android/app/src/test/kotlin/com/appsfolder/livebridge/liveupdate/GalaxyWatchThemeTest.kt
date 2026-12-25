@@ -171,4 +171,20 @@ class GalaxyWatchThemeTest {
             )
         )
     }
+
+    @Test
+    fun fullChargeTealOnlyWhileCharging() {
+        // Round 583: 100% charging stays teal; unplugging
+        // returns to the device colour (title/ETA switch
+        // in LiveUpdateNotifier/SamsungBatteryWidgetHost).
+        val base = 0xFF383D42.toInt()
+        assertEquals(
+            GalaxyWatchTheme.CHARGING_TEAL,
+            GalaxyWatchTheme.statusColorArgb(base, 100, true)
+        )
+        assertEquals(
+            base,
+            GalaxyWatchTheme.statusColorArgb(base, 100, false)
+        )
+    }
 }
