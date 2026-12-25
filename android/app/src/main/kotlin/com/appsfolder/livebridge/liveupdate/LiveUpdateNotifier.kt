@@ -2618,7 +2618,10 @@ object LiveUpdateNotifier {
             // grayscale glyph re-tinted white. Dark discs
             // return to that exact standard form; light
             // discs use a squircle disc + black glyph.
-            "watchStyle=563|"
+            // Round 564: lock-pill chip/nowbar glyph is
+            // near-black but non-grayscale so SystemUI
+            // cannot re-tint it white on a light disc.
+            "watchStyle=564|"
         } else {
             ""
         }
@@ -2918,7 +2921,24 @@ object LiveUpdateNotifier {
                 }
             )
         }
-        val icon = samsungBitmap?.let { bitmap -> IconCompat.createWithBitmap(bitmap) }
+        // Round 564: chipIcon/nowbarIcon only. A pure
+        // black glyph is grayscale, so the lock-screen
+        // pill colour-filters it white and it vanishes
+        // on a white/light disc (owner screenshot).
+        // Tint the pill glyph near-black with channel
+        // spread above Android ImageUtils' grayscale
+        // tolerance (20): visually black, classified
+        // colour, left untouched. Card bitmap above
+        // stays pure black on its squircle disc.
+        val pillBitmap = if (watchBlackIcon && !budsCapsule) {
+            SamsungDeviceIcons.iconBitmap(
+                context, first.kind, first.name,
+                tintColor = 0xFF1F0033.toInt()
+            )
+        } else {
+            samsungBitmap
+        }
+        val icon = pillBitmap?.let { bitmap -> IconCompat.createWithBitmap(bitmap) }
             ?: IconCompat.createWithResource(context, iconRes)
         // Round 430: only the small-size pill (standby
         // chip) gets the enlarged Buds Live pair; the
