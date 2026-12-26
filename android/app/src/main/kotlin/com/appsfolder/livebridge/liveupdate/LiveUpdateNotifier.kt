@@ -175,7 +175,7 @@ object LiveUpdateNotifier {
     // landscape keeps portrait button size/shape. Narrower
     // cards overflow symmetrically into the 14dp circle
     // edge inset before any circle is clipped.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 628
+    private const val BUDS_CAPSULE_STYLE_VERSION = 629
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -3599,7 +3599,7 @@ object LiveUpdateNotifier {
         } else {
             0xFF5A6472.toInt()
         }
-        return RemoteViews(context.packageName, R.layout.notification_buds_expanded).apply {
+        return RemoteViews(context.packageName, R.layout.notification_buds_expanded_v629).apply {
             val titleSegments =
                 budsBatteryTitleSegments(context, device)
             val titleBoltIcon =
