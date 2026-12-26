@@ -1006,6 +1006,28 @@ internal object GalaxyBudsChargingPolicy {
     ): Boolean = (inCaseLeft || inCaseRight) &&
         (batteryLeft != null || batteryRight != null)
 
+    // Round 601 (owner Buds3 test): both earbuds stayed
+    // stable in the open case and the case read connected,
+    // but its percent vanished. L/R parsing already falls
+    // back to the previous level when a status frame reports
+    // 0/absent; case parsing did not, so one such frame wiped
+    // only the case percent while placement still proved the
+    // earbuds were inside. Retain the last reported case
+    // level through that frame. A frame proving both earbuds
+    // are out of the case still clears it, and a newly
+    // reported level always wins.
+    fun retainedCaseLevel(
+        reported: Int?,
+        previous: Int?,
+        placementLeft: Int?,
+        placementRight: Int?,
+        previousInCase: Boolean
+    ): Int? = reported ?: previous?.takeIf {
+        placementLeft in 3..4 || placementRight in 3..4 ||
+            (placementLeft == null && placementRight == null &&
+                previousInCase)
+    }
+
     // Round 325 (owner report): one earbud charging in the
     // open case flickered on Now Bar, then charging earbud +
     // case hid although the lid was never closed. BLE

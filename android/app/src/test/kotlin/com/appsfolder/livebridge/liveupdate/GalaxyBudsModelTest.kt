@@ -1194,6 +1194,66 @@ class GalaxyBudsModelTest {
         )
     }
 
+    // Round 601: one status frame reporting 0/absent for
+    // the case must not wipe its percent while both earbuds
+    // remain in the open case.
+    @Test fun caseLevelSurvivesZeroReportInOpenCase() {
+        assertEquals(
+            84,
+            GalaxyBudsChargingPolicy.retainedCaseLevel(
+                reported = null,
+                previous = 84,
+                placementLeft = 3,
+                placementRight = 4,
+                previousInCase = true
+            )
+        )
+        // A newly reported level always wins.
+        assertEquals(
+            83,
+            GalaxyBudsChargingPolicy.retainedCaseLevel(
+                reported = 83,
+                previous = 84,
+                placementLeft = 3,
+                placementRight = 4,
+                previousInCase = true
+            )
+        )
+        // Both earbuds out of the case: no stale case level.
+        assertEquals(
+            null,
+            GalaxyBudsChargingPolicy.retainedCaseLevel(
+                reported = null,
+                previous = 84,
+                placementLeft = 1,
+                placementRight = 2,
+                previousInCase = true
+            )
+        )
+        // Short frame without placement keeps the open-case
+        // level only when the previous snapshot was in-case.
+        assertEquals(
+            84,
+            GalaxyBudsChargingPolicy.retainedCaseLevel(
+                reported = null,
+                previous = 84,
+                placementLeft = null,
+                placementRight = null,
+                previousInCase = true
+            )
+        )
+        assertEquals(
+            null,
+            GalaxyBudsChargingPolicy.retainedCaseLevel(
+                reported = null,
+                previous = 84,
+                placementLeft = null,
+                placementRight = null,
+                previousInCase = false
+            )
+        )
+    }
+
     // Round 325: BLE silence / LE-twin drop while SPP is
     // alive must not hide a charging earbud in the open case.
     @Test fun bleSilenceDoesNotCloseOpenCaseWhileSppAlive() {

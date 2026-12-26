@@ -131,6 +131,28 @@ void main() {
     expect(find.byType(CustomPaint), findsWidgets);
   });
 
+  testWidgets('all 13 pair photos decode without aspect stretching',
+      (WidgetTester tester) async {
+    for (final String model
+        in BudsOfficialImage.defaultAssetByModel.keys) {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: BudsOfficialImage(state: state(model, null))),
+      ));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pump();
+
+      final Image image = tester.widget<Image>(find.byType(Image));
+      expect(image.fit, BoxFit.contain, reason: model);
+      expect(image.cacheWidth, isNotNull, reason: model);
+      // Round 602: a cacheHeight here resized the decoded
+      // bitmap to the 150x100 hero box, stretching every
+      // model whose official photo has another aspect ratio.
+      expect(image.cacheHeight, isNull, reason: model);
+    }
+  });
+
   testWidgets('unknown model uses neutral icon',
       (WidgetTester tester) async {
     await tester.pumpWidget(MaterialApp(

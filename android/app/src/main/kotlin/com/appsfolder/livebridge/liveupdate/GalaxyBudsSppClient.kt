@@ -5805,6 +5805,20 @@ internal object GalaxyBudsSppClient {
             MSG_STATUS_UPDATED -> byteAt(5)
             else -> null
         }
+        // Round 601: a 0/absent case byte in one status frame
+        // must not wipe the last reported case percent while
+        // placement still proves an earbud is in the open
+        // case (L/R already retain their previous levels).
+        fun caseLevel(index: Int): Int? =
+            GalaxyBudsChargingPolicy.retainedCaseLevel(
+                reported = level(index),
+                previous = previous?.batteryCase,
+                placementLeft = wearing?.let { it shr 4 },
+                placementRight = wearing?.let { it and 0x0F },
+                previousInCase = previous?.let {
+                    it.inCaseLeft || it.inCaseRight
+                } ?: false
+            )
         // Round 169: charging status byte in extended status,
         // offset by model generation (GalaxyBudsClient decoder):
         // Buds2 [36], Buds2 Pro/Buds3 Pro [42],
@@ -5923,7 +5937,7 @@ internal object GalaxyBudsSppClient {
                         model = model,
                         batteryLeft = wornLevel(2, wearing, isLeft = true) ?: if (GalaxyBudsChargingPolicy.showsLevel(null, chargingLeft, placeL)) level(2) ?: previous?.batteryLeft else null,
                         batteryRight = wornLevel(3, wearing, isLeft = false) ?: if (GalaxyBudsChargingPolicy.showsLevel(null, chargingRight, placeR)) level(3) ?: previous?.batteryRight else null,
-                        batteryCase = level(7),
+                        batteryCase = caseLevel(7),
                         noiseMode = if (byteAt(8) == 1) {
                             GalaxyBudsNoiseMode.AMBIENT
                         } else {
@@ -5943,7 +5957,7 @@ internal object GalaxyBudsSppClient {
                         model = model,
                         batteryLeft = wornLevel(2, wearing, isLeft = true) ?: if (GalaxyBudsChargingPolicy.showsLevel(null, chargingLeft, placeL)) level(2) ?: previous?.batteryLeft else null,
                         batteryRight = wornLevel(3, wearing, isLeft = false) ?: if (GalaxyBudsChargingPolicy.showsLevel(null, chargingRight, placeR)) level(3) ?: previous?.batteryRight else null,
-                        batteryCase = level(7),
+                        batteryCase = caseLevel(7),
                         noiseMode = if (byteAt(12) == 1) {
                             GalaxyBudsNoiseMode.ANC
                         } else {
@@ -5975,7 +5989,7 @@ internal object GalaxyBudsSppClient {
                         ) {
                             null
                         } else {
-                            level(7)
+                            caseLevel(7)
                         },
                         noiseMode = null,
                         readAtElapsedMs = SystemClock.elapsedRealtime(),
@@ -5995,7 +6009,7 @@ internal object GalaxyBudsSppClient {
                         model = model,
                         batteryLeft = wornLevel(2, wearing, isLeft = true) ?: if (GalaxyBudsChargingPolicy.showsLevel(null, chargingLeft, placeL)) level(2) ?: previous?.batteryLeft else null,
                         batteryRight = wornLevel(3, wearing, isLeft = false) ?: if (GalaxyBudsChargingPolicy.showsLevel(null, chargingRight, placeR)) level(3) ?: previous?.batteryRight else null,
-                        batteryCase = level(7),
+                        batteryCase = caseLevel(7),
                         noiseMode = GalaxyBudsNoiseMode.fromCode(byteAt(12)),
                         readAtElapsedMs = SystemClock.elapsedRealtime(),
                         chargingLeft = chargingLeft,
@@ -6046,7 +6060,7 @@ internal object GalaxyBudsSppClient {
                         unknownProbeChannel
                             ?.reportsCaseBattery != false
                     ) {
-                        level(6)
+                        caseLevel(6)
                     } else {
                         null
                     },

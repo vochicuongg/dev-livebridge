@@ -229,10 +229,14 @@ class BudsOfficialImage extends StatelessWidget {
               bytes,
               width: width,
               height: height,
+              // Round 602: constrain only the decoded width.
+              // Setting cacheHeight too forced every pair
+              // photo into this box's aspect ratio before
+              // BoxFit.contain could preserve it, stretching
+              // all 13 Buds lines. Width alone still gives
+              // display-resolution pixels in both dimensions
+              // for a contain fit inside this box.
               cacheWidth: (width *
-                      MediaQuery.devicePixelRatioOf(context))
-                  .round(),
-              cacheHeight: (height *
                       MediaQuery.devicePixelRatioOf(context))
                   .round(),
               fit: BoxFit.contain,
