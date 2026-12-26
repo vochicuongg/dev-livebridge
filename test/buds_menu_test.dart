@@ -32,13 +32,8 @@ const Set<String> _voice = <String>{'VOICE_CONTROLS'};
 const Set<String> _audio360 = <String>{'AUDIO_360'};
 
 final Map<String, Set<String>> _catalog = <String, Set<String>>{
-  'BUDS': <String>{..._base, ..._touchLock},
-  'BUDS_PLUS': <String>{
-    ..._base,
-    ..._touchLock,
-    ..._gamingSeamless,
-    ..._voice,
-  },
+  'BUDS': <String>{..._base, ..._touchLock}..remove('IN_EAR_DETECTION'),
+  'BUDS_PLUS': <String>{..._base, ..._touchLock, ..._gamingSeamless},
   'BUDS_LIVE': <String>{
     ..._base,
     ..._touchLock,
@@ -46,7 +41,6 @@ final Map<String, Set<String>> _catalog = <String, Set<String>>{
     ..._audioBalance,
     ..._voice,
     ..._audio360,
-    'HEARING_ENHANCEMENTS',
   },
   'BUDS_PRO': <String>{
     ..._base,
@@ -87,7 +81,7 @@ final Map<String, Set<String>> _catalog = <String, Set<String>>{
     ..._audioBalance,
     ..._oneEar,
     ..._callTouch,
-    ..._voice,
+    'FIT_TEST',
   },
   'BUDS3': <String>{
     ..._base,
@@ -113,6 +107,7 @@ final Map<String, Set<String>> _catalog = <String, Set<String>>{
     'CUSTOM_EQUALIZER',
     'VOICE_DETECT',
     'ADAPTIVE_EQ',
+    'VOICE_BOOST',
     'HEARING_ENHANCEMENTS',
     'EARBUD_LIGHTS',
     'FIT_TEST',
@@ -126,9 +121,9 @@ final Map<String, Set<String>> _catalog = <String, Set<String>>{
     ..._callTouch,
     ..._voice,
     ..._audio360,
+    'CUSTOM_EQUALIZER',
+    'VOICE_BOOST',
     'FIT_TEST',
-    'EARBUD_LIGHTS',
-    'NECK_STRETCH',
   },
   'BUDS4': <String>{
     ..._base,
@@ -214,19 +209,19 @@ void main() {
   const Map<String, String> expected = <String, String>{
     'BUDS':
         'SOUND_QUALITY(EQUALIZER) '
-        'EARBUDS_CONTROLS(TOUCH_CONTROLS,IN_EAR_DETECTION) '
+        'EARBUDS_CONTROLS(TOUCH_CONTROLS) '
         'VOICE_CONTROLS_MAIN(NOTIFICATIONS) | '
         'FIND(FIND_EARBUDS) | '
         'TIPS_MAIN(TIPS) ABOUT_MAIN(ABOUT)',
     'BUDS_PLUS':
         'SOUND_QUALITY(EQUALIZER) '
         'EARBUDS_CONTROLS(TOUCH_CONTROLS,IN_EAR_DETECTION) '
-        'VOICE_CONTROLS_MAIN(VOICE_CONTROLS,NOTIFICATIONS) '
+        'VOICE_CONTROLS_MAIN(NOTIFICATIONS) '
         'CONNECTIONS(SEAMLESS_CONNECTION) ADVANCED(GAMING_MODE) | '
         'FIND(FIND_EARBUDS) | '
         'TIPS_MAIN(TIPS) ABOUT_MAIN(ABOUT)',
     'BUDS_LIVE':
-        'SOUND_QUALITY(EQUALIZER,AUDIO,AUDIO_360,HEARING_ENHANCEMENTS) '
+        'SOUND_QUALITY(EQUALIZER,AUDIO,AUDIO_360) '
         'EARBUDS_CONTROLS(TOUCH_CONTROLS,IN_EAR_DETECTION) '
         'VOICE_CONTROLS_MAIN(VOICE_CONTROLS,NOTIFICATIONS) '
         'CONNECTIONS(SEAMLESS_CONNECTION) ADVANCED(GAMING_MODE) | '
@@ -264,8 +259,8 @@ void main() {
     'BUDS_CORE':
         'SOUND_QUALITY(EQUALIZER,AUDIO) '
         'EARBUDS_CONTROLS(TOUCH_CONTROLS,IN_EAR_DETECTION) '
-        'VOICE_CONTROLS_MAIN(VOICE_CONTROLS,NOTIFICATIONS) '
-        'CONNECTIONS(SEAMLESS_CONNECTION) ADVANCED(GAMING_MODE) | '
+        'VOICE_CONTROLS_MAIN(NOTIFICATIONS) '
+        'CONNECTIONS(SEAMLESS_CONNECTION) ADVANCED(GAMING_MODE,FIT_TEST) | '
         'FIND(FIND_EARBUDS) | '
         'TIPS_MAIN(TIPS) ABOUT_MAIN(ABOUT)',
     // Buds3: no fit test, no Blade Lights, no hearing.
@@ -285,12 +280,13 @@ void main() {
         'ADVANCED(GAMING_MODE,NECK_STRETCH,FIT_TEST) | '
         'FIND(FIND_EARBUDS) | '
         'TIPS_MAIN(TIPS) ABOUT_MAIN(ABOUT)',
+    // Buds3 FE: case LED only, no lights/neck (no gyro).
     'BUDS3_FE':
         'SOUND_QUALITY(EQUALIZER,AUDIO,AUDIO_360) '
-        'EARBUDS_CONTROLS(TOUCH_CONTROLS,IN_EAR_DETECTION,EARBUD_LIGHTS) '
+        'EARBUDS_CONTROLS(TOUCH_CONTROLS,IN_EAR_DETECTION) '
         'VOICE_CONTROLS_MAIN(VOICE_CONTROLS,NOTIFICATIONS) '
         'CONNECTIONS(SEAMLESS_CONNECTION) '
-        'ADVANCED(GAMING_MODE,NECK_STRETCH,FIT_TEST) | '
+        'ADVANCED(GAMING_MODE,FIT_TEST) | '
         'FIND(FIND_EARBUDS) | '
         'TIPS_MAIN(TIPS) ABOUT_MAIN(ABOUT)',
     'BUDS4':

@@ -6105,8 +6105,9 @@ internal object GalaxyBudsSppClient {
         } else {
             null
         }
-        // Round 579 REA readback: ext [47] lighting style,
-        // [48] double pinch-hold advanced (3 Pro/3 FE);
+        // Round 579 REA readback: ext [47] lighting style
+        // (3 Pro only), [48] double pinch-hold advanced
+        // (3 Pro/3 FE);
         // [25] customize-ambient on, [26] L/R nibbles.
         // Round 583: readback side effects only from a
         // plausible extended payload, and not on the first
@@ -6126,6 +6127,10 @@ internal object GalaxyBudsSppClient {
                 byteAt(47)?.takeIf { it in 1..3 }?.let {
                     e?.putInt(model.name + "_bladeLightStyle", it)
                 }
+            }
+            if (model == GalaxyBudsModel.BUDS3_PRO ||
+                model == GalaxyBudsModel.BUDS3_FE
+            ) {
                 byteAt(48)?.let {
                     e?.putInt(
                         model.name + "_doublePinchAdvanced",

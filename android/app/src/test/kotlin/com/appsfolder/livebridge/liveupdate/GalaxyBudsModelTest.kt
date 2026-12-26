@@ -1535,14 +1535,10 @@ class GalaxyBudsModelTest {
         fun modelsWith(feature: GalaxyBudsFeature) =
             GalaxyBudsModel.entries
                 .filter { feature in it.features }.toSet()
-        // Round 583: matrix aligned with Round 579 REA
-        // catalog (lights 3 Pro + 3 FE); the older
-        // spot-check contradicted round579 test below.
+        // Round 625: Buds3 FE has no earbud blade LED
+        // (case status LED only); lights are 3 Pro only.
         assertEquals(
-            setOf(
-                GalaxyBudsModel.BUDS3_PRO,
-                GalaxyBudsModel.BUDS3_FE
-            ),
+            setOf(GalaxyBudsModel.BUDS3_PRO),
             modelsWith(GalaxyBudsFeature.EARBUD_LIGHTS)
         )
         assertEquals(
@@ -1567,6 +1563,7 @@ class GalaxyBudsModelTest {
             setOf(
                 GalaxyBudsModel.BUDS3,
                 GalaxyBudsModel.BUDS3_PRO,
+                GalaxyBudsModel.BUDS3_FE,
                 GalaxyBudsModel.BUDS4,
                 GalaxyBudsModel.BUDS4_PRO
             ),
@@ -1625,9 +1622,63 @@ class GalaxyBudsModelTest {
             GalaxyBudsFeature.NECK_STRETCH in
                 GalaxyBudsModel.BUDS2_PRO.features
         )
-        assertTrue(
+        // Round 626 whole-line audit (Samsung manuals/
+        // specs): 3 FE no gyro -> no neck; Core fit yes,
+        // Bixby wake no; Buds+ no wake; Live hearing was
+        // balance only; original Buds no in-ear setting;
+        // voice-boost pair on 3/3 Pro/3 FE.
+        assertFalse(
             GalaxyBudsFeature.NECK_STRETCH in
                 GalaxyBudsModel.BUDS3_FE.features
+        )
+        assertEquals(
+            setOf(
+                GalaxyBudsModel.BUDS2, GalaxyBudsModel.BUDS2_PRO,
+                GalaxyBudsModel.BUDS_FE, GalaxyBudsModel.BUDS_CORE,
+                GalaxyBudsModel.BUDS3_PRO,
+                GalaxyBudsModel.BUDS3_FE,
+                GalaxyBudsModel.BUDS4_PRO
+            ),
+            modelsWith(GalaxyBudsFeature.FIT_TEST)
+        )
+        assertEquals(
+            setOf(
+                GalaxyBudsModel.BUDS2_PRO, GalaxyBudsModel.BUDS_FE,
+                GalaxyBudsModel.BUDS3_PRO,
+                GalaxyBudsModel.BUDS4_PRO
+            ),
+            modelsWith(GalaxyBudsFeature.HEARING_ENHANCEMENTS)
+        )
+        assertEquals(
+            setOf(
+                GalaxyBudsModel.BUDS3, GalaxyBudsModel.BUDS3_PRO,
+                GalaxyBudsModel.BUDS3_FE
+            ),
+            modelsWith(GalaxyBudsFeature.VOICE_BOOST)
+        )
+        for (model in listOf(
+            GalaxyBudsModel.BUDS, GalaxyBudsModel.BUDS_PLUS,
+            GalaxyBudsModel.BUDS_CORE
+        )) {
+            assertFalse(
+                model.name,
+                GalaxyBudsFeature.VOICE_CONTROLS in model.features
+            )
+            assertFalse(
+                model.name,
+                GalaxyBudsCommandPolicy.allows(
+                    model, "bixbyWakeUp", 1, 0, 0, 99
+                )
+            )
+        }
+        assertFalse(
+            GalaxyBudsFeature.IN_EAR_DETECTION in
+                GalaxyBudsModel.BUDS.features
+        )
+        assertFalse(
+            GalaxyBudsCommandPolicy.allows(
+                GalaxyBudsModel.BUDS, "inEar", 1, 0, 0, 99
+            )
         )
         // Every identified model has manual/rename/reset.
         for (model in GalaxyBudsModel.entries) {
@@ -1693,19 +1744,24 @@ class GalaxyBudsModelTest {
     }
 
     @Test fun round579FeaturesReachUiPerModel() {
-        // REA: lights only 3 Pro/3 FE; voice Buds+/Core too;
-        // 3 FE neck yes, Buds3 no lights/hearing.
+        // Round 625: lights only 3 Pro; Buds3 FE has no
+        // earbud blade LED. Round 626: Buds+/Core no
+        // Bixby wake, 3 FE no neck, Buds3 no lights.
         assertTrue(GalaxyBudsModel.BUDS3_PRO.availableFeatures(99)
             .contains(GalaxyBudsFeature.EARBUD_LIGHTS))
-        assertTrue(GalaxyBudsModel.BUDS3_FE.availableFeatures(99)
+        assertFalse(GalaxyBudsModel.BUDS3_FE.availableFeatures(99)
             .contains(GalaxyBudsFeature.EARBUD_LIGHTS))
-        assertTrue(GalaxyBudsModel.BUDS3_FE.availableFeatures(99)
+        assertFalse(GalaxyBudsCommandPolicy.allows(
+            GalaxyBudsModel.BUDS3_FE, "bladeLightStyle", 1, 0, 0, 99))
+        assertFalse(GalaxyBudsCommandPolicy.allows(
+            GalaxyBudsModel.BUDS3_FE, "bladeLightsOff", 0, 0, 0, 99))
+        assertFalse(GalaxyBudsModel.BUDS3_FE.availableFeatures(99)
             .contains(GalaxyBudsFeature.NECK_STRETCH))
         assertFalse(GalaxyBudsModel.BUDS3.availableFeatures(99)
             .contains(GalaxyBudsFeature.EARBUD_LIGHTS))
-        assertTrue(GalaxyBudsModel.BUDS_PLUS.availableFeatures(99)
+        assertFalse(GalaxyBudsModel.BUDS_PLUS.availableFeatures(99)
             .contains(GalaxyBudsFeature.VOICE_CONTROLS))
-        assertTrue(GalaxyBudsModel.BUDS_CORE.availableFeatures(99)
+        assertFalse(GalaxyBudsModel.BUDS_CORE.availableFeatures(99)
             .contains(GalaxyBudsFeature.VOICE_CONTROLS))
         assertEquals(
             setOf(GalaxyBudsFeature.ABOUT),
@@ -1728,6 +1784,14 @@ class GalaxyBudsModelTest {
         assertEquals(10, payload.size)
         assertEquals(2, payload[8].toInt())
         assertEquals(1, payload[9].toInt())
+        // Buds3 FE keeps the 10-byte touch payload, but its
+        // unused lighting-style byte is forced to 0.
+        val fePayload = GalaxyBudsCommandPolicy.touchOptionsPayload(
+            GalaxyBudsModel.BUDS3_FE, false, true, true, true,
+            99, lightingStyle = 2, doublePinchAdvanced = 1)
+        assertEquals(10, fePayload.size)
+        assertEquals(0, fePayload[8].toInt())
+        assertEquals(1, fePayload[9].toInt())
     }
 
     @Test fun revisionGatesHideUntilProven() {
@@ -1934,12 +1998,13 @@ class GalaxyBudsModelTest {
             listOf<Byte>(5),
             payload(GalaxyBudsModel.BUDS3, 5)
         )
-        // Buds3 FE: Balanced preset generation, no custom.
+        // Buds3 FE: Balanced preset generation + custom
+        // (SM-R420 manual, Round 626).
         assertEquals(
             listOf<Byte>(0),
             payload(GalaxyBudsModel.BUDS3_FE, 0)
         )
-        assertFalse(GalaxyBudsModel.BUDS3_FE.supportsCustomEq)
+        assertTrue(GalaxyBudsModel.BUDS3_FE.supportsCustomEq)
         assertNull(payload(GalaxyBudsModel.UNKNOWN, 0))
         assertEquals(
             5,
@@ -1974,10 +2039,11 @@ class GalaxyBudsModelTest {
             listOf<Byte>(0, 1, 2, 3, 4, 5, 7),
             sequence
         )
-        assertNull(
+        assertEquals(
+            7.toByte(),
             GalaxyBudsCommandPolicy.eqWirePayload(
                 GalaxyBudsModel.BUDS3_FE, 6, true
-            )
+            )?.single()
         )
         assertNull(
             GalaxyBudsCommandPolicy.eqWirePayload(

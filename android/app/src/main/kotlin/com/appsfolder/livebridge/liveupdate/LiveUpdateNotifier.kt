@@ -163,7 +163,7 @@ object LiveUpdateNotifier {
     // circle centres coincide for 2/3/4 buttons; at
     // uncapped height adjustViewBounds keeps the aspect
     // and nothing stretches. Repost once for the form.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 612
+    private const val BUDS_CAPSULE_STYLE_VERSION = 627
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does

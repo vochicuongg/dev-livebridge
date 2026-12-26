@@ -1,4 +1,4 @@
-# Galaxy Buds feature matrix (Round 613)
+# Galaxy Buds feature matrix (Round 626)
 
 Catalog source of truth: `GalaxyBudsModel.kt`. UI visibility and
 the native command guard both use it; a feature not listed for
@@ -15,17 +15,17 @@ Firmware update is excluded by owner decision.
 
 | Model | Noise | EQ | Touch | Direct extras | Delegate | Hidden / unproven |
 |---|---|---|---|---|---|---|
-| Buds SM-R170 | Ambient/Off | 5 presets | tap/hold | in-ear, find, rename, reset | notifications | gaming, seamless, balance, voice wake-up, 360, fit |
-| Buds+ SM-R175 | Ambient/Off | 5 presets | tap/hold | gaming, seamless (rev ≥11), in-ear, find, rename, reset | notifications | balance, voice wake-up, 360, fit |
-| Buds Live SM-R180 | ANC/Off | 5 presets | tap/hold | gaming, seamless (rev ≥3), balance (rev ≥7), in-ear, find, rename, reset | notifications, voice, 360, hearing | fit, voice detect, adaptive |
+| Buds SM-R170 | Ambient/Off | 5 presets | tap/hold | find, rename, reset | notifications | in-ear setting, gaming, seamless, balance, voice wake-up, 360, fit |
+| Buds+ SM-R175 | Ambient/Off | 5 presets | tap/hold | gaming, seamless (rev ≥11), in-ear, find, rename, reset | notifications | balance, voice wake-up (Bixby by hold only), 360, fit |
+| Buds Live SM-R180 | ANC/Off | 5 presets | tap/hold | gaming, seamless (rev ≥3), balance (rev ≥7), in-ear, find, rename, reset | notifications, voice, 360 | hearing (legacy label was balance only), fit, voice detect, adaptive |
 | Buds Pro SM-R190 | ANC/Ambient/Off | 5 presets | tap/hold | gaming, seamless, voice detect, balance (rev ≥5), one-ear (rev ≥8), in-ear, find, rename, reset | notifications, voice, 360 | fit, adaptive, hearing |
 | Buds2 SM-R177 | ANC/Ambient/Off | 5 presets | tap/hold, call (rev ≥7) | gaming, seamless, balance, one-ear (rev ≥3), fit, in-ear, find, rename, reset | notifications, voice, 360 | voice detect, adaptive |
 | Buds2 Pro SM-R510 | ANC/Ambient/Off | 5 presets | tap/hold, call (rev ≥1) | gaming, seamless, voice detect, balance, one-ear, fit, in-ear, find, rename, reset | notifications, voice, 360, hearing, neck | adaptive EQ (Samsung TBU), custom EQ |
 | Buds FE SM-R400N | ANC/Ambient/Off | 5 presets | tap/hold, call | gaming, seamless, balance, one-ear, fit, in-ear, find, rename, reset | notifications, voice, hearing | 360, voice detect, adaptive |
-| Buds Core SM-R410 | ANC/Ambient/Off | 5 presets | tap/hold, call | gaming, seamless, balance, one-ear, in-ear, find, rename, reset | notifications | voice wake-up, 360, fit/hearing (unresolved in Samsung docs) |
+| Buds Core SM-R410 | ANC/Ambient/Off | 5 presets | tap/hold, call | gaming, seamless, balance, one-ear, fit, in-ear, find, rename, reset | notifications | voice wake-up, 360, hearing, neck |
 | Buds3 SM-R530 | ANC/Off | 6 presets + custom 9-band | pinch/swipe/call | gaming, seamless, adaptive EQ, balance, one-ear, voice boost pair (rev ≥3), in-ear, find, rename, reset | notifications, voice, 360, neck | ambient, voice detect, fit, lights, hearing |
-| Buds3 Pro SM-R630 | ANC/Adaptive/Ambient/Off | 6 presets + custom | pinch/swipe/call | gaming, seamless, voice detect, adaptive EQ, balance, one-ear, fit, in-ear, find, rename, reset | notifications, voice, 360, hearing, lights, neck | voice boost pair (not proven for this model) |
-| Buds3 FE SM-R420 | ANC/Ambient/Off | 6 presets, no custom (REA) | pinch/swipe/call | gaming, seamless, balance, one-ear, fit, in-ear, find, rename, reset | notifications, voice, 360 | voice detect, adaptive, neck, lights |
+| Buds3 Pro SM-R630 | ANC/Adaptive/Ambient/Off | 6 presets + custom | pinch/swipe/call | gaming, seamless, voice detect, adaptive EQ, voice boost pair, balance, one-ear, fit, in-ear, find, rename, reset | notifications, voice, 360, hearing, lights, neck | — |
+| Buds3 FE SM-R420 | ANC/Ambient/Off | 6 presets + custom | pinch/swipe/call | gaming, seamless, voice boost pair, balance, one-ear, fit, in-ear, find, rename, reset | notifications, voice, 360 (no head tracking) | voice detect, adaptive EQ, neck (no gyro), lights |
 | Buds4 SM-R540 | ANC/Adaptive/Ambient/Off | 6 presets + custom | pinch/swipe/call | gaming, seamless, adaptive EQ, balance, one-ear, in-ear, find, rename, reset | notifications, voice, 360, neck | voice detect, fit, hearing, lights |
 | Buds4 Pro SM-R640 | ANC/Adaptive/Ambient/Off | 6 presets + custom | pinch/swipe/call | gaming, seamless, voice detect, adaptive EQ, balance, one-ear, fit, in-ear, find, rename, reset | notifications, voice, 360, hearing, neck | lights (removed), voice boost pair |
 | UNKNOWN | none | none | none | About only | none | everything until model is identified |
@@ -52,8 +52,11 @@ Firmware update is excluded by owner decision.
   generation incl. Pro/FE/Buds4 (REA).
 - Fit test msg 157/158 only on catalogued models. Buds3
   firmware ignores it (device proof 2026-12-21).
-- Round 579 REA protocol: Blade Lights style rides msg 144
-  10-byte payload [8] (3 Pro/3 FE only), sync/off msg 142;
+- Round 579 REA protocol, corrected Round 625: Blade
+  Lights style rides msg 144 10-byte payload [8] (3 Pro
+  only; Buds3 FE has no earbud blade LED, only the case
+  status LED, and keeps the 10-byte touch payload with
+  [8]=0), sync/off msg 142;
   hearing customize-ambient msg 130 6-byte, readback ext
   [25]/[26]; 360 msg 124 [spatial, head] (1-byte Live/Pro),
   sensor control msg 195, GRV msg 194;
@@ -194,3 +197,28 @@ tin only), snapshot-tested for all 13 models + UNKNOWN
 in `test/buds_menu_test.dart`. Bodies/commands, header/
 hero/battery/noise slider, Now Bar, Tắt/ANC, Custom EQ
 and the 360 engine are unchanged.
+
+## Round 626: whole-line audit, latest Samsung docs
+
+All 13 models re-checked against Samsung manuals/spec
+pages (Dec 2026). Catalog changes: original Buds loses
+the in-ear detection setting (starts at Buds+); Buds+
+and Buds Core lose Bixby voice wake-up (hold-only /
+spec No); Buds Live loses hearing enhancements (its
+legacy label was the balance slider; msg 130 starts at
+Buds2 Pro/Buds FE); Buds Core gains fit test (SM-R410
+manual); Buds3 Pro and Buds3 FE gain the Boost dialogue
++ Loudness normalization pair; Buds3 FE gains Custom EQ
+(SM-R420 manual) and loses neck stretch (no gyro;
+360 without head tracking was already gated).
+Confirmed unchanged: Buds4 full 4-mode noise despite
+open fit, no lights on Buds4/4 Pro, Buds FE/Core no
+360, voice detect Pro/Buds Pro/2 Pro/4 Pro only.
+Known Samsung features with no LiveBridge body stay
+hidden, never fake: Auracast (2 Pro/3/3 Pro/4/4 Pro),
+siren detect (3 Pro/4 Pro), head gestures (4/4 Pro),
+ANC/ambient intensity (3 Pro/4 Pro), Adapt sound and
+hearing test/aid (3 Pro/4 Pro, regional rollout).
+Buds4 voice-boost pair is unproven (loudness
+normalization reported, dialogue boost not in Samsung
+docs) and stays out until REA/device evidence.

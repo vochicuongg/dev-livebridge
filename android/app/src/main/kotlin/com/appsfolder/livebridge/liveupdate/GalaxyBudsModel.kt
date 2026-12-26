@@ -1266,6 +1266,11 @@ private val KNOWN_BASE = featuresOf(
     "IN_EAR_DETECTION", "FIND_EARBUDS", "NOTIFICATIONS",
     "TIPS", "RENAME", "RESET", "ABOUT"
 )
+// Round 626 audit (Samsung manuals/support, Dec 2026):
+// original Buds has wear sensors but no configurable
+// in-ear detection setting (that starts at Buds+).
+private val KNOWN_BASE_NO_IN_EAR = KNOWN_BASE -
+    GalaxyBudsFeature.IN_EAR_DETECTION
 private val GAMING_SEAMLESS = featuresOf(
     "GAMING_MODE", "SEAMLESS_CONNECTION"
 )
@@ -1280,13 +1285,17 @@ private val TOUCH_LOCK = featuresOf("TOUCH_LOCK")
 private val VOICE = featuresOf("VOICE_CONTROLS")
 private val AUDIO_360 = featuresOf("AUDIO_360")
 
-private val BUDS_FEATURES = KNOWN_BASE + TOUCH_LOCK
+private val BUDS_FEATURES = KNOWN_BASE_NO_IN_EAR + TOUCH_LOCK
+// Bixby voice wake-up starts at Buds Live; Buds+ only
+// launches Bixby by touch-and-hold, no wake toggle.
 private val BUDS_PLUS_FEATURES = KNOWN_BASE + TOUCH_LOCK +
-    GAMING_SEAMLESS + VOICE
+    GAMING_SEAMLESS
 private val BUDS_LIVE_FEATURES = KNOWN_BASE + TOUCH_LOCK +
     GAMING_SEAMLESS +
-    AUDIO_BALANCE + VOICE + AUDIO_360 +
-    featuresOf("HEARING_ENHANCEMENTS")
+    AUDIO_BALANCE + VOICE + AUDIO_360
+// Buds Live "hearing enhancement" firmware was the L/R
+// balance slider only; customize-ambient hearing
+// enhancements (msg 130) start at Buds2 Pro / Buds FE.
 private val BUDS_PRO_FEATURES = KNOWN_BASE + TOUCH_LOCK +
     GAMING_SEAMLESS +
     AUDIO_BALANCE + ONE_EAR + VOICE + AUDIO_360 +
@@ -1301,9 +1310,12 @@ private val BUDS_FE_FEATURES = KNOWN_BASE + TOUCH_LOCK +
     GAMING_SEAMLESS +
     AUDIO_BALANCE + ONE_EAR + CALL_TOUCH + VOICE +
     featuresOf("FIT_TEST", "HEARING_ENHANCEMENTS")
+// Samsung spec: Bixby Voice Wake-up No, 360 Audio No;
+// SM-R410 manual lists Earbud fit test.
 private val BUDS_CORE_FEATURES = KNOWN_BASE + TOUCH_LOCK +
     GAMING_SEAMLESS +
-    AUDIO_BALANCE + ONE_EAR + CALL_TOUCH + VOICE
+    AUDIO_BALANCE + ONE_EAR + CALL_TOUCH +
+    featuresOf("FIT_TEST")
 // Buds3 (open-type): ANC/Tắt only, no ambient, no voice
 // detect, no fit test (Round 333 device proof: msg 157
 // written twice, never ACKed). Adaptive EQ, balance,
@@ -1318,15 +1330,19 @@ private val BUDS3_PRO_FEATURES = KNOWN_BASE + GAMING_SEAMLESS +
     AUDIO_BALANCE + ONE_EAR + CALL_TOUCH + VOICE + AUDIO_360 +
     featuresOf(
         "CUSTOM_EQUALIZER", "VOICE_DETECT", "ADAPTIVE_EQ",
-        "HEARING_ENHANCEMENTS", "EARBUD_LIGHTS", "FIT_TEST",
-        "NECK_STRETCH"
+        "VOICE_BOOST", "HEARING_ENHANCEMENTS",
+        "EARBUD_LIGHTS", "FIT_TEST", "NECK_STRETCH"
     )
-// REA: supportCustomEqualizer is Buds3/Buds3 Pro in
-// jellymgr and Buds4/Buds4 Pro in budsunitemgr; Buds3 FE
-// is preset-only despite pinch controls.
+// Round 625: Buds3 FE has no earbud blade LED (only
+// the case status LED), so EARBUD_LIGHTS is Buds3 Pro
+// only. Round 626 (SM-R420 manual): Custom EQ and the
+// Boost dialogue + Loudness normalization pair ARE
+// offered; no accelerometer/gyro, so no neck stretch
+// and 360 runs without head tracking (already gated
+// in GalaxyBudsCommandPolicy).
 private val BUDS3_FE_FEATURES = KNOWN_BASE + GAMING_SEAMLESS +
     AUDIO_BALANCE + ONE_EAR + CALL_TOUCH + VOICE + AUDIO_360 +
-    featuresOf("FIT_TEST", "EARBUD_LIGHTS", "NECK_STRETCH")
+    featuresOf("CUSTOM_EQUALIZER", "VOICE_BOOST", "FIT_TEST")
 private val BUDS4_FEATURES = KNOWN_BASE + GAMING_SEAMLESS +
     AUDIO_BALANCE + ONE_EAR + CALL_TOUCH + VOICE + AUDIO_360 +
     featuresOf("CUSTOM_EQUALIZER", "ADAPTIVE_EQ", "NECK_STRETCH")
@@ -1606,6 +1622,7 @@ internal enum class GalaxyBudsModel(
         // Manager resource names silver/white depict the
         // marketing Black/Gray pair; do not label Silver.
         colorByDeviceId = mapOf(347 to "Black", 348 to "Gray"),
+        supportsCustomEq = true,
         features = BUDS3_FE_FEATURES,
         manualCode = "SM-R420",
         touchProfile = GalaxyBudsTouchProfile.PINCH
@@ -1952,16 +1969,25 @@ internal object GalaxyBudsCommandPolicy {
                 b(media && master), 1, 1
             )
             GalaxyBudsTouchProfile.PINCH ->
-                if (model.hasFeature(
-                        GalaxyBudsFeature.EARBUD_LIGHTS
-                    )
+                if (model == GalaxyBudsModel.BUDS3_PRO ||
+                    model == GalaxyBudsModel.BUDS3_FE
                 ) {
                     // REA paran/gemstone: 10 bytes, [8] lighting
                     // style, [9] double pinch-hold advanced.
+                    // Buds3 FE has no blade LED, but keep its
+                    // proven 10-byte touch payload and force the
+                    // unused style byte to 0.
                     byteArrayOf(
                         b(master), b(media), b(media), b(media), 1,
                         b(callPinch), b(callHold), b(media),
-                        lightingStyle.coerceIn(0, 3).toByte(),
+                        if (model.hasFeature(
+                                GalaxyBudsFeature.EARBUD_LIGHTS
+                            )
+                        ) {
+                            lightingStyle.coerceIn(0, 3).toByte()
+                        } else {
+                            0
+                        },
                         doublePinchAdvanced.coerceIn(0, 1).toByte()
                     )
                 } else {
