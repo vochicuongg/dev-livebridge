@@ -693,6 +693,14 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         if (!sbn.isClearable) {
             return false
         }
+        // Round 593: with screenshot Now Bar off (the default),
+        // never early-dismiss the original screenshot post for a
+        // mirror that will not be created.
+        if (!prefs.getScreenshotNowBarEnabled() &&
+            LiveUpdateNotifier.isScreenshotNotification(sbn)
+        ) {
+            return false
+        }
         val packageName = sbn.packageName
         val packageLower = packageName.lowercase()
 

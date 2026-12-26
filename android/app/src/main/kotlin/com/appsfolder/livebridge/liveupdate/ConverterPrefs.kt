@@ -745,6 +745,21 @@ class ConverterPrefs(context: Context) {
         prefs.edit().putBoolean(KEY_NOTIFICATION_CAPSULE_CLEAR_ACTION_ENABLED, value).apply()
     }
 
+    // Round 593: screenshot Now Bar is opt-in. A missing key is
+    // OFF for fresh installs and upgrades alike, because users
+    // complained the screenshot capsule/mirror was annoying;
+    // only an explicit toggle-on persists.
+    fun getScreenshotNowBarEnabled(): Boolean {
+        return prefs.getBoolean(
+            KEY_SCREENSHOT_NOW_BAR_ENABLED,
+            ScreenshotNowBarPolicy.DEFAULT_ENABLED
+        )
+    }
+
+    fun setScreenshotNowBarEnabled(value: Boolean) {
+        prefs.edit().putBoolean(KEY_SCREENSHOT_NOW_BAR_ENABLED, value).apply()
+    }
+
     fun getNotificationCapsuleExcludedPackageRulesRaw(): String {
         return prefs.getString(KEY_NOTIFICATION_CAPSULE_EXCLUDED_PACKAGE_RULES, "") ?: ""
     }
@@ -1348,6 +1363,7 @@ class ConverterPrefs(context: Context) {
                 "notification_capsule_clear_action_enabled",
                 getNotificationCapsuleClearActionEnabled()
             )
+            .put("screenshot_now_bar_enabled", getScreenshotNowBarEnabled())
             .put("smart_external_devices_enabled", getSmartExternalDevicesEnabled())
             .put(
                 "smart_external_devices_ignore_debugging",
@@ -1495,6 +1511,8 @@ class ConverterPrefs(context: Context) {
         string(settings, "notification_capsule_mode")?.let(::setNotificationCapsuleMode)
         bool(settings, "notification_capsule_clear_action_enabled")
             ?.let(::setNotificationCapsuleClearActionEnabled)
+        bool(settings, "screenshot_now_bar_enabled")
+            ?.let(::setScreenshotNowBarEnabled)
         bool(settings, "smart_external_devices_enabled")
             ?.let(::setSmartExternalDevicesEnabled)
         bool(settings, "smart_external_devices_ignore_debugging")
@@ -1824,6 +1842,8 @@ class ConverterPrefs(context: Context) {
             "notification_capsule_clear_action_enabled"
         private const val KEY_NOTIFICATION_CAPSULE_EXCLUDED_PACKAGE_RULES =
             "notification_capsule_excluded_package_rules"
+        private const val KEY_SCREENSHOT_NOW_BAR_ENABLED =
+            "screenshot_now_bar_enabled"
         private const val KEY_SMART_EXTERNAL_DEVICES_ENABLED = "smart_external_devices_enabled"
         private const val KEY_SMART_EXTERNAL_DEVICES_IGNORE_DEBUGGING =
             "smart_external_devices_ignore_debugging"

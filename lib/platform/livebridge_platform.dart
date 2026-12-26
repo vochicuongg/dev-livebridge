@@ -1049,6 +1049,10 @@ class LiveBridgePlatform {
       _askBool('getNotificationCapsuleClearActionEnabled');
   static Future<bool> setNotificationCapsuleClearActionEnabled(bool value) =>
       _askBool('setNotificationCapsuleClearActionEnabled', {'value': value});
+  static Future<bool> getScreenshotNowBarEnabled() =>
+      _askBool('getScreenshotNowBarEnabled');
+  static Future<bool> setScreenshotNowBarEnabled(bool value) =>
+      _askBool('setScreenshotNowBarEnabled', {'value': value});
   static Future<String> getNotificationCapsuleExcludedPackageRules() =>
       _askStr('getNotificationCapsuleExcludedPackageRules');
   static Future<bool> setNotificationCapsuleExcludedPackageRules(

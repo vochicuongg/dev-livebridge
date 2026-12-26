@@ -3271,6 +3271,29 @@ class AppStrings {
     vi: 'Thêm biểu tượng dấu X và hành động Xóa vào các viên thuốc thông báo.',
   );
 
+  String get screenshotNowBarTitle => tr(
+    en: 'Screenshot Now Bar',
+    ru: 'Now Bar для скриншотов',
+    tr: 'Ekran görüntüsü Now Bar',
+    ptBr: 'Now Bar de captura de tela',
+    zhHans: '截图 Now Bar',
+    zhHant: '截圖 Now Bar',
+    ko: '스크린샷 Now Bar',
+    vi: 'Now Bar ảnh chụp màn hình',
+  );
+
+  String get screenshotNowBarDescription => tr(
+    en: 'Off by default. When on, screenshot notifications can appear in Now Bar; the original screenshot notification stays unchanged either way.',
+    ru: 'По умолчанию выключено. Когда включено, уведомления о скриншотах могут появляться в Now Bar; исходное уведомление не меняется.',
+    tr: 'Varsayılan olarak kapalı. Açıkken ekran görüntüsü bildirimleri Now Bar\'da görünebilir; özgün bildirim değişmez.',
+    ptBr:
+        'Desativado por padrão. Quando ativado, notificações de captura de tela podem aparecer na Now Bar; a notificação original não muda.',
+    zhHans: '默认关闭。开启后，截图通知可显示在 Now Bar 中；原始截图通知不受影响。',
+    zhHant: '預設關閉。開啟後，截圖通知可顯示在 Now Bar 中；原始截圖通知不受影響。',
+    ko: '기본값은 꺼짐입니다. 켜면 스크린샷 알림이 Now Bar에 표시될 수 있으며, 원래 스크린샷 알림은 그대로 유지됩니다.',
+    vi: 'Mặc định tắt. Khi bật, thông báo ảnh chụp màn hình có thể hiện trên Now Bar; thông báo gốc vẫn giữ nguyên.',
+  );
+
   String get notificationCapsuleDisplayModeTitle => tr(
     en: 'Display mode',
     ru: 'Режим отображения',

@@ -1598,6 +1598,21 @@ class MainActivity : FlutterActivity() {
                 syncNotificationCapsule(prefs)
                 res.success(true)
             }
+            "getScreenshotNowBarEnabled" -> {
+                res.success(prefs.getScreenshotNowBarEnabled())
+            }
+            "setScreenshotNowBarEnabled" -> {
+                prefs.setScreenshotNowBarEnabled(
+                    call.argument<Boolean>("value") ?: false
+                )
+                // Re-run active sources so turning it off removes
+                // an existing screenshot Now Bar at once and
+                // turning it on can restore one; capsule refresh
+                // rides the same snapshot sync.
+                LiveUpdateNotificationListenerService.requestSnapshotSync()
+                syncNotificationCapsule(prefs)
+                res.success(true)
+            }
             "getNotificationCapsuleExcludedPackageRules" -> {
                 res.success(prefs.getNotificationCapsuleExcludedPackageRulesRaw())
             }

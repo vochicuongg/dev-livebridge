@@ -29,6 +29,7 @@ class _RulesNotificationCapsuleScreenState
   bool _capsuleEnabled = false;
   bool _smartCapsuleEnabled = false;
   bool _clearActionEnabled = false;
+  bool _screenshotNowBarEnabled = false;
   bool _showSystemApps = false;
   bool _isSearchExpanded = false;
   bool _isAppsLoading = true;
@@ -82,6 +83,8 @@ class _RulesNotificationCapsuleScreenState
           LiveBridgePlatform.getNotificationCapsuleMode();
       final Future<bool> clearActionEnabledFuture =
           LiveBridgePlatform.getNotificationCapsuleClearActionEnabled();
+      final Future<bool> screenshotNowBarEnabledFuture =
+          LiveBridgePlatform.getScreenshotNowBarEnabled();
       final Future<String> excludedRulesFuture =
           LiveBridgePlatform.getNotificationCapsuleExcludedPackageRules();
 
@@ -90,6 +93,8 @@ class _RulesNotificationCapsuleScreenState
       final NotificationCapsuleMode capsuleMode =
           NotificationCapsuleModeId.from(await capsuleModeFuture);
       final bool clearActionEnabled = await clearActionEnabledFuture;
+      final bool screenshotNowBarEnabled =
+          await screenshotNowBarEnabledFuture;
       final Set<String> excludedPackages = lbParsePackageRules(
         await excludedRulesFuture,
       );
@@ -103,6 +108,7 @@ class _RulesNotificationCapsuleScreenState
         _smartCapsuleEnabled = smartCapsuleEnabled;
         _capsuleMode = capsuleMode;
         _clearActionEnabled = clearActionEnabled;
+        _screenshotNowBarEnabled = screenshotNowBarEnabled;
         _excludedPackages = excludedPackages;
       });
     } catch (_) {}
@@ -178,6 +184,14 @@ class _RulesNotificationCapsuleScreenState
     }
     setState(() => _clearActionEnabled = value);
     await LiveBridgePlatform.setNotificationCapsuleClearActionEnabled(value);
+  }
+
+  Future<void> _setScreenshotNowBarEnabled(bool value) async {
+    if (value == _screenshotNowBarEnabled) {
+      return;
+    }
+    setState(() => _screenshotNowBarEnabled = value);
+    await LiveBridgePlatform.setScreenshotNowBarEnabled(value);
   }
 
   Future<void> _setAppExcluded(String packageName, bool value) async {
@@ -339,6 +353,22 @@ class _RulesNotificationCapsuleScreenState
                 unawaited(_setClearActionEnabled(nextValue));
               }
             : null,
+      ),
+      // Round 593: independent of the capsule master because it
+      // also gates the generic mirror; default OFF.
+      LbListItemData(
+        title: strings.screenshotNowBarTitle,
+        description: strings.screenshotNowBarDescription,
+        showChevron: false,
+        toggleValue: _screenshotNowBarEnabled,
+        onToggle: (bool value) {
+          unawaited(_setScreenshotNowBarEnabled(value));
+        },
+        onTap: () {
+          final bool nextValue = !_screenshotNowBarEnabled;
+          unawaited(LiveBridgeHaptics.toggle(nextValue));
+          unawaited(_setScreenshotNowBarEnabled(nextValue));
+        },
       ),
     ];
 

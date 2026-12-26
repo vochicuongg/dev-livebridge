@@ -151,6 +151,8 @@ class _SettingsReportBugScreenState extends State<SettingsReportBugScreen> {
         LiveBridgePlatform.getNotificationCapsuleMode();
     final Future<bool> notificationCapsuleClearActionFuture =
         LiveBridgePlatform.getNotificationCapsuleClearActionEnabled();
+    final Future<bool> screenshotNowBarFuture =
+        LiveBridgePlatform.getScreenshotNowBarEnabled();
     final Future<bool> smartExternalDevicesFuture =
         LiveBridgePlatform.getSmartExternalDevicesEnabled();
     final Future<bool> smartExternalDevicesIgnoreDebuggingFuture =
@@ -312,6 +314,7 @@ class _SettingsReportBugScreenState extends State<SettingsReportBugScreen> {
         'notification_capsule_mode': await notificationCapsuleModeFuture,
         'notification_capsule_clear_action_enabled':
             await notificationCapsuleClearActionFuture,
+        'screenshot_now_bar_enabled': await screenshotNowBarFuture,
         'smart_external_devices_enabled': await smartExternalDevicesFuture,
         'smart_external_devices_ignore_debugging':
             await smartExternalDevicesIgnoreDebuggingFuture,

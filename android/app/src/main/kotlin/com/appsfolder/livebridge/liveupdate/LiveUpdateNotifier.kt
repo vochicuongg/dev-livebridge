@@ -1646,7 +1646,7 @@ object LiveUpdateNotifier {
             .toSet()
         val candidates = snapshots
             .asSequence()
-            .filter { sbn -> isNotificationCapsuleCandidate(context, sbn) }
+            .filter { sbn -> isNotificationCapsuleCandidate(context, prefs, sbn) }
             .distinctBy { sbn -> sbn.key }
             .toList()
         val sources = candidates
@@ -6075,6 +6075,17 @@ object LiveUpdateNotifier {
             cancelMirroredNotification(manager, mirrorIdForKey(sbn.key))
             return notMirroredResult()
         }
+        // Round 593: screenshot Now Bar defaults OFF (fresh and
+        // upgrade). Gate before package bypass/smart detection so
+        // the explicit opt-out wins, cancel any mirror posted
+        // before the toggle/update, and leave the original
+        // screenshot notification itself alone.
+        if (!prefs.getScreenshotNowBarEnabled() &&
+            isScreenshotNotification(sbn)
+        ) {
+            cancelMirrorsForIgnoredSource(manager, sbn)
+            return notMirroredResult()
+        }
         // An explicit channel exclusion takes precedence over package bypass and smart detection.
         if (!prefs.isSourceChannelAllowed(sbn.packageName, sbn.notification.channelId)) {
             cancelMirrorsForIgnoredSource(manager, sbn)
@@ -7840,12 +7851,40 @@ object LiveUpdateNotifier {
         }
     }
 
+    internal fun isScreenshotNotification(
+        sbn: StatusBarNotification
+    ): Boolean {
+        val source = sbn.notification
+        return ScreenshotNowBarPolicy.isScreenshotNotification(
+            packageName = sbn.packageName,
+            channelId = source.channelId,
+            groupKey = sbn.groupKey,
+            tag = sbn.tag,
+            isOngoing = sbn.isOngoing ||
+                source.flags and Notification.FLAG_ONGOING_EVENT != 0,
+            text = sourceTextForFiltering(source),
+            template = source.extras
+                ?.getString(Notification.EXTRA_TEMPLATE)
+        )
+    }
+
     private fun isNotificationCapsuleCandidate(
         context: Context,
+        prefs: ConverterPrefs,
         sbn: StatusBarNotification
     ): Boolean {
         val packageNameLower = sbn.packageName.lowercase(Locale.ROOT)
         if (sbn.packageName == context.packageName) {
+            return false
+        }
+        // Round 593: screenshot notifications stay out of the
+        // capsule unless the user explicitly opts in (default
+        // OFF). Only the screenshot post is excluded; the
+        // original notification and every other capsule source
+        // are untouched.
+        if (!prefs.getScreenshotNowBarEnabled() &&
+            isScreenshotNotification(sbn)
+        ) {
             return false
         }
         if (packageNameLower in NOTIFICATION_CAPSULE_EXCLUDED_PACKAGES) {
