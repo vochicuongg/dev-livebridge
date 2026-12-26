@@ -12,7 +12,7 @@
     android:layoutDirection="ltr"
     android:orientation="vertical"
     android:paddingTop="11dp"
-    android:paddingBottom="0dp">
+    android:paddingBottom="12dp">
 
     <!-- Round 346: battery bars at maximum safe length.
          Label/value columns wrap their text with minimum
@@ -49,8 +49,15 @@
          only below the head: 20dp rows (Round 412,
          another 9dp shorter; button size unchanged),
          0dp slider gap (Round 410; title/content and
-         head depth unchanged),
-         84dp slider bitmap, no bottom padding. -->
+         head depth unchanged), 84dp slider bitmap.
+         Round 604: Samsung still clipped the second
+         line of the two-line ANC label at the card
+         foot after Round 603. The slider moves up
+         12dp and the root gains the same 12dp bottom
+         padding, so total card height is unchanged
+         while the label gains a real 12dp foot space.
+         The scaled circles still start below the
+         battery rows, and their size is untouched. -->
 
     <TextView
         android:id="@+id/buds_title"
@@ -417,14 +424,17 @@
          while every layer shrinks together, so the
          Round 482 centre alignment and the label fade
          are preserved exactly. Layout bounds stay
-         330x84dp, so card height and tap areas are
-         unchanged. -->
+         330x84dp. Round 604 shifts those bounds up
+         12dp (root bottom padding compensates), so
+         card height and golden button size stay the
+         same and the two-line ANC label is no longer
+         clipped at the foot. -->
     <FrameLayout
         android:id="@+id/buds_mode_segment"
         android:layout_width="330dp"
         android:layout_height="84dp"
         android:layout_gravity="center_horizontal"
-        android:layout_marginTop="0dp"
+        android:layout_marginTop="-12dp"
         android:scaleX="0.75"
         android:scaleY="0.75">
 

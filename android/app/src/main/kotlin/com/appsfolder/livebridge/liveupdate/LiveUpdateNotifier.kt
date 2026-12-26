@@ -4525,13 +4525,13 @@ object LiveUpdateNotifier {
                 // Round 603: keep both lines of the full
                 // two-mode ANC label ("Loại bỏ tiếng" /
                 // "ồn chủ động") inside Samsung's clipped
-                // card foot. The old 64/78.4dp baselines put
-                // line two at the 84dp bitmap edge and the
-                // host cut it, leaving only "Loại bỏ tiếng".
-                // 60.5/73.5dp keeps the golden circles and
-                // 12sp text unchanged, with ~7dp of foot
-                // clearance below the second line.
-                val baseline = (60.5f + lineIndex * 13f) * scale
+                // card foot. Round 605 leaves a light gap
+                // between the golden circle (bottom at
+                // 51dp) and the label top: 63.5/76.5dp
+                // baselines keep the circles and 12sp text
+                // unchanged, while Round 604's 12dp foot
+                // space keeps line two clear of the edge.
+                val baseline = (63.5f + lineIndex * 13f) * scale
                 canvas.drawText(line, x, baseline, paint)
             }
         }
