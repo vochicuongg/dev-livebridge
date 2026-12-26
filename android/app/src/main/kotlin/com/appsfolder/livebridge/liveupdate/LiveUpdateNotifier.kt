@@ -4522,11 +4522,16 @@ object LiveUpdateNotifier {
                 val textWidth = paint.measureText(line)
                 val x = (centers[index] - textWidth / 2f)
                     .coerceIn(2f, width - textWidth - 2f)
-                // First baseline: circle bottom (51dp) +
-                // compact gap + 12sp ascent; second line one
-                // 14.4dp line below, ending just above the
-                // 84dp bitmap foot with no spare space.
-                val baseline = (64f + lineIndex * 14.4f) * scale
+                // Round 603: keep both lines of the full
+                // two-mode ANC label ("Loại bỏ tiếng" /
+                // "ồn chủ động") inside Samsung's clipped
+                // card foot. The old 64/78.4dp baselines put
+                // line two at the 84dp bitmap edge and the
+                // host cut it, leaving only "Loại bỏ tiếng".
+                // 60.5/73.5dp keeps the golden circles and
+                // 12sp text unchanged, with ~7dp of foot
+                // clearance below the second line.
+                val baseline = (60.5f + lineIndex * 13f) * scale
                 canvas.drawText(line, x, baseline, paint)
             }
         }
