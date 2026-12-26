@@ -11,8 +11,7 @@ class SamsungBudsEntryIconCandidatesTest {
     @Test fun everyEntryProbesSystemUiThenSamsungManagers() {
         val entries = listOf(
             "EQUALIZER", "TOUCH_CONTROLS", "IN_EAR_DETECTION",
-            "FIND_EARBUDS", "AUDIO", "HEARING_ENHANCEMENTS",
-            "AUDIO_360", "NECK_STRETCH", "VOICE_CONTROLS",
+            "FIND_EARBUDS", "AUDIO", "AUDIO_360", "VOICE_CONTROLS",
             "NOTIFICATIONS", "FIT_TEST", "SEAMLESS_CONNECTION",
             "GAMING_MODE", "TIPS", "ABOUT"
         )
@@ -103,6 +102,19 @@ class SamsungBudsEntryIconCandidatesTest {
                 IntArray(100), 10, 10, white
             )
         )
+    }
+
+    @Test fun colouredDiscKeepsWhiteGlyphNotWhiteCircle() {
+        // Real Buds3 PNG shape: teal disc + white glyph.
+        val teal = (0xFF shl 24) or 0x35BAAA
+        val white = (0xFF shl 24) or 0xFFFFFF
+        val pixels = IntArray(100) { teal }
+        for (y in 3..6) for (x in 4..5) pixels[y * 10 + x] = white
+        val masked = SamsungDeviceIcons.entryIconMaskPixels(
+            pixels, 10, 10, white
+        )
+        assertNotNull(masked)
+        assertEquals(8, masked!!.count { (it ushr 24) >= 128 })
     }
 
     @Test fun unknownAndLightsKeepFallback() {

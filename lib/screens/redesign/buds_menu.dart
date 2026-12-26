@@ -320,7 +320,6 @@ List<BudsMenuGroup> budsMenuGroups(BudsHomeState state) {
     // Hỗ trợ group: Chẩn đoán and Nghe phát sóng âm
     // thanh (Auracast) stay hidden — no real body.
     BudsMenuGroup(
-      header: 'Hỗ trợ',
       mains: <BudsMenuMain?>[
         main(
           'FIND',

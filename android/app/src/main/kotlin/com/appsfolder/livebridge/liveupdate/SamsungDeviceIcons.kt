@@ -1580,7 +1580,6 @@ internal object SamsungDeviceIcons {
     ): List<Pair<String, String>> {
         val names = when (entry) {
             "EQUALIZER" -> listOf(
-                "image_icon_equalizer",
                 "home_settings_ic_equalizer",
                 "routines_ic_action_equalizer",
                 "ic_able_routine_equalizer"
@@ -1588,56 +1587,45 @@ internal object SamsungDeviceIcons {
             "TOUCH_CONTROLS" -> listOf(
                 "ic_touch_controls_buds3",
                 "ic_touch_controls_ui8",
-                "image_icon_earbuds_control",
                 "widget_ic_touch_controls",
                 "routines_ic_action_touchpad"
             )
             "IN_EAR_DETECTION" -> listOf(
-                "image_icon_in_ear_detection",
                 "ic_inear_detection_buds3"
             )
             "FIND_EARBUDS" -> listOf(
-                "image_icon_find_my_earbuds",
                 "ic_fme_buds3",
                 "ic_fme_ui8",
                 "home_settings_ic_fme",
                 "ic_find_my_earbuds_sound"
             )
             "AUDIO" -> listOf(
-                "image_icon_sound_effect",
                 "ic_sounds_ui8",
                 "ic_sounds",
                 "home_settings_ic_sounds"
             )
-            "HEARING_ENHANCEMENTS" -> listOf(
-                "image_icon_hearing_enhancement"
-            )
+            "HEARING_ENHANCEMENTS" -> emptyList()
             "AUDIO_360" -> listOf(
-                "image_icon_360_audio",
                 "widget_ic_360_audio",
                 "routines_ic_spatial_audio",
                 "ic_able_routine_360_audio"
             )
-            "NECK_STRETCH" -> listOf("image_icon_neck_stretch")
+            "NECK_STRETCH" -> emptyList()
             "VOICE_CONTROLS" -> listOf(
-                "image_icon_voice_control",
                 "ic_voice_control_ui8",
                 "home_setting_ic_voice_control_non_bixby",
                 "routines_ic_action_voice_commands",
                 "ic_able_routine_hot_command"
             )
             "NOTIFICATIONS" -> listOf(
-                "image_icon_notification",
                 "home_settings_ic_notifications"
             )
             "FIT_TEST" -> listOf(
-                "image_icon_fit_test",
                 "home_settings_ic_fit_test",
                 "ic_buds3_left_fit_test",
                 "ic_tws_left_fit_test"
             )
             "SEAMLESS_CONNECTION" -> listOf(
-                "image_icon_seamless_connection",
                 "ic_earbuds_connection_buds3",
                 "ic_earbuds_connection_ui8",
                 "ic_earbuds_connection_ui9",
@@ -1649,12 +1637,10 @@ internal object SamsungDeviceIcons {
                 "routines_ic_action_buds_gaming_mode"
             )
             "TIPS" -> listOf(
-                "image_icon_tips_and_manual",
                 "ic_tips_ui8",
                 "home_settings_ic_tips"
             )
             "ABOUT" -> listOf(
-                "image_icon_about_earbuds",
                 "ic_about_earbuds_ui8"
             )
             else -> emptyList()
@@ -1743,81 +1729,72 @@ internal object SamsungDeviceIcons {
     ): IntArray? {
         if (width <= 0 || height <= 0 ||
             pixels.size < width * height
-        ) {
-            return null
-        }
+        ) return null
         fun alpha(pixel: Int) = pixel ushr 24
-        fun luminance(pixel: Int): Int {
-            val r = (pixel shr 16) and 0xFF
-            val g = (pixel shr 8) and 0xFF
-            val b = pixel and 0xFF
-            return (r * 299 + g * 587 + b * 114) / 1000
-        }
+        val total = width * height
         var opaque = 0
-        var dark = 0
-        var light = 0
+        val colourCounts = HashMap<Int, Int>()
         for (pixel in pixels) {
             if (alpha(pixel) < 128) continue
             opaque++
-            val lum = luminance(pixel)
-            if (lum < 96) dark++
-            if (lum > 160) light++
+            val rgb = pixel and 0x00FFFFFF
+            colourCounts[rgb] = (colourCounts[rgb] ?: 0) + 1
         }
         if (opaque == 0) return null
-        val total = width * height
-        val twoTone = opaque > total * 0.35 &&
-            dark > opaque * 0.03 && light > opaque * 0.30
-        // Disc colour from opaque border pixels.
-        var borderLumSum = 0L
-        var borderCount = 0
-        for (x in 0 until width) {
-            for (y in intArrayOf(0, height - 1)) {
-                val pixel = pixels[y * width + x]
-                if (alpha(pixel) >= 128) {
-                    borderLumSum += luminance(pixel)
-                    borderCount++
-                }
+        val dominant = colourCounts.maxByOrNull { it.value }
+        // Round 622 REA: real Buds3 menu PNGs
+        // (ic_touch_controls_buds3 etc.) are a coloured
+        // disc carrying a WHITE glyph, e.g. teal disc
+        // 3581px + white glyph 1237px in 84x84. Round 618
+        // assumed light disc + dark glyph, so twoTone was
+        // false and the alpha mask filled the disc: the
+        // white circles still photographed. A disc icon
+        // is recognised structurally instead: opaque
+        // coverage is high, one dominant disc colour, and
+        // a minority of pixels far from that colour (the
+        // glyph, either polarity). Mask = RGB distance
+        // from the dominant disc colour.
+        var far = 0
+        if (dominant != null) {
+            val dr = (dominant.key shr 16) and 0xFF
+            val dg = (dominant.key shr 8) and 0xFF
+            val db = dominant.key and 0xFF
+            for (pixel in pixels) {
+                if (alpha(pixel) < 128) continue
+                val dist = kotlin.math.abs(((pixel shr 16) and 0xFF) - dr) +
+                    kotlin.math.abs(((pixel shr 8) and 0xFF) - dg) +
+                    kotlin.math.abs((pixel and 0xFF) - db)
+                if (dist > 120) far++
             }
         }
-        for (y in 0 until height) {
-            for (x in intArrayOf(0, width - 1)) {
-                val pixel = pixels[y * width + x]
-                if (alpha(pixel) >= 128) {
-                    borderLumSum += luminance(pixel)
-                    borderCount++
-                }
-            }
-        }
-        val backgroundLum = if (borderCount > 0) {
-            (borderLumSum / borderCount).toInt()
-        } else {
-            255
-        }
+        val disc = dominant != null &&
+            opaque > total * 0.35 &&
+            dominant.value > opaque * 0.45 &&
+            far > opaque * 0.03 && far < opaque * 0.50
+        // High opaque coverage without a glyph minority
+        // is a solid disc/blob: reject, never show it.
+        if (!disc && opaque > total * 0.60) return null
         val tintRgb = tintColor and 0x00FFFFFF
         val out = IntArray(total)
         var maskedOpaque = 0
+        val dr = if (dominant != null) (dominant.key shr 16) and 0xFF else 0
+        val dg = if (dominant != null) (dominant.key shr 8) and 0xFF else 0
+        val db = if (dominant != null) dominant.key and 0xFF else 0
         for (index in 0 until total) {
             val pixel = pixels[index]
             val a = alpha(pixel)
-            val mask = if (twoTone) {
-                val distance =
-                    kotlin.math.abs(luminance(pixel) - backgroundLum)
-                // Below ~24 luminance steps is disc
-                // anti-aliasing/noise, not glyph.
-                val scaled = ((distance - 24).coerceAtLeast(0) *
-                    255 / 160).coerceAtMost(255)
+            val mask = if (disc) {
+                val dist = kotlin.math.abs(((pixel shr 16) and 0xFF) - dr) +
+                    kotlin.math.abs(((pixel shr 8) and 0xFF) - dg) +
+                    kotlin.math.abs((pixel and 0xFF) - db)
+                val scaled = ((dist - 60).coerceAtLeast(0) * 255 / 240)
+                    .coerceAtMost(255)
                 a * scaled / 255
-            } else {
-                a
-            }
+            } else a
             if (mask >= 128) maskedOpaque++
             out[index] = (mask shl 24) or tintRgb
         }
-        // A glyph never legitimately fills >85% of its
-        // square slot; that is the white-disc failure.
-        if (maskedOpaque == 0 || maskedOpaque > total * 0.85) {
-            return null
-        }
+        if (maskedOpaque == 0 || maskedOpaque > total * 0.60) return null
         return out
     }
 
