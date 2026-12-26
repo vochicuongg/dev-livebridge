@@ -2556,13 +2556,7 @@ object LiveUpdateNotifier {
         .groupBy { budsGroupKey(it) }
         .values
         .map { group ->
-            group.maxWithOrNull(
-                compareBy<ConnectedDeviceInfo> { it.hasBudsDetail }
-                    .thenBy { it.budsDetailKnown }
-                    .thenBy { it.budsExplicitDisconnect }
-                    .thenBy { it.batteryLevel != null }
-                    .thenBy { it.budsModel != GalaxyBudsModel.UNKNOWN }
-            ) ?: group.first()
+            GalaxyBudsCapsuleVisibilityPolicy.representative(group)
         }
 
     /**
@@ -2570,29 +2564,8 @@ object LiveUpdateNotifier {
      * detail while the session is live, hidden on disconnect
      * and when both earbuds report no level (closed case).
      */
-    private fun budsPillVisible(device: ConnectedDeviceInfo): Boolean {
-        if (device.budsExplicitDisconnect) return false
-        // Round 304: both earbuds in the closed case hides the
-        // pill now, even if a stale level is still folded in.
-        if (device.budsLidClosed &&
-            device.budsInCaseLeft && device.budsInCaseRight
-        ) {
-            return false
-        }
-        if (!device.budsDetailKnown) return true
-        // Round 305: a session flap/restart inside the grace
-        // window keeps the pill; only a real disconnect (or
-        // grace expiry) hides it. The grace flag was computed
-        // in mergeInto but never consulted here, so the pill
-        // hid on every flap despite the 15s window.
-        if (!device.budsSessionConnected &&
-            !device.budsSessionGrace
-        ) {
-            return false
-        }
-        return device.budsBatteryLeft != null ||
-            device.budsBatteryRight != null
-    }
+    private fun budsPillVisible(device: ConnectedDeviceInfo): Boolean =
+        GalaxyBudsCapsuleVisibilityPolicy.isVisible(device)
 
     // Identity of one physical Buds pair across its duplicate
     // LE/classic scan entries (round 154): same display name and
