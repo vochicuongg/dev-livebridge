@@ -16,6 +16,8 @@ BudsHomeState state({
   bool simulatorEnabled = false,
   bool spatialAudio = false,
   bool spatialSupported = false,
+  bool headTrackingAvailable = false,
+  bool? gyroBiasPresent,
 }) {
   return BudsHomeState(
     connected: true,
@@ -43,6 +45,8 @@ BudsHomeState state({
     simulatorEnabled: simulatorEnabled,
     spatialAudio: spatialAudio,
     spatialSupported: spatialSupported,
+    headTrackingAvailable: headTrackingAvailable,
+    gyroBiasPresent: gyroBiasPresent,
   );
 }
 
@@ -254,6 +258,34 @@ void main() {
     await tester.pump();
     expect(sent, contains('spatialAudio=0'));
     expect(find.textContaining('có thể bị chặn'), findsOneWidget);
+  });
+
+  testWidgets('spatial page hides gyro calibration like Samsung', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: spatialBody(
+              state(
+                spatialAudio: true,
+                spatialSupported: true,
+                headTrackingAvailable: true,
+                gyroBiasPresent: true,
+              ),
+              send,
+            ),
+          ),
+        ),
+      ),
+    );
+    // Round 619: calibration stays internal/native; the
+    // 360 page only shows the official user controls.
+    expect(find.text('Âm thanh 360'), findsOneWidget);
+    expect(find.text('Theo dõi đầu'), findsOneWidget);
+    expect(find.text('Hiệu chuẩn con quay'), findsNothing);
+    expect(find.textContaining('dữ liệu hiệu chuẩn'), findsNothing);
   });
 
   testWidgets('unknown about has no rename manual or reset', (

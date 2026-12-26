@@ -1681,7 +1681,19 @@ internal object SamsungDeviceIcons {
             budsEntryIconCandidates(entry)) {
             val raw = loadBitmap(appContext, sourcePackage, resourceName)
                 ?: continue
-            val tinted = scaledForRemoteViews(tintBitmap(raw, tintColor))
+            // Round 618: several Samsung menu drawables
+            // (image_icon_* / Buds3 ic_*) are two-tone:
+            // a light disc carrying a dark glyph. The
+            // plain SRC_IN tint used for single-colour
+            // glyphs filled the whole disc alpha and
+            // erased the glyph, leaving the white circles
+            // the owner photographed. Extract the glyph
+            // by contrast against the disc instead, and
+            // reject a candidate that still renders as a
+            // near-solid blob so the next Samsung name —
+            // or Dart's Material fallback — wins.
+            val tinted = entryIconBitmap(raw, tintColor)
+                ?: continue
             Log.i(
                 TAG,
                 "SamsungIcons: Buds entry icon $entry from " +
@@ -1693,6 +1705,120 @@ internal object SamsungDeviceIcons {
         Log.i(TAG, "SamsungIcons: no Samsung Buds entry icon for $entry")
         entryIconMissing.add(key)
         return null
+    }
+
+    private fun entryIconBitmap(
+        raw: Bitmap,
+        tintColor: Int
+    ): Bitmap? {
+        val pixels = IntArray(raw.width * raw.height)
+        raw.getPixels(
+            pixels, 0, raw.width, 0, 0, raw.width, raw.height
+        )
+        val masked = entryIconMaskPixels(
+            pixels, raw.width, raw.height, tintColor
+        ) ?: return null
+        val out = Bitmap.createBitmap(
+            raw.width, raw.height, Bitmap.Config.ARGB_8888
+        )
+        out.setPixels(
+            masked, 0, raw.width, 0, 0, raw.width, raw.height
+        )
+        return scaledForRemoteViews(out)
+    }
+
+    // Pure pixel transform (unit-tested): single-colour
+    // glyphs keep their alpha as the mask; two-tone
+    // disc+ glyph drawables use luminance distance from
+    // the border/disc colour as the mask, so a dark
+    // glyph on a light disc (or the inverse) survives
+    // tinting. Returns null for empty or near-solid
+    // renders so callers fall through to the next
+    // candidate instead of showing a white circle.
+    internal fun entryIconMaskPixels(
+        pixels: IntArray,
+        width: Int,
+        height: Int,
+        tintColor: Int
+    ): IntArray? {
+        if (width <= 0 || height <= 0 ||
+            pixels.size < width * height
+        ) {
+            return null
+        }
+        fun alpha(pixel: Int) = pixel ushr 24
+        fun luminance(pixel: Int): Int {
+            val r = (pixel shr 16) and 0xFF
+            val g = (pixel shr 8) and 0xFF
+            val b = pixel and 0xFF
+            return (r * 299 + g * 587 + b * 114) / 1000
+        }
+        var opaque = 0
+        var dark = 0
+        var light = 0
+        for (pixel in pixels) {
+            if (alpha(pixel) < 128) continue
+            opaque++
+            val lum = luminance(pixel)
+            if (lum < 96) dark++
+            if (lum > 160) light++
+        }
+        if (opaque == 0) return null
+        val total = width * height
+        val twoTone = opaque > total * 0.35 &&
+            dark > opaque * 0.03 && light > opaque * 0.30
+        // Disc colour from opaque border pixels.
+        var borderLumSum = 0L
+        var borderCount = 0
+        for (x in 0 until width) {
+            for (y in intArrayOf(0, height - 1)) {
+                val pixel = pixels[y * width + x]
+                if (alpha(pixel) >= 128) {
+                    borderLumSum += luminance(pixel)
+                    borderCount++
+                }
+            }
+        }
+        for (y in 0 until height) {
+            for (x in intArrayOf(0, width - 1)) {
+                val pixel = pixels[y * width + x]
+                if (alpha(pixel) >= 128) {
+                    borderLumSum += luminance(pixel)
+                    borderCount++
+                }
+            }
+        }
+        val backgroundLum = if (borderCount > 0) {
+            (borderLumSum / borderCount).toInt()
+        } else {
+            255
+        }
+        val tintRgb = tintColor and 0x00FFFFFF
+        val out = IntArray(total)
+        var maskedOpaque = 0
+        for (index in 0 until total) {
+            val pixel = pixels[index]
+            val a = alpha(pixel)
+            val mask = if (twoTone) {
+                val distance =
+                    kotlin.math.abs(luminance(pixel) - backgroundLum)
+                // Below ~24 luminance steps is disc
+                // anti-aliasing/noise, not glyph.
+                val scaled = ((distance - 24).coerceAtLeast(0) *
+                    255 / 160).coerceAtMost(255)
+                a * scaled / 255
+            } else {
+                a
+            }
+            if (mask >= 128) maskedOpaque++
+            out[index] = (mask shl 24) or tintRgb
+        }
+        // A glyph never legitimately fills >85% of its
+        // square slot; that is the white-disc failure.
+        if (maskedOpaque == 0 || maskedOpaque > total * 0.85) {
+            return null
+        }
+        return out
     }
 
     // Round 357 (owner request): the small white charging

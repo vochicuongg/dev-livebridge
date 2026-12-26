@@ -2067,7 +2067,8 @@ internal object GalaxyBudsSppClient {
                         connected = true,
                         wearing = (snap?.wearingLeft == true ||
                             snap?.wearingRight == true),
-                        address = session.address
+                        address = session.address,
+                        immediateWearing = true
                     )
                 if (spatial && !configured) {
                     lastSpatialRetryMs =

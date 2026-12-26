@@ -4,6 +4,9 @@ import '../../l10n/app_strings.dart';
 import '../../platform/livebridge_platform.dart';
 import 'buds_eq_screen.dart';
 import 'buds_feature_screens.dart';
+import 'buds_menu.dart';
+
+export 'buds_menu.dart' show budsTouchControlsSubtitle;
 import 'buds_official_image.dart';
 import 'buds_part_icon.dart';
 
@@ -542,15 +545,6 @@ double budsNoiseLiquidPostFillFraction(
 /// pair's common displayed day, so left/right/case agree.
 String budsEtaLearningText(int day) =>
     'Đang học cách sử dụng pin\nNgày ${day.clamp(0, 7)}/7';
-
-/// Round 614: the touch-controls entry only advertises the
-/// touch lock on models whose catalog actually has it
-/// (tap generations). Pinch models have no lock row inside
-/// (Round 613), so their subtitle must not promise one.
-String budsTouchControlsSubtitle(BudsHomeState state) =>
-    state.hasFeature('TOUCH_LOCK')
-    ? 'Nhấn giữ tai trái/phải, khóa cảm ứng'
-    : 'Nhấn giữ tai trái/phải';
 
 /// Round 352: fixed status block under each battery bar.
 /// Learning needs three lines (status + the two learning
@@ -1802,176 +1796,48 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
     );
   }
 
+  // Round 621: feature menu regrouped like the original
+  // Samsung app (buds_menu.dart): main items in group
+  // cards, existing sub items under their main item.
+  // Header/hero/battery/noise slider above are untouched.
   Widget _entries(BudsHomeState state) {
-    final bool customEq = state.hasFeature('CUSTOM_EQUALIZER');
-    final List<Widget> rows = <Widget>[
-      if (state.hasFeature('EQUALIZER'))
-        _entry(
-          icon: Icons.equalizer,
-          entry: 'EQUALIZER',
-          title: 'Equalizer',
-          subtitle: customEq
-              ? 'Cân bằng, Tăng âm trầm, Tùy chỉnh 9 dải tần'
-              : 'Preset của ${state.modelName ?? 'Galaxy Buds'}',
-          onTap: () {
-            unawaited(
-              Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (BuildContext context) => BudsEqScreen(
-                    customEq: customEq,
-                    presetCount: state.eqPresetCount,
-                    modelName: state.modelName,
-                    simulatorEnabled: state.simulatorEnabled,
-                  ),
+    final List<BudsMenuGroup> groups = budsMenuGroups(state);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        for (int g = 0; g < groups.length; g++) ...<Widget>[
+          if (g != 0) const SizedBox(height: 16),
+          if (groups[g].header != null) ...<Widget>[
+            Padding(
+              padding: const EdgeInsets.only(left: 8, bottom: 8),
+              child: Text(
+                groups[g].header!,
+                style: const TextStyle(
+                  color: Color(0xFF9E9EA7),
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
-            );
-          },
-        ),
-      if (state.hasFeature('TOUCH_CONTROLS'))
-        _entry(
-          icon: Icons.touch_app_outlined,
-          entry: 'TOUCH_CONTROLS',
-          title: 'Điều khiển cảm ứng',
-          subtitle: budsTouchControlsSubtitle(state),
-          onTap: () => _openFeature('Điều khiển cảm ứng', {'TOUCH_CONTROLS'}, touchControlsBody),
-        ),
-      if (state.hasFeature('IN_EAR_DETECTION'))
-        _entry(
-          icon: Icons.hearing_outlined,
-          entry: 'IN_EAR_DETECTION',
-          title: 'Nhận diện đeo tai',
-          subtitle: 'Tự tạm dừng / phát nhạc',
-          onTap: () => _openFeature('Nhận diện đeo tai', {'IN_EAR_DETECTION'}, inEarBody),
-        ),
-      if (state.hasFeature('FIND_EARBUDS'))
-        _entry(
-          icon: Icons.ring_volume_outlined,
-          entry: 'FIND_EARBUDS',
-          title: 'Tìm tai nghe',
-          subtitle: 'Phát tiếng tai trái / phải',
-          onTap: () => _openFeature(
-            'Tìm tai nghe',
-            {'FIND_EARBUDS'},
-            (BudsHomeState s, send) => FindEarbudsBody(state: s, send: send),
-          ),
-        ),
-      if (state.hasFeature('AUDIO') &&
-          (state.hasFeature('VOICE_DETECT') ||
-              state.hasFeature('ADAPTIVE_EQ') ||
-              state.hasFeature('ONE_EAR_NOISE') ||
-              state.hasFeature('SOUND_BALANCE') ||
-              state.hasFeature('VOICE_BOOST')))
-        _entry(
-          icon: Icons.spatial_audio_outlined,
-          entry: 'AUDIO',
-          title: 'Âm thanh',
-          subtitle: 'Âm thanh của ${state.modelName ?? 'Galaxy Buds'}',
-          onTap: () => _openFeature('Âm thanh', {'AUDIO'}, audioBody),
-        ),
-      if (state.hasFeature('EARBUD_LIGHTS'))
-        _entry(
-          icon: Icons.lightbulb_circle_outlined,
-          entry: 'EARBUD_LIGHTS',
-          title: 'Đèn tai nghe',
-          subtitle: 'Blade Lights, kiểu sáng',
-          onTap: () => _openFeature('Đèn tai nghe', {'EARBUD_LIGHTS'}, bladeLightsBody),
-        ),
-      if (state.hasFeature('HEARING_ENHANCEMENTS'))
-        _entry(
-          icon: Icons.hearing_outlined,
-          entry: 'HEARING_ENHANCEMENTS',
-          title: 'Tăng cường thính giác',
-          subtitle: 'Xuyên âm theo từng tai',
-          onTap: () =>
-              _openFeature('Tăng cường thính giác', {'HEARING_ENHANCEMENTS'}, hearingBody),
-        ),
-      if (state.hasFeature('AUDIO_360'))
-        _entry(
-          icon: Icons.spatial_audio,
-          entry: 'AUDIO_360',
-          title: 'Âm thanh 360',
-          subtitle: 'Âm thanh vòm, theo dõi đầu',
-          onTap: () => _openFeature('Âm thanh 360', {'AUDIO_360'}, spatialBody),
-        ),
-      if (state.hasFeature('NECK_STRETCH'))
-        _entry(
-          icon: Icons.self_improvement_outlined,
-          entry: 'NECK_STRETCH',
-          title: 'Giãn cổ',
-          subtitle: 'Nhắc tư thế cổ',
-          onTap: () => _openFeature('Giãn cổ', {'NECK_STRETCH'}, neckBody),
-        ),
-      if (state.hasFeature('VOICE_CONTROLS'))
-        _entry(
-          icon: Icons.record_voice_over_outlined,
-          entry: 'VOICE_CONTROLS',
-          title: 'Điều khiển giọng nói',
-          subtitle: 'Bixby và lệnh giọng nói',
-          onTap: () =>
-              _openFeature('Điều khiển giọng nói', {'VOICE_CONTROLS'}, voiceControlsBody),
-        ),
-      if (state.hasFeature('NOTIFICATIONS'))
-        _entry(
-          icon: Icons.notifications_active_outlined,
-          entry: 'NOTIFICATIONS',
-          title: 'Thông báo giọng nói',
-          subtitle: 'Đọc thông báo qua tai nghe',
-          onTap: () => _openFeature(
-            'Thông báo giọng nói',
-            {'NOTIFICATIONS'},
-            voiceNotificationsBody,
-          ),
-        ),
-      if (state.hasFeature('FIT_TEST'))
-        _entry(
-          icon: Icons.hearing,
-          entry: 'FIT_TEST',
-          title: 'Kiểm tra độ vừa tai',
-          subtitle: 'Đeo cả hai tai để kiểm tra',
-          onTap: () => _openFeature(
-            'Kiểm tra độ vừa tai',
-            {'FIT_TEST'},
-            (BudsHomeState s, send) => FitTestBody(state: s, send: send),
-          ),
-        ),
-      if (state.hasFeature('SEAMLESS_CONNECTION'))
-        _entry(
-          icon: Icons.swap_horiz,
-          entry: 'SEAMLESS_CONNECTION',
-          title: 'Kết nối liền mạch',
-          subtitle: 'Tự chuyển giữa thiết bị Samsung',
-          onTap: () => _openFeature('Kết nối liền mạch', {'SEAMLESS_CONNECTION'}, seamlessBody),
-        ),
-      if (state.hasFeature('GAMING_MODE'))
-        _entry(
-          icon: Icons.sports_esports_outlined,
-          entry: 'GAMING_MODE',
-          title: 'Chế độ chơi game',
-          subtitle: 'Giảm độ trễ âm thanh',
-          onTap: () => _openFeature('Chế độ chơi game', {'GAMING_MODE'}, gamingBody),
-        ),
-      if (state.hasFeature('TIPS'))
-        _entry(
-          icon: Icons.lightbulb_outline,
-          entry: 'TIPS',
-          title: 'Mẹo và hướng dẫn',
-          subtitle: 'Cử chỉ, ghép nối, manual',
-          onTap: () => _openFeature('Mẹo và hướng dẫn', {'TIPS'}, tipsBody),
-        ),
-      if (state.hasFeature('ABOUT'))
-        _entry(
-          icon: Icons.info_outline,
-          entry: 'ABOUT',
-          title: 'Thông tin tai nghe',
-          subtitle: state.modelName ?? 'Galaxy Buds',
-          onTap: () => _openFeature(
-            'Thông tin tai nghe',
-            {'ABOUT'},
-            (BudsHomeState s, send) => aboutBody(s, send),
-          ),
-        ),
-    ];
+            ),
+          ],
+          _menuCard(<Widget>[
+            for (final BudsMenuMain main in groups[g].mains)
+              _entry(
+                icon: _menuFallbackIcon(main.iconEntry),
+                entry: main.iconEntry,
+                title: main.title,
+                subtitle: main.subtitle,
+                onTap: () => main.direct
+                    ? _openSub(main.subs.single)
+                    : _openMain(main),
+              ),
+          ]),
+        ],
+      ],
+    );
+  }
+
+  Widget _menuCard(List<Widget> rows) {
     return _Card(
       padding: EdgeInsets.zero,
       child: Column(
@@ -1985,6 +1851,157 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
       ),
     );
   }
+
+  // Sub-item page for one main item. Recomputed from the
+  // live state on every frame, so subtitles stay real
+  // and a model change closes the page (BudsFeatureScreen
+  // model guard) instead of showing another model's subs.
+  void _openMain(BudsMenuMain main) {
+    _openFeature(main.title, const <String>{}, (BudsHomeState s, send) {
+      for (final BudsMenuGroup group in budsMenuGroups(s)) {
+        for (final BudsMenuMain current in group.mains) {
+          if (current.id == main.id) {
+            return _menuCard(<Widget>[
+              for (final BudsMenuSub sub in current.subs)
+                _entry(
+                  icon: _menuFallbackIcon(sub.id),
+                  entry: sub.id,
+                  title: sub.title,
+                  subtitle: sub.subtitle,
+                  onTap: () => _openSub(sub),
+                ),
+            ]);
+          }
+        }
+      }
+      return const SizedBox.shrink();
+    });
+  }
+
+  // Every sub item opens exactly the body/command it
+  // opened before Round 621; only the grouping changed.
+  void _openSub(BudsMenuSub sub) {
+    switch (sub.id) {
+      case 'EQUALIZER':
+        {
+          final BudsHomeState? state = _state;
+          if (state == null) return;
+          final bool customEq = state.hasFeature('CUSTOM_EQUALIZER');
+          unawaited(
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (BuildContext context) => BudsEqScreen(
+                  customEq: customEq,
+                  presetCount: state.eqPresetCount,
+                  modelName: state.modelName,
+                  simulatorEnabled: state.simulatorEnabled,
+                ),
+              ),
+            ),
+          );
+        }
+      case 'TOUCH_CONTROLS':
+        _openFeature(
+          'Điều khiển cảm ứng',
+          {'TOUCH_CONTROLS'},
+          touchControlsBody,
+        );
+      case 'IN_EAR_DETECTION':
+        _openFeature(
+          'Nhận diện đeo tai',
+          {'IN_EAR_DETECTION'},
+          inEarBody,
+        );
+      case 'FIND_EARBUDS':
+        _openFeature(
+          'Tìm tai nghe của bạn',
+          {'FIND_EARBUDS'},
+          (BudsHomeState s, send) => FindEarbudsBody(state: s, send: send),
+        );
+      case 'AUDIO':
+        _openFeature('Âm thanh', {'AUDIO'}, audioBody);
+      case 'EARBUD_LIGHTS':
+        _openFeature(
+          'Đèn tai nghe',
+          {'EARBUD_LIGHTS'},
+          bladeLightsBody,
+        );
+      case 'HEARING_ENHANCEMENTS':
+        _openFeature(
+          'Tăng cường thính giác',
+          {'HEARING_ENHANCEMENTS'},
+          hearingBody,
+        );
+      case 'AUDIO_360':
+        _openFeature('Âm thanh 360', {'AUDIO_360'}, spatialBody);
+      case 'NECK_STRETCH':
+        _openFeature('Giãn cổ', {'NECK_STRETCH'}, neckBody);
+      case 'VOICE_CONTROLS':
+        _openFeature(
+          'Điều khiển giọng nói',
+          {'VOICE_CONTROLS'},
+          voiceControlsBody,
+        );
+      case 'NOTIFICATIONS':
+        _openFeature(
+          'Thông báo giọng nói',
+          {'NOTIFICATIONS'},
+          voiceNotificationsBody,
+        );
+      case 'FIT_TEST':
+        _openFeature(
+          'Kiểm tra độ vừa tai',
+          {'FIT_TEST'},
+          (BudsHomeState s, send) => FitTestBody(state: s, send: send),
+        );
+      case 'SEAMLESS_CONNECTION':
+        _openFeature(
+          'Quản lý kết nối',
+          {'SEAMLESS_CONNECTION'},
+          seamlessBody,
+        );
+      case 'GAMING_MODE':
+        _openFeature(
+          'Chế độ chơi game',
+          {'GAMING_MODE'},
+          gamingBody,
+        );
+      case 'TIPS':
+        _openFeature(
+          'Gợi ý và hướng dẫn sử dụng',
+          {'TIPS'},
+          tipsBody,
+        );
+      case 'ABOUT':
+        _openFeature(
+          'Thông tin tai nghe',
+          {'ABOUT'},
+          (BudsHomeState s, send) => aboutBody(s, send),
+        );
+    }
+  }
+
+  // Material fallback only; the Samsung runtime glyph
+  // (Round 617/618) wins whenever a package answers.
+  IconData _menuFallbackIcon(String entry) => switch (entry) {
+    'EQUALIZER' => Icons.equalizer,
+    'TOUCH_CONTROLS' => Icons.touch_app_outlined,
+    'IN_EAR_DETECTION' => Icons.hearing_outlined,
+    'FIND_EARBUDS' => Icons.ring_volume_outlined,
+    'AUDIO' => Icons.spatial_audio_outlined,
+    'EARBUD_LIGHTS' => Icons.lightbulb_circle_outlined,
+    'HEARING_ENHANCEMENTS' => Icons.hearing_outlined,
+    'AUDIO_360' => Icons.spatial_audio,
+    'NECK_STRETCH' => Icons.self_improvement_outlined,
+    'VOICE_CONTROLS' => Icons.record_voice_over_outlined,
+    'NOTIFICATIONS' => Icons.notifications_active_outlined,
+    'FIT_TEST' => Icons.hearing,
+    'SEAMLESS_CONNECTION' => Icons.swap_horiz,
+    'GAMING_MODE' => Icons.sports_esports_outlined,
+    'TIPS' => Icons.lightbulb_outline,
+    'ABOUT' => Icons.info_outline,
+    _ => Icons.settings_outlined,
+  };
 
   Widget _entry({
     required String entry,

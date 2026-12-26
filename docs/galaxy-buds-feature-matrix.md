@@ -88,7 +88,9 @@ never sends. Round 613 implements the proven sequence:
 - Setting on: `feature=true;`, SoundAlive
   `SPATIAL_AUDIO_SWITCH=1`, `Spatializer.semSetEnabled(true)`.
 - Running gate: setting + connected + media active +
-  wearing (wear-on delayed 3 s, wear-off immediate) +
+  wearing (wear transition delayed 3 s, wear-off
+  immediate; explicit toggle while already wearing is
+  immediate, Round 620) +
   proper A2DP route to this pair + (screen on or phone
   GAME_ROTATION_VECTOR present). No media/wearing/route
   means not running, however the switch is set.
@@ -107,7 +109,8 @@ never sends. Round 613 implements the proven sequence:
   byte == 0 on long frames) fused with phone
   GAME_ROTATION_VECTOR (type 15, 10 ms) and the
   jellymgr head-to-buds constants, EMA alpha 0.5 on
-  sin/cos, yaw unwrap + 1 s recenter baseline, pitch
+  sin/cos, yaw unwrap + first-sample recenter
+  (Round 620 REA; was 1 s hold), pitch
   sign-inverted, polled every 10 ms as
   `g_effect_headtracking_fx;position=<yaw*128>,<-pitch*128>,<roll*128>`
   with no trailing semicolon. Native `libRelativeQuat.so`
@@ -169,3 +172,25 @@ fusion therefore loses amplitude versus native
 RelativeQuat, so output yaw/pitch/roll get a modest
 1.15 gain; alpha stays 0.5 to avoid jitter. Needs the
 owner's A/B feel test against the Samsung app.
+
+## Round 621: Samsung main-item menu regroup
+
+Tùy chỉnh Galaxy Buds feature section regrouped like the
+original Buds3 app (REA main items, group cards):
+Hiệu ứng và chất lượng âm thanh (Equalizer, Âm thanh,
+Âm thanh 360, Tăng cường thính giác); Điều khiển tai
+nghe (Điều khiển cảm ứng, Nhận diện đeo tai, Đèn tai
+nghe); Điều khiển bằng giọng nói (Bixby/lệnh giọng nói,
+Thông báo giọng nói); Quản lý kết nối (Kết nối liền
+mạch); Tính năng nâng cao (Chế độ chơi game, Giãn cổ,
+Kiểm tra độ vừa tai); Hỗ trợ group with Tìm tai nghe
+của bạn; Gợi ý và hướng dẫn sử dụng; Thông tin tai
+nghe. Chẩn đoán, Nghe phát sóng âm thanh (Auracast) and
+Cập nhật phần mềm tai nghe (FOTA) have no real body and
+stay hidden — no fake buttons. Structure/subtitles are
+pure in `buds_menu.dart`, gated by the same catalog
+(main with no visible sub is hidden, UNKNOWN = Thông
+tin only), snapshot-tested for all 13 models + UNKNOWN
+in `test/buds_menu_test.dart`. Bodies/commands, header/
+hero/battery/noise slider, Now Bar, Tắt/ANC, Custom EQ
+and the 360 engine are unchanged.

@@ -1,6 +1,8 @@
 package com.kakao.taxi.liveupdate
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -59,6 +61,47 @@ class SamsungBudsEntryIconCandidatesTest {
         assertTrue(
             SamsungDeviceIcons.budsEntryIconCandidates("SEAMLESS_CONNECTION")
                 .any { it.second == "ic_earbuds_connection_buds3" }
+        )
+    }
+
+    @Test fun twoToneDiscKeepsDarkGlyphNotWhiteCircle() {
+        // 10x10 light disc, dark glyph block in centre:
+        // the Round 617 SRC_IN tint made this a solid
+        // white circle; the mask must keep only glyph.
+        val white = (0xFF shl 24) or 0xFFFFFF
+        val black = (0xFF shl 24)
+        val pixels = IntArray(100) { white }
+        for (y in 3..6) for (x in 4..5) pixels[y * 10 + x] = black
+        val masked = SamsungDeviceIcons.entryIconMaskPixels(
+            pixels, 10, 10, white
+        )
+        assertNotNull(masked)
+        val opaque = masked!!.count { (it ushr 24) >= 128 }
+        assertEquals(8, opaque)
+    }
+
+    @Test fun singleColourGlyphKeepsAlphaMask() {
+        val white = (0xFF shl 24) or 0xFFFFFF
+        val pixels = IntArray(100)
+        for (y in 2..7) for (x in 4..5) pixels[y * 10 + x] = white
+        val masked = SamsungDeviceIcons.entryIconMaskPixels(
+            pixels, 10, 10, white
+        )
+        assertNotNull(masked)
+        assertEquals(12, masked!!.count { (it ushr 24) >= 128 })
+    }
+
+    @Test fun solidRenderFallsThroughToNextCandidate() {
+        val white = (0xFF shl 24) or 0xFFFFFF
+        assertNull(
+            SamsungDeviceIcons.entryIconMaskPixels(
+                IntArray(100) { white }, 10, 10, white
+            )
+        )
+        assertNull(
+            SamsungDeviceIcons.entryIconMaskPixels(
+                IntArray(100), 10, 10, white
+            )
         )
     }
 

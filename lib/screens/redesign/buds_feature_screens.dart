@@ -1785,14 +1785,11 @@ Widget spatialBody(BudsHomeState state, BudsSend send) {
                 unawaited(send('headTracking', value: v ? 1 : 0)),
           ),
         ],
+        // Round 619: Samsung does not expose gyro
+        // calibration in the 360 page. Keep the native
+        // gyroCalibration command and gyro-bias state
+        // internal; do not show a technical action row.
         const SizedBox(height: 16),
-        _budsActionRow(
-          'Hiệu chuẩn con quay',
-          state.gyroBiasPresent == true
-              ? 'Đã có dữ liệu hiệu chuẩn'
-              : 'Đặt tai nghe yên trong hộp mở rồi bấm',
-          () => unawaited(send('gyroCalibration', value: 1)),
-        ),
         _note(
           '360 chỉ chạy khi đang phát media, đeo tai nghe '
           'và âm thanh đi qua đúng tai nghe này. '

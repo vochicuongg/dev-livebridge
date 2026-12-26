@@ -772,11 +772,16 @@ internal object GalaxyBudsAdvanced {
                     return@Runnable
                 }
                 evaluateSpatialLocked(context, "gate-poll")
-                spatialHandler().postDelayed(runnable, 1_000L)
+                spatialHandler().postDelayed(
+                    runnable,
+                    if (spatialRunning) 1_000L else 250L
+                )
             }
         }
         gatePollRunnable = runnable
-        spatialHandler().postDelayed(runnable, 1_000L)
+        // Round 620: first gate check almost immediate;
+        // playback/wear callbacks still evaluate at once.
+        spatialHandler().postDelayed(runnable, 50L)
     }
 
     private fun stopGatePoll() {
@@ -905,6 +910,15 @@ internal object GalaxyBudsAdvanced {
             )
         }
         startPositionPoll(context)
+        // Round 620: seed the wire at centre immediately
+        // instead of waiting for the first GRV frame.
+        runCatching {
+            audioManager(context).setParameters(
+                GalaxyBudsSpatialPose.formatPosition(
+                    GalaxyBudsSpatialEuler(0.0, 0.0, 0.0)
+                )
+            )
+        }
         Log.i(TAG, "Buds 360 head tracking started")
     }
 
@@ -912,7 +926,13 @@ internal object GalaxyBudsAdvanced {
         context: Context, spatialStillRunning: Boolean
     ) {
         stopPositionPoll()
-        unregisterPhoneSensor(context)
+        // Round 620: keep phone GRV warm while the 360
+        // setting/head switch remain on, so a gate reopen
+        // (media resume/re-wear) does not wait for sensor
+        // registration + first sample again.
+        if (!spatialSettingOn || !spatialHeadDesired) {
+            unregisterPhoneSensor(context)
+        }
         lastEuler = null
         latestBudsQ = null
         initialBudsQ = null
@@ -1092,6 +1112,7 @@ internal object GalaxyBudsAdvanced {
         }
         spatialSettingOn = false
         spatialHeadDesired = false
+        unregisterPhoneSensor(context)
         spatialCleanupNeeded = false
         setSpatialParams(
             context,
@@ -1124,7 +1145,8 @@ internal object GalaxyBudsAdvanced {
         head: Boolean,
         connected: Boolean,
         wearing: Boolean,
-        address: String?
+        address: String?,
+        immediateWearing: Boolean = false
     ): Boolean {
         val ctx = context.applicationContext
         spatialAppContext = ctx
@@ -1176,9 +1198,21 @@ internal object GalaxyBudsAdvanced {
             val wasRunning = spatialRunning
             // A disconnected pair can never open the
             // wearing gate from a stale wearing flag.
+            // Round 620: an explicit user toggle while
+            // already wearing must not replay Samsung's
+            // 3 s wear-on transition delay. Restore/state
+            // paths keep the transition delay.
             applyWearingLocked(
-                ctx, wearing && connected, immediate = false
+                ctx, wearing && connected,
+                immediate = immediateWearing
             )
+            if (spatialHeadDesired) {
+                // Pre-warm phone GRV before the running
+                // gate opens.
+                registerPhoneSensor(ctx)
+            } else {
+                unregisterPhoneSensor(ctx)
+            }
             if (wasRunning && spatialRunning &&
                 wasHead != spatialHeadDesired
             ) {
@@ -1322,9 +1356,11 @@ internal object GalaxyBudsAdvanced {
             val raw = GalaxyBudsSpatialPose.relativeEuler(
                 q, freshPhone, role, initialBudsQ
             ) ?: return
-            val elapsed = now - headStartedAtMs
+            // Round 620 REA: Samsung recentering finishes
+            // on the first attitude sample; holding yaw at
+            // zero for 1 s was LiveBridge-only latency.
             lastEuler = poseSmoother.next(
-                raw, recenterReady = elapsed >= 1_000L
+                raw, recenterReady = true
             )
             if (now - lastPoseLogMs >= 1_000L) {
                 lastPoseLogMs = now
