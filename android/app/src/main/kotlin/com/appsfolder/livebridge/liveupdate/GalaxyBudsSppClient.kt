@@ -5163,7 +5163,7 @@ internal object GalaxyBudsSppClient {
             // but a snapshot cached before that (or any future
             // 0 source) must never reach the pill either, so
             // the merge drops non-positive levels too.
-            device.copy(
+            return device.copy(
                 // Round 189: passive BLE advertisement levels
                 // override the SPP snapshot so percent stays
                 // continuous without seizing the channel.
