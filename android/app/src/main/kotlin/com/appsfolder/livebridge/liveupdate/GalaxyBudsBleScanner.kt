@@ -64,6 +64,76 @@ internal object GalaxyBudsBleScanner {
     private val watchObservations =
         mutableMapOf<String, GalaxyWatchEasySetup.Observation>()
     @Volatile var onWatchCodeChanged: (() -> Unit)? = null
+
+    // Round 595: renamed pair identity from advertisement
+    // service UUIDs. Cached SDP (device.uuids) can lack the
+    // device-ID UUID, leaving UNKNOWN/no SPP/home --.
+    data class BudsIdentityObservation(
+        val address: String,
+        val advertisedName: String?,
+        val identity: GalaxyBudsIdentity,
+        val atElapsedMs: Long
+    )
+    private val budsIdentities =
+        mutableMapOf<String, BudsIdentityObservation>()
+    @Volatile var onBudsIdentityChanged: (() -> Unit)? = null
+
+    fun budsIdentityFor(
+        address: String,
+        name: String?
+    ): GalaxyBudsIdentity? {
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        val fresh = synchronized(budsIdentities) {
+            budsIdentities.values.filter {
+                nowMs - it.atElapsedMs <= 180_000L
+            }
+        }
+        fresh.firstOrNull { it.address == address }
+            ?.let { return it.identity }
+        val normalized = name?.trim()?.lowercase()
+        if (!normalized.isNullOrEmpty()) {
+            fresh.firstOrNull {
+                it.advertisedName?.trim()?.lowercase() ==
+                    normalized
+            }?.let { return it.identity }
+        }
+        // Round 596: never assign the only fresh identity to
+        // a different address/name. Other renamed pairs work
+        // because their own SDP/name still identifies them;
+        // a lone advertisement is not proof for this pair.
+        return null
+    }
+
+    private fun observeBudsIdentity(
+        address: String,
+        advertisedName: String?,
+        serviceUuids: Collection<String>
+    ): GalaxyBudsIdentity? {
+        val identity = GalaxyBudsModel
+            .identityFromServiceUuids(serviceUuids)
+            ?: return null
+        val observation = BudsIdentityObservation(
+            address, advertisedName, identity,
+            android.os.SystemClock.elapsedRealtime()
+        )
+        val changed = synchronized(budsIdentities) {
+            val previous = budsIdentities[address]
+            budsIdentities[address] = observation
+            previous?.identity != identity ||
+                previous.advertisedName != advertisedName
+        }
+        if (changed) {
+            Log.i(
+                TAG,
+                "Buds identity adv ${address.takeLast(5)} " +
+                    "name=$advertisedName " +
+                    "model=${identity.model} " +
+                    "deviceId=${identity.deviceId}"
+            )
+            onBudsIdentityChanged?.invoke()
+        }
+        return identity
+    }
     @Volatile private var appContext: Context? = null
     @Volatile private var captureWindowUntilMs: Long = 0L
     // Round 557: Android silently downgrades a long-running
@@ -230,9 +300,18 @@ internal object GalaxyBudsBleScanner {
                 observeWatchCode(
                     address, record.deviceName, result.rssi, samsung
                 )
+                val advIdentity = observeBudsIdentity(
+                    address, record.deviceName,
+                    record.serviceUuids.orEmpty().map {
+                        it.uuid.toString()
+                    }
+                )
+                val budsAdvertisement =
+                    record.deviceName?.contains(
+                        "Buds", ignoreCase = true
+                    ) == true || advIdentity != null
                 val payload = "fp=${fastPair?.toHex()} samsung=${samsung?.toHex()}"
-                if (samsung != null && record.deviceName
-                        ?.contains("Buds", ignoreCase = true) == true &&
+                if (samsung != null && budsAdvertisement &&
                     samsung.size >= 10
                 ) {
                     val advNowMs =
@@ -321,9 +400,7 @@ internal object GalaxyBudsBleScanner {
                 // bytes move before charging flag/level does when
                 // an earbud drops into the open case) triggers an
                 // urgent SPP status read, throttled to 300ms.
-                if (samsung != null && record.deviceName
-                        ?.contains("Buds", ignoreCase = true) == true
-                ) {
+                if (samsung != null && budsAdvertisement) {
                     val nowMs =
                         android.os.SystemClock.elapsedRealtime()
                     if (nowMs - lastPayloadTriggerAtElapsedMs >= 300L) {

@@ -292,7 +292,19 @@ internal object GalaxyBudsSppClient {
     // Round 277: persistent session per pair. The reader thread
     // owns the socket; commands write under writeLock and wait
     // for the confirming frame the reader parses.
-    private class Session(val address: String, val model: GalaxyBudsModel) {
+    private class Session(
+        val address: String,
+        val model: GalaxyBudsModel,
+        // Round 597: UNKNOWN probe channel proven by SDP;
+        // null for every known model (its own sppUuid/frame).
+        val unknownProbeChannel:
+            GalaxyBudsUnknownProbeChannel? = null
+    ) {
+        val sppUuid: String
+            get() = unknownProbeChannel?.sppUuid ?: model.sppUuid
+        val legacyFrame: Boolean
+            get() = unknownProbeChannel?.legacyFrame
+                ?: model.legacyFrame
         @Volatile var socket: BluetoothSocket? = null
         @Volatile var alive: Boolean = false
         @Volatile var wanted: Boolean = true
@@ -340,6 +352,17 @@ internal object GalaxyBudsSppClient {
 
     private val sessions = ConcurrentHashMap<String, Session>()
     private val sessionGiveUpAtElapsedMs = ConcurrentHashMap<String, Long>()
+    // Round 595: explicit Tùy chỉnh use lease.
+    private val managerLeaseUntilElapsedMs =
+        ConcurrentHashMap<String, Long>()
+
+    fun markManagerLease(address: String, model: GalaxyBudsModel) {
+        // Round 596/597: UNKNOWN lease is the explicit
+        // read-only battery probe; caller proves the SPP
+        // channel first.
+        managerLeaseUntilElapsedMs[resolveAddress(address, model)] =
+            SystemClock.elapsedRealtime() + 120_000L
+    }
     // Round 396: pending ACL/scan disconnect confirmations.
     // A token is cancelled by a live SPP session/status frame
     // or fresh BLE advertisement; expiry alone confirms it.
@@ -567,8 +590,10 @@ internal object GalaxyBudsSppClient {
         address: String? = null
     ): GalaxyBudsSnapshot? {
         val candidates = cache.values.filter {
-            // UNKNOWN never borrows another model's snapshot.
-            model != null && it.model == model
+            // UNKNOWN never borrows another pair's snapshot.
+            model != null && it.model == model &&
+                (model != GalaxyBudsModel.UNKNOWN ||
+                    it.address == address)
         }
         if (candidates.isEmpty()) return address?.let { cache[it] }
         return candidates.maxWithOrNull(
@@ -582,6 +607,7 @@ internal object GalaxyBudsSppClient {
 
     private fun resolveAddress(address: String, model: GalaxyBudsModel): String {
         if (GalaxyBudsSimulator.isSimulated(address)) return address
+        if (model == GalaxyBudsModel.UNKNOWN) return address
         // Round 355: a live session for this exact model is
         // the binding every surface must share. The LE/classic
         // twins carry different addresses, and resolving to a
@@ -1292,6 +1318,7 @@ internal object GalaxyBudsSppClient {
 
     /** Re-arm phone engines from persisted per-model prefs. */
     private fun restoreAdvancedEngines(snapshot: GalaxyBudsSnapshot) {
+        if (snapshot.model == GalaxyBudsModel.UNKNOWN) return
         val context = appContext ?: return
         if (GalaxyBudsSimulator.enabled) return
         val key = advancedKey(snapshot.address, snapshot.model)
@@ -1925,7 +1952,9 @@ internal object GalaxyBudsSppClient {
 
     private fun liveSession(address: String, model: GalaxyBudsModel): Session? =
         if (model == GalaxyBudsModel.UNKNOWN) {
-            null
+            sessions[address]?.takeIf {
+                it.alive && it.model == model
+            }
         } else {
             sessions[resolveAddress(address, model)]
                 ?.takeIf { it.alive && it.model == model }
@@ -2071,25 +2100,55 @@ internal object GalaxyBudsSppClient {
         context: Context,
         address: String,
         model: GalaxyBudsModel,
-        onSnapshot: ((GalaxyBudsSnapshot?) -> Unit)? = null
+        onSnapshot: ((GalaxyBudsSnapshot?) -> Unit)? = null,
+        unknownProbeChannel:
+            GalaxyBudsUnknownProbeChannel? = null
     ): Boolean {
+        // Probe channel is UNKNOWN-only; a known model
+        // always uses its own UUID/frame.
+        val unknownProbeChannel =
+            unknownProbeChannel.takeIf {
+                model == GalaxyBudsModel.UNKNOWN
+            }
         if (GalaxyBudsSimulator.isSimulated(address)) return false
-        if (model == GalaxyBudsModel.UNKNOWN) return false
+        // UNKNOWN reaches here only from the explicit
+        // SDP-proven manager probe (MainActivity) or a
+        // refresh of that same session; listener sync still
+        // filters UNKNOWN out of automatic sessions.
         appContext = context.applicationContext
         val target = resolveAddress(address, model)
         // Round 355: never start a second session for the
         // same model on the twin address; reuse the wanted
         // one so EQ/home/Now Bar share one SPP channel.
         sessions.values.firstOrNull {
-            it.model == model && it.wanted
+            it.model == model && it.wanted &&
+                it.unknownProbeChannel == unknownProbeChannel &&
+                // UNKNOWN never borrows another pair's
+                // session; known twins share by model.
+                (model != GalaxyBudsModel.UNKNOWN ||
+                    it.address == target)
         }?.let { existing ->
             if (onSnapshot != null) existing.onSnapshot = onSnapshot
             return true
         }
         sessions[target]?.let { existing ->
-            if (existing.model != model) {
-                if (existing.alive || existing.wanted) return false
-                sessions.remove(target, existing)
+            if (existing.model != model ||
+                existing.unknownProbeChannel !=
+                    unknownProbeChannel
+            ) {
+                // Round 597: SDP evidence changed the probe
+                // channel; the old-channel session must not
+                // keep reading on a guessed/wrong UUID.
+                if (existing.model == model &&
+                    model == GalaxyBudsModel.UNKNOWN
+                ) {
+                    stopSessionNow(target)
+                } else {
+                    if (existing.alive || existing.wanted) {
+                        return false
+                    }
+                    sessions.remove(target, existing)
+                }
             }
         }
         val giveUpAt = sessionGiveUpAtElapsedMs[target]
@@ -2098,7 +2157,9 @@ internal object GalaxyBudsSppClient {
         ) {
             return false
         }
-        val session = Session(target, model)
+        val session = Session(
+            target, model, unknownProbeChannel
+        )
         session.onSnapshot = onSnapshot
         if (sessions.putIfAbsent(target, session) != null) return true
         // Round 296: a (re)starting session has no live detail
@@ -2257,6 +2318,11 @@ internal object GalaxyBudsSppClient {
         val keep = desired.mapTo(mutableSetOf()) { (address, model) ->
             resolveAddress(address, model)
         }
+        val nowMs = SystemClock.elapsedRealtime()
+        managerLeaseUntilElapsedMs.entries.removeIf {
+            it.value <= nowMs
+        }
+        keep += managerLeaseUntilElapsedMs.keys
         // Round 396: a scan/profile flap can briefly make a
         // wanted pair vanish from desired. That must not stop
         // the session and blank the snapshot at once; the
@@ -2281,7 +2347,10 @@ internal object GalaxyBudsSppClient {
     private fun sessionLoop(context: Context, session: Session) {
         while (session.wanted) {
             try {
-                val socket = connectSocket(context, session.address, session.model)
+                val socket = connectSocket(
+                    context, session.address, session.model,
+                    session.sppUuid
+                )
                 session.socket = socket
                 // Profile first: an EQ read racing the socket
                 // must never see preset=null and erase the
@@ -2317,7 +2386,10 @@ internal object GalaxyBudsSppClient {
                 session.eqReadDone = false
                 session.eqReapplied = false
                 synchronized(session.writeLock) {
-                    sendManagerInfo(socket, session.model)
+                    sendManagerInfo(
+                        socket, session.model,
+                        session.legacyFrame
+                    )
                     if (session.model.supportsCustomEq) {
                         writeFrame(
                             socket, session.model,
@@ -2328,7 +2400,8 @@ internal object GalaxyBudsSppClient {
                 }
                 while (session.wanted) {
                     val frame = readFrame(
-                        socket, session.model, 0L, session.buffer
+                        socket, session.model, 0L,
+                        session.buffer, session.legacyFrame
                     ) ?: break
                     handleSessionFrame(session, frame)
                 }
@@ -2399,6 +2472,15 @@ internal object GalaxyBudsSppClient {
     }
 
     private fun handleSessionFrame(session: Session, frame: SppFrame) {
+        // Round 597: UNKNOWN probe is battery-only. Any
+        // other inbound frame (noise/EQ/voice/spatial) is
+        // ignored, never echoed or acted on.
+        if (session.model == GalaxyBudsModel.UNKNOWN &&
+            frame.id != MSG_EXTENDED_STATUS_UPDATED &&
+            frame.id != MSG_STATUS_UPDATED
+        ) {
+            return
+        }
         if (fitTestActive(session.address)) {
             Log.i(TAG, "Buds fit frame id=${frame.id} payload=" +
                 frame.payload.take(16).joinToString("") {
@@ -2409,7 +2491,9 @@ internal object GalaxyBudsSppClient {
             MSG_EXTENDED_STATUS_UPDATED, MSG_STATUS_UPDATED -> {
                 val parsed = parseStatus(
                     session.address, session.model, frame,
-                    previous = cache[session.address]
+                    previous = cache[session.address],
+                    unknownProbeChannel =
+                        session.unknownProbeChannel
                 ) ?: return
                 // A status reply generated before a pending ANC
                 // command must not rewrite the confirmed mode.
@@ -2831,7 +2915,10 @@ internal object GalaxyBudsSppClient {
                             "under write lock")
                         return@runCatching
                     }
-                    sendManagerInfo(socket, session.model)
+                    sendManagerInfo(
+                        socket, session.model,
+                        session.legacyFrame
+                    )
                 }
             }.onFailure { error ->
                 Log.i(
@@ -3266,6 +3353,7 @@ internal object GalaxyBudsSppClient {
      * adopts whatever the buds report.
      */
     private fun maybeReapplyEq(session: Session) {
+        if (session.model == GalaxyBudsModel.UNKNOWN) return
         // Round 583: preset-only models have no
         // CUSTOM_EQUALIZE_RECV, so eqReadDone never became
         // true and their saved preset was never reapplied.
@@ -4953,8 +5041,14 @@ internal object GalaxyBudsSppClient {
         address: String,
         model: GalaxyBudsModel,
         force: Boolean = false,
+        unknownProbeChannel:
+            GalaxyBudsUnknownProbeChannel? = null,
         onDone: (GalaxyBudsSnapshot?) -> Unit = {}
     ) {
+        val unknownProbeChannel =
+            unknownProbeChannel.takeIf {
+                model == GalaxyBudsModel.UNKNOWN
+            }
         if (GalaxyBudsSimulator.isSimulated(address)) {
             onDone(null)
             return
@@ -4964,7 +5058,9 @@ internal object GalaxyBudsSppClient {
         // status push; never reconnect for a snapshot. Starting
         // the session replaces the short read. Only when the
         // session recently gave up does the short fallback run.
-        liveSession(address, model)?.let { session ->
+        liveSession(address, model)?.takeIf {
+            it.unknownProbeChannel == unknownProbeChannel
+        }?.let { session ->
             session.onSnapshot = onDone
             // A forced refresh (BLE charging/case change, scan
             // change) re-asks for status on the same socket:
@@ -4975,7 +5071,11 @@ internal object GalaxyBudsSppClient {
             if (force) requestSessionStatus(session, force = true)
             return
         }
-        if (ensureSession(context, targetAddress, model, onDone)) {
+        if (ensureSession(
+                context, targetAddress, model, onDone,
+                unknownProbeChannel
+            )
+        ) {
             return
         }
         // Round 174 (owner report): putting one earbud in the
@@ -5008,7 +5108,10 @@ internal object GalaxyBudsSppClient {
         val appContext = context.applicationContext
         executor.execute {
             val snapshot = runCatching {
-                readSnapshotBlocking(appContext, targetAddress, model)
+                readSnapshotBlocking(
+                    appContext, targetAddress, model,
+                    unknownProbeChannel
+                )
             }.onFailure { error ->
                 Log.i(TAG, "Buds SPP snapshot failed for ${targetAddress.takeLast(5)}: ${error.message}")
             }.getOrNull()
@@ -5248,15 +5351,33 @@ internal object GalaxyBudsSppClient {
     private fun readSnapshotBlocking(
         context: Context,
         address: String,
-        model: GalaxyBudsModel
+        model: GalaxyBudsModel,
+        unknownProbeChannel:
+            GalaxyBudsUnknownProbeChannel? = null
     ): GalaxyBudsSnapshot? {
-        return withSocket(context, address, model) { socket ->
-            sendManagerInfo(socket, model)
-            val status = readUntil(socket, model, READ_TIMEOUT_MS) { message ->
+        return withSocket(
+            context, address, model, unknownProbeChannel
+        ) { socket ->
+            sendManagerInfo(
+                socket, model,
+                unknownProbeChannel?.legacyFrame
+                    ?: model.legacyFrame
+            )
+            val status = readUntil(
+                socket, model, READ_TIMEOUT_MS,
+                unknownProbeChannel?.legacyFrame
+                    ?: model.legacyFrame
+            ) { message ->
                 message.id == MSG_EXTENDED_STATUS_UPDATED ||
                     message.id == MSG_STATUS_UPDATED
             }
-            status?.let { parseStatus(address, model, it, previous = cache[address]) }
+            status?.let {
+                parseStatus(
+                    address, model, it,
+                    previous = cache[address],
+                    unknownProbeChannel = unknownProbeChannel
+                )
+            }
         }
     }
 
@@ -5410,7 +5531,9 @@ internal object GalaxyBudsSppClient {
         address: String,
         model: GalaxyBudsModel,
         message: SppFrame,
-        previous: GalaxyBudsSnapshot?
+        previous: GalaxyBudsSnapshot?,
+        unknownProbeChannel:
+            GalaxyBudsUnknownProbeChannel? = null
     ): GalaxyBudsSnapshot? {
         val payload = message.payload
         // Round 164 (owner request): a 0% level means that
@@ -5465,17 +5588,12 @@ internal object GalaxyBudsSppClient {
         // earbuds in the closed case, and 0x01 while the case
         // itself was charging. Other models keep their offsets;
         // only Buds3 has device logs proving the shift.
-        val chargingByte = if (message.id == MSG_EXTENDED_STATUS_UPDATED) {
-            when (model) {
-                GalaxyBudsModel.BUDS2 -> byteAt(36)
-                GalaxyBudsModel.BUDS2_PRO,
-                GalaxyBudsModel.BUDS3_PRO -> byteAt(42)
-                GalaxyBudsModel.BUDS3,
-                GalaxyBudsModel.BUDS_FE, GalaxyBudsModel.BUDS_CORE,
-                GalaxyBudsModel.BUDS3_FE, GalaxyBudsModel.BUDS4,
-                GalaxyBudsModel.BUDS4_PRO -> byteAt(43)
-                else -> null
-            }
+        val chargingByte = if (
+            message.id == MSG_EXTENDED_STATUS_UPDATED
+        ) {
+            GalaxyBudsUnknownProbePolicy.chargingByteIndex(
+                model, payload.size
+            )?.let { byteAt(it) }
         } else {
             null
         }
@@ -5609,6 +5727,37 @@ internal object GalaxyBudsSppClient {
                         chargingCase = chargingCase
                     )
                 }
+                // Round 597 UNKNOWN probe (any generation):
+                // battery offsets [2]/[3]/[7] are shared, but
+                // the noise byte differs by generation
+                // (Plus [8], Live/Pro [12]) and the legacy
+                // channel has no case percent at all. Read
+                // battery only; never decode a guessed mode.
+                // Short Plus payloads (<13) must still read.
+                GalaxyBudsModel.UNKNOWN -> {
+                    if (payload.size < 8) return previous
+                    GalaxyBudsSnapshot(
+                        address = address,
+                        model = model,
+                        batteryLeft = wornLevel(2, wearing, isLeft = true) ?: if (GalaxyBudsChargingPolicy.showsLevel(null, chargingLeft, placeL)) level(2) ?: previous?.batteryLeft else null,
+                        batteryRight = wornLevel(3, wearing, isLeft = false) ?: if (GalaxyBudsChargingPolicy.showsLevel(null, chargingRight, placeR)) level(3) ?: previous?.batteryRight else null,
+                        batteryCase = if (
+                            unknownProbeChannel
+                                ?.reportsCaseBattery == false
+                        ) {
+                            null
+                        } else {
+                            level(7)
+                        },
+                        noiseMode = null,
+                        readAtElapsedMs = SystemClock.elapsedRealtime(),
+                        chargingLeft = chargingLeft,
+                        chargingRight = chargingRight,
+                        chargingCase = chargingCase &&
+                            unknownProbeChannel
+                                ?.reportsCaseBattery != false
+                    )
+                }
                 // Buds Pro and later: [2]=battery L, [3]=battery R,
                 // [7]=battery case, [12]=noise control mode code.
                 else -> {
@@ -5664,12 +5813,23 @@ internal object GalaxyBudsSppClient {
                         } else {
                             null
                         },
-                    batteryCase = if (model.reportsCaseBattery) level(6) else null,
+                    batteryCase = if (
+                        model.reportsCaseBattery &&
+                        unknownProbeChannel
+                            ?.reportsCaseBattery != false
+                    ) {
+                        level(6)
+                    } else {
+                        null
+                    },
                     noiseMode = previous?.noiseMode,
                     readAtElapsedMs = SystemClock.elapsedRealtime(),
                     chargingLeft = carriedChargingLeft,
                     chargingRight = carriedChargingRight,
-                    chargingCase = previous?.chargingCase ?: false
+                    chargingCase = (previous?.chargingCase
+                        ?: false) &&
+                        unknownProbeChannel
+                            ?.reportsCaseBattery != false
                 )
             }
             else -> return previous
@@ -5694,7 +5854,13 @@ internal object GalaxyBudsSppClient {
         val enriched = snapshot.copy(
             // An undecodable mode byte never wipes the
             // confirmed mode (Round 296).
-            noiseMode = snapshot.noiseMode ?: previous?.noiseMode,
+            noiseMode = if (
+                model == GalaxyBudsModel.UNKNOWN
+            ) {
+                null
+            } else {
+                snapshot.noiseMode ?: previous?.noiseMode
+            },
             connectedLeft = rawLeft != null ||
                 placementLeft?.let { it in 1..4 } == true ||
                 snapshot.chargingLeft,
@@ -5753,7 +5919,11 @@ internal object GalaxyBudsSppClient {
 
     private data class SppFrame(val id: Int, val payload: ByteArray)
 
-    private fun sendManagerInfo(socket: BluetoothSocket, model: GalaxyBudsModel) {
+    private fun sendManagerInfo(
+        socket: BluetoothSocket,
+        model: GalaxyBudsModel,
+        legacyFrame: Boolean = model.legacyFrame
+    ) {
         // [1, clientType=Samsung, Android SDK] — the same hello the
         // official manager sends; some firmware only pushes the
         // extended status after it.
@@ -5761,7 +5931,8 @@ internal object GalaxyBudsSppClient {
             socket,
             model,
             MSG_MANAGER_INFO,
-            byteArrayOf(1, 1, Build.VERSION.SDK_INT.coerceAtMost(255).toByte())
+            byteArrayOf(1, 1, Build.VERSION.SDK_INT.coerceAtMost(255).toByte()),
+            legacyFrame
         )
     }
 
@@ -5769,12 +5940,13 @@ internal object GalaxyBudsSppClient {
         socket: BluetoothSocket,
         model: GalaxyBudsModel,
         id: Int,
-        payload: ByteArray
+        payload: ByteArray,
+        legacyFrame: Boolean = model.legacyFrame
     ) {
         val size = 1 + payload.size + 2
         val crc = crc16(byteArrayOf(id.toByte()) + payload)
         val frame = ByteArray(1 + 2 + size + 1)
-        if (model.legacyFrame) {
+        if (legacyFrame) {
             // Original Buds: 0xFE | type(0=request) | size | ...
             frame[0] = LEGACY_SOM.toByte()
             frame[1] = 0
@@ -5789,7 +5961,7 @@ internal object GalaxyBudsSppClient {
         frame[4 + payload.size] = (crc and 0xFF).toByte()
         frame[5 + payload.size] = ((crc shr 8) and 0xFF).toByte()
         frame[frame.lastIndex] =
-            (if (model.legacyFrame) LEGACY_EOM else EOM).toByte()
+            (if (legacyFrame) LEGACY_EOM else EOM).toByte()
         socket.outputStream.write(frame)
         socket.outputStream.flush()
     }
@@ -5799,13 +5971,17 @@ internal object GalaxyBudsSppClient {
         socket: BluetoothSocket,
         model: GalaxyBudsModel,
         timeoutMs: Long,
+        legacyFrame: Boolean = model.legacyFrame,
         accept: (SppFrame) -> Boolean
     ): SppFrame? {
         val deadline = SystemClock.elapsedRealtime() + timeoutMs
         while (true) {
             val remaining = deadline - SystemClock.elapsedRealtime()
             if (remaining <= 0) return null
-            val frame = readFrame(socket, model, remaining, readBuffer) ?: return null
+            val frame = readFrame(
+                socket, model, remaining, readBuffer,
+                legacyFrame
+            ) ?: return null
             Log.i(TAG, "Buds SPP frame id=${frame.id} payload=${frame.payload.size}B")
             if (accept(frame)) return frame
         }
@@ -5824,12 +6000,14 @@ internal object GalaxyBudsSppClient {
         socket: BluetoothSocket,
         model: GalaxyBudsModel,
         timeoutMs: Long,
-        buffer: MutableList<Byte>
+        buffer: MutableList<Byte>,
+        legacyFrame: Boolean = model.legacyFrame
     ): SppFrame? {
         val deadline = SystemClock.elapsedRealtime() + timeoutMs
         val chunk = ByteArray(512)
         while (true) {
-            extractFrame(model, buffer)?.let { return it }
+            extractFrame(model, buffer, legacyFrame)
+                ?.let { return it }
             if (timeoutMs > 0 &&
                 SystemClock.elapsedRealtime() >= deadline
             ) {
@@ -5852,10 +6030,11 @@ internal object GalaxyBudsSppClient {
 
     private fun extractFrame(
         model: GalaxyBudsModel,
-        readBuffer: MutableList<Byte>
+        readBuffer: MutableList<Byte>,
+        legacyFrame: Boolean = model.legacyFrame
     ): SppFrame? {
-        val som = if (model.legacyFrame) LEGACY_SOM else SOM
-        val eom = if (model.legacyFrame) LEGACY_EOM else EOM
+        val som = if (legacyFrame) LEGACY_SOM else SOM
+        val eom = if (legacyFrame) LEGACY_EOM else EOM
         // Round 583: iterative resync with a bounded buffer.
         // The recursive version could stack-overflow on a
         // garbage flood and the buffer grew without limit
@@ -5872,7 +6051,7 @@ internal object GalaxyBudsSppClient {
                 readBuffer.removeAt(0)
             }
             if (readBuffer.size < 4) return null
-            val size = if (model.legacyFrame) {
+            val size = if (legacyFrame) {
                 readBuffer[2].toInt() and 0xFF
             } else {
                 val header = (readBuffer[1].toInt() and 0xFF) or
@@ -5929,7 +6108,8 @@ internal object GalaxyBudsSppClient {
     private fun connectSocket(
         context: Context,
         address: String,
-        model: GalaxyBudsModel
+        model: GalaxyBudsModel,
+        sppUuidOverride: String? = null
     ): BluetoothSocket {
         loadPreferredSocketMethods(context)
         if (
@@ -5948,7 +6128,9 @@ internal object GalaxyBudsSppClient {
         val device = runCatching { adapter.getRemoteDevice(address) }.getOrNull()
             ?: throw IOException("Unknown Bluetooth address")
         runCatching { adapter.cancelDiscovery() }
-        val sppUuid = UUID.fromString(model.sppUuid)
+        val sppUuid = UUID.fromString(
+            sppUuidOverride ?: model.sppUuid
+        )
         val allFactories: List<Pair<String, () -> BluetoothSocket>> = listOf(
             "secure" to { device.createRfcommSocketToServiceRecord(sppUuid) },
             "insecure" to {
@@ -6007,10 +6189,15 @@ internal object GalaxyBudsSppClient {
         context: Context,
         address: String,
         model: GalaxyBudsModel,
+        unknownProbeChannel:
+            GalaxyBudsUnknownProbeChannel? = null,
         block: (BluetoothSocket) -> T
     ): T? {
         readBuffer.clear()
-        val socket = connectSocket(context, address, model)
+        val socket = connectSocket(
+            context, address, model,
+            unknownProbeChannel?.sppUuid
+        )
         // Watchdog: stream reads block without a timeout API,
         // so close the socket if the short session overruns.
         val watchdog = Thread {

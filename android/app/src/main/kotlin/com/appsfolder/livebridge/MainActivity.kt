@@ -41,6 +41,7 @@ import com.kakao.taxi.liveupdate.GalaxyBudsEqState
 import com.kakao.taxi.liveupdate.GalaxyBudsCommandPolicy
 import com.kakao.taxi.liveupdate.GalaxyBudsFeature
 import com.kakao.taxi.liveupdate.GalaxyBudsModel
+import com.kakao.taxi.liveupdate.GalaxyBudsUnknownProbePolicy
 import com.kakao.taxi.liveupdate.GalaxyBudsAdvanced
 import com.kakao.taxi.liveupdate.GalaxyBudsSimulator
 import com.kakao.taxi.liveupdate.GalaxyBudsNoiseMode
@@ -350,6 +351,13 @@ class MainActivity : FlutterActivity() {
 
     private fun budsHomeMap(device: ConnectedDeviceInfo?): Map<String, Any?> {
         val model = device?.budsModel
+        // Round 597: UNKNOWN on the legacy channel is the
+        // original-Buds generation, which never reports a
+        // case percent; hide the case column like BUDS.
+        val reportsCaseBattery =
+            model?.reportsCaseBattery != false &&
+                device?.budsUnknownProbeChannel
+                    ?.reportsCaseBattery != false
         return mapOf<String, Any?>(
             "connected" to (device != null),
             "simulatorEnabled" to GalaxyBudsSimulator.enabled,
@@ -376,7 +384,7 @@ class MainActivity : FlutterActivity() {
             "batteryRight" to device?.budsBatteryRight,
             // Original Buds never reports case battery;
             // Dart must never receive a stale case percent.
-            "batteryCase" to if (model?.reportsCaseBattery != false) {
+            "batteryCase" to if (reportsCaseBattery) {
                 device?.budsBatteryCase
             } else {
                 null
@@ -384,7 +392,7 @@ class MainActivity : FlutterActivity() {
             "chargingLeft" to (device?.budsChargingLeft ?: false),
             "chargingRight" to (device?.budsChargingRight ?: false),
             "chargingCase" to ((device?.budsChargingCase ?: false) &&
-                model?.reportsCaseBattery != false),
+                reportsCaseBattery),
             // Round 342: same ETA minutes Now Bar shows.
             "etaLeftMinutes" to device?.budsEtaLeftMinutes,
             "etaRightMinutes" to device?.budsEtaRightMinutes,
@@ -397,13 +405,13 @@ class MainActivity : FlutterActivity() {
             "connectedLeft" to (device?.budsConnectedLeft ?: false),
             "connectedRight" to (device?.budsConnectedRight ?: false),
             "connectedCase" to ((device?.budsConnectedCase ?: false) &&
-                model?.reportsCaseBattery != false),
+                reportsCaseBattery),
             "wearingLeft" to (device?.budsWearingLeft ?: false),
             "wearingRight" to (device?.budsWearingRight ?: false),
             "inCaseLeft" to (device?.budsInCaseLeft ?: false),
             "inCaseRight" to (device?.budsInCaseRight ?: false),
             "sessionConnected" to (device?.budsSessionConnected ?: false),
-            "reportsCaseBattery" to (model?.reportsCaseBattery ?: true),
+            "reportsCaseBattery" to reportsCaseBattery,
             // Round 317: shared confirmed mode (see Now Bar).
             "noiseMode" to (device?.let {
                 com.kakao.taxi.liveupdate.GalaxyBudsSppClient
@@ -1914,10 +1922,49 @@ class MainActivity : FlutterActivity() {
                 if (device != null &&
                     call.argument<Boolean>("refresh") == true
                 ) {
-                    GalaxyBudsSppClient.requestStatus(
-                        device.address,
-                        device.budsModel ?: GalaxyBudsModel.UNKNOWN
-                    )
+                    val model = device.budsModel
+                    if (model != null &&
+                        (model != GalaxyBudsModel.UNKNOWN ||
+                            GalaxyBudsUnknownProbePolicy
+                                .canReadBattery(
+                                    model,
+                                    device.budsUnknownProbeChannel
+                                ))
+                    ) {
+                        // Round 595-597: opening Tùy chỉnh is
+                        // explicit manager use. Known model:
+                        // start SPP even if Now Bar session is
+                        // not up. UNKNOWN (fully renamed pair,
+                        // any of the 13 lines): read-only
+                        // battery probe only over the SPP
+                        // channel SDP proves; no model/features
+                        // are guessed and no command is sent.
+                        GalaxyBudsBleScanner.ensureScanning(
+                            applicationContext
+                        )
+                        GalaxyBudsSppClient.markManagerLease(
+                            device.address, model
+                        )
+                        GalaxyBudsSppClient.refreshAsync(
+                            applicationContext,
+                            device.address, model, force = true,
+                            unknownProbeChannel =
+                                device.budsUnknownProbeChannel
+                                    .takeIf {
+                                        model ==
+                                            GalaxyBudsModel.UNKNOWN
+                                    }
+                        ) {
+                            LiveUpdateNotificationListenerService
+                                .requestSnapshotSync()
+                        }
+                    } else {
+                        GalaxyBudsBleScanner.ensureScanning(
+                            applicationContext
+                        )
+                        LiveUpdateNotificationListenerService
+                            .requestSnapshotSync()
+                    }
                 }
                 res.success(budsHomeMap(device))
             }

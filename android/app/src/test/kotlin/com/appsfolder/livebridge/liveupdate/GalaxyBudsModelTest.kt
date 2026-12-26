@@ -80,6 +80,164 @@ class GalaxyBudsModelTest {
         )
     }
 
+    @Test fun renamedPairIdentityFromAdvertisedServiceUuid() {
+        // Round 595 feedback: "văn thái" connected but
+        // L/R/case -- disconnected, About only.
+        val identity = GalaxyBudsModel.identityFromServiceUuids(
+            listOf("d908aab5-7a90-4cbe-8641-86a553db014d")
+        )
+        assertEquals(GalaxyBudsModel.BUDS3, identity?.model)
+        assertEquals("Silver", identity?.colorName)
+        assertNull(
+            GalaxyBudsModel.identityFromServiceUuids(
+                listOf(GalaxyBudsModel.SPP_NEW_UUID)
+            )
+        )
+    }
+
+    @Test fun unknownProbeCoversAllThirteenLinesByChannel() {
+        // Round 596/597 audit: every line can scan UNKNOWN
+        // when fully renamed with no device-ID UUID. Nine
+        // lines prove SPP_NEW, Buds+/Live/Pro prove
+        // SPP_STANDARD, original Buds proves SPP_LEGACY.
+        val expected = mapOf(
+            GalaxyBudsModel.BUDS to
+                GalaxyBudsUnknownProbeChannel.SPP_LEGACY,
+            GalaxyBudsModel.BUDS_PLUS to
+                GalaxyBudsUnknownProbeChannel.SPP_STANDARD,
+            GalaxyBudsModel.BUDS_LIVE to
+                GalaxyBudsUnknownProbeChannel.SPP_STANDARD,
+            GalaxyBudsModel.BUDS_PRO to
+                GalaxyBudsUnknownProbeChannel.SPP_STANDARD,
+            GalaxyBudsModel.BUDS2 to
+                GalaxyBudsUnknownProbeChannel.SPP_NEW,
+            GalaxyBudsModel.BUDS2_PRO to
+                GalaxyBudsUnknownProbeChannel.SPP_NEW,
+            GalaxyBudsModel.BUDS_FE to
+                GalaxyBudsUnknownProbeChannel.SPP_NEW,
+            GalaxyBudsModel.BUDS_CORE to
+                GalaxyBudsUnknownProbeChannel.SPP_NEW,
+            GalaxyBudsModel.BUDS3 to
+                GalaxyBudsUnknownProbeChannel.SPP_NEW,
+            GalaxyBudsModel.BUDS3_PRO to
+                GalaxyBudsUnknownProbeChannel.SPP_NEW,
+            GalaxyBudsModel.BUDS3_FE to
+                GalaxyBudsUnknownProbeChannel.SPP_NEW,
+            GalaxyBudsModel.BUDS4 to
+                GalaxyBudsUnknownProbeChannel.SPP_NEW,
+            GalaxyBudsModel.BUDS4_PRO to
+                GalaxyBudsUnknownProbeChannel.SPP_NEW
+        )
+        assertEquals(13, expected.size)
+        for ((model, channel) in expected) {
+            assertEquals(
+                model.name, channel,
+                GalaxyBudsUnknownProbePolicy.channelFor(
+                    listOf(model.sppUuid)
+                )
+            )
+            assertEquals(model.name, model.sppUuid, channel.sppUuid)
+            assertEquals(
+                model.name, model.legacyFrame,
+                channel.legacyFrame
+            )
+            assertEquals(
+                model.name, model.reportsCaseBattery,
+                channel.reportsCaseBattery
+            )
+            // Fully renamed + only its SPP UUID in SDP:
+            // UNKNOWN, but the probe channel is proven.
+            assertEquals(
+                model.name, GalaxyBudsModel.UNKNOWN,
+                GalaxyBudsModel.detect(
+                    "văn thái", listOf(model.sppUuid)
+                )
+            )
+            assertTrue(
+                GalaxyBudsUnknownProbePolicy.canReadBattery(
+                    GalaxyBudsModel.UNKNOWN, channel
+                )
+            )
+        }
+        // Modern pairs may also advertise generic UUIDs;
+        // the Samsung channel wins, then standard over
+        // legacy. No SDP evidence = no guessed channel.
+        assertEquals(
+            GalaxyBudsUnknownProbeChannel.SPP_NEW,
+            GalaxyBudsUnknownProbePolicy.channelFor(
+                listOf(
+                    GalaxyBudsModel.SPP_LEGACY_UUID,
+                    GalaxyBudsModel.SPP_STANDARD_UUID,
+                    GalaxyBudsModel.SPP_NEW_UUID
+                )
+            )
+        )
+        assertEquals(
+            GalaxyBudsUnknownProbeChannel.SPP_STANDARD,
+            GalaxyBudsUnknownProbePolicy.channelFor(
+                listOf(
+                    GalaxyBudsModel.SPP_LEGACY_UUID,
+                    GalaxyBudsModel.SPP_STANDARD_UUID
+                )
+            )
+        )
+        assertNull(
+            GalaxyBudsUnknownProbePolicy.channelFor(emptyList())
+        )
+        assertFalse(
+            GalaxyBudsUnknownProbePolicy.canReadBattery(
+                GalaxyBudsModel.UNKNOWN, null
+            )
+        )
+        assertFalse(
+            GalaxyBudsUnknownProbePolicy.canReadBattery(
+                GalaxyBudsModel.BUDS2,
+                GalaxyBudsUnknownProbeChannel.SPP_NEW
+            )
+        )
+        assertEquals(
+            36,
+            GalaxyBudsUnknownProbePolicy.chargingByteIndex(
+                GalaxyBudsModel.BUDS2, 37
+            )
+        )
+        assertEquals(
+            42,
+            GalaxyBudsUnknownProbePolicy.chargingByteIndex(
+                GalaxyBudsModel.BUDS2_PRO, 43
+            )
+        )
+        assertEquals(
+            43,
+            GalaxyBudsUnknownProbePolicy.chargingByteIndex(
+                GalaxyBudsModel.BUDS_FE, 44
+            )
+        )
+        assertEquals(
+            43,
+            GalaxyBudsUnknownProbePolicy.chargingByteIndex(
+                GalaxyBudsModel.BUDS_CORE, 44
+            )
+        )
+        assertEquals(
+            36,
+            GalaxyBudsUnknownProbePolicy.chargingByteIndex(
+                GalaxyBudsModel.UNKNOWN, 41
+            )
+        )
+        assertNull(
+            GalaxyBudsUnknownProbePolicy.chargingByteIndex(
+                GalaxyBudsModel.UNKNOWN, 44
+            )
+        )
+        // No guessed features/commands for UNKNOWN.
+        assertEquals(
+            setOf(GalaxyBudsFeature.ABOUT),
+            GalaxyBudsModel.UNKNOWN.features
+        )
+        assertTrue(GalaxyBudsModel.UNKNOWN.noiseModes.isEmpty())
+    }
+
     @Test fun detectsBuds3ColourFromDeviceIdUuid() {
         fun uuid(id: Int) =
             "d908aab5-7a90-4cbe-8641-86a553db" +

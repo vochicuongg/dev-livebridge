@@ -899,6 +899,83 @@ internal object GalaxyBudsCapsuleCleanRepostPolicy {
  * never BLE, so no stale percent can return. A closed lid
  * still hides everything via lidClosed in mergeInto.
  */
+/**
+ * Round 596/597: any of the 13 lines can scan as UNKNOWN
+ * when fully renamed and neither BLE nor cached SDP carries
+ * its device-ID UUID. Round 596 covered only the nine
+ * SPP_NEW lines (Buds2..Buds4 Pro). The four older lines
+ * were still stuck at --: Buds+ / Live / Pro use
+ * SPP_STANDARD and original Buds uses SPP_LEGACY with the
+ * legacy frame. UNKNOWN still gets no guessed model or
+ * features; an explicit manager open may read battery over
+ * whichever of those three channels SDP actually proves,
+ * in that priority (modern pairs may also advertise the
+ * generic UUIDs). Buds2 is the only SPP_NEW generation
+ * whose extended-status charging byte sits at [36]
+ * (Pro [42], FE/Core [43]), so a short 37..41-byte
+ * extended payload may use that byte; longer payloads keep
+ * placement-derived charging only.
+ */
+internal enum class GalaxyBudsUnknownProbeChannel(
+    val sppUuid: String,
+    val legacyFrame: Boolean,
+    val reportsCaseBattery: Boolean
+) {
+    SPP_NEW(
+        "2e73a4ad-332d-41fc-90e2-16bef06523f2",
+        legacyFrame = false, reportsCaseBattery = true
+    ),
+    SPP_STANDARD(
+        "00001101-0000-1000-8000-00805f9b34fb",
+        legacyFrame = false,
+        reportsCaseBattery = true
+    ),
+    SPP_LEGACY(
+        "00001102-0000-1000-8000-00805f9b34fd",
+        legacyFrame = true,
+        reportsCaseBattery = false
+    )
+}
+
+internal object GalaxyBudsUnknownProbePolicy {
+    fun channelFor(
+        serviceUuids: Collection<String>
+    ): GalaxyBudsUnknownProbeChannel? {
+        val uuids = serviceUuids.map { it.lowercase(Locale.ROOT) }
+        return when {
+            SPP_NEW in uuids ->
+                GalaxyBudsUnknownProbeChannel.SPP_NEW
+            SPP_STANDARD in uuids ->
+                GalaxyBudsUnknownProbeChannel.SPP_STANDARD
+            SPP_LEGACY in uuids ->
+                GalaxyBudsUnknownProbeChannel.SPP_LEGACY
+            else -> null
+        }
+    }
+
+    fun canReadBattery(
+        model: GalaxyBudsModel,
+        channel: GalaxyBudsUnknownProbeChannel?
+    ): Boolean = model == GalaxyBudsModel.UNKNOWN &&
+        channel != null
+
+    fun chargingByteIndex(
+        model: GalaxyBudsModel,
+        payloadSize: Int
+    ): Int? = when (model) {
+        GalaxyBudsModel.BUDS2 -> 36
+        GalaxyBudsModel.BUDS2_PRO,
+        GalaxyBudsModel.BUDS3_PRO -> 42
+        GalaxyBudsModel.BUDS3,
+        GalaxyBudsModel.BUDS_FE, GalaxyBudsModel.BUDS_CORE,
+        GalaxyBudsModel.BUDS3_FE, GalaxyBudsModel.BUDS4,
+        GalaxyBudsModel.BUDS4_PRO -> 43
+        GalaxyBudsModel.UNKNOWN ->
+            if (payloadSize in 37..41) 36 else null
+        else -> null
+    }
+}
+
 internal object GalaxyBudsChargingPolicy {
     fun isCharging(
         chargingByteFlag: Boolean,
@@ -1534,6 +1611,16 @@ internal enum class GalaxyBudsModel(
             }
             return null
         }
+
+        /** Round 595: BLE advertisement service UUIDs may
+         * carry the same device-ID UUID. Round 596: this is
+         * only an identity upgrade when address/name match;
+         * rename alone does not explain UNKNOWN. */
+        fun identityFromServiceUuids(
+            serviceUuids: Collection<String>
+        ): GalaxyBudsIdentity? = fromDeviceIdUuid(
+            serviceUuids.map { it.lowercase(Locale.ROOT) }
+        )
 
         private fun fromDeviceIdUuid(
             uuids: List<String>

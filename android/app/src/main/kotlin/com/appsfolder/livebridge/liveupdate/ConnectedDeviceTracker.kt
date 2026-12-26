@@ -8,7 +8,10 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothHeadset
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
@@ -46,6 +49,12 @@ internal data class ConnectedDeviceInfo(
     val budsModel: GalaxyBudsModel? = null,
     // Round 300: proven colour from device-ID UUID, else null.
     val budsColorName: String? = null,
+    // Round 596/597: exact SPP channel evidence from SDP.
+    // An UNKNOWN pair may be read (battery only) on explicit
+    // manager open over that channel; a name-only UNKNOWN
+    // never gets a guessed channel.
+    val budsUnknownProbeChannel:
+        GalaxyBudsUnknownProbeChannel? = null,
     // Round 151: Galaxy Buds detail from the SPP snapshot
     // (per-earbud + case battery, noise-control mode). Null when
     // no snapshot has been read yet or the value is unknown.
@@ -227,6 +236,88 @@ internal object ConnectedDeviceScanner {
 
     private var lastScanLogSignature: String? = null
     @Volatile private var lastProbeSkipLogMs = 0L
+    private val lastBudsSdpFetchAtMs = mutableMapOf<String, Long>()
+    @Volatile private var budsUuidReceiverRegistered = false
+    @Volatile var onBudsIdentityChanged: (() -> Unit)? = null
+
+    private fun ensureBudsSdpFetch(
+        context: Context,
+        device: BluetoothDevice,
+        minIntervalMs: Long = 30_000L
+    ) {
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        val due = synchronized(lastBudsSdpFetchAtMs) {
+            val last = lastBudsSdpFetchAtMs[device.address] ?: 0L
+            if (nowMs - last >= minIntervalMs) {
+                lastBudsSdpFetchAtMs[device.address] = nowMs
+                true
+            } else {
+                false
+            }
+        }
+        if (!due) return
+        synchronized(this) {
+            if (!budsUuidReceiverRegistered) {
+                budsUuidReceiverRegistered = true
+                val receiver = object : BroadcastReceiver() {
+                    override fun onReceive(
+                        receiverContext: Context,
+                        intent: Intent
+                    ) {
+                        if (intent.action !=
+                            BluetoothDevice.ACTION_UUID
+                        ) {
+                            return
+                        }
+                        val found = runCatching {
+                            @Suppress("DEPRECATION")
+                            intent.getParcelableExtra<BluetoothDevice>(
+                                BluetoothDevice.EXTRA_DEVICE
+                            )
+                        }.getOrNull()
+                        val uuids = runCatching {
+                            found?.uuids?.map {
+                                it.uuid.toString()
+                            }
+                        }.getOrNull().orEmpty()
+                        val identity = GalaxyBudsModel
+                            .identityFromServiceUuids(uuids)
+                        Log.i(
+                            TAG,
+                            "Buds SDP uuids " +
+                                "${found?.address?.takeLast(5)} " +
+                                "model=${identity?.model} " +
+                                "count=${uuids.size}"
+                        )
+                        // Round 597: SDP may prove only the
+                        // probe channel (no device-ID UUID);
+                        // that still changes the scan entry,
+                        // so resync either way.
+                        if (identity != null ||
+                            GalaxyBudsUnknownProbePolicy
+                                .channelFor(uuids) != null
+                        ) {
+                            onBudsIdentityChanged?.invoke()
+                        }
+                    }
+                }
+                runCatching {
+                    context.applicationContext.registerReceiver(
+                        receiver,
+                        IntentFilter(BluetoothDevice.ACTION_UUID)
+                    )
+                }
+            }
+        }
+        val started = runCatching {
+            device.fetchUuidsWithSdp()
+        }.getOrDefault(false)
+        Log.i(
+            TAG,
+            "Buds SDP fetch ${device.address.takeLast(5)} " +
+                "started=$started"
+        )
+    }
 
     private val profileServiceListener = object : BluetoothProfile.ServiceListener {
         override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
@@ -279,12 +370,26 @@ internal object ConnectedDeviceScanner {
         // Samsung device-ID UUID or a Samsung SPP UUID
         // makes this a Buds entry; Pixel/Redmi Buds stay
         // generic headphones and get no Samsung session.
-        val identity = GalaxyBudsModel.detectIdentity(
+        val serviceUuids = runCatching {
+            device.uuids?.map { it.uuid.toString() }
+        }.getOrNull().orEmpty()
+        val detected = GalaxyBudsModel.detectIdentity(
             name = rawName,
-            serviceUuids = runCatching {
-                device.uuids?.map { it.uuid.toString() }
-            }.getOrNull().orEmpty()
+            serviceUuids = serviceUuids
         )
+        // Round 595: renamed pair, cached SDP lacks device-ID
+        // UUID -> UNKNOWN/no SPP. BLE advertisement identity
+        // upgrades it; SDP fetch below refreshes the cache.
+        val identity = if (
+            detected == null ||
+            detected.model == GalaxyBudsModel.UNKNOWN
+        ) {
+            GalaxyBudsBleScanner.budsIdentityFor(
+                device.address, alias ?: rawName
+            ) ?: detected
+        } else {
+            detected
+        }
         val kind = if (identity != null) {
             ConnectedDeviceKind.BUDS
         } else {
@@ -302,6 +407,9 @@ internal object ConnectedDeviceScanner {
             batteryLevel = DeviceBatteryReader.read(device),
             budsModel = identity?.model,
             budsColorName = identity?.colorName,
+            budsUnknownProbeChannel =
+                GalaxyBudsUnknownProbePolicy
+                    .channelFor(serviceUuids),
             watchThemeColorArgb =
                 if (kind == ConnectedDeviceKind.WATCH) {
                     GalaxyWatchTheme.automaticColorArgb(
@@ -427,6 +535,28 @@ internal object ConnectedDeviceScanner {
                         context, device, connected = false
                     )
                 }
+            }
+        }
+        for (device in byAddress.values) {
+            val info = infoFor(device)
+            when {
+                info.budsModel == GalaxyBudsModel.UNKNOWN ->
+                    ensureBudsSdpFetch(context, device)
+                // Round 597: fully renamed pair + empty SDP
+                // cache scans as plain headphones, so it
+                // never reached the UNKNOWN fetch above and
+                // could never identify. Fetch (slowly) while
+                // the cache is empty; once UUIDs land this
+                // stops, and generic headphones with a
+                // populated cache are never fetched.
+                info.kind == ConnectedDeviceKind.HEADPHONES &&
+                    info.budsModel == null &&
+                    runCatching { device.uuids }
+                        .getOrNull().isNullOrEmpty() ->
+                    ensureBudsSdpFetch(
+                        context, device,
+                        minIntervalMs = 300_000L
+                    )
             }
         }
         val result = byAddress.values

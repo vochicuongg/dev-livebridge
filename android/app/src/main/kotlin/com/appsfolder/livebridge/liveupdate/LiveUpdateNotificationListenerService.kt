@@ -1894,6 +1894,14 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             GalaxyWatchCodeProbe.onCodeChanged = {
                 syncConnectedDevicesMonitoring()
             }
+            // Round 595: renamed Buds identity arriving via
+            // BLE/SDP must start SPP without reopening app.
+            GalaxyBudsBleScanner.onBudsIdentityChanged = {
+                syncConnectedDevicesMonitoring()
+            }
+            ConnectedDeviceScanner.onBudsIdentityChanged = {
+                syncConnectedDevicesMonitoring()
+            }
             GalaxyBudsBleScanner.ensureScanning(applicationContext)
             val budsScanned = scanned
                 .filter { it.kind == ConnectedDeviceKind.BUDS }
