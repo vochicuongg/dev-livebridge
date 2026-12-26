@@ -47,6 +47,15 @@ class _RulesNetworkConnectionsScreenState
   // in flight, so the row shows progress instead of
   // inviting a second tap.
   final Set<String> _capturingWatchColourKeys = <String>{};
+  // Round 590: automatic capture guardrails. A Watch whose
+  // colour is unknown is captured automatically when it
+  // (re)connects or its colour picker opens, never on every
+  // 2s poll: one attempt per Watch per cooldown, and the
+  // native side still refuses during calls / while Buds
+  // holds a classic profile.
+  final Map<String, DateTime> _autoWatchColourAttemptAt =
+      <String, DateTime>{};
+  Set<String>? _knownWatchKeys;
   // Round 573: circular refresh button at the end of the
   // Samsung Battery widget row; one full turn per tap.
   bool _refreshingBatteryWidget = false;
@@ -123,10 +132,32 @@ class _RulesNetworkConnectionsScreenState
       final String status =
           await LiveBridgePlatform.getSamsungBatteryWidgetStatus();
       if (!mounted) return;
+      final Set<String> watchKeys = devices
+          .where((NowBarDevice d) => d.kind == 'WATCH')
+          .map((NowBarDevice d) => d.key)
+          .toSet();
+      final Set<String>? knownWatchKeys = _knownWatchKeys;
+      _knownWatchKeys = watchKeys;
       setState(() {
         _nowBarDevices = devices;
         _batteryWidgetStatus = status;
       });
+      // Round 590: a Watch that just (re)connected while
+      // this screen is open gets its colour captured
+      // automatically. The first observation only seeds
+      // the known set, so merely opening the screen never
+      // cycles a Watch that was already connected.
+      if (knownWatchKeys != null) {
+        for (final NowBarDevice device in devices) {
+          if (device.kind == 'WATCH' &&
+              device.deviceThemeColorArgb == null &&
+              !knownWatchKeys.contains(device.key)) {
+            unawaited(
+              _startWatchColourCapture(device, automatic: true),
+            );
+          }
+        }
+      }
     } catch (_) {}
   }
 
@@ -228,6 +259,10 @@ class _RulesNetworkConnectionsScreenState
       if (externalDevicesEnabled) {
         unawaited(_refreshNowBarDevices());
       }
+      _knownWatchKeys = nowBarDevices
+          .where((NowBarDevice d) => d.kind == 'WATCH')
+          .map((NowBarDevice d) => d.key)
+          .toSet();
       _syncNowBarDevicePolling();
     } catch (_) {}
   }
@@ -341,8 +376,32 @@ class _RulesNetworkConnectionsScreenState
   // device colour, an official colour from the 18 Galaxy
   // Watch lines (strap colours included), or default blue.
   Future<void> _openWatchThemeColorPicker(
-    NowBarDevice device,
+    NowBarDevice tappedDevice,
   ) async {
+    // Round 589: the sheet is a snapshot and device polling
+    // pauses while it is open, so refresh once first and
+    // preview the freshest detected device colour instead
+    // of the row's possibly stale one.
+    await _pollNowBarDevices();
+    if (!mounted) {
+      return;
+    }
+    final NowBarDevice device = _nowBarDevices.firstWhere(
+      (NowBarDevice item) => item.key == tappedDevice.key,
+      orElse: () => tappedDevice,
+    );
+    // Round 590: opening the picker is the moment the
+    // owner looks at "Màu thiết bị", so detect the real
+    // colour automatically instead of sending them back
+    // out to a manual capture row. Native safety rails
+    // (call / Buds profile) still apply; the sheet polls
+    // and recolours the preview in place when it lands.
+    if (device.deviceThemeColorArgb == null) {
+      await _startWatchColourCapture(device, automatic: true);
+      if (!mounted) {
+        return;
+      }
+    }
     final WatchColorSelection? selection =
         await showLbModalBottomSheet<WatchColorSelection>(
       context: context,
@@ -351,6 +410,8 @@ class _RulesNetworkConnectionsScreenState
           currentColorArgb: device.themeColorArgb,
           deviceColorArgb: device.deviceThemeColorArgb,
           isUserChoice: device.themeColorIsUserChoice,
+          refreshDeviceColorArgb: () =>
+              _refreshWatchDeviceColor(device.key),
         );
       },
     );
@@ -365,45 +426,97 @@ class _RulesNetworkConnectionsScreenState
     await _refreshNowBarDevices();
   }
 
-  // Round 557: one tap instead of toggling Bluetooth on
-  // the watch by hand. Native side cycles only this
-  // Watch's profiles for a few seconds, captures its
-  // colour code and reconnects; the 2s device polling
-  // then recolours this row and the pill by itself.
-  Future<void> _captureWatchColour(NowBarDevice device) async {
-    if (_capturingWatchColourKeys.contains(device.key)) {
-      return;
+  // Round 590: automatic Watch colour capture. Native
+  // side cycles only this Watch's classic profiles for a
+  // few seconds so its Easy Setup frame can be captured,
+  // then reconnects; it refuses during calls and while
+  // another device (Buds) holds a classic profile.
+  // Automatic attempts are cooled down per Watch so a
+  // colour that cannot be captured never cycles the
+  // Watch repeatedly.
+  Future<String> _startWatchColourCapture(
+    NowBarDevice device, {
+    required bool automatic,
+  }) async {
+    if (device.deviceThemeColorArgb != null) {
+      return 'already-known';
     }
-    unawaited(LiveBridgeHaptics.selection());
-    setState(() => _capturingWatchColourKeys.add(device.key));
+    if (_capturingWatchColourKeys.contains(device.key)) {
+      return 'busy';
+    }
+    if (automatic) {
+      final DateTime? last =
+          _autoWatchColourAttemptAt[device.key];
+      if (last != null &&
+          DateTime.now().difference(last) <
+              const Duration(minutes: 5)) {
+        return 'busy';
+      }
+      _autoWatchColourAttemptAt[device.key] = DateTime.now();
+    }
+    if (mounted) {
+      setState(() => _capturingWatchColourKeys.add(device.key));
+    }
     String status = 'unsupported';
     try {
       status = await LiveBridgePlatform.captureNowBarWatchColour(
         device.key,
       );
     } catch (_) {}
-    if (!mounted) return;
-    final String message = switch (status) {
-      'started' =>
-        'Đang tự nhận màu đồng hồ, kết nối lại trong vài giây…',
-      'already-known' => 'Đồng hồ đã được nhận diện màu',
-      'in-call' => 'Đang có cuộc gọi, thử lại sau cuộc gọi nhé',
-      'busy' => 'Đang nhận diện, chờ một chút…',
-      _ => 'Máy này chưa tự nhận được, bấm hàng màu để chọn tay',
-    };
-    showLbToast(context, message: message);
-    // Capture + reconnect takes up to ~20s; keep the row
-    // in its progress state that long, polling refreshes
-    // the colour as soon as the code lands.
-    unawaited(
-      Future<void>.delayed(const Duration(seconds: 20), () {
-        if (!mounted) return;
-        setState(
-          () => _capturingWatchColourKeys.remove(device.key),
-        );
+    if (status == 'in-call') {
+      // A call is transient: let the next picker open or
+      // reconnect retry instead of cooling down for 5 min.
+      _autoWatchColourAttemptAt.remove(device.key);
+    }
+    if (status == 'started' || status == 'busy') {
+      // Capture + reconnect takes up to ~20s; keep the
+      // progress state that long, polling refreshes the
+      // colour as soon as the code lands.
+      unawaited(
+        Future<void>.delayed(const Duration(seconds: 20), () {
+          if (!mounted) return;
+          setState(
+            () => _capturingWatchColourKeys.remove(device.key),
+          );
+          unawaited(_refreshNowBarDevices());
+        }),
+      );
+    } else if (mounted) {
+      setState(
+        () => _capturingWatchColourKeys.remove(device.key),
+      );
+      if (status == 'already-known') {
         unawaited(_refreshNowBarDevices());
-      }),
-    );
+      }
+    }
+    return status;
+  }
+
+  // Round 590: device polling pauses while the picker
+  // sheet is open (its route is not current), so the sheet
+  // asks through here; this also keeps the island row
+  // behind it in sync once the colour lands.
+  Future<int?> _refreshWatchDeviceColor(String key) async {
+    try {
+      final List<NowBarDevice> devices =
+          await LiveBridgePlatform.getNowBarDevices();
+      if (!mounted) return null;
+      NowBarDevice? match;
+      for (final NowBarDevice device in devices) {
+        if (device.key == key) match = device;
+      }
+      if (devices.isNotEmpty) {
+        setState(() => _nowBarDevices = devices);
+      }
+      final int? color = match?.deviceThemeColorArgb;
+      if (color != null &&
+          _capturingWatchColourKeys.contains(key)) {
+        setState(() => _capturingWatchColourKeys.remove(key));
+      }
+      return color;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> _refreshBatteryWidget() async {
@@ -900,10 +1013,12 @@ class _RulesNetworkConnectionsScreenState
               LbListItemData(
                 title: 'Màu Now Bar đồng hồ',
                 subtitle: device.themeColorIsUserChoice
-                    ? 'Đang dùng màu bạn chọn · bấm để đổi'
+                    ? device.deviceThemeColorArgb == null
+                          ? 'Đang dùng màu bạn chọn · màu dây mặc định thật sẽ tự nhận diện'
+                          : 'Đang dùng màu bạn chọn · bấm để đổi'
                     : device.themeColorArgb != null
-                    ? 'Đã tự nhận diện màu vỏ đồng hồ · bấm để chọn màu khác'
-                    : 'Chưa nhận diện được màu vỏ · bấm Tự nhận màu ở dưới, hoặc bấm đây để chọn màu',
+                    ? 'Đã tự nhận diện màu dây mặc định của đồng hồ · bấm để chọn màu khác'
+                    : 'Màu vỏ thật sẽ tự nhận diện · bấm để chọn màu',
                 showChevron: false,
                 enabled: _externalDevicesEnabled,
                 trailingWidget: NotificationColorSwatch(
@@ -913,21 +1028,17 @@ class _RulesNetworkConnectionsScreenState
                     ? () => unawaited(_openWatchThemeColorPicker(device))
                     : null,
               ),
-              if (!device.themeColorIsUserChoice &&
-                  device.themeColorArgb == null)
+              // Round 590: no manual capture row. Capture
+              // starts automatically on (re)connect and on
+              // picker open; this row only reports progress
+              // while it runs.
+              if (_capturingWatchColourKeys.contains(device.key))
                 LbListItemData(
-                  title: _capturingWatchColourKeys.contains(device.key)
-                      ? 'Đang tự nhận màu…'
-                      : 'Tự nhận màu đồng hồ',
+                  title: 'Đang tự nhận màu đồng hồ…',
                   subtitle:
-                      'Bấm một lần, app kết nối lại đồng hồ trong vài giây để nhận màu vỏ thật',
+                      'App đang kết nối lại đồng hồ trong vài giây để nhận màu dây mặc định thật',
                   showChevron: false,
-                  enabled:
-                      _externalDevicesEnabled &&
-                      !_capturingWatchColourKeys.contains(device.key),
-                  onTap: _externalDevicesEnabled
-                      ? () => unawaited(_captureWatchColour(device))
-                      : null,
+                  enabled: false,
                 ),
               batteryWidgetItem(),
             ],

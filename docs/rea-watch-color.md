@@ -413,3 +413,79 @@ passive scan once on capture-window open when it is older
 than four minutes, because Android silently downgrades
 long-running filtered scans to LOW_POWER and a downgraded
 scan can miss the short reconnect burst.
+
+
+## Round 590: Watch FE blue variant
+
+Samsung's official FE case colours are Black, Pink Gold
+and Silver (Newsroom launch release, 13/06/2024). The
+Silver case ships with a blue band, and retail listings
+widely name that variant Blue / Silver-Blue. Since strap
+colours are in scope for the picker (Bora Purple, Orange),
+the FE catalog now also offers Blue, and deviceCode 17203
+(the inferred Silver code) previews the blue band colour
+`#6E9CC4` instead of silver, matching how owners
+recognise that variant. 17201 Black stays device-pinned;
+17202 Pink Gold / 17203 Silver-Blue remain high-confidence
+inference, not device-proven.
+
+## Round 591: preview follows default strap, all 18 lines
+
+Owner request 26/12/2026: update by the manufacturer's
+default in-box strap colour across the 18 Galaxy Watch
+lines. Catalog chips are named for their variant; where
+the default strap differs from the case the chip names
+the strap ("Silver / Blue band") and the swatch, the
+deviceCode colour and the SKU colour are the strap.
+Stored case colours from earlier builds stay allowed.
+
+Mismatches found in the audit (case -> default strap):
+Watch 46 Silver->Black, 42 Rose Gold->Pink; Active2
+stainless Silver->Black leather, Gold 44->Brown /
+40->Pink leather, Rose Gold->Violet; Watch3 Mystic
+Bronze->Pink, Mystic Silver->Black; Watch4 40
+Silver->White (44 Silver->Silver); Watch4 Classic 42
+Silver->White (46->Silver); Watch5 40 Silver->Bora
+Purple, 44 Silver->White; Watch6 Gold->Cream; FE
+Silver->Blue; Ultra/Ultra 2025 Titanium Gray->Orange
+Marine, Titanium Silver->Dark Gray Marine; Watch8
+Silver->White; Watch9 Graphite->Black, Silver->Olive;
+Ultra2 Titanium Gray->Black Marine, Titanium
+Silver->Olive Marine. All other standard variants ship
+a strap matching the case colour name/hue. Watch9 and
+Ultra2 launched 22/07/2026, available 07/08/2026.
+
+Sources: Samsung Newsroom launch releases per line;
+Samsung US Watch4/4 Classic datasheets (explicit Case
+vs Band colours); Samsung America Watch5/FE spec
+sheets; Samsung Watch6 spec sheet; Samsung Support
+Watch7/Ultra colour table (Gray->Orange, Silver->Dark
+Gray); Samsung store buy pages for Watch8/9, Ultra
+2025 and Ultra2 default bands. Bespoke/configurator
+band swaps and special editions are out of scope: a
+swapped band cannot be detected, user choice wins.
+
+## Round 592: labels name case and strap explicitly
+
+Owner feedback 26/12/2026 on the 18-line demo: chips
+shortened to the strap name read as case colours
+(Watch8 "White" is the Silver case's band; Watch9
+"Black/Olive" are the Graphite/Silver cases' bands;
+Ultra2 "Olive/Black" are the Titanium Silver/Gray
+cases' Marine bands), Titanium Silver looked missing
+from both Ultra generations, Active2 showed "Black"
+twice with aluminium and stainless mixed, and Watch4
+Silver looked duplicated/unlabelled. Catalog chips now
+all read "Vỏ <case> · Dây <default strap>" with
+size/material qualifiers (Active2 Nhôm/Thép, Watch4/
+4 Classic/5 Silver by size, Active2 Gold by size);
+the picker heading states the swatch is the strap.
+The two Ultra generations are labelled "bản đầu" and
+"bản nâng cấp" instead of years, per the owner's
+earlier no-year picker rule; Titanium Silver is named
+in both (Dark Gray Marine band, Samsung support colour
+table) and in Ultra2 (Olive Marine; Titanium Gray
+ships Black Marine, Samsung store SKUs). Active2
+Rose Gold/Phantom Violet is the later 40mm aluminium
+variant (Samsung Newsroom SG), grouped with aluminium.
+No colour values changed; labelling only.

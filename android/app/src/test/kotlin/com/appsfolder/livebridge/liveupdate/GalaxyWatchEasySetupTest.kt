@@ -189,7 +189,9 @@ class GalaxyWatchEasySetupTest {
                 when (code) {
                     17201 -> 0xFF383D42.toInt()
                     17202 -> 0xFFD07482.toInt()
-                    else -> 0xFF8F9BA8.toInt()
+                    // Round 590: Silver FE ships with a blue
+                    // band; owners recognise it as blue.
+                    else -> 0xFF6E9CC4.toInt()
                 },
                 GalaxyWatchTheme.deviceCodeColorArgb(code)
             )

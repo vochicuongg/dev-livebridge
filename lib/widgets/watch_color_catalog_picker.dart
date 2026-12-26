@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'notification_color_picker.dart';
@@ -8,6 +10,13 @@ import 'notification_color_picker.dart';
 /// lines below (strap colours Bora Purple / Orange
 /// included at his request), or the default blue.
 const int watchDefaultBlueArgb = 0xFF2E7CF6;
+
+/// Round 589: preview swatch while the real case colour is
+/// still unknown. It must never be the default blue: a blue
+/// "Màu thiết bị" row beside a blue "Xanh mặc định" row told
+/// owners their watch colour IS blue (user feedback
+/// 26/12/2026). Neutral grey claims nothing.
+const int watchUnknownDeviceColorArgb = 0xFF6B7280;
 
 class WatchColorSelection {
   const WatchColorSelection.device() : colorArgb = null;
@@ -36,9 +45,6 @@ const int _silver = 0xFF8F9BA8;
 const int _seaGreen = 0xFF3FA58A;
 const int _cloudSilver = 0xFFA7B4BE;
 const int _aquaBlack = 0xFF35424A;
-const int _gold = 0xFFC79A55;
-const int _mysticBronze = 0xFFC57C35;
-const int _mysticSilver = 0xFF98A3AD;
 const int _green = 0xFF3DA164;
 const int _moonrockBeige = 0xFFCBB79A;
 const int _thomBrowneSilver = 0xFFB8C0C8;
@@ -51,116 +57,144 @@ const int _cream = 0xFFD6BE96;
 const int _white = 0xFF9FAAB5;
 const int _titaniumBlue = 0xFF2E71B7;
 const int _orange = 0xFFE86F28;
+const int _feBlue = 0xFF6E9CC4;
+// Round 591: default-strap colours that differ from case.
+const int _lightPink = 0xFFE3A6B8;
+const int _violet = 0xFF7B6FD6;
+const int _brown = 0xFF8A5A33;
+const int _olive = 0xFF7E914D;
+const int _darkGray = 0xFF454B52;
 
-/// Official colours of all 18 Galaxy Watch lines
-/// (Samsung Newsroom catalogues, researched 26/12/2026).
-/// Size-only variants are merged per line; special
-/// editions keep their real colour name.
+/// Round 591 (owner request): colours of all 18 Galaxy
+/// Watch lines follow the manufacturer's DEFAULT strap
+/// shipped in the box, not the case. Round 592 (owner
+/// feedback): every chip is labelled explicitly
+/// "Vỏ <case> · Dây <default strap>" because the demo
+/// that shortened chips to the strap name read as case
+/// colours (Watch8 "White", Watch9 "Black/Olive",
+/// Ultra2 "Olive/Black") and hid Titanium Silver.
+/// Size/material qualifiers separate look-alikes:
+/// Active2 aluminium vs stainless (two black straps),
+/// Watch4/4 Classic/5 Silver by size. The two Ultra
+/// generations are "bản đầu" / "bản nâng cấp" — the
+/// owner removed years from picker labels, so no
+/// (2024)/(2025). Swatch is always the strap colour.
+/// Researched 26/12/2026 from Samsung Newsroom,
+/// datasheets, support colour tables and store buy
+/// pages; audit table in docs/rea-watch-color.md.
 const List<WatchCatalogLine> watchColorCatalog = <WatchCatalogLine>[
   WatchCatalogLine('Galaxy Watch', <WatchCatalogColor>[
-    WatchCatalogColor('Silver', _silver),
-    WatchCatalogColor('Midnight Black', _midnightBlack),
-    WatchCatalogColor('Rose Gold', _pinkGold),
+    WatchCatalogColor('46mm · Vỏ Silver · Dây Black', _black),
+    WatchCatalogColor('Vỏ Midnight Black · Dây Black', _midnightBlack),
+    WatchCatalogColor('42mm · Vỏ Rose Gold · Dây Pink', _lightPink),
   ]),
   WatchCatalogLine('Galaxy Watch Active', <WatchCatalogColor>[
-    WatchCatalogColor('Silver', _silver),
-    WatchCatalogColor('Black', _black),
-    WatchCatalogColor('Rose Gold', _pinkGold),
-    WatchCatalogColor('Sea Green', _seaGreen),
+    WatchCatalogColor('Vỏ Silver · Dây Silver', _silver),
+    WatchCatalogColor('Vỏ Black · Dây Black', _black),
+    WatchCatalogColor('Vỏ Rose Gold · Dây Rose Gold', _pinkGold),
+    WatchCatalogColor('Vỏ Sea Green · Dây Sea Green', _seaGreen),
   ]),
   WatchCatalogLine('Galaxy Watch Active2', <WatchCatalogColor>[
-    WatchCatalogColor('Cloud Silver', _cloudSilver),
-    WatchCatalogColor('Aqua Black', _aquaBlack),
-    WatchCatalogColor('Pink Gold', _pinkGold),
-    WatchCatalogColor('Silver', _silver),
-    WatchCatalogColor('Black', _black),
-    WatchCatalogColor('Gold', _gold),
+    WatchCatalogColor('Nhôm · Vỏ Cloud Silver · Dây Cloud Silver', _cloudSilver),
+    WatchCatalogColor('Nhôm · Vỏ Aqua Black · Dây Aqua Black', _aquaBlack),
+    WatchCatalogColor('Nhôm · Vỏ Pink Gold · Dây Pink Gold', _pinkGold),
+    WatchCatalogColor('Nhôm 40mm · Vỏ Rose Gold · Dây Phantom Violet', _violet),
+    WatchCatalogColor('Thép · Vỏ Silver · Dây Black', _black),
+    WatchCatalogColor('Thép · Vỏ Black · Dây Black', _black),
+    WatchCatalogColor('Thép 44mm · Vỏ Gold · Dây Brown', _brown),
+    WatchCatalogColor('Thép 40mm · Vỏ Gold · Dây Pink', _lightPink),
   ]),
   WatchCatalogLine('Galaxy Watch3', <WatchCatalogColor>[
-    WatchCatalogColor('Mystic Bronze', _mysticBronze),
-    WatchCatalogColor('Mystic Silver', _mysticSilver),
-    WatchCatalogColor('Mystic Black', _black),
+    WatchCatalogColor('41mm · Vỏ Mystic Bronze · Dây Pink', _lightPink),
+    WatchCatalogColor('Vỏ Mystic Silver · Dây Black', _black),
+    WatchCatalogColor('45mm · Vỏ Mystic Black · Dây Black', _black),
   ]),
   WatchCatalogLine('Galaxy Watch4', <WatchCatalogColor>[
-    WatchCatalogColor('Black', _black),
-    WatchCatalogColor('Silver', _silver),
-    WatchCatalogColor('Pink Gold', _pinkGold),
-    WatchCatalogColor('Green', _green),
-    WatchCatalogColor('Moonrock Beige', _moonrockBeige),
+    WatchCatalogColor('Vỏ Black · Dây Black', _black),
+    WatchCatalogColor('44mm · Vỏ Silver · Dây Silver', _silver),
+    WatchCatalogColor('40mm · Vỏ Silver · Dây White', _white),
+    WatchCatalogColor('40mm · Vỏ Pink Gold · Dây Pink Gold', _pinkGold),
+    WatchCatalogColor('44mm · Vỏ Green · Dây Green', _green),
+    WatchCatalogColor('Vỏ Moonrock Beige · Dây Moonrock Beige', _moonrockBeige),
   ]),
   WatchCatalogLine('Galaxy Watch4 Classic', <WatchCatalogColor>[
-    WatchCatalogColor('Black', _black),
-    WatchCatalogColor('Silver', _silver),
-    WatchCatalogColor('Thom Browne Silver', _thomBrowneSilver),
+    WatchCatalogColor('Vỏ Black · Dây Black', _black),
+    WatchCatalogColor('46mm · Vỏ Silver · Dây Silver', _silver),
+    WatchCatalogColor('42mm · Vỏ Silver · Dây White', _white),
+    WatchCatalogColor('Vỏ Thom Browne Silver · Dây Thom Browne Silver', _thomBrowneSilver),
   ]),
   WatchCatalogLine('Galaxy Watch5', <WatchCatalogColor>[
-    WatchCatalogColor('Graphite', _graphite),
-    WatchCatalogColor('Silver', _silver),
-    WatchCatalogColor('Pink Gold', _pinkGold),
-    WatchCatalogColor('Sapphire', _sapphire),
-    WatchCatalogColor('Bora Purple', _boraPurple),
+    WatchCatalogColor('Vỏ Graphite · Dây Graphite', _graphite),
+    WatchCatalogColor('44mm · Vỏ Silver · Dây White', _white),
+    // Bora Purple is the 40mm Silver case's default strap.
+    WatchCatalogColor('40mm · Vỏ Silver · Dây Bora Purple', _boraPurple),
+    WatchCatalogColor('40mm · Vỏ Pink Gold · Dây Pink Gold', _pinkGold),
+    WatchCatalogColor('44mm · Vỏ Sapphire · Dây Sapphire', _sapphire),
   ]),
   WatchCatalogLine('Galaxy Watch5 Pro', <WatchCatalogColor>[
-    WatchCatalogColor('Black Titanium', _blackTitanium),
-    WatchCatalogColor('Gray Titanium', _grayTitanium),
+    WatchCatalogColor('Vỏ Black Titanium · Dây Black Titanium', _blackTitanium),
+    WatchCatalogColor('Vỏ Gray Titanium · Dây Gray Titanium', _grayTitanium),
   ]),
   WatchCatalogLine('Galaxy Watch6', <WatchCatalogColor>[
-    WatchCatalogColor('Graphite', _graphite),
-    WatchCatalogColor('Gold', _gold),
-    WatchCatalogColor('Silver', _silver),
+    WatchCatalogColor('Vỏ Graphite · Dây Graphite', _graphite),
+    WatchCatalogColor('40mm · Vỏ Gold · Dây Cream', _cream),
+    WatchCatalogColor('44mm · Vỏ Silver · Dây Silver', _silver),
   ]),
   WatchCatalogLine('Galaxy Watch6 Classic', <WatchCatalogColor>[
-    WatchCatalogColor('Black', _black),
-    WatchCatalogColor('Silver', _silver),
+    WatchCatalogColor('Vỏ Black · Dây Black', _black),
+    WatchCatalogColor('Vỏ Silver · Dây Silver', _silver),
   ]),
+  // Samsung lists the FE case as Black / Pink Gold /
+  // Silver; the Silver case ships with a blue band and
+  // is widely sold/recognised as the blue FE.
   WatchCatalogLine('Galaxy Watch FE', <WatchCatalogColor>[
-    WatchCatalogColor('Black', _black),
-    WatchCatalogColor('Pink Gold', _pinkGold),
-    WatchCatalogColor('Silver', _silver),
+    WatchCatalogColor('Vỏ Black · Dây Black', _black),
+    WatchCatalogColor('Vỏ Pink Gold · Dây Pink Gold', _pinkGold),
+    WatchCatalogColor('Vỏ Silver · Dây Blue', _feBlue),
   ]),
   WatchCatalogLine('Galaxy Watch7', <WatchCatalogColor>[
-    WatchCatalogColor('Green', _green),
-    WatchCatalogColor('Cream', _cream),
-    WatchCatalogColor('Silver', _silver),
+    WatchCatalogColor('Vỏ Green · Dây Green', _green),
+    WatchCatalogColor('40mm · Vỏ Cream · Dây Cream', _cream),
+    WatchCatalogColor('44mm · Vỏ Silver · Dây Silver', _silver),
   ]),
-  WatchCatalogLine('Galaxy Watch Ultra', <WatchCatalogColor>[
-    WatchCatalogColor('Titanium Silver', _silver),
-    WatchCatalogColor('Titanium Gray', _grayTitanium),
-    WatchCatalogColor('Titanium White', _white),
-    WatchCatalogColor('Titanium Orange', _orange),
+  WatchCatalogLine('Galaxy Watch Ultra (bản đầu)', <WatchCatalogColor>[
+    WatchCatalogColor('Vỏ Titanium Silver · Dây Dark Gray', _darkGray),
+    // Orange is Titanium Gray's default Marine band.
+    WatchCatalogColor('Vỏ Titanium Gray · Dây Orange', _orange),
+    WatchCatalogColor('Vỏ Titanium White · Dây White', _white),
   ]),
   WatchCatalogLine('Galaxy Watch8', <WatchCatalogColor>[
-    WatchCatalogColor('Graphite', _graphite),
-    WatchCatalogColor('Silver', _silver),
+    WatchCatalogColor('Vỏ Graphite · Dây Graphite', _graphite),
+    WatchCatalogColor('Vỏ Silver · Dây White', _white),
   ]),
   WatchCatalogLine('Galaxy Watch8 Classic', <WatchCatalogColor>[
-    WatchCatalogColor('Black', _black),
-    WatchCatalogColor('White', _white),
+    WatchCatalogColor('Vỏ Black · Dây Black', _black),
+    WatchCatalogColor('Vỏ White · Dây White', _white),
   ]),
-  WatchCatalogLine('Galaxy Watch Ultra', <WatchCatalogColor>[
-    WatchCatalogColor('Titanium Blue', _titaniumBlue),
-    WatchCatalogColor('Titanium Gray', _grayTitanium),
-    WatchCatalogColor('Titanium Silver', _silver),
-    WatchCatalogColor('Titanium White', _white),
-    WatchCatalogColor('Titanium Orange', _orange),
+  WatchCatalogLine('Galaxy Watch Ultra (bản nâng cấp)', <WatchCatalogColor>[
+    WatchCatalogColor('Vỏ Titanium Blue · Dây Blue', _titaniumBlue),
+    WatchCatalogColor('Vỏ Titanium Gray · Dây Orange', _orange),
+    WatchCatalogColor('Vỏ Titanium Silver · Dây Dark Gray', _darkGray),
+    WatchCatalogColor('Vỏ Titanium White · Dây White', _white),
   ]),
   WatchCatalogLine('Galaxy Watch9', <WatchCatalogColor>[
-    WatchCatalogColor('Graphite', _graphite),
-    WatchCatalogColor('Cream', _cream),
-    WatchCatalogColor('Silver', _silver),
+    WatchCatalogColor('Vỏ Graphite · Dây Black', _black),
+    WatchCatalogColor('40mm · Vỏ Cream · Dây Cream', _cream),
+    WatchCatalogColor('44mm · Vỏ Silver · Dây Olive', _olive),
   ]),
   WatchCatalogLine('Galaxy Watch Ultra2', <WatchCatalogColor>[
-    WatchCatalogColor('Titanium Silver', _silver),
-    WatchCatalogColor('Titanium Gray', _grayTitanium),
+    WatchCatalogColor('Vỏ Titanium Silver · Dây Olive', _olive),
+    WatchCatalogColor('Vỏ Titanium Gray · Dây Black', _black),
   ]),
 ];
 
-class WatchColorCatalogPickerSheet extends StatelessWidget {
+class WatchColorCatalogPickerSheet extends StatefulWidget {
   const WatchColorCatalogPickerSheet({
     super.key,
     required this.currentColorArgb,
     required this.deviceColorArgb,
     required this.isUserChoice,
+    this.refreshDeviceColorArgb,
   });
 
   /// Effective colour now (automatic or user choice).
@@ -171,8 +205,70 @@ class WatchColorCatalogPickerSheet extends StatelessWidget {
   final int? deviceColorArgb;
   final bool isUserChoice;
 
+  /// Round 590: while the real colour is still unknown the
+  /// sheet polls this loader, so the preview turns into the
+  /// detected case colour in place once automatic capture
+  /// lands — no close/reopen, no manual capture tap.
+  final Future<int?> Function()? refreshDeviceColorArgb;
+
+  @override
+  State<WatchColorCatalogPickerSheet> createState() =>
+      _WatchColorCatalogPickerSheetState();
+}
+
+class _WatchColorCatalogPickerSheetState
+    extends State<WatchColorCatalogPickerSheet> {
+  Timer? _detectTimer;
+  int? _deviceColorArgb;
+  int _detectAttempts = 0;
+  bool _detecting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _deviceColorArgb = widget.deviceColorArgb;
+    if (_deviceColorArgb == null &&
+        widget.refreshDeviceColorArgb != null) {
+      _detecting = true;
+      _detectTimer = Timer.periodic(
+        const Duration(seconds: 1),
+        (_) => unawaited(_pollDeviceColor()),
+      );
+      unawaited(_pollDeviceColor());
+    }
+  }
+
+  Future<void> _pollDeviceColor() async {
+    if (!mounted || _deviceColorArgb != null) return;
+    _detectAttempts++;
+    int? color;
+    try {
+      color = await widget.refreshDeviceColorArgb?.call();
+    } catch (_) {}
+    if (!mounted) return;
+    if (color != null) {
+      _detectTimer?.cancel();
+      setState(() {
+        _deviceColorArgb = color;
+        _detecting = false;
+      });
+    } else if (_detectAttempts >= 25) {
+      _detectTimer?.cancel();
+      setState(() => _detecting = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _detectTimer?.cancel();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final int? currentColorArgb = widget.currentColorArgb;
+    final int? deviceColorArgb = _deviceColorArgb;
+    final bool isUserChoice = widget.isUserChoice;
     final TextTheme textTheme = Theme.of(context).textTheme;
     return ConstrainedBox(
       constraints: BoxConstraints(
@@ -191,8 +287,14 @@ class WatchColorCatalogPickerSheet extends StatelessWidget {
           const SizedBox(height: 12),
           _ChoiceRow(
             label: 'Màu thiết bị',
-            description: 'Tự nhận diện màu vỏ/dây thật',
-            colorArgb: deviceColorArgb ?? watchDefaultBlueArgb,
+            description: deviceColorArgb != null
+                ? 'Tự nhận diện màu dây mặc định thật'
+                : _detecting
+                ? 'Đang tự nhận diện màu dây thật…'
+                : 'Chưa nhận diện được màu dây thật · app sẽ tự '
+                      'thử lại khi đồng hồ kết nối lại',
+            colorArgb:
+                deviceColorArgb ?? watchUnknownDeviceColorArgb,
             selected: !isUserChoice,
             onTap: () => Navigator.of(context)
                 .pop(const WatchColorSelection.device()),
@@ -209,7 +311,7 @@ class WatchColorCatalogPickerSheet extends StatelessWidget {
           ),
           const Divider(height: 24),
           Text(
-            'Custom từ màu chính thức 18 dòng Galaxy Watch',
+            'Custom theo màu dây mặc định 18 dòng Galaxy Watch\n(chấm màu là dây; nhãn ghi Vỏ · Dây)',
             style: textTheme.titleSmall?.copyWith(
               fontWeight: FontWeight.w700,
             ),

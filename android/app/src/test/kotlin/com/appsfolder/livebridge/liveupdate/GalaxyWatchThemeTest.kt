@@ -157,7 +157,7 @@ class GalaxyWatchThemeTest {
         )
         assertTrue(
             GalaxyWatchTheme.isAllowedUserColor(
-                0xFFE86F28.toInt() // Titanium Orange strap
+                0xFFE86F28.toInt() // Ultra orange default strap
             )
         )
         assertFalse(
@@ -185,6 +185,36 @@ class GalaxyWatchThemeTest {
         assertEquals(
             base,
             GalaxyWatchTheme.statusColorArgb(base, 100, false)
+        )
+    }
+
+    @Test
+    fun skuPreviewFollowsDefaultStrap() {
+        // Round 591: Watch5 40 Silver -> Bora Purple band,
+        // Watch6 Gold -> cream band, Watch8 Silver ->
+        // white band, Ultra Gray -> orange Marine band.
+        assertEquals(
+            0xFF8C78C4.toInt(),
+            GalaxyWatchTheme.automaticColorArgb("SM-R900NZSAMEA", null)
+        )
+        assertEquals(
+            0xFFD6BE96.toInt(),
+            GalaxyWatchTheme.automaticColorArgb("SM-R930NZEAMEA", null)
+        )
+        assertEquals(
+            0xFF9FAAB5.toInt(),
+            GalaxyWatchTheme.automaticColorArgb("SM-L320NZSAMEA", null)
+        )
+        assertEquals(
+            0xFFE86F28.toInt(),
+            GalaxyWatchTheme.automaticColorArgb("SM-L705FDAAXAA", null)
+        )
+        // New strap colours are allowed user choices.
+        assertTrue(
+            GalaxyWatchTheme.isAllowedUserColor(0xFF7E914D.toInt())
+        )
+        assertTrue(
+            GalaxyWatchTheme.isAllowedUserColor(0xFF454B52.toInt())
         )
     }
 }

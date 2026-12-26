@@ -62,6 +62,16 @@ internal object GalaxyWatchTheme {
     private const val SAPPHIRE = 0xFF2B5DB1.toInt()
     private const val WHITE = 0xFF9FAAB5.toInt()
     private const val TITANIUM_BLUE = 0xFF2E71B7.toInt()
+    // Round 590: Watch FE Silver case ships with a blue
+    // band; owners recognise that variant as blue.
+    private const val FE_BLUE = 0xFF6E9CC4.toInt()
+    // Round 591: default-strap colours (owner request:
+    // preview follows the manufacturer's in-box strap,
+    // not the case, across all 18 lines).
+    private const val STRAP_CREAM = 0xFFD6BE96.toInt()
+    private const val BORA_PURPLE = 0xFF8C78C4.toInt()
+    private const val ORANGE = 0xFFE86F28.toInt()
+    private const val DARK_GRAY = 0xFF454B52.toInt()
 
     // Round 571: user colour is no longer free-form.
     // Only the official colours of the 18 Galaxy Watch
@@ -103,7 +113,12 @@ internal object GalaxyWatchTheme {
         0xFFB8C0C8.toInt(), GRAPHITE, SAPPHIRE,
         0xFF8C78C4.toInt(), 0xFF3A3F45.toInt(), GRAY,
         0xFFD6BE96.toInt(), WHITE, TITANIUM_BLUE,
-        0xFFE86F28.toInt()
+        0xFFE86F28.toInt(), FE_BLUE,
+        // Round 591 default-strap additions. Older case
+        // colours above stay allowed so a stored choice
+        // from an earlier build is never silently dropped.
+        0xFFE3A6B8.toInt(), 0xFF7B6FD6.toInt(),
+        0xFF8A5A33.toInt(), 0xFF7E914D.toInt(), DARK_GRAY
     )
 
     /** True for a catalog colour or the default blue. */
@@ -170,25 +185,28 @@ internal object GalaxyWatchTheme {
     // pages, see docs/rea-watch-color.md. Unknown base/code
     // pairs stay null (neutral), never guessed.
     private val SKU_COLORS: Map<String, Map<String, Int>> = mapOf(
-        "R861" to mapOf("ZK" to BLACK, "ID" to PINK_GOLD, "ZS" to SILVER),
-        "R866" to mapOf("ZK" to BLACK, "ID" to PINK_GOLD, "ZS" to SILVER),
+        "R861" to mapOf("ZK" to BLACK, "ID" to PINK_GOLD, "ZS" to FE_BLUE),
+        "R866" to mapOf("ZK" to BLACK, "ID" to PINK_GOLD, "ZS" to FE_BLUE),
         "R390" to mapOf("ZA" to GRAY, "ZS" to SILVER, "ID" to PINK_GOLD),
-        "R860" to mapOf("ZK" to BLACK, "ZS" to SILVER, "ZD" to PINK_GOLD),
+        "R860" to mapOf("ZK" to BLACK, "ZS" to WHITE, "ZD" to PINK_GOLD),
         "R870" to mapOf("ZK" to BLACK, "ZS" to SILVER, "ZG" to GREEN),
-        "R900" to mapOf("ZA" to GRAPHITE, "ZS" to SILVER, "ZD" to PINK_GOLD),
-        "R910" to mapOf("ZA" to GRAPHITE, "ZS" to SILVER, "ZB" to SAPPHIRE),
-        "R930" to mapOf("ZK" to GRAPHITE, "ZE" to GOLD, "ZS" to SILVER),
-        "R940" to mapOf("ZK" to GRAPHITE, "ZE" to GOLD, "ZS" to SILVER),
+        "R900" to mapOf("ZA" to GRAPHITE, "ZS" to BORA_PURPLE, "ZD" to PINK_GOLD),
+        "R910" to mapOf("ZA" to GRAPHITE, "ZS" to WHITE, "ZB" to SAPPHIRE),
+        "R930" to mapOf("ZK" to GRAPHITE, "ZE" to STRAP_CREAM, "ZS" to SILVER),
+        "R940" to mapOf("ZK" to GRAPHITE, "ZE" to STRAP_CREAM, "ZS" to SILVER),
         "R950" to mapOf("ZK" to BLACK, "ZS" to SILVER),
         "R960" to mapOf("ZK" to BLACK, "ZS" to SILVER),
         "L300" to mapOf("ZE" to CREAM, "ZG" to GREEN, "ZS" to SILVER),
         "L310" to mapOf("ZE" to CREAM, "ZG" to GREEN, "ZS" to SILVER),
-        "L320" to mapOf("DA" to GRAPHITE, "ZS" to SILVER),
-        "L330" to mapOf("DA" to GRAPHITE, "ZS" to SILVER),
+        "L320" to mapOf("DA" to GRAPHITE, "ZS" to WHITE),
+        "L330" to mapOf("DA" to GRAPHITE, "ZS" to WHITE),
         "L500" to mapOf("ZK" to BLACK, "ZW" to WHITE),
+        // Ultra: Gray ships orange Marine band, Silver
+        // ships dark-gray Marine band (Samsung support
+        // table), Blue/White match their case.
         "L705" to mapOf(
-            "DA" to GRAY, "ZA" to GRAY, "ZW" to WHITE,
-            "ZT" to SILVER, "ZB" to TITANIUM_BLUE
+            "DA" to ORANGE, "ZA" to ORANGE, "ZW" to WHITE,
+            "ZT" to DARK_GRAY, "ZB" to TITANIUM_BLUE
         )
     )
 
@@ -279,10 +297,11 @@ internal object GalaxyWatchTheme {
         17169 to BLACK, 17170 to SAPPHIRE,
         17171 to 0xFF8C78C4.toInt(), 17172 to PINK_GOLD,
         17175 to WHITE, 17173 to BLACK, 17174 to GRAY,
-        // Watch6: Graphite/Gold/Silver; Watch6 Classic Black
+        // Watch6: Graphite/Gold (cream default band,
+        // Round 591)/Silver; Watch6 Classic Black
         // proven, Silver inferred (only other case colour,
         // launch/MSRP Black-then-Silver in both sizes).
-        17179 to GRAPHITE, 17180 to GOLD, 17181 to SILVER,
+        17179 to GRAPHITE, 17180 to STRAP_CREAM, 17181 to SILVER,
         17182 to BLACK, 17183 to SILVER,
         // Fit3 Gray inferred (darkest first + launch order
         // "gray, silver and pink gold"); 17193/17194 split.
@@ -292,17 +311,23 @@ internal object GalaxyWatchTheme {
         17197 to GREEN,
         // Watch FE: 17201 Black device-pinned; Pink Gold /
         // Silver inferred (Newsroom, store and both plugin
-        // enums agree "Black, Pink Gold, Silver").
-        17201 to BLACK, 17202 to PINK_GOLD, 17203 to SILVER,
+        // enums agree "Black, Pink Gold, Silver"). Round
+        // 590: the Silver variant's band is blue and that
+        // is how owners recognise it, so its device colour
+        // previews blue (strap colour, like Bora Purple).
+        17201 to BLACK, 17202 to PINK_GOLD, 17203 to FE_BLUE,
         // Watch Ultra: Titanium Gray inferred first (both
+        // Round 591: its default Marine band is orange, so
+        // the preview is orange, not gray.
         // enums, FAQ, store, darkest first), Titanium Blue
         // inferred last (2025 addition, Cloud-catalog only,
         // last in both enums); 17205/17206 Silver/White split.
-        17204 to GRAY, 17207 to TITANIUM_BLUE,
-        // Watch8 Graphite/Silver and Watch8 Classic
+        17204 to ORANGE, 17207 to TITANIUM_BLUE,
+        // Watch8 Graphite/Silver (Silver ships a white
+        // Sport band, Round 591) and Watch8 Classic
         // Black/White inferred (unanimous: Newsroom, both
         // enums, FAQ, darkest first).
-        17208 to GRAPHITE, 17209 to SILVER,
+        17208 to GRAPHITE, 17209 to WHITE,
         17210 to BLACK, 17211 to WHITE
     )
 
