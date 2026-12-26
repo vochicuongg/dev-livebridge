@@ -93,9 +93,11 @@ internal data class ConnectedDeviceInfo(
     val budsInCaseLeft: Boolean = false,
     val budsInCaseRight: Boolean = false,
     val budsSessionConnected: Boolean = false,
-    // Round 305: SPP session flapped/restarting but the last
-    // known detail is still inside its 15s grace window; the
-    // pill stays up instead of hide/show cycling at Connected.
+    // Round 305/599: SPP session flapped/restarting but the
+    // last known detail is still held (15s grace, grace
+    // token, or fresh own-pair BLE proving an open case
+    // with no total cap); the pill stays up instead of
+    // hide/show cycling at Connected.
     val budsSessionGrace: Boolean = false,
     val budsDetailKnown: Boolean = false,
     // Round 296: explicit ACL/SPP disconnect hides the pill at

@@ -1653,7 +1653,19 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             SamsungBatteryWidgetHost.ensureListening(applicationContext)
             val merged = GalaxyBudsSppClient.mergeInto(scanned)
                 .map { device ->
-                    val aclDisconnected =
+                    // Round 599: an ACL flap must not mark a
+                    // held open case explicit-disconnected at
+                    // grace end while its own BLE advertisement
+                    // is fresh (budsSessionGrace carries that
+                    // hold from mergeInto). Lid-closed /
+                    // explicit / sustained silence end the hold
+                    // in the snapshot itself.
+                    val openCaseHeld = device.budsSessionGrace &&
+                        (device.budsInCaseLeft ||
+                            device.budsInCaseRight) &&
+                        !device.budsLidClosed &&
+                        !device.budsExplicitDisconnect
+                    val aclDisconnected = !openCaseHeld &&
                         aclDisconnectedAtElapsedMs.entries.any {
                             (address, entry) ->
                                 nowElapsedMs - entry.first >=
@@ -1911,18 +1923,22 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                     it.budsModel != null &&
                         it.budsModel != GalaxyBudsModel.UNKNOWN
                 }
-                // Round 396: during disconnect grace the pair
-                // still gets session/refresh attempts, so an
-                // open-lid flap reconnects instead of blanking.
-                // Only a confirmed disconnect stops refresh.
+                // Round 396/599: during disconnect grace /
+                // BLE-held open case the pair still gets
+                // session/refresh attempts, so an open-lid
+                // flap reconnects instead of blanking. Only
+                // a confirmed disconnect stops refresh.
                 .filter { device ->
-                    aclDisconnectedAtElapsedMs.entries.none {
-                        (address, entry) ->
-                            nowElapsedMs - entry.first >=
-                                GalaxyBudsDisconnectPolicy.GRACE_MS &&
-                                (address == device.address ||
-                                    entry.second == device.capsuleKey)
-                    }
+                    GalaxyBudsSppClient.hasHeldSnapshot(
+                        device.address, device.budsModel
+                    ) ||
+                        aclDisconnectedAtElapsedMs.entries.none {
+                            (address, entry) ->
+                                nowElapsedMs - entry.first >=
+                                    GalaxyBudsDisconnectPolicy.GRACE_MS &&
+                                    (address == device.address ||
+                                        entry.second == device.capsuleKey)
+                        }
                 }
             val budsToRead = if (
                 budsScanned.any {
@@ -1940,8 +1956,22 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             // Round 277: yield the SPP channel when a pair
             // disconnects or its capsule is switched off.
             GalaxyBudsSppClient.retainSessions(
-                budsToRead
+                desired = budsToRead
                     .filter { prefs.isDeviceCapsuleEnabled(it) }
+                    .map {
+                        it.address to
+                            (it.budsModel ?: GalaxyBudsModel.UNKNOWN)
+                    },
+                // Round 599: Now Bar off for this pair is an
+                // explicit SPP yield; BLE holding must not
+                // keep the channel from Samsung Customize.
+                explicitlyDisabled = merged
+                    .filter { device ->
+                        device.budsModel != null &&
+                            device.budsModel !=
+                            GalaxyBudsModel.UNKNOWN &&
+                            !prefs.isDeviceCapsuleEnabled(device)
+                    }
                     .map {
                         it.address to
                             (it.budsModel ?: GalaxyBudsModel.UNKNOWN)

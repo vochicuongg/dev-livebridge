@@ -367,6 +367,19 @@ internal object GalaxyBudsSppClient {
     // A token is cancelled by a live SPP session/status frame
     // or fresh BLE advertisement; expiry alone confirms it.
     private val disconnectGraceTokens = ConcurrentHashMap<String, Long>()
+    // Round 598: last detailed open-case entry per model.
+    // Scan/profile composition flaps while lid opens even
+    // though snapshot grace holds; surfaces need entry too.
+    private val lastDetailedOpenCaseDevices =
+        ConcurrentHashMap<GalaxyBudsModel, ConnectedDeviceInfo>()
+    // Round 599: every address this model has been seen on
+    // (classic/LE twins). Advertisements arrive on the LE
+    // twin while the SPP snapshot keys the classic address,
+    // so presence proof must accept either — but only
+    // addresses already tied to this pair, never a global
+    // advertisement from another pair nearby.
+    private val knownAddressesByModel =
+        ConcurrentHashMap<GalaxyBudsModel, MutableSet<String>>()
     private val disconnectGraceSequence = AtomicLong(0L)
     private val lastEventSignature = ConcurrentHashMap<String, String>()
     private val lastPublishAtElapsedMs = ConcurrentHashMap<String, Long>()
@@ -508,12 +521,15 @@ internal object GalaxyBudsSppClient {
         val now = SystemClock.elapsedRealtime()
         val previousSignature =
             lastEventSignature.put(snapshot.address, signature)
-        // Round 296: the debounce only coalesces a burst of
-        // identical state; it must not eat a post forever. An
-        // identical signature after the window (or any lifecycle
-        // / fit / find event, which passes forcePublish) is
-        // delivered again, so a pill that was cancelled or a
-        // Dart listener that attached late still gets the state.
+        // Round 599: identical signature never republishes,
+        // even with forcePublish. Every surface field rides
+        // the signature, so a forced identical publish (the
+        // grace/BLE refresh, a session restart landing on the
+        // same state) only reposted Now Bar through the fast
+        // path and rebuilt Tùy chỉnh — visible flicker with
+        // no state change. A cancelled pill is restored by
+        // the listener poll/missing-capsule check and a late
+        // Dart listener reads current state on attach.
         // Round 583: while the simulator is on, a real pair's
         // snapshots must not drive phone engines (in-ear
         // pause, neck, voice noti, spatial) behind the fake
@@ -526,7 +542,10 @@ internal object GalaxyBudsSppClient {
             )
             restoreAdvancedEngines(snapshot)
         }
-        if (!forcePublish && previousSignature == signature) {
+        if (!GalaxyBudsDisconnectPolicy.shouldPublishSnapshot(
+                previousSignature, signature, forcePublish
+            )
+        ) {
             return false
         }
         lastPublishAtElapsedMs[snapshot.address] = now
@@ -624,13 +643,18 @@ internal object GalaxyBudsSppClient {
 
     fun hasLiveSession(): Boolean = sessions.values.any { it.alive }
 
-    /** Round 396: last snapshot is being held through a flap. */
+    /**
+     * Round 396/599: last snapshot is being held through a
+     * flap. An open case whose own advertisement is fresh
+     * is held with no total cap, past grace/sessionLost.
+     */
     fun hasHeldSnapshot(
         address: String,
         model: GalaxyBudsModel?
     ): Boolean {
         val snapshot = bestSnapshot(model, address) ?: return false
         return disconnectGraceTokens.containsKey(snapshot.address) ||
+            openCaseBleFresh(snapshot, address) ||
             (snapshotCanHold(snapshot) &&
                 (snapshot.sessionConnected ||
                     (snapshot.sessionLostAtElapsedMs > 0L &&
@@ -762,9 +786,10 @@ internal object GalaxyBudsSppClient {
     // the LE-twin ACL drop was ignored (Round 303 anti-flicker).
     // So the stale charging/case state sat until timeout.
     // Fix: while any earbud is in the case, watch BLE silence.
-    // Open-case advertisements are frequent (charging bolt/%
-    // already track them); 1s of silence plus a 300ms urgent
-    // SPP probe grace is a closed lid. The
+    // Round 599: only sustained silence of this pair's own
+    // advertisements with no live SPP session is a closed
+    // lid; fresh advertisements hold the open case with no
+    // total cap. The
     // 1s in-case SPP probe also catches the one-worn case,
     // where the worn earbud keeps the session alive and the
     // in-case earbud vanishing from the status frame hides
@@ -805,23 +830,36 @@ internal object GalaxyBudsSppClient {
                             session, force = true, urgent = true
                         )
                     }
-                    val lastAdvAtMs =
-                        GalaxyBudsBleScanner.lastAdvAtElapsedMs
-                    if (lastAdvAtMs == 0L ||
-                        nowMs - lastAdvAtMs < 1_000L
-                    ) {
+                    // Round 599: silence is measured on this
+                    // pair's own addresses only. Another
+                    // pair's advertisement neither holds nor
+                    // closes this case, and sparse open-case
+                    // advertisements must reach sustained
+                    // silence before BLE may close anything.
+                    val bleAgeMs =
+                        bleAdvertisementAgeMs(snapshot, nowMs)
+                    if (bleAgeMs != null && bleAgeMs < 1_000L) {
                         silenceProbeAtMs = 0L
                         silenceAdvAtMs = 0L
                         continue
                     }
-                    // BLE silent >=1s with an earbud in the case.
-                    if (silenceAdvAtMs != lastAdvAtMs) {
-                        silenceAdvAtMs = lastAdvAtMs
+                    // Never heard on a known address: silence
+                    // runs from the session loss only. A
+                    // provisional/restored snapshot has no
+                    // proven open case to close.
+                    val silenceMs = bleAgeMs ?: run {
+                        val baseMs =
+                            snapshot.sessionLostAtElapsedMs
+                        if (baseMs > 0L) nowMs - baseMs else 0L
+                    }
+                    val silenceKeyMs = nowMs - silenceMs
+                    if (silenceAdvAtMs != silenceKeyMs) {
+                        silenceAdvAtMs = silenceKeyMs
                         silenceProbeAtMs = nowMs
                         Log.i(
                             TAG,
                             "Buds case-close watchdog: BLE silent " +
-                                "${nowMs - lastAdvAtMs}ms " +
+                                "${silenceMs}ms " +
                                 "inCaseL=${snapshot.inCaseLeft} " +
                                 "inCaseR=${snapshot.inCaseRight} " +
                                 "wornL=${snapshot.wearingLeft} " +
@@ -835,28 +873,23 @@ internal object GalaxyBudsSppClient {
                         continue
                     }
                     if (nowMs - silenceProbeAtMs < 300L) continue
-                    // Round 325: BLE silence alone is not a
-                    // closed lid while SPP is alive (open-case
-                    // advertisements go sparse once charging
-                    // settles). Keep probing SPP; its frame is
-                    // authoritative. Only a dead session plus
-                    // long silence may close the case.
-                    if (session != null) {
-                        silenceProbeAtMs = 0L
-                        silenceAdvAtMs = 0L
-                        continue
-                    }
-                    if (GalaxyBudsBleScanner.lastAdvAtElapsedMs ==
-                        silenceAdvAtMs &&
+                    // Round 325/599: BLE silence alone is not
+                    // a closed lid while SPP is alive (its
+                    // placement frame is authoritative), and
+                    // short silence is not sustained silence.
+                    // Only a dead session plus the full
+                    // silence window may close the case; a
+                    // fresh advertisement above resets it, so
+                    // an open lid is held indefinitely.
+                    if (snapshot.detailKnown &&
                         GalaxyBudsChargingPolicy.shouldMarkCaseClosed(
-                            sessionAlive = false,
-                            bleSilenceMs = nowMs - silenceAdvAtMs
+                            sessionAlive = session != null,
+                            bleSilenceMs = silenceMs
                         )
                     ) {
                         markCaseClosed(address, "ble-silence")
                         break
                     }
-                    if (nowMs - silenceAdvAtMs >= 5_000L) break
                 }
             } finally {
                 caseCloseWatchTokens.remove(address, token)
@@ -1977,6 +2010,53 @@ internal object GalaxyBudsSppClient {
             anyWearing = snapshot.wearingLeft || snapshot.wearingRight
         )
 
+    /**
+     * Round 599: age of this pair's newest advertisement,
+     * on any address already tied to it (snapshot/session/
+     * cache twins, held entry, scan-seen twins). Null when
+     * it has never advertised on a known address; another
+     * pair's advertisement never counts.
+     */
+    private fun bleAdvertisementAgeMs(
+        snapshot: GalaxyBudsSnapshot,
+        nowMs: Long = SystemClock.elapsedRealtime(),
+        extraAddress: String? = null
+    ): Long? {
+        val candidates = mutableSetOf(snapshot.address)
+        extraAddress?.let { candidates += it }
+        lastDetailedOpenCaseDevices[snapshot.model]?.let {
+            candidates += it.address
+        }
+        knownAddressesByModel[snapshot.model]?.let {
+            candidates += it
+        }
+        cache.values.filter { it.model == snapshot.model }
+            .forEach { candidates += it.address }
+        sessions.values.filter { it.model == snapshot.model }
+            .forEach { candidates += it.address }
+        return GalaxyBudsDisconnectPolicy.advertisementAgeMs(
+            nowMs, candidates,
+            GalaxyBudsBleScanner.lastAdvAtByAddressSnapshot()
+        )
+    }
+
+    /** Fresh own-pair BLE proves the open case is present. */
+    private fun openCaseBleFresh(
+        snapshot: GalaxyBudsSnapshot,
+        extraAddress: String? = null
+    ): Boolean = snapshot.model != GalaxyBudsModel.UNKNOWN &&
+        snapshot.detailKnown && !snapshot.lidClosed &&
+        !snapshot.explicitDisconnect &&
+        (snapshot.inCaseLeft || snapshot.inCaseRight) &&
+        (snapshot.batteryLeft != null ||
+            snapshot.batteryRight != null ||
+            snapshot.batteryCase != null) &&
+        GalaxyBudsDisconnectPolicy.isBleFresh(
+            bleAdvertisementAgeMs(
+                snapshot, extraAddress = extraAddress
+            )
+        )
+
     private fun cancelDisconnectGrace(address: String) {
         disconnectGraceTokens.remove(address)
     }
@@ -1995,6 +2075,12 @@ internal object GalaxyBudsSppClient {
         source: String
     ): Boolean {
         val current = cache[address] ?: return false
+        // UNKNOWN is an explicit read-only probe under a
+        // manager lease; lease expiry must yield the channel,
+        // never BLE/grace-hold its session indefinitely.
+        if (current.model == GalaxyBudsModel.UNKNOWN) {
+            return false
+        }
         if (!snapshotCanHold(current)) return false
         if (disconnectGraceTokens.containsKey(address)) return true
         val nowMs = SystemClock.elapsedRealtime()
@@ -2021,13 +2107,11 @@ internal object GalaxyBudsSppClient {
             sessions[address], forcePublish = true
         )
         executor.execute {
-            var startedAtMs = nowMs
+            val startedAtMs = nowMs
             while (disconnectGraceTokens[address] == token) {
-                val waitMs = GalaxyBudsDisconnectPolicy.GRACE_MS -
-                    (SystemClock.elapsedRealtime() - startedAtMs)
-                if (waitMs > 0L) {
-                    runCatching { Thread.sleep(waitMs) }
-                    continue
+                runCatching { Thread.sleep(500L) }
+                if (disconnectGraceTokens[address] != token) {
+                    return@execute
                 }
                 val snapshot = cache[address]
                 if (snapshot == null || snapshot.lidClosed ||
@@ -2036,41 +2120,44 @@ internal object GalaxyBudsSppClient {
                     disconnectGraceTokens.remove(address, token)
                     return@execute
                 }
-                val sessionAlive = sessions[address]?.alive == true
-                val lastAdvAtMs =
-                    GalaxyBudsBleScanner.lastAdvAtElapsedMs
-                val bleAgeMs = if (lastAdvAtMs > 0L) {
-                    SystemClock.elapsedRealtime() - lastAdvAtMs
-                } else {
-                    null
-                }
-                if (sessionAlive) {
+                if (sessions[address]?.alive == true) {
                     disconnectGraceTokens.remove(address, token)
                     return@execute
                 }
+                val checkNowMs = SystemClock.elapsedRealtime()
+                // Round 599: this pair's own advertisement
+                // only. Fresh BLE holds the open case with
+                // no total cap and no identical republish;
+                // sustained silence (or never hearing this
+                // pair for the full window) confirms.
+                val bleAgeMs =
+                    bleAdvertisementAgeMs(snapshot, checkNowMs)
                 if (!GalaxyBudsDisconnectPolicy
                         .shouldConfirmDisconnect(
-                            elapsedMs = SystemClock
-                                .elapsedRealtime() - startedAtMs,
+                            elapsedMs = checkNowMs - startedAtMs,
                             sessionAlive = false,
-                            bleAdvertisementAgeMs = bleAgeMs
+                            bleAdvertisementAgeMs = bleAgeMs,
+                            openCase = snapshot.inCaseLeft ||
+                                snapshot.inCaseRight
                         )
                 ) {
-                    // Fresh BLE proves the open case is still
-                    // here even while SPP is reconnecting.
-                    // Restart the confirmation window and keep
-                    // mergeInto's 15s detail grace alive.
-                    startedAtMs = SystemClock.elapsedRealtime()
-                    val refreshed = snapshot.copy(
-                        sessionConnected = false,
-                        explicitDisconnect = false,
-                        sessionLostAtElapsedMs = startedAtMs
-                    )
-                    cache[address] = refreshed
-                    publishSnapshot(
-                        refreshed, "disconnect-grace-ble",
-                        sessions[address], forcePublish = true
-                    )
+                    // Keep mergeInto's detail grace stamp
+                    // from ageing out under a BLE-held pair.
+                    // Silent cache refresh only: the surface
+                    // state is identical, publishing it was
+                    // the flicker.
+                    if (GalaxyBudsDisconnectPolicy
+                            .isBleFresh(bleAgeMs) &&
+                        checkNowMs -
+                        snapshot.sessionLostAtElapsedMs > 10_000L &&
+                        cache[address] === snapshot
+                    ) {
+                        cache[address] = snapshot.copy(
+                            sessionConnected = false,
+                            explicitDisconnect = false,
+                            sessionLostAtElapsedMs = checkNowMs
+                        )
+                    }
                     continue
                 }
                 disconnectGraceTokens.remove(address, token)
@@ -2314,7 +2401,11 @@ internal object GalaxyBudsSppClient {
     }
 
     /** Stops sessions for pairs no longer connected/enabled. */
-    fun retainSessions(desired: List<Pair<String, GalaxyBudsModel>>) {
+    fun retainSessions(
+        desired: List<Pair<String, GalaxyBudsModel>>,
+        explicitlyDisabled:
+            List<Pair<String, GalaxyBudsModel>> = emptyList()
+    ) {
         val keep = desired.mapTo(mutableSetOf()) { (address, model) ->
             resolveAddress(address, model)
         }
@@ -2323,18 +2414,36 @@ internal object GalaxyBudsSppClient {
             it.value <= nowMs
         }
         keep += managerLeaseUntilElapsedMs.keys
-        // Round 396: a scan/profile flap can briefly make a
-        // wanted pair vanish from desired. That must not stop
-        // the session and blank the snapshot at once; the
-        // disconnect grace confirms only a sustained absence.
-        sessions.keys.filter { it !in keep }.forEach { address ->
-            if (!holdSnapshotThroughDisconnectGrace(
-                    address, "scan-absent"
-                )
+        // Round 599: switching this pair's Now Bar off is an
+        // explicit yield of the SPP channel back to Samsung
+        // Customize, not a flap. Fresh BLE must not hold the
+        // session/snapshot past it. An active Tùy chỉnh
+        // manager lease (in keep) still wins.
+        val disabled = explicitlyDisabled
+            .mapTo(mutableSetOf()) { (address, model) ->
+                resolveAddress(address, model)
+            } - keep
+        disabled.forEach { address ->
+            if (sessions.containsKey(address) ||
+                disconnectGraceTokens.containsKey(address) ||
+                cache[address]?.explicitDisconnect == false
             ) {
                 stopSessionNow(address)
             }
         }
+        // Round 396: a scan/profile flap can briefly make a
+        // wanted pair vanish from desired. That must not stop
+        // the session and blank the snapshot at once; the
+        // disconnect grace confirms only a sustained absence.
+        sessions.keys.filter { it !in keep && it !in disabled }
+            .forEach { address ->
+                if (!holdSnapshotThroughDisconnectGrace(
+                        address, "scan-absent"
+                    )
+                ) {
+                    stopSessionNow(address)
+                }
+            }
     }
 
     fun stopAllSessions() {
@@ -3944,6 +4053,8 @@ internal object GalaxyBudsSppClient {
         // disconnect grace.
         val snapshot = cache[address]
         if (disconnectGraceTokens.containsKey(address) ||
+            (snapshot != null &&
+                openCaseBleFresh(snapshot, address)) ||
             (snapshotCanHold(snapshot) &&
                 snapshot?.sessionLostAtElapsedMs?.let {
                     it > 0L && SystemClock.elapsedRealtime() - it <
@@ -4792,18 +4903,124 @@ internal object GalaxyBudsSppClient {
         notifyNoiseOverlayChanged(key, address)
     }
 
-    fun mergeInto(devices: List<ConnectedDeviceInfo>): List<ConnectedDeviceInfo> =
-        devices.map { device ->
+    fun mergeInto(
+        devices: List<ConnectedDeviceInfo>
+    ): List<ConnectedDeviceInfo> {
+        if (!GalaxyBudsSimulator.enabled) {
+            // Round 599: tie every scan-seen twin address to
+            // its model before merging, so an advertisement
+            // on the LE twin proves this pair even after the
+            // scan later loses both twins. An UNKNOWN twin
+            // beside exactly one known pair is that pair's.
+            val knownModels = devices.mapNotNull { it.budsModel }
+                .filter { it != GalaxyBudsModel.UNKNOWN }
+                .distinct()
+            for (device in devices) {
+                val model = device.budsModel ?: continue
+                val tiedModel = when {
+                    model != GalaxyBudsModel.UNKNOWN -> model
+                    knownModels.size == 1 -> knownModels.single()
+                    else -> continue
+                }
+                knownAddressesByModel.getOrPut(tiedModel) {
+                    ConcurrentHashMap.newKeySet()
+                } += device.address
+            }
+        }
+        val merged = devices.map { mergeDevice(it) }
+        if (GalaxyBudsSimulator.enabled) return merged
+        // Round 598/599: remember detailed open-case entry,
+        // then re-add it while scan/profile flap loses pair
+        // or leaves only stale/provisional twin. Closed lid /
+        // explicit disconnect / sustained BLE silence never
+        // resurrects; fresh own-pair BLE holds indefinitely.
+        for (device in merged) {
+            val model = device.budsModel ?: continue
+            if (model == GalaxyBudsModel.UNKNOWN) continue
+            if (device.hasBudsDetail &&
+                (device.budsInCaseLeft ||
+                    device.budsInCaseRight) &&
+                !device.budsExplicitDisconnect &&
+                !device.budsLidClosed &&
+                (device.budsSessionConnected ||
+                    device.budsSessionGrace)
+            ) {
+                lastDetailedOpenCaseDevices[model] = device
+            }
+        }
+        val result = merged.toMutableList()
+        for ((model, held) in lastDetailedOpenCaseDevices) {
+            val snapshot = bestSnapshot(model, held.address)
+                ?: continue
+            val nowMs = SystemClock.elapsedRealtime()
+            val sessionAlive = sessions.values.any {
+                it.alive && it.model == model
+            }
+            val bleAgeMs = bleAdvertisementAgeMs(
+                snapshot, nowMs, held.address
+            )
+            val shouldHold =
+                GalaxyBudsDisconnectPolicy
+                    .shouldHoldOpenCaseDevice(
+                        detailKnown = snapshot.detailKnown,
+                        lidClosed = snapshot.lidClosed,
+                        explicitDisconnect =
+                            snapshot.explicitDisconnect,
+                        hasLevel = snapshot.batteryLeft != null ||
+                            snapshot.batteryRight != null ||
+                            snapshot.batteryCase != null,
+                        anyInCase = snapshot.inCaseLeft ||
+                            snapshot.inCaseRight,
+                        sessionAlive = sessionAlive,
+                        graceActive =
+                            disconnectGraceTokens.containsKey(
+                                snapshot.address
+                            ),
+                        sessionLostAgeMs =
+                            snapshot.sessionLostAtElapsedMs
+                                .takeIf { it > 0L }
+                                ?.let { nowMs - it },
+                        bleAdvertisementAgeMs = bleAgeMs
+                    )
+            if (!shouldHold) {
+                if (snapshot.lidClosed ||
+                    snapshot.explicitDisconnect ||
+                    (bleAgeMs != null && bleAgeMs >=
+                        GalaxyBudsDisconnectPolicy
+                            .BLE_SILENCE_CONFIRM_MS)
+                ) {
+                    lastDetailedOpenCaseDevices.remove(
+                        model, held
+                    )
+                }
+                continue
+            }
+            val hasVisibleDetail = result.any { device ->
+                device.budsModel == model &&
+                    device.hasBudsDetail &&
+                    GalaxyBudsCapsuleVisibilityPolicy
+                        .isVisible(device)
+            }
+            if (!hasVisibleDetail) {
+                result += mergeDevice(held)
+            }
+        }
+        return result
+    }
+
+    private fun mergeDevice(
+        device: ConnectedDeviceInfo
+    ): ConnectedDeviceInfo {
             // Simulator entry is already complete; never fold
             // a real pair's snapshot into it.
             if (GalaxyBudsSimulator.isSimulated(device.address)) {
-                return@map device
+                return device
             }
             val snapshot = if (device.budsModel != null) {
                 bestSnapshot(device.budsModel, device.address)
             } else {
                 cache[device.address]
-            } ?: return@map device
+            } ?: return device
             // Round 296: only live detail (this connection's
             // status frame) folds battery/noise/charging into
             // the scan entry. Before that the pill is
@@ -4821,10 +5038,21 @@ internal object GalaxyBudsSppClient {
             } else {
                 snapshot.readAtElapsedMs
             }
+            // Round 599: detail retention follows the same
+            // hold as the entry — grace token, or fresh
+            // own-pair BLE for an open case with no total
+            // cap — not only 15s from the session loss.
+            // Otherwise the held entry re-added by mergeInto
+            // merged back to --/--/-- after 15s.
             val sessionGrace = snapshot.detailKnown &&
                 !snapshot.explicitDisconnect &&
                 !snapshot.sessionConnected &&
-                SystemClock.elapsedRealtime() - graceBaseMs < 15_000L
+                (SystemClock.elapsedRealtime() - graceBaseMs <
+                    15_000L ||
+                    disconnectGraceTokens.containsKey(
+                        snapshot.address
+                    ) ||
+                    openCaseBleFresh(snapshot, device.address))
             val liveDetail = snapshot.detailKnown &&
                 !snapshot.explicitDisconnect &&
                 (snapshot.sessionConnected || sessionGrace)
@@ -5017,7 +5245,7 @@ internal object GalaxyBudsSppClient {
                 budsFindMuteRight = snapshot.findMuteRight,
                 budsEventAtElapsedMs = snapshot.readAtElapsedMs
             )
-        }
+    }
 
     /**
      * Reads a fresh snapshot in the background when the cached one

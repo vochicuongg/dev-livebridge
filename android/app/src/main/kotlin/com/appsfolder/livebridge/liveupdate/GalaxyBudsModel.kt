@@ -1018,10 +1018,18 @@ internal object GalaxyBudsChargingPolicy {
     // authoritative, and a real lid close shows there as the
     // in-case earbud vanishing. Only with no live session may
     // long BLE silence close the case.
+    // Round 599: 2.5s was not sustained silence. Open-case
+    // advertisements go sparse and Android may duty-cycle a
+    // long scan, so that threshold false-closed a pair whose
+    // lid was still open. Only the sustained-silence window
+    // in GalaxyBudsDisconnectPolicy may close it, and only
+    // with no live SPP session (placement frames win).
     fun shouldMarkCaseClosed(
         sessionAlive: Boolean,
         bleSilenceMs: Long
-    ): Boolean = !sessionAlive && bleSilenceMs >= 2_500L
+    ): Boolean = !sessionAlive &&
+        bleSilenceMs >=
+        GalaxyBudsDisconnectPolicy.BLE_SILENCE_CONFIRM_MS
 }
 
 /**
@@ -1038,6 +1046,47 @@ internal object GalaxyBudsChargingPolicy {
 internal object GalaxyBudsDisconnectPolicy {
     const val GRACE_MS = 8_000L
 
+    // Round 599: a fresh advertisement from this pair is
+    // presence proof for an open case, with no total hold
+    // cap: every new advertisement resets the age, so the
+    // entry/snapshot is held indefinitely while they keep
+    // arriving. The same boundary is the sustained-silence
+    // confirmation: age reaching it (with no live SPP
+    // session) is the first moment BLE may close the case.
+    // 30s trades a slower hide after a real lid close when
+    // SPP is already dead (placement/lidClosed/explicit
+    // signals still close at once) against false-closing
+    // sparse open-case advertisements.
+    const val BLE_FRESH_MS = 30_000L
+    const val BLE_SILENCE_CONFIRM_MS = 30_000L
+
+    fun isBleFresh(
+        bleAdvertisementAgeMs: Long?
+    ): Boolean = bleAdvertisementAgeMs != null &&
+        bleAdvertisementAgeMs in 0L until BLE_FRESH_MS
+
+    /**
+     * Age of the newest advertisement from one of this
+     * pair's known addresses (classic/LE twins, session,
+     * held entry). Advertisements from any other address
+     * never count: a nearby pair must not hold this one,
+     * and the old global last-advertisement timestamp did
+     * exactly that. Null = this pair has never been heard
+     * advertising on a known address.
+     */
+    fun advertisementAgeMs(
+        nowElapsedMs: Long,
+        candidateAddresses: Collection<String>,
+        lastAdvertisementAtByAddress: Map<String, Long>
+    ): Long? {
+        val candidates = candidateAddresses
+            .mapTo(mutableSetOf()) { it.uppercase() }
+        val newest = lastAdvertisementAtByAddress.entries
+            .filter { it.key.uppercase() in candidates }
+            .maxOfOrNull { it.value } ?: return null
+        return nowElapsedMs - newest
+    }
+
     fun shouldHoldSnapshot(
         detailKnown: Boolean,
         lidClosed: Boolean,
@@ -1050,13 +1099,70 @@ internal object GalaxyBudsDisconnectPolicy {
         !explicitDisconnect && hasLevel &&
         (anyConnected || anyInCase || anyWearing)
 
+    // Round 598: snapshot grace alone did not stabilise
+    // surfaces. Scan/profile list itself flaps open-lid, so
+    // Connected island/Now Bar and Tùy chỉnh lost the pair
+    // even while snapshot was held. Hold last detailed
+    // open-case device entry while SPP live or grace active.
+    // Round 599: grace/sessionLost expiry must not drop it
+    // while this pair's own advertisement is still fresh;
+    // that expiry was the remaining open-lid flicker.
+    fun shouldHoldOpenCaseDevice(
+        detailKnown: Boolean,
+        lidClosed: Boolean,
+        explicitDisconnect: Boolean,
+        hasLevel: Boolean,
+        anyInCase: Boolean,
+        sessionAlive: Boolean,
+        graceActive: Boolean,
+        sessionLostAgeMs: Long?,
+        bleAdvertisementAgeMs: Long? = null
+    ): Boolean = detailKnown && !lidClosed &&
+        !explicitDisconnect && hasLevel && anyInCase &&
+        (sessionAlive || graceActive ||
+            isBleFresh(bleAdvertisementAgeMs) ||
+            (sessionLostAgeMs != null &&
+                sessionLostAgeMs in 0L until 15_000L))
+
     fun shouldConfirmDisconnect(
         elapsedMs: Long,
         sessionAlive: Boolean,
-        bleAdvertisementAgeMs: Long?
-    ): Boolean = elapsedMs >= GRACE_MS && !sessionAlive &&
-        (bleAdvertisementAgeMs == null ||
-            bleAdvertisementAgeMs >= 2_500L)
+        bleAdvertisementAgeMs: Long?,
+        openCase: Boolean = false
+    ): Boolean {
+        if (sessionAlive || elapsedMs < GRACE_MS) {
+            return false
+        }
+        if (!openCase) {
+            return bleAdvertisementAgeMs == null ||
+                bleAdvertisementAgeMs >= 2_500L
+        }
+        // Open case: fresh own-pair BLE holds indefinitely.
+        // Sustained silence confirms; never hearing this
+        // pair on a known address also needs the full
+        // sustained window, so scan/SPP get time to prove
+        // the twin address instead of closing at grace end.
+        return if (bleAdvertisementAgeMs == null) {
+            elapsedMs >= BLE_SILENCE_CONFIRM_MS
+        } else {
+            bleAdvertisementAgeMs >= BLE_SILENCE_CONFIRM_MS
+        }
+    }
+
+    /**
+     * Round 599: an identical event signature is the same
+     * surface state (levels, charging, placement, session,
+     * lid, mode, fit/find all ride the signature), so
+     * republishing it only reposts Now Bar and rebuilds
+     * Tùy chỉnh — the visible flicker. Force is lifecycle
+     * intent, not a licence to republish identical state;
+     * recovery reads current state on attach/poll instead.
+     */
+    fun shouldPublishSnapshot(
+        previousSignature: String?,
+        signature: String,
+        forcePublish: Boolean
+    ): Boolean = previousSignature != signature
 }
 
 /**

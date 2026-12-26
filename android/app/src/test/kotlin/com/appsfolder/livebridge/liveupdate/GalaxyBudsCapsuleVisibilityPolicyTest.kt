@@ -68,7 +68,7 @@ class GalaxyBudsCapsuleVisibilityPolicyTest {
     }
 
     @Test
-    fun `only Buds Core connected twin beats stale twin`() {
+    fun `connected twin beats stale twin all lines`() {
         for (model in models13) {
             val stale = device(
                 model,
@@ -81,11 +81,7 @@ class GalaxyBudsCapsuleVisibilityPolicyTest {
             val connected = device(model)
             assertEquals(
                 model.name,
-                if (model == GalaxyBudsModel.BUDS_CORE) {
-                    connected
-                } else {
-                    stale
-                },
+                connected,
                 GalaxyBudsCapsuleVisibilityPolicy.representative(
                     listOf(stale, connected)
                 )

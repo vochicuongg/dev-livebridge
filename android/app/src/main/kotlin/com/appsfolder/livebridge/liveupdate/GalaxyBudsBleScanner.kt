@@ -48,6 +48,18 @@ internal object GalaxyBudsBleScanner {
     // (and may zero the level bytes first), so silence here is
     // the close-case signal the SPP channel never confirms.
     @Volatile var lastAdvAtElapsedMs: Long = 0L
+    // Round 599: per-address advertisement times. The
+    // global timestamp above cannot prove which pair is
+    // present, so open-case holding reads only the held
+    // pair's known addresses from this map.
+    private val lastAdvAtByAddress =
+        mutableMapOf<String, Long>()
+
+    fun lastAdvAtByAddressSnapshot(): Map<String, Long> =
+        synchronized(lastAdvAtByAddress) {
+            lastAdvAtByAddress.toMap()
+        }
+
     @Volatile var onLevelsChanged: (() -> Unit)? = null
     // Round 194: advertisement byte 14 tracked the noise mode
     // in device logs (6 = OFF, 5 = ANC), so Customize changes
@@ -324,6 +336,14 @@ internal object GalaxyBudsBleScanner {
                         )
                     }
                     lastAdvAtElapsedMs = advNowMs
+                    synchronized(lastAdvAtByAddress) {
+                        lastAdvAtByAddress[address] = advNowMs
+                        // Bound the map: an address silent far
+                        // past the hold window proves nothing.
+                        lastAdvAtByAddress.entries.removeAll {
+                            advNowMs - it.value > 180_000L
+                        }
+                    }
                     // Round 191: a level byte above 100 carries
                     // a charging flag (+16, seen as 0x65 for an
                     // 85% charging case in device logs).
@@ -447,6 +467,9 @@ internal object GalaxyBudsBleScanner {
         // resumption and triggers a sync.
         latestAtElapsedMs = 0L
         lastAdvAtElapsedMs = 0L
+        synchronized(lastAdvAtByAddress) {
+            lastAdvAtByAddress.clear()
+        }
         stopScanOnly(context)
     }
 

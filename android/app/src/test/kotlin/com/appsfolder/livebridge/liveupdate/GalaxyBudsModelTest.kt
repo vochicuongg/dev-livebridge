@@ -1207,9 +1207,27 @@ class GalaxyBudsModelTest {
                 sessionAlive = false, bleSilenceMs = 1_300L
             )
         )
-        assertTrue(
+        // Round 599: short silence is sparse advertising,
+        // not a closed lid; only sustained silence closes.
+        assertFalse(
             GalaxyBudsChargingPolicy.shouldMarkCaseClosed(
                 sessionAlive = false, bleSilenceMs = 2_500L
+            )
+        )
+        assertFalse(
+            GalaxyBudsChargingPolicy.shouldMarkCaseClosed(
+                sessionAlive = true,
+                bleSilenceMs =
+                    GalaxyBudsDisconnectPolicy
+                        .BLE_SILENCE_CONFIRM_MS
+            )
+        )
+        assertTrue(
+            GalaxyBudsChargingPolicy.shouldMarkCaseClosed(
+                sessionAlive = false,
+                bleSilenceMs =
+                    GalaxyBudsDisconnectPolicy
+                        .BLE_SILENCE_CONFIRM_MS
             )
         )
     }
@@ -1258,6 +1276,171 @@ class GalaxyBudsModelTest {
                 elapsedMs = GalaxyBudsDisconnectPolicy.GRACE_MS,
                 sessionAlive = false,
                 bleAdvertisementAgeMs = 3_000L
+            )
+        )
+        // Round 598: hold detailed open-case device entry
+        // through scan flap, never after close/disconnect.
+        assertTrue(
+            GalaxyBudsDisconnectPolicy
+                .shouldHoldOpenCaseDevice(
+                    detailKnown = true,
+                    lidClosed = false,
+                    explicitDisconnect = false,
+                    hasLevel = true,
+                    anyInCase = true,
+                    sessionAlive = false,
+                    graceActive = true,
+                    sessionLostAgeMs = 1_000L
+                )
+        )
+        assertFalse(
+            GalaxyBudsDisconnectPolicy
+                .shouldHoldOpenCaseDevice(
+                    detailKnown = true,
+                    lidClosed = true,
+                    explicitDisconnect = false,
+                    hasLevel = true,
+                    anyInCase = true,
+                    sessionAlive = true,
+                    graceActive = true,
+                    sessionLostAgeMs = 0L
+                )
+        )
+        assertFalse(
+            GalaxyBudsDisconnectPolicy
+                .shouldHoldOpenCaseDevice(
+                    detailKnown = true,
+                    lidClosed = false,
+                    explicitDisconnect = false,
+                    hasLevel = true,
+                    anyInCase = true,
+                    sessionAlive = false,
+                    graceActive = false,
+                    sessionLostAgeMs = 15_000L
+                )
+        )
+    }
+
+    // Round 599: fresh own-pair BLE holds the open case
+    // with no total cap; another pair's advertisement,
+    // lid-closed, explicit disconnect and sustained
+    // silence never do. Identical snapshots never
+    // republish, even forced.
+    @Test fun freshOwnBleHoldsOpenCaseIndefinitely() {
+        val policy = GalaxyBudsDisconnectPolicy
+        // Per-address proof: LE twin counts, other pair
+        // advertising right now does not.
+        val advByAddress = mapOf(
+            "AA:AA:AA:AA:AA:01" to 90_000L,
+            "BB:BB:BB:BB:BB:02" to 119_900L
+        )
+        assertEquals(
+            30_000L,
+            policy.advertisementAgeMs(
+                nowElapsedMs = 120_000L,
+                candidateAddresses =
+                    listOf("aa:aa:aa:aa:aa:01"),
+                lastAdvertisementAtByAddress = advByAddress
+            )
+        )
+        assertNull(
+            policy.advertisementAgeMs(
+                nowElapsedMs = 120_000L,
+                candidateAddresses =
+                    listOf("CC:CC:CC:CC:CC:03"),
+                lastAdvertisementAtByAddress = advByAddress
+            )
+        )
+        fun hold(
+            bleAgeMs: Long?,
+            lidClosed: Boolean = false,
+            explicitDisconnect: Boolean = false
+        ): Boolean = policy.shouldHoldOpenCaseDevice(
+            detailKnown = true,
+            lidClosed = lidClosed,
+            explicitDisconnect = explicitDisconnect,
+            hasLevel = true,
+            anyInCase = true,
+            sessionAlive = false,
+            graceActive = false,
+            // Session lost long past every old cap.
+            sessionLostAgeMs = 3_600_000L,
+            bleAdvertisementAgeMs = bleAgeMs
+        )
+        assertTrue(hold(bleAgeMs = 0L))
+        assertTrue(
+            hold(bleAgeMs = policy.BLE_FRESH_MS - 1L)
+        )
+        assertFalse(hold(bleAgeMs = policy.BLE_FRESH_MS))
+        assertFalse(hold(bleAgeMs = null))
+        assertFalse(hold(bleAgeMs = 0L, lidClosed = true))
+        assertFalse(
+            hold(bleAgeMs = 0L, explicitDisconnect = true)
+        )
+        // Confirm: fresh BLE never confirms however long
+        // the flap has lasted; sustained silence does.
+        assertFalse(
+            policy.shouldConfirmDisconnect(
+                elapsedMs = 3_600_000L,
+                sessionAlive = false,
+                bleAdvertisementAgeMs = 500L,
+                openCase = true
+            )
+        )
+        assertFalse(
+            policy.shouldConfirmDisconnect(
+                elapsedMs = policy.GRACE_MS,
+                sessionAlive = false,
+                bleAdvertisementAgeMs = null,
+                openCase = true
+            )
+        )
+        assertTrue(
+            policy.shouldConfirmDisconnect(
+                elapsedMs = policy.BLE_SILENCE_CONFIRM_MS,
+                sessionAlive = false,
+                bleAdvertisementAgeMs = null,
+                openCase = true
+            )
+        )
+        assertTrue(
+            policy.shouldConfirmDisconnect(
+                elapsedMs = 3_600_000L,
+                sessionAlive = false,
+                bleAdvertisementAgeMs =
+                    policy.BLE_SILENCE_CONFIRM_MS,
+                openCase = true
+            )
+        )
+        assertFalse(
+            policy.shouldConfirmDisconnect(
+                elapsedMs = 3_600_000L,
+                sessionAlive = true,
+                bleAdvertisementAgeMs =
+                    policy.BLE_SILENCE_CONFIRM_MS,
+                openCase = true
+            )
+        )
+        // Dedupe: identical state, forced or not, is not
+        // a new surface state.
+        assertFalse(
+            policy.shouldPublishSnapshot(
+                "same", "same", forcePublish = true
+            )
+        )
+        assertFalse(
+            policy.shouldPublishSnapshot(
+                "same", "same", forcePublish = false
+            )
+        )
+        assertTrue(
+            policy.shouldPublishSnapshot(
+                "same", "changed", forcePublish = false
+            )
+        )
+        assertTrue(
+            policy.shouldPublishSnapshot(
+                null, "first", forcePublish = false
             )
         )
     }

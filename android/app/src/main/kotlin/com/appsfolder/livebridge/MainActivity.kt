@@ -84,11 +84,9 @@ class MainActivity : FlutterActivity() {
     private var pendingDestination: String? = null
     private var notificationPermissionResult: MethodChannel.Result? = null
     private var bluetoothConnectPermissionResult: MethodChannel.Result? = null
-    // Round 396: last Buds entry with SPP detail, held only
-    // while native disconnect grace holds its snapshot.
+    // Round 396/599: last Buds entry with SPP detail, held
+    // only while native holding proves the pair present.
     private var lastBudsHomeDevice: ConnectedDeviceInfo? = null
-    private var lastBudsHomeDeviceAtElapsedMs: Long = 0L
-
 
     // Round 278/353: LiveBridge EQ. Finds the connected Buds
     // pair with catalogued preset EQ (custom where supported)
@@ -148,14 +146,13 @@ class MainActivity : FlutterActivity() {
             }
             ?: devices.firstOrNull()
         if (selected == null) {
-            // Round 396: scan can briefly lose both twins
-            // while opening the lid. Keep showing the last
-            // snapshot until native grace confirms disconnect;
-            // mergeInto still decides the levels shown.
+            // Round 396/599: scan can lose both twins while
+            // the lid is open. Keep showing the last snapshot
+            // while native holding proves the pair present
+            // (SPP/grace, or fresh own-pair BLE with no total
+            // cap); mergeInto still decides the levels shown.
             val held = lastBudsHomeDevice ?: return null
-            if (SystemClock.elapsedRealtime() -
-                    lastBudsHomeDeviceAtElapsedMs > 15_000L ||
-                !GalaxyBudsSppClient.hasHeldSnapshot(
+            if (!GalaxyBudsSppClient.hasHeldSnapshot(
                     held.address, held.budsModel
                 )
             ) {
@@ -167,8 +164,6 @@ class MainActivity : FlutterActivity() {
         }
         if (selected.hasBudsDetail) {
             lastBudsHomeDevice = selected
-            lastBudsHomeDeviceAtElapsedMs =
-                SystemClock.elapsedRealtime()
         }
         if (selected.budsColorName != null) return selected
         // Round 302: a Buds pair scans as LE + classic twins and
@@ -185,8 +180,6 @@ class MainActivity : FlutterActivity() {
         val colored = selected.copy(budsColorName = twin.budsColorName)
         if (colored.hasBudsDetail) {
             lastBudsHomeDevice = colored
-            lastBudsHomeDeviceAtElapsedMs =
-                SystemClock.elapsedRealtime()
         }
         return colored
     }
@@ -1662,8 +1655,12 @@ class MainActivity : FlutterActivity() {
                         applicationContext, "devices-screen"
                     )
                 }
-                val scanned =
+                // Round 598: Connected island uses same
+                // stabilized merged list as Now Bar/Tùy chỉnh;
+                // raw scan flapped open-lid and island vanished.
+                val scanned = GalaxyBudsSppClient.mergeInto(
                     ConnectedDeviceScanner.scan(applicationContext)
+                )
                 val knownBudsModels = scanned
                     .mapNotNull { it.budsModel }
                     .filter { it != GalaxyBudsModel.UNKNOWN }
@@ -1688,10 +1685,21 @@ class MainActivity : FlutterActivity() {
                     .map { group ->
                         group.maxWithOrNull(
                             compareBy<ConnectedDeviceInfo> {
-                                it.budsModel != null &&
-                                    it.budsModel !=
-                                        GalaxyBudsModel.UNKNOWN
-                            }.thenBy { it.batteryLevel != null }
+                                it.hasBudsDetail &&
+                                    (it.budsSessionConnected ||
+                                        it.budsSessionGrace)
+                            }.thenBy { it.hasBudsDetail }
+                                .thenBy {
+                                    !it.budsExplicitDisconnect
+                                }
+                                .thenBy {
+                                    it.budsModel != null &&
+                                        it.budsModel !=
+                                            GalaxyBudsModel.UNKNOWN
+                                }
+                                .thenBy {
+                                    it.batteryLevel != null
+                                }
                         ) ?: group.first()
                     }
                 val devices = deduped.map { device ->
