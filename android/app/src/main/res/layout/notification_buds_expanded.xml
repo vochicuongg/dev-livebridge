@@ -12,7 +12,7 @@
     android:layoutDirection="ltr"
     android:orientation="vertical"
     android:paddingTop="11dp"
-    android:paddingBottom="12dp">
+    android:paddingBottom="0dp">
 
     <!-- Round 346: battery bars at maximum safe length.
          Label/value columns wrap their text with minimum
@@ -49,15 +49,11 @@
          only below the head: 20dp rows (Round 412,
          another 9dp shorter; button size unchanged),
          0dp slider gap (Round 410; title/content and
-         head depth unchanged), 84dp slider bitmap.
-         Round 604: Samsung still clipped the second
-         line of the two-line ANC label at the card
-         foot after Round 603. The slider moves up
-         12dp and the root gains the same 12dp bottom
-         padding, so total card height is unchanged
-         while the label gains a real 12dp foot space.
-         The scaled circles still start below the
-         battery rows, and their size is untouched. -->
+         head depth unchanged), 84dp slider bitmap,
+         no bottom padding. Round 606 restores the
+         Round 432/481 segment geometry below after
+         the fixed-bounds rounds clipped the ANC label
+         differently on lock and shade cards. -->
 
     <TextView
         android:id="@+id/buds_title"
@@ -406,37 +402,24 @@
          endpoint colours, so no stuck effect can remain.
          Transparent tap areas cover each mode across the
          full slider height. -->
-    <!-- Round 482: slider layers share one exact
-         330x84dp bounds, centred in the card. The bitmap
-         (icons/labels/track) previously scaled uniformly
-         to the card width while the vector layers
-         (circles/train/liquid) stretched to the frame, so
-         on cards wider/narrower than 330dp the interface
-         sat slightly offset from the round buttons.
-         Fixed bounds keep every centre exact for 2/3/4
-         modes at any card width.
-         Round 483: the fixed 330dp bounds made the
-         buttons full 48dp, larger than Round 481 where
-         the whole canvas scaled down to the card body
-         width (measured ~0.75 on the Flip5: ~36dp
-         buttons). Scaling the whole segment 0.75 about
-         its centre restores the Round 481 button size
-         while every layer shrinks together, so the
-         Round 482 centre alignment and the label fade
-         are preserved exactly. Layout bounds stay
-         330x84dp. Round 604 shifts those bounds up
-         12dp (root bottom padding compensates), so
-         card height and golden button size stay the
-         same and the two-line ANC label is no longer
-         clipped at the foot. -->
+    <!-- Round 606: restore the proven Round 432/481
+         segment geometry. Rounds 482-483 fixed the
+         segment at 330x84dp and scaled it 0.75; on a
+         narrower shade card that fixed layout overflowed
+         the card body, while Samsung's shade height cap
+         clipped the second ANC label line and the lock
+         card clipped its right edge. The old form lets
+         the segment take the card-body width and wrap
+         the 330x84 bitmap aspect, so lock and shade
+         scale the same geometry proportionally, the
+         golden circles keep their old size, and both
+         label lines stay inside the card. Head geometry
+         and every feature above are unchanged. -->
     <FrameLayout
         android:id="@+id/buds_mode_segment"
-        android:layout_width="330dp"
-        android:layout_height="84dp"
-        android:layout_gravity="center_horizontal"
-        android:layout_marginTop="-12dp"
-        android:scaleX="0.75"
-        android:scaleY="0.75">
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="0dp">
 
         <!-- Round 391: liquid button levels run in the host
              under the slider bitmap, so Samsung icons and
@@ -1428,8 +1411,9 @@
 <ImageView
             android:id="@+id/buds_mode_slider_image"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:scaleType="fitXY" />
+            android:layout_height="wrap_content"
+            android:adjustViewBounds="true"
+            android:scaleType="fitCenter" />
 
         <!-- Round 382: host-animated blue train overlays.
              Exactly one is visible while a two-mode switch is

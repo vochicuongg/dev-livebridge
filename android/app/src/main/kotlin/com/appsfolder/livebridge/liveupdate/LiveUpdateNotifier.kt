@@ -140,7 +140,10 @@ object LiveUpdateNotifier {
     // Round 430: flat train ends tucked into each
     // station, Buds Live L/R un-swapped and nub
     // removed; repost once for the new icons/bar.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 430
+    // Round 606: restored Round 432/481 segment
+    // geometry; repost once on overlay install so
+    // the surviving capsule drops the clipped form.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 606
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -4522,16 +4525,16 @@ object LiveUpdateNotifier {
                 val textWidth = paint.measureText(line)
                 val x = (centers[index] - textWidth / 2f)
                     .coerceIn(2f, width - textWidth - 2f)
-                // Round 603: keep both lines of the full
-                // two-mode ANC label ("Loại bỏ tiếng" /
-                // "ồn chủ động") inside Samsung's clipped
-                // card foot. Round 605 leaves a light gap
-                // between the golden circle (bottom at
-                // 51dp) and the label top: 63.5/76.5dp
-                // baselines keep the circles and 12sp text
-                // unchanged, while Round 604's 12dp foot
-                // space keeps line two clear of the edge.
-                val baseline = (63.5f + lineIndex * 13f) * scale
+                // Round 606: restore the Round 432/481
+                // label baselines with its segment
+                // geometry. Circle bottom is 51dp; the
+                // 64dp first baseline leaves the light
+                // gap under the golden button, and the
+                // 78.4dp second baseline keeps both
+                // "Loại bỏ tiếng" / "ồn chủ động" lines
+                // inside the 84dp bitmap on lock and
+                // shade alike.
+                val baseline = (64f + lineIndex * 14.4f) * scale
                 canvas.drawText(line, x, baseline, paint)
             }
         }
