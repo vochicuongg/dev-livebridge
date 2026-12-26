@@ -64,6 +64,16 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         requestImmediateSnapshotSync()
     }
 
+    // Round 608: delayed second look after a lock-state
+    // change, in case keyguard state had not settled
+    // when the broadcast landed. Dedupe makes it free
+    // when the immediate refresh already swapped.
+    private val budsShadeVariantRefreshRunnable = Runnable {
+        LiveUpdateNotifier.refreshConnectedDevicesCapsuleCached(
+            applicationContext
+        )
+    }
+
     private val lockscreenStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
@@ -2099,7 +2109,25 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
     }
 
     private fun handleLockscreenStateChanged(action: String?) {
-        if (!prefs.getConverterEnabled() || !prefs.getHideLockscreenContentEnabled()) {
+        if (!prefs.getConverterEnabled()) {
+            return
+        }
+        // Round 608 (owner scope): centred Tắt/ANC glyph
+        // is shade-card only, so the Buds capsule variant
+        // follows keyguard state even when lockscreen
+        // privacy hiding is off. Cached refresh only;
+        // signature dedupe posts solely on a real swap.
+        LiveUpdateNotifier.refreshConnectedDevicesCapsuleCached(
+            applicationContext
+        )
+        mainHandler.removeCallbacks(
+            budsShadeVariantRefreshRunnable
+        )
+        mainHandler.postDelayed(
+            budsShadeVariantRefreshRunnable,
+            LOCKSCREEN_PRIVACY_REFRESH_DELAY_MS
+        )
+        if (!prefs.getHideLockscreenContentEnabled()) {
             return
         }
         Log.d(TAG, "Lockscreen privacy state changed: $action")

@@ -1,10 +1,65 @@
 package com.kakao.taxi.liveupdate
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SamsungBudsIconCandidatesTest {
+
+    @Test fun offAncGlyphAlphaBoundsCenterExactly() {
+        // Round 607: asymmetric Samsung viewport padding
+        // is translated away; size is preserved because
+        // only the offset changes.
+        val offset = SamsungDeviceIcons.alphaCenterOffset(
+            alphaLeft = 40, alphaTop = 30,
+            alphaRight = 140, alphaBottom = 150,
+            canvasWidth = 192, canvasHeight = 192
+        )
+        assertEquals(6f, offset[0], 0f)
+        assertEquals(6f, offset[1], 0f)
+        // Already centred bounds do not move.
+        val centered = SamsungDeviceIcons.alphaCenterOffset(
+            alphaLeft = 46, alphaTop = 36,
+            alphaRight = 146, alphaBottom = 156,
+            canvasWidth = 192, canvasHeight = 192
+        )
+        assertEquals(0f, centered[0], 0f)
+        assertEquals(0f, centered[1], 0f)
+    }
+
+    @Test fun glyphCenteringScopedToShadeOffAncOnly() {
+        // Round 608: shade card Tắt/ANC centre; lock
+        // card and Galaxy Buds home (shadeCard=false)
+        // keep the original glyph, as do the other
+        // modes on every surface.
+        for (mode in listOf(
+            GalaxyBudsNoiseMode.OFF,
+            GalaxyBudsNoiseMode.ANC
+        )) {
+            assertTrue(
+                SamsungDeviceIcons
+                    .shouldCenterBudsNoiseGlyph(mode, true)
+            )
+            assertFalse(
+                SamsungDeviceIcons
+                    .shouldCenterBudsNoiseGlyph(mode, false)
+            )
+        }
+        for (mode in listOf(
+            GalaxyBudsNoiseMode.AMBIENT,
+            GalaxyBudsNoiseMode.ADAPTIVE
+        )) {
+            assertFalse(
+                SamsungDeviceIcons
+                    .shouldCenterBudsNoiseGlyph(mode, true)
+            )
+            assertFalse(
+                SamsungDeviceIcons
+                    .shouldCenterBudsNoiseGlyph(mode, false)
+            )
+        }
+    }
 
     @Test fun buds3PairIconProbesBeforeSingleEarbudGlyphs() {
         val candidates =

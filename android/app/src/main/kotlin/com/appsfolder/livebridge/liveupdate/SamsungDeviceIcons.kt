@@ -958,6 +958,42 @@ internal object SamsungDeviceIcons {
         return intArrayOf(alphaLeft, alphaTop, alphaRight, alphaBottom)
     }
 
+    /**
+     * Round 607: translation that puts an alpha bounding
+     * box's centre on the canvas centre, preserving the
+     * glyph's exact size. Bounds use the exclusive
+     * right/bottom convention of [alphaBounds].
+     */
+    internal fun alphaCenterOffset(
+        alphaLeft: Int,
+        alphaTop: Int,
+        alphaRight: Int,
+        alphaBottom: Int,
+        canvasWidth: Int,
+        canvasHeight: Int
+    ): FloatArray = floatArrayOf(
+        (canvasWidth - alphaLeft - alphaRight) / 2f,
+        (canvasHeight - alphaTop - alphaBottom) / 2f
+    )
+
+    private fun alphaCenteredBitmap(bitmap: Bitmap): Bitmap {
+        val alpha = alphaBounds(bitmap) ?: return bitmap
+        val offset = alphaCenterOffset(
+            alpha[0], alpha[1], alpha[2], alpha[3],
+            bitmap.width, bitmap.height
+        )
+        if (offset[0] == 0f && offset[1] == 0f) return bitmap
+        val centered = Bitmap.createBitmap(
+            bitmap.width, bitmap.height,
+            Bitmap.Config.ARGB_8888
+        )
+        Canvas(centered).drawBitmap(
+            bitmap, offset[0], offset[1],
+            Paint(Paint.FILTER_BITMAP_FLAG)
+        )
+        return centered
+    }
+
     internal fun mirroredBitmap(source: Bitmap): Bitmap {
         val mirrored = Bitmap.createBitmap(
             source.width, source.height,
@@ -1498,19 +1534,61 @@ internal object SamsungDeviceIcons {
     private val noiseIconCache = ConcurrentHashMap<String, Bitmap>()
     private val noiseIconMissing = ConcurrentHashMap.newKeySet<String>()
 
+    /**
+     * Round 608 (owner scope): alpha-centring applies
+     * only to Tắt/ANC on the unlocked shade Now Bar
+     * card. Galaxy Buds home and the lockscreen card
+     * keep Samsung's glyph exactly as loaded, and
+     * Ambient/Adaptive stay untouched everywhere.
+     */
+    internal fun shouldCenterBudsNoiseGlyph(
+        mode: GalaxyBudsNoiseMode,
+        shadeCard: Boolean
+    ): Boolean = shadeCard && (
+        mode == GalaxyBudsNoiseMode.OFF ||
+            mode == GalaxyBudsNoiseMode.ANC
+        )
+
     fun budsNoiseIconBitmap(
         context: Context,
         mode: GalaxyBudsNoiseMode,
-        tintColor: Int
+        tintColor: Int,
+        // Round 608: default false keeps the Galaxy
+        // Buds home caller on the original glyph; only
+        // the shade-card slider opts in.
+        shadeCard: Boolean = false
     ): Bitmap? {
-        val key = "${mode.name}|$tintColor"
+        val centerGlyph =
+            shouldCenterBudsNoiseGlyph(mode, shadeCard)
+        val key = "${mode.name}|$tintColor|center=$centerGlyph"
         noiseIconCache[key]?.let { return it }
         if (key in noiseIconMissing) return null
         val appContext = context.applicationContext
         for ((sourcePackage, resourceName) in noiseIconCandidates(mode)) {
             val raw = loadBitmap(appContext, sourcePackage, resourceName)
                 ?: continue
-            val tinted = scaledForRemoteViews(tintBitmap(raw, tintColor))
+            // Round 607 (owner report): only the Tắt and
+            // ANC glyphs sat off the exact centre of the
+            // round Now Bar button on the shade card;
+            // Ambient/Adaptive were already correct and
+            // stay untouched. Samsung's OFF/ANC vectors
+            // carry asymmetric transparent padding inside
+            // their square viewport, so centring the
+            // viewport left the visible person+arc glyph
+            // off-centre. Translate (never rescale) those
+            // two glyphs so their alpha bounds are centred
+            // in the square; the slider then draws that
+            // square centred on the circle for 2/3/4
+            // buttons alike. Round 608 scopes this to
+            // the shade card only (see centerGlyph).
+            val prepared = if (centerGlyph) {
+                alphaCenteredBitmap(raw)
+            } else {
+                raw
+            }
+            val tinted = scaledForRemoteViews(
+                tintBitmap(prepared, tintColor)
+            )
             Log.i(
                 TAG,
                 "SamsungIcons: Buds noise icon $mode from " +

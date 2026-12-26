@@ -143,7 +143,12 @@ object LiveUpdateNotifier {
     // Round 606: restored Round 432/481 segment
     // geometry; repost once on overlay install so
     // the surviving capsule drops the clipped form.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 606
+    // Round 607: Tắt/ANC glyphs alpha-centred in the
+    // round button; repost once for the centred icons.
+    // Round 608: centring scoped to the unlocked shade
+    // card only; lockscreen/home keep the old glyph.
+    // Repost once so a surviving Round 607 card swaps.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 608
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -2169,6 +2174,18 @@ object LiveUpdateNotifier {
                     device
                 }
             }
+        // Round 608 (owner scope): the centred Tắt/ANC
+        // glyph is for the unlocked shade card only.
+        // Lock and shade render the same chronometer
+        // RemoteViews, so the posted variant follows
+        // keyguard state: unlocked posts the centred
+        // shade form, locked posts the original glyph
+        // for the lockscreen/AOD card. The listener
+        // refreshes on screen-off/user-present so the
+        // variant swaps with the lock state, and the
+        // signature below carries it so dedupe cannot
+        // swallow the swap.
+        val shadeCard = !isDeviceShowingLockscreen(context)
         val manager = NotificationManagerCompat.from(context)
         var posted = false
         // Rendered-content dedupe: Samsung re-animates the pill
@@ -2184,7 +2201,7 @@ object LiveUpdateNotifier {
             devices: List<ConnectedDeviceInfo>,
             budsCapsule: Boolean
         ): Boolean {
-            val signature = capsuleSignature(devices)
+            val signature = capsuleSignature(devices, shadeCard)
             val signatureChanged = synchronized(stateLock) {
                 postedCapsuleSignatures[id] != signature ||
                     id !in activeIds
@@ -2384,7 +2401,8 @@ object LiveUpdateNotifier {
                         // already the final button colours.
                         completedProgress = budsCapsule &&
                             (noiseSettling || isTrailingVerification ||
-                                (hostTrain && trainArriving))
+                                (hostTrain && trainArriving)),
+                        shadeCard = shadeCard
                     )
                 if (cleanRepost) {
                     Log.i(
@@ -2590,10 +2608,14 @@ object LiveUpdateNotifier {
     }
 
     private fun capsuleSignature(
-        devices: List<ConnectedDeviceInfo>
+        devices: List<ConnectedDeviceInfo>,
+        shadeCard: Boolean = false
     ): String = (
         if (devices.any { it.budsModel != null }) {
-            "budsStyle=$BUDS_CAPSULE_STYLE_VERSION|"
+            // Round 608: shade/lock glyph variant is
+            // rendered content; lock/unlock must repost.
+            "budsStyle=$BUDS_CAPSULE_STYLE_VERSION" +
+                "|shadeCard=$shadeCard|"
         } else if (devices.any {
                 it.kind == ConnectedDeviceKind.WATCH
             }
@@ -2775,7 +2797,10 @@ object LiveUpdateNotifier {
         context: Context,
         devices: List<ConnectedDeviceInfo>,
         budsCapsule: Boolean = false,
-        completedProgress: Boolean = false
+        completedProgress: Boolean = false,
+        // Round 608: true only for the unlocked shade
+        // card variant (centred Tắt/ANC glyph).
+        shadeCard: Boolean = false
     ): Notification {
         val first = devices.first()
         val single = devices.size == 1
@@ -3067,7 +3092,8 @@ object LiveUpdateNotifier {
                 context,
                 first,
                 title,
-                collapsedText
+                collapsedText,
+                shadeCard = shadeCard
             )
             budsExpandedView = expandedView
             // Round 174 (owner screenshot): the duplicate name
@@ -3553,7 +3579,8 @@ object LiveUpdateNotifier {
         context: Context,
         device: ConnectedDeviceInfo,
         title: String,
-        subtitle: String
+        subtitle: String,
+        shadeCard: Boolean = false
     ): RemoteViews {
         val nightMode = context.resources.configuration.uiMode and
             Configuration.UI_MODE_NIGHT_MASK
@@ -3940,7 +3967,8 @@ object LiveUpdateNotifier {
                         // while sliding (AVD); two modes keep
                         // the bitmap track exactly as golden.
                         hostTrack = modes.size > 2,
-                        labelWeights = labelWeights
+                        labelWeights = labelWeights,
+                        shadeCard = shadeCard
                     )
                 )
                 // Round 391: each train overlay has a liquid
@@ -4217,7 +4245,9 @@ object LiveUpdateNotifier {
         trainProgress: Float = 0f,
         hostLiquid: Boolean = false,
         hostTrack: Boolean = false,
-        labelWeights: List<Float>? = null
+        labelWeights: List<Float>? = null,
+        // Round 608: centred Tắt/ANC glyph, shade only.
+        shadeCard: Boolean = false
     ): Bitmap {
         // Round 318/329/336: Galaxy Buds home slider with
         // 48dp circles, exact Samsung noise-mode icons, 6dp
@@ -4251,7 +4281,10 @@ object LiveUpdateNotifier {
             scale,
             // Round 414: labels follow the app language
             // (incl. es/de), so the cache key must too.
-            budsNoiseLanguage(context)
+            budsNoiseLanguage(context),
+            // Round 608: shade/lock glyph variants must
+            // never serve each other's cached bitmap.
+            shadeCard
         ).joinToString("|")
         budsNoiseSliderBitmapCache[cacheKey]?.let { return it }
         val width = (330 * scale).toInt()
@@ -4293,22 +4326,33 @@ object LiveUpdateNotifier {
         // home: head circle r=4/24 of the icon box centred
         // at (12,8)/24, shoulders spanning x=4..20/24 with a
         // flat bottom at y=22/24.
-        fun person(cx: Float, color: Int) {
+        fun person(
+            cx: Float,
+            color: Int,
+            centerGlyph: Boolean = false
+        ) {
             val unit = 28f * scale / 24f
+            // Round 607/608: fallback for Tắt/ANC on
+            // the shade card only. The glyph spans
+            // -8..+10 units around centerY, so its
+            // bounds centre sits one unit low; shift
+            // up one unit to centre it exactly in the
+            // circle. Other modes/surfaces keep old form.
+            val cy = if (centerGlyph) centerY - unit else centerY
             paint.style = Paint.Style.FILL
             paint.color = color
-            canvas.drawCircle(cx, centerY - 4f * unit, 4f * unit, paint)
+            canvas.drawCircle(cx, cy - 4f * unit, 4f * unit, paint)
             val shoulders = Path().apply {
-                moveTo(cx - 8f * unit, centerY + 10f * unit)
+                moveTo(cx - 8f * unit, cy + 10f * unit)
                 cubicTo(
-                    cx - 8f * unit, centerY + 4.7f * unit,
-                    cx - 4.5f * unit, centerY + 2f * unit,
-                    cx, centerY + 2f * unit
+                    cx - 8f * unit, cy + 4.7f * unit,
+                    cx - 4.5f * unit, cy + 2f * unit,
+                    cx, cy + 2f * unit
                 )
                 cubicTo(
-                    cx + 4.5f * unit, centerY + 2f * unit,
-                    cx + 8f * unit, centerY + 4.7f * unit,
-                    cx + 8f * unit, centerY + 10f * unit
+                    cx + 4.5f * unit, cy + 2f * unit,
+                    cx + 8f * unit, cy + 4.7f * unit,
+                    cx + 8f * unit, cy + 10f * unit
                 )
                 close()
             }
@@ -4462,7 +4506,8 @@ object LiveUpdateNotifier {
                 }
             }
             val icon = SamsungDeviceIcons.budsNoiseIconBitmap(
-                context, mode, 0xFFFFFFFF.toInt()
+                context, mode, 0xFFFFFFFF.toInt(),
+                shadeCard = shadeCard
             )
             if (icon != null) {
                 val half = 18f * scale
@@ -4484,7 +4529,11 @@ object LiveUpdateNotifier {
                 }
                 person(
                     centers[index],
-                    (0x00FFFFFF) or ((iconAlpha * 255f).toInt() shl 24)
+                    (0x00FFFFFF) or ((iconAlpha * 255f).toInt() shl 24),
+                    centerGlyph = SamsungDeviceIcons
+                        .shouldCenterBudsNoiseGlyph(
+                            mode, shadeCard
+                        )
                 )
             }
         }
