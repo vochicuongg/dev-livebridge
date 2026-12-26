@@ -62,11 +62,26 @@ const Duration budsNoiseLiquidPostFillDuration = Duration(
   milliseconds: 240,
 );
 
-/// Round 392: grey track bounds are the outer button
-/// edges (radius 24dp), matching the Now Bar bitmap, so
-/// the track never lies over either button.
-({double left, double right}) budsNoiseTrackBounds(List<double> centers) {
-  return (left: centers.first + 24, right: centers.last - 24);
+/// Round 624 REA (jellymgr/gemstonemgr
+/// card_noise_controls_oneui8x): Samsung's home noise
+/// button/icon view is 44dp (dimen/noise_controls_icon_size),
+/// labels are 12sp with paddingTop 52dp, i.e. an 8dp gap
+/// under the 44dp button. This is the Tùy chỉnh island
+/// only; the Now Bar bitmap keeps its device-proven
+/// geometry and centres.
+const double budsNoiseHomeButtonSize = 44;
+const double budsNoiseHomeIconSize = 33;
+const double budsNoiseHomeLabelFontSize = 12;
+const double budsNoiseHomeLabelGap = 8;
+
+/// Grey track bounds are the outer button edges, so the
+/// track never lies over either button. [radius] defaults
+/// to the Now Bar bitmap radius; home passes 22dp.
+({double left, double right}) budsNoiseTrackBounds(
+  List<double> centers, {
+  double radius = 24,
+}) {
+  return (left: centers.first + radius, right: centers.last - radius);
 }
 
 /// Round 376: one continuous blue bar runs like a train
@@ -94,8 +109,12 @@ const double budsNoiseTrainLength = 129;
 /// fixed two-mode 129dp bar stretched across neighbouring
 /// unselected buttons. The golden two-mode span still
 /// gets the full 129dp.
-double budsNoiseTrainLengthForSpan(double span) {
-  final double tube = (span.abs() - 48).clamp(0, double.infinity).toDouble();
+double budsNoiseTrainLengthForSpan(
+  double span, {
+  double buttonSize = 48,
+}) {
+  final double tube =
+      (span.abs() - buttonSize).clamp(0, double.infinity).toDouble();
   final double scaled = tube * 0.63;
   return scaled < budsNoiseTrainLength ? scaled : budsNoiseTrainLength;
 }
@@ -105,11 +124,12 @@ double budsNoiseTrainLengthForSpan(double span) {
 /// bounds unchanged, it was already excellent.
 ({double left, double right}) budsNoiseSegmentBounds(
   double sourceX,
-  double destinationX,
-) {
+  double destinationX, {
+  double radius = 24,
+}) {
   final double low = sourceX < destinationX ? sourceX : destinationX;
   final double high = sourceX < destinationX ? destinationX : sourceX;
-  return (left: low + 24, right: high - 24);
+  return (left: low + radius, right: high - radius);
 }
 
 /// Head-front x for [progress] 0..1. Travel eases to the
@@ -122,6 +142,7 @@ double budsNoiseTrainHeadX({
   required double sourceX,
   required double destinationX,
   required double progress,
+  double buttonSize = 48,
 }) {
   final double p = progress.clamp(0, 1).toDouble();
   final double direction = (destinationX - sourceX).sign;
@@ -129,7 +150,10 @@ double budsNoiseTrainHeadX({
   return sourceX +
       (destinationX - sourceX) * p +
       direction *
-          budsNoiseTrainLengthForSpan(destinationX - sourceX) *
+          budsNoiseTrainLengthForSpan(
+            destinationX - sourceX,
+            buttonSize: buttonSize,
+          ) *
           arrival;
 }
 
@@ -441,6 +465,7 @@ double budsNoiseLiquidFillStart({double span = 256}) {
   double progress, {
   double span = 256,
   int modeCount = 2,
+  double buttonSize = 48,
 }) {
   final double p = progress.clamp(0, 1).toDouble();
   // Round 417: levels are a function of head position
@@ -449,10 +474,11 @@ double budsNoiseLiquidFillStart({double span = 256}) {
   // the destination rise several times faster during
   // late travel than during arrival on short 3/4-mode
   // spans, a visible velocity cliff at the hold.
-  final double train = budsNoiseTrainLengthForSpan(span);
+  final double train =
+      budsNoiseTrainLengthForSpan(span, buttonSize: buttonSize);
   final double arrival = p <= 0.87 ? 0 : (p - 0.87) / 0.13;
   final double headDistance = span * p + train * arrival;
-  final double contactDistance = span - 24;
+  final double contactDistance = span - buttonSize / 2;
   // Round 421: source drain eases to rest at contact
   // (smoothstep), matching the destination's zero
   // slope there. Linear drain stopped abruptly at
@@ -463,7 +489,7 @@ double budsNoiseLiquidFillStart({double span = 256}) {
       : (headDistance / contactDistance).clamp(0, 1).toDouble();
   final double source = 1 - drain * drain * (3 - 2 * drain);
   final double rawDestination = ((headDistance - contactDistance) /
-          (train + 24))
+          (train + buttonSize / 2))
       .clamp(0, 1)
       .toDouble();
   final double destination =
@@ -505,25 +531,27 @@ double budsNoiseLiquidPostFillFraction(
   double raw,
   int modeCount, {
   int steps = 1,
+  double buttonSize = 48,
 }) {
   final double x = raw.clamp(0, 1).toDouble();
   if (modeCount < 3) return x * x * (3 - 2 * x);
   final double span = 256 * steps / (modeCount - 1);
-  final double train = budsNoiseTrainLengthForSpan(span);
+  final double train =
+      budsNoiseTrainLengthForSpan(span, buttonSize: buttonSize);
   final double arrivalAvg =
       (span * 0.13 + train) /
       budsNoiseArrivalDuration(modeCount, steps).inMilliseconds;
   final double cap = budsNoiseLiquidCap(modeCount);
   final double endSlope = modeCount == 3 ? 1.35 : 1.05;
   // Destination height velocity at the cap, dp/ms:
-  // 48dp button, cap fraction, smooth-curve end slope,
+  // button height, cap fraction, smooth-curve end slope,
   // raw fill rate from head speed over train+radius.
   final double capVelocity =
-      48 * cap * endSlope * arrivalAvg / (train + 24);
+      buttonSize * cap * endSlope * arrivalAvg / (train + buttonSize / 2);
   final double startSlope =
       capVelocity *
       budsNoiseLiquidPostFillDuration.inMilliseconds /
-      (48 * (1 - cap));
+      (buttonSize * (1 - cap));
   return (startSlope * x +
           (3 - 2 * startSlope) * x * x +
           (startSlope - 2) * x * x * x)
@@ -749,6 +777,7 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
           _liquidProgress(),
           span: span,
           modeCount: widget.modes.length,
+          buttonSize: budsNoiseHomeButtonSize,
         );
     if (index == _liquidTargetIndex) {
       final double capped =
@@ -762,6 +791,7 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
                   _postFill.value,
                   widget.modes.length,
                   steps: steps,
+                  buttonSize: budsNoiseHomeButtonSize,
                 );
       }
       return capped;
@@ -957,12 +987,12 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
                     mode,
                     () => RepaintBoundary(
                       key: ValueKey<String>('buds-noise-icon-$mode'),
-                      child: BudsNoiseIcon(mode: mode),
+                      child: BudsNoiseIcon(mode: mode, size: budsNoiseHomeIconSize),
                     ),
                   ),
               ];
               return SizedBox(
-                height: 48 + 8 + 30,
+                height: budsNoiseHomeButtonSize + budsNoiseHomeLabelGap + 30,
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: <Widget>[
@@ -1008,11 +1038,13 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
                             sourceX: sourceX,
                             destinationX: centers[targetIndex],
                             progress: progress,
+                            buttonSize: budsNoiseHomeButtonSize,
                           );
                           final ({double left, double right}) segment =
                               budsNoiseSegmentBounds(
                                 sourceX,
                                 centers[targetIndex],
+                                radius: budsNoiseHomeButtonSize / 2,
                               );
                           final BudsNoiseTrainBar? bar =
                               (sliding || settling) &&
@@ -1024,6 +1056,7 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
                                   trackRight: segment.right,
                                   trainLength: budsNoiseTrainLengthForSpan(
                                     centers[targetIndex] - sourceX,
+                                    buttonSize: budsNoiseHomeButtonSize,
                                   ),
                                 )
                               : null;
@@ -1031,10 +1064,17 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
                             clipBehavior: Clip.none,
                             children: <Widget>[
                               Positioned(
-                                top: 21,
-                                left: budsNoiseTrackBounds(centers).left,
+                                top: budsNoiseHomeButtonSize / 2 - 3,
+                                left: budsNoiseTrackBounds(
+                                  centers,
+                                  radius: budsNoiseHomeButtonSize / 2,
+                                ).left,
                                 right:
-                                    width - budsNoiseTrackBounds(centers).right,
+                                    width -
+                                    budsNoiseTrackBounds(
+                                      centers,
+                                      radius: budsNoiseHomeButtonSize / 2,
+                                    ).right,
                                 child: Container(
                                   height: 6,
                                   color: const Color(0xFF3E3E3E),
@@ -1048,7 +1088,7 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
                               // gaps at the stations.
                               if (bar != null)
                                 Positioned(
-                                  top: 21,
+                                  top: budsNoiseHomeButtonSize / 2 - 3,
                                   left: bar.left,
                                   child: Container(
                                     key: const ValueKey<String>(
@@ -1078,13 +1118,14 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
                                           children: <Widget>[
                                             SizedBox(
                                               width: labelWidthFor(i),
-                                              height: 48,
+                                              height: budsNoiseHomeButtonSize,
                                               child: Stack(
                                                 children: <Widget>[
                                                   Positioned(
                                                     left:
                                                         labelWidthFor(i) / 2 -
-                                                        24,
+                                                        budsNoiseHomeButtonSize /
+                                                            2,
                                                     // Round 429: no
                                                     // BoxDecoration
                                                     // circle. The grey
@@ -1101,14 +1142,18 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
                                                     // at the liquid
                                                     // line.
                                                     child: SizedBox(
-                                                      width: 48,
-                                                      height: 48,
+                                                      width:
+                                                          budsNoiseHomeButtonSize,
+                                                      height:
+                                                          budsNoiseHomeButtonSize,
                                                       child: ClipOval(
                                                         child: Stack(
                                                           children: <Widget>[
                                                             Container(
-                                                              width: 48,
-                                                              height: 48,
+                                                              width:
+                                                                  budsNoiseHomeButtonSize,
+                                                              height:
+                                                                  budsNoiseHomeButtonSize,
                                                               color:
                                                                   const Color(
                                                                     0xFF3E3E3E,
@@ -1124,9 +1169,10 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
                                                                 >(
                                                                   'buds-noise-liquid-${modes[i]}',
                                                                 ),
-                                                                width: 48,
+                                                                width:
+                                                                    budsNoiseHomeButtonSize,
                                                                 height:
-                                                                    48 *
+                                                                    budsNoiseHomeButtonSize *
                                                                     blueFraction,
                                                                 color:
                                                                     const Color(
@@ -1146,7 +1192,7 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
                                                 ],
                                               ),
                                             ),
-                                            const SizedBox(height: 8),
+                                            const SizedBox(height: budsNoiseHomeLabelGap),
                                             SizedBox(
                                               width: labelWidthFor(i),
                                               child: Text(
@@ -1160,7 +1206,7 @@ class _BudsNoiseSliderState extends State<_BudsNoiseSlider>
                                                     const Color(0xFF387AFF),
                                                     blueFraction,
                                                   ),
-                                                  fontSize: 12,
+                                                  fontSize: budsNoiseHomeLabelFontSize,
                                                   height: 1.2,
                                                   fontWeight:
                                                       blueFraction > 0.9
@@ -1738,8 +1784,9 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
   Widget _noiseCard(BudsHomeState state) {
     // Samsung One UI 8 (REA jellymgr): no visible title, a
     // stop slider — Tắt left, Loại bỏ tiếng ồn chủ động
-    // right, 48dp ticks (Round 329, up from 44dp), 6dp
-    // track, 12sp labels. Round 327 fixed span for every
+    // right, 44dp buttons, 6dp track, 12sp labels with
+    // 8dp gap (Round 624, back to the original size).
+    // Round 327 fixed span for every
     // mode count, same geometry as the Now Bar bitmap;
     // edge inset 38dp makes the span just 8dp shorter.
     // Same track, two-line centred labels and cross-fade.

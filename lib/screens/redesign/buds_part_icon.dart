@@ -224,7 +224,7 @@ class _BudsNoiseIconState extends State<BudsNoiseIcon> {
     return Icon(
       Icons.person,
       color: Colors.white.withValues(alpha: widget.fallbackAlpha),
-      size: 28,
+      size: widget.size * 28 / 36,
     );
   }
 }

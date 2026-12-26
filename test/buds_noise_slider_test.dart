@@ -137,7 +137,7 @@ void main() {
     return <String>[
       'OFF',
       'ANC',
-    ].where((String mode) => liquidHeight(tester, mode) >= 47.9).length;
+    ].where((String mode) => liquidHeight(tester, mode) >= 43.9).length;
   }
 
   // Round 329: Round 327 fixed span for every mode count
@@ -164,16 +164,12 @@ void main() {
     expect(bounds.right, 270);
   });
 
-  // Round 611: Tùy chỉnh Galaxy Buds is the fourth
-  // surface beside standby capsule, lock capsule and
-  // open shade card. Its 48dp circles use the same
-  // centres and the same centred 36dp Samsung glyph
-  // box as Now Bar for 2/3/4 buttons; lock that here
-  // so a home-only layout change cannot drift icons
-  // off-centre while the three Now Bar surfaces stay
-  // correct. The liquid rect is 48dp wide and bottom-
-  // aligned with its circle, so its left+24/bottom-24
-  // is the exact circle centre in every liquid state.
+  // Round 624 REA: Samsung home buttons are 44dp with
+  // 12sp labels and an 8dp gap for 2/3/4 buttons; the
+  // glyph box scales to 33dp and stays centred on the
+  // same centres. Now Bar geometry is unchanged. The
+  // liquid rect is 44dp wide and bottom-aligned with
+  // its circle, so left+22/bottom-22 is its centre.
   for (final List<String> modes in <List<String>>[
     <String>['ANC', 'OFF'],
     <String>['OFF', 'AMBIENT', 'ANC'],
@@ -201,12 +197,32 @@ void main() {
           final Offset iconCenter = tester.getCenter(
             find.byKey(ValueKey<String>('buds-noise-icon-$mode')),
           );
-          expect(liquid.width, 48, reason: mode);
-          expect(iconCenter.dx, closeTo(liquid.left + 24, 0.001),
+          expect(liquid.width, closeTo(budsNoiseHomeButtonSize, 0.001),
               reason: mode);
-          expect(iconCenter.dy, closeTo(liquid.bottom - 24, 0.001),
+          expect(liquid.height, lessThanOrEqualTo(budsNoiseHomeButtonSize),
               reason: mode);
+          expect(iconCenter.dx, closeTo(liquid.left + 22, 0.001),
+              reason: mode);
+          expect(iconCenter.dy, closeTo(liquid.bottom - 22, 0.001),
+              reason: mode);
+          expect(
+            tester
+                .widget<BudsNoiseIcon>(
+                  find.descendant(
+                    of: find.byKey(ValueKey<String>('buds-noise-icon-$mode')),
+                    matching: find.byType(BudsNoiseIcon),
+                  ),
+                )
+                .size,
+            budsNoiseHomeIconSize,
+            reason: mode,
+          );
         }
+        final List<Text> labels = tester
+            .widgetList<Text>(find.byType(Text))
+            .where((Text t) => t.style?.fontSize == budsNoiseHomeLabelFontSize)
+            .toList();
+        expect(labels.length, modes.length);
       },
     );
   }
@@ -594,7 +610,7 @@ void main() {
       expect(find.text('Tắt'), findsOneWidget);
       expect(find.text('Loại bỏ tiếng\nồn chủ động'), findsOneWidget);
       expect(blueTrackWidth(tester), 0);
-      expect(liquidHeight(tester, 'OFF'), 48);
+      expect(liquidHeight(tester, 'OFF'), budsNoiseHomeButtonSize);
       expect(liquidHeight(tester, 'ANC'), 0);
 
       await tester.tap(
@@ -671,7 +687,7 @@ void main() {
       // Arrived back at Tắt: train gone, Tắt liquid full,
       // ANC liquid empty.
       expect(blueTrackWidth(tester), 0);
-      expect(liquidHeight(tester, 'OFF'), 48);
+      expect(liquidHeight(tester, 'OFF'), budsNoiseHomeButtonSize);
       expect(liquidHeight(tester, 'ANC'), 0);
       expect(blueButtonCount(tester), 1);
     },
@@ -769,7 +785,7 @@ void main() {
     final double ancX = tester.getCenter(find.text('ANC')).dx;
     expect(offX < ambientX && ambientX < adaptiveX && adaptiveX < ancX,
         isTrue);
-    expect(liquidHeight(tester, 'OFF'), 48);
+    expect(liquidHeight(tester, 'OFF'), budsNoiseHomeButtonSize);
     await tester.tap(find.text('ANC'), warnIfMissed: false);
     await tester.pump();
     expect(writes, <String>['ANC']);
@@ -781,12 +797,12 @@ void main() {
     for (int i = 0; i < 40; i++) {
       await tester.pump(const Duration(milliseconds: 50));
       final double h = liquidHeight(tester, 'ANC');
-      if (h > 20 && h <= 24.5) sawCapped = true;
-      if (h >= 47.9) break;
+      if (h > 18 && h <= 22.5) sawCapped = true;
+      if (h >= 43.9) break;
     }
     expect(sawCapped, isTrue);
     await tester.pump(const Duration(milliseconds: 400));
-    expect(liquidHeight(tester, 'ANC'), 48);
+    expect(liquidHeight(tester, 'ANC'), budsNoiseHomeButtonSize);
     expect(liquidHeight(tester, 'OFF'), 0);
   });
 
@@ -865,7 +881,7 @@ void main() {
       find.byKey(const ValueKey<String>('buds-noise-train-bar')),
       findsNothing,
     );
-    expect(liquidHeight(tester, 'ANC'), 48);
+    expect(liquidHeight(tester, 'ANC'), budsNoiseHomeButtonSize);
     expect(liquidHeight(tester, 'OFF'), 0);
     expect(blueButtonCount(tester), 1);
   });
