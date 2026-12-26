@@ -464,7 +464,7 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
         ? _presetLabels
         : _legacyPresetLabels;
     // Round 282 (owner screenshot): Samsung Galaxy Buds3
-    // Equalizer exactly — black page, back arrow + Equalizer,
+    // Bộ chỉnh âm exactly — black page, back arrow + title,
     // graph card on top, two-column pill presets below.
     return Scaffold(
       backgroundColor: Colors.black,
@@ -491,7 +491,7 @@ class _BudsEqScreenState extends State<BudsEqScreen> {
                     ),
                   ),
                   const Text(
-                    'Equalizer',
+                    'Bộ chỉnh âm',
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 28,

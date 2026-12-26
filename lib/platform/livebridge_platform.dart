@@ -123,6 +123,8 @@ class BudsHomeState {
     this.manualCode,
     this.touchProfile,
     this.eqPresetCount = 0,
+    this.eqPreset,
+    this.eqEnabled = true,
     required this.batteryLeft,
     required this.batteryRight,
     required this.batteryCase,
@@ -220,6 +222,11 @@ class BudsHomeState {
   final String? manualCode;
   final String? touchProfile;
   final int eqPresetCount;
+  // Round 623: saved Bộ chỉnh âm selection for the menu
+  // subtitle; null preset = never selected here, so the
+  // menu must not invent a mode.
+  final int? eqPreset;
+  final bool eqEnabled;
   final int? batteryLeft;
   final int? batteryRight;
   final int? batteryCase;
@@ -352,6 +359,8 @@ class BudsHomeState {
     String? manualCode,
     String? touchProfile,
     int? eqPresetCount,
+    int? eqPreset,
+    bool? eqEnabled,
     int? batteryLeft,
     int? batteryRight,
     int? batteryCase,
@@ -449,6 +458,8 @@ class BudsHomeState {
       manualCode: manualCode ?? this.manualCode,
       touchProfile: touchProfile ?? this.touchProfile,
       eqPresetCount: eqPresetCount ?? this.eqPresetCount,
+      eqPreset: eqPreset ?? this.eqPreset,
+      eqEnabled: eqEnabled ?? this.eqEnabled,
       batteryLeft: batteryLeft ?? this.batteryLeft,
       batteryRight: batteryRight ?? this.batteryRight,
       batteryCase: batteryCase ?? this.batteryCase,
@@ -563,6 +574,8 @@ class BudsHomeState {
       manualCode: stringOf(m['manualCode']),
       touchProfile: stringOf(m['touchProfile']),
       eqPresetCount: intOf(m['eqPresetCount'], 0),
+      eqPreset: intOrNull(m['eqPreset']),
+      eqEnabled: boolOf(m['eqEnabled'], true),
       batteryLeft: intOrNull(m['batteryLeft']),
       batteryRight: intOrNull(m['batteryRight']),
       batteryCase: intOrNull(m['batteryCase']),

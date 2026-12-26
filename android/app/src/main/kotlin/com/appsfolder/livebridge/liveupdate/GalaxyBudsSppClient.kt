@@ -385,6 +385,11 @@ internal object GalaxyBudsSppClient {
     private val lastPublishAtElapsedMs = ConcurrentHashMap<String, Long>()
     private val eventListeners =
         ConcurrentHashMap.newKeySet<(GalaxyBudsSnapshot?) -> Unit>()
+    // Round 623: Buds-home-only listeners, so a prefs-only
+    // change (EQ selection) can refresh Tùy chỉnh without
+    // waking the Now Bar fast path.
+    private val homeEventListeners =
+        ConcurrentHashMap.newKeySet<(GalaxyBudsSnapshot?) -> Unit>()
     private val lastWearingAny = ConcurrentHashMap<String, Boolean>()
     private val lastBleStatusRetryElapsedMs =
         ConcurrentHashMap<String, Long>()
@@ -485,6 +490,45 @@ internal object GalaxyBudsSppClient {
         eventListeners.remove(listener)
     }
 
+    fun addHomeEventListener(
+        listener: (GalaxyBudsSnapshot?) -> Unit
+    ) {
+        homeEventListeners.add(listener)
+    }
+
+    fun removeHomeEventListener(
+        listener: (GalaxyBudsSnapshot?) -> Unit
+    ) {
+        homeEventListeners.remove(listener)
+    }
+
+    /**
+     * Round 623: EQ selection lives in prefs, not in the
+     * SPP snapshot signature, so applying a preset does
+     * not by itself wake the Buds home listeners. Wake
+     * them explicitly; the home map then carries the new
+     * Bộ chỉnh âm subtitle (selected mode) at once.
+     */
+    fun notifyHomeListeners() {
+        homeEventListeners.forEach { runCatching { it(null) } }
+    }
+
+    /**
+     * Round 623: saved EQ selection for the home menu
+     * subtitle, without needing a live session. Null
+     * preset = never selected in LiveBridge; Dart must
+     * not invent a mode then.
+     */
+    fun savedEqSelection(
+        context: Context,
+        model: GalaxyBudsModel
+    ): Pair<Int?, Boolean> {
+        ensureLoaded(context)
+        val probe = Session("", model)
+        loadEqProfile(probe)
+        return probe.eqSavedPreset to probe.eqSavedEnabled
+    }
+
     /**
      * Round 288: one event gate for SPP pushes, session
      * connect/disconnect and fallback reads. Identical state is
@@ -510,6 +554,7 @@ internal object GalaxyBudsSppClient {
             Log.i(TAG, "Buds event source=$source state=unknown")
             session?.onSnapshot?.invoke(null)
             eventListeners.forEach { runCatching { it(null) } }
+            homeEventListeners.forEach { runCatching { it(null) } }
             return true
         }
         if (snapshot.sessionConnected && snapshot.detailKnown &&
@@ -672,6 +717,7 @@ internal object GalaxyBudsSppClient {
         }
         session?.onSnapshot?.invoke(snapshot)
         eventListeners.forEach { runCatching { it(snapshot) } }
+        homeEventListeners.forEach { runCatching { it(snapshot) } }
         return true
     }
 
@@ -4501,6 +4547,9 @@ internal object GalaxyBudsSppClient {
     ) {
         val snapshot = cache[key] ?: cache[address]
         eventListeners.forEach { listener ->
+            runCatching { listener(snapshot) }
+        }
+        homeEventListeners.forEach { listener ->
             runCatching { listener(snapshot) }
         }
     }

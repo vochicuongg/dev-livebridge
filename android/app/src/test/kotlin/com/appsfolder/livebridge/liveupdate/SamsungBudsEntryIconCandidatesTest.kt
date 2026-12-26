@@ -117,6 +117,24 @@ class SamsungBudsEntryIconCandidatesTest {
         assertEquals(8, masked!!.count { (it ushr 24) >= 128 })
     }
 
+    @Test fun lightGreyDiscWhiteGlyphLandsFullWhite() {
+        // Round 623: Find-my-earbuds shape — light-grey
+        // disc + white glyph. Raw distance scaling left
+        // the glyph at partial alpha (grey beside the
+        // white icons); normalized mask must land the
+        // glyph core at full alpha.
+        val grey = (0xFF shl 24) or 0xC8C8C8
+        val white = (0xFF shl 24) or 0xFFFFFF
+        val pixels = IntArray(100) { grey }
+        for (y in 3..6) for (x in 4..5) pixels[y * 10 + x] = white
+        val masked = SamsungDeviceIcons.entryIconMaskPixels(
+            pixels, 10, 10, white
+        )
+        assertNotNull(masked)
+        assertEquals(8, masked!!.count { (it ushr 24) == 0xFF })
+        assertTrue(masked.all { (it and 0x00FFFFFF) == 0xFFFFFF })
+    }
+
     @Test fun unknownAndLightsKeepFallback() {
         assertTrue(
             SamsungDeviceIcons.budsEntryIconCandidates("EARBUD_LIGHTS")

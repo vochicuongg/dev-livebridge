@@ -1868,6 +1868,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                   entry: sub.id,
                   title: sub.title,
                   subtitle: sub.subtitle,
+                  subtitleAccent: sub.subtitleAccent,
                   onTap: () => _openSub(sub),
                 ),
             ]);
@@ -2008,6 +2009,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
     required IconData icon,
     required String title,
     required String subtitle,
+    bool subtitleAccent = false,
     VoidCallback? onTap,
   }) {
     final bool enabled = onTap != null;
@@ -2040,8 +2042,13 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                   const SizedBox(height: 2),
                   Text(
                     subtitle,
-                    style: const TextStyle(
-                      color: Color(0xFF636366),
+                    style: TextStyle(
+                      // Round 623: selected Bộ chỉnh âm
+                      // mode in Samsung blue (same blue as
+                      // the selected EQ pill); rest grey.
+                      color: subtitleAccent
+                          ? const Color(0xFF2E7CF6)
+                          : const Color(0xFF636366),
                       fontSize: 13,
                     ),
                   ),

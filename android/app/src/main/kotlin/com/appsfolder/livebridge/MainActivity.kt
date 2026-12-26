@@ -351,6 +351,20 @@ class MainActivity : FlutterActivity() {
             model?.reportsCaseBattery != false &&
                 device?.budsUnknownProbeChannel
                     ?.reportsCaseBattery != false
+        // Round 623: selected Bộ chỉnh âm mode for the menu
+        // subtitle (blue, like Samsung). Simulator reads
+        // its own store; real pair reads the saved EQ
+        // profile, never a guessed mode.
+        val eqSelection: Pair<Int?, Boolean> = when {
+            model == null -> null to true
+            GalaxyBudsSimulator.enabled &&
+                model == GalaxyBudsSimulator.model ->
+                GalaxyBudsSimulator.eqPreset(applicationContext) to
+                    GalaxyBudsSimulator.eqEnabled(applicationContext)
+            else -> GalaxyBudsSppClient.savedEqSelection(
+                applicationContext, model
+            )
+        }
         return mapOf<String, Any?>(
             "connected" to (device != null),
             "simulatorEnabled" to GalaxyBudsSimulator.enabled,
@@ -372,6 +386,8 @@ class MainActivity : FlutterActivity() {
             "eqPresetCount" to (model?.let {
                 GalaxyBudsCommandPolicy.eqPresetCount(it)
             } ?: 0),
+            "eqPreset" to eqSelection.first,
+            "eqEnabled" to eqSelection.second,
             "colorName" to device?.budsColorName,
             "batteryLeft" to device?.budsBatteryLeft,
             "batteryRight" to device?.budsBatteryRight,
@@ -749,11 +765,13 @@ class MainActivity : FlutterActivity() {
                         publishLatest()
                     }
                     listener = cb
-                    GalaxyBudsSppClient.addEventListener(cb)
+                    GalaxyBudsSppClient.addHomeEventListener(cb)
                     publishLatest()
                 }
                 override fun onCancel(arguments: Any?) {
-                    listener?.let { GalaxyBudsSppClient.removeEventListener(it) }
+                    listener?.let {
+                        GalaxyBudsSppClient.removeHomeEventListener(it)
+                    }
                     listener = null
                     activeSink = null
                 }
@@ -2314,6 +2332,7 @@ class MainActivity : FlutterActivity() {
                             "explicitCustomSelection"
                         ) ?: false
                     )
+                    GalaxyBudsSppClient.notifyHomeListeners()
                     res.success(budsSimulatorEqMap())
                     return
                 }
@@ -2329,7 +2348,10 @@ class MainActivity : FlutterActivity() {
                         call.argument<Boolean>(
                             "explicitCustomSelection"
                         ) ?: false
-                    ) { state -> budsEqResult(res, state, null) }
+                    ) { state ->
+                        GalaxyBudsSppClient.notifyHomeListeners()
+                        budsEqResult(res, state, null)
+                    }
                 }
             }
             "applyBudsEqPreset" -> {
@@ -2338,6 +2360,7 @@ class MainActivity : FlutterActivity() {
                         applicationContext,
                         call.argument<Number>("preset")?.toInt()
                     )
+                    GalaxyBudsSppClient.notifyHomeListeners()
                     res.success(budsSimulatorEqMap())
                     return
                 }
@@ -2350,7 +2373,10 @@ class MainActivity : FlutterActivity() {
                         presetIndex = call.argument<Number>("preset")
                             ?.toInt(),
                         enabled = call.argument<Boolean>("enabled") ?: true
-                    ) { state -> budsEqResult(res, state, null) }
+                    ) { state ->
+                        GalaxyBudsSppClient.notifyHomeListeners()
+                        budsEqResult(res, state, null)
+                    }
                 }
             }
             "setBudsEqOwnership" -> {

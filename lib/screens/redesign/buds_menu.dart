@@ -27,6 +27,7 @@ class BudsMenuSub {
     required this.id,
     required this.title,
     required this.subtitle,
+    this.subtitleAccent = false,
   });
 
   /// Catalog/entry id, also the Samsung runtime icon key
@@ -34,6 +35,10 @@ class BudsMenuSub {
   final String id;
   final String title;
   final String subtitle;
+
+  /// Round 623: Samsung paints the selected Bộ chỉnh âm
+  /// mode subtitle blue; every other subtitle stays grey.
+  final bool subtitleAccent;
 }
 
 class BudsMenuMain {
@@ -83,6 +88,40 @@ String budsTouchControlsSubtitle(BudsHomeState state) =>
 
 String _onOff(bool on) => on ? 'Đang bật' : 'Đang tắt';
 
+/// Round 623: selected Bộ chỉnh âm mode label, in the
+/// same Samsung order as buds_eq_screen.dart (modern:
+/// Cân bằng..Tăng âm bổng + Tùy chỉnh; legacy has no
+/// Cân bằng and Tắt is its own state). Null when no
+/// selection was ever saved here — never invent a mode.
+String? budsEqSelectedLabel(BudsHomeState state) {
+  if (!state.eqEnabled) return 'Tắt';
+  final int? preset = state.eqPreset;
+  if (preset == null) return null;
+  if (preset == 6) {
+    return state.hasFeature('CUSTOM_EQUALIZER') ? 'Tùy chỉnh' : null;
+  }
+  const List<String> modern = <String>[
+    'Cân bằng',
+    'Tăng âm trầm',
+    'Mượt',
+    'Động',
+    'Rõ',
+    'Tăng âm bổng',
+  ];
+  const List<String> legacy = <String>[
+    'Tăng âm trầm',
+    'Mượt',
+    'Động',
+    'Rõ',
+    'Tăng âm bổng',
+  ];
+  final List<String> labels =
+      state.eqPresetCount >= 6 || state.hasFeature('CUSTOM_EQUALIZER')
+      ? modern
+      : legacy;
+  return preset >= 0 && preset < labels.length ? labels[preset] : null;
+}
+
 String _joinOn(List<String> onParts, String fallback) =>
     onParts.isEmpty ? fallback : '${onParts.join(', ')} đang bật';
 
@@ -96,9 +135,15 @@ List<BudsMenuGroup> budsMenuGroups(BudsHomeState state) {
     bool visible,
     String id,
     String title,
-    String subtitle,
-  ) => visible
-      ? BudsMenuSub(id: id, title: title, subtitle: subtitle)
+    String subtitle, {
+    bool subtitleAccent = false,
+  }) => visible
+      ? BudsMenuSub(
+          id: id,
+          title: title,
+          subtitle: subtitle,
+          subtitleAccent: subtitleAccent,
+        )
       : null;
 
   List<BudsMenuSub> subsOf(List<BudsMenuSub?> subs) =>
@@ -121,14 +166,17 @@ List<BudsMenuGroup> budsMenuGroups(BudsHomeState state) {
           has('SOUND_BALANCE') ||
           has('VOICE_BOOST'));
 
+  final String? eqLabel = budsEqSelectedLabel(state);
   final List<BudsMenuSub> soundSubs = subsOf(<BudsMenuSub?>[
     sub(
       has('EQUALIZER'),
       'EQUALIZER',
-      'Equalizer',
-      customEq
-          ? 'Cân bằng, Tăng âm trầm, Tùy chỉnh 9 dải tần'
-          : 'Preset của $modelName',
+      'Bộ chỉnh âm',
+      eqLabel ??
+          (customEq
+              ? 'Cân bằng, Tăng âm trầm, Tùy chỉnh 9 dải tần'
+              : 'Preset của $modelName'),
+      subtitleAccent: eqLabel != null,
     ),
     sub(
       audioVisible,
@@ -261,7 +309,7 @@ List<BudsMenuGroup> budsMenuGroups(BudsHomeState state) {
             if (has('HEARING_ENHANCEMENTS') && state.hearingAmbient)
               'Tăng cường thính giác',
             ...audioOn,
-          ], 'Equalizer và hiệu ứng âm thanh'),
+          ], 'Bộ chỉnh âm và hiệu ứng âm thanh'),
           'AUDIO',
           soundSubs,
         ),

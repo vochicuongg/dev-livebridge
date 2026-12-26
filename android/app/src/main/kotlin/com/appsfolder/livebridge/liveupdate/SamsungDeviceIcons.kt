@@ -1755,6 +1755,7 @@ internal object SamsungDeviceIcons {
         // glyph, either polarity). Mask = RGB distance
         // from the dominant disc colour.
         var far = 0
+        var maxDist = 0
         if (dominant != null) {
             val dr = (dominant.key shr 16) and 0xFF
             val dg = (dominant.key shr 8) and 0xFF
@@ -1764,6 +1765,7 @@ internal object SamsungDeviceIcons {
                 val dist = kotlin.math.abs(((pixel shr 16) and 0xFF) - dr) +
                     kotlin.math.abs(((pixel shr 8) and 0xFF) - dg) +
                     kotlin.math.abs((pixel and 0xFF) - db)
+                if (dist > maxDist) maxDist = dist
                 if (dist > 120) far++
             }
         }
@@ -1787,7 +1789,17 @@ internal object SamsungDeviceIcons {
                 val dist = kotlin.math.abs(((pixel shr 16) and 0xFF) - dr) +
                     kotlin.math.abs(((pixel shr 8) and 0xFF) - dg) +
                     kotlin.math.abs((pixel and 0xFF) - db)
-                val scaled = ((dist - 60).coerceAtLeast(0) * 255 / 240)
+                // Round 623: normalize to this icon's own
+                // glyph distance. Find-my-earbuds uses a
+                // light-grey disc + white glyph, whose raw
+                // distance only reached partial alpha and
+                // rendered grey beside the white icons;
+                // coloured discs reached full alpha. The
+                // glyph core must land at full tint alpha
+                // for every disc colour, edges keep their
+                // gradient.
+                val range = (maxDist - 60).coerceAtLeast(60)
+                val scaled = ((dist - 60).coerceAtLeast(0) * 255 / range)
                     .coerceAtMost(255)
                 a * scaled / 255
             } else a

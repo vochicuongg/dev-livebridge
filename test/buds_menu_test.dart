@@ -152,6 +152,9 @@ BudsHomeState _state(
   bool spatialSupported = true,
   bool gamingMode = false,
   bool seamlessConnection = false,
+  int eqPresetCount = 0,
+  int? eqPreset,
+  bool eqEnabled = true,
 }) {
   return BudsHomeState(
     connected: true,
@@ -172,6 +175,9 @@ BudsHomeState _state(
     spatialSupported: spatialSupported,
     gamingMode: gamingMode,
     seamlessConnection: seamlessConnection,
+    eqPresetCount: eqPresetCount,
+    eqPreset: eqPreset,
+    eqEnabled: eqEnabled,
   );
 }
 
@@ -374,5 +380,56 @@ void main() {
       (BudsMenuSub s) => s.id == 'AUDIO_360',
     );
     expect(spatial.subtitle, 'Đang bật');
+  });
+
+  test('Bộ chỉnh âm subtitle is selected mode, accent blue', () {
+    BudsMenuSub eqSub(BudsHomeState state) => budsMenuGroups(state)
+        .expand((BudsMenuGroup g) => g.mains)
+        .expand((BudsMenuMain m) => m.subs)
+        .firstWhere((BudsMenuSub s) => s.id == 'EQUALIZER');
+
+    // Buds3 Custom selected: title + blue Tùy chỉnh.
+    final BudsMenuSub custom = eqSub(
+      _state(
+        'BUDS3',
+        _catalog['BUDS3']!,
+        eqPresetCount: 6,
+        eqPreset: 6,
+      ),
+    );
+    expect(custom.title, 'Bộ chỉnh âm');
+    expect(custom.subtitle, 'Tùy chỉnh');
+    expect(custom.subtitleAccent, isTrue);
+
+    // Modern preset + legacy order/off state.
+    expect(
+      eqSub(
+        _state('BUDS3', _catalog['BUDS3']!, eqPresetCount: 6, eqPreset: 1),
+      ).subtitle,
+      'Tăng âm trầm',
+    );
+    expect(
+      eqSub(
+        _state('BUDS', _catalog['BUDS']!, eqPresetCount: 5, eqPreset: 0),
+      ).subtitle,
+      'Tăng âm trầm',
+    );
+    final BudsMenuSub off = eqSub(
+      _state(
+        'BUDS',
+        _catalog['BUDS']!,
+        eqPresetCount: 5,
+        eqEnabled: false,
+      ),
+    );
+    expect(off.subtitle, 'Tắt');
+    expect(off.subtitleAccent, isTrue);
+
+    // No saved selection: descriptive fallback, not blue,
+    // never an invented mode.
+    final BudsMenuSub unknown = eqSub(_state('BUDS3', _catalog['BUDS3']!));
+    expect(unknown.title, 'Bộ chỉnh âm');
+    expect(unknown.subtitle, contains('Tùy chỉnh 9 dải tần'));
+    expect(unknown.subtitleAccent, isFalse);
   });
 }
