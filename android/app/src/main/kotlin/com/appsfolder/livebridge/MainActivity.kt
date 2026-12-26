@@ -1877,6 +1877,22 @@ class MainActivity : FlutterActivity() {
                     stream.toByteArray()
                 })
             }
+            // Round 617: exact Samsung Galaxy Buds /
+            // Buds3 menu icon for a Tùy chỉnh entry;
+            // null keeps the Material fallback.
+            "getBudsEntryIcon" -> {
+                val entry = call.argument<String>("entry").orEmpty()
+                val bitmap = SamsungDeviceIcons.budsEntryIconBitmap(
+                    applicationContext, entry, 0xFFFFFFFF.toInt()
+                )
+                res.success(bitmap?.let {
+                    val stream = java.io.ByteArrayOutputStream()
+                    it.compress(
+                        android.graphics.Bitmap.CompressFormat.PNG, 100, stream
+                    )
+                    stream.toByteArray()
+                })
+            }
             // Round 357: exact Samsung charging bolt
             // (SystemUI / jellymgr / budsunitemgr runtime
             // lookup) as PNG bytes for the Galaxy Buds home;

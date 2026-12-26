@@ -2219,6 +2219,20 @@ internal object GalaxyBudsSpatialPose {
     }
 
     /**
+     * Round 616 REA (jellymgr Ca.k + RelativeQuat.a):
+     * the original gain is exactly 1:1 and smoothing is
+     * EMA alpha=0.5 on sin/cos per angle, polled to the
+     * wire every 10 ms. LiveBridge already matched both,
+     * yet on the owner's Buds3 the 360 image moved less
+     * than the Samsung app, so the hand-written fusion
+     * loses some amplitude versus native RelativeQuat.
+     * A modest 1.15 output gain compensates that loss
+     * toward the original feel; alpha stays 0.5 so the
+     * pose does not get jittery.
+     */
+    const val SENSITIVITY_GAIN = 1.15
+
+    /**
      * ShtCore smoothing: EMA alpha=0.5 on sin/cos per
      * angle, yaw delta unwrapped/accumulated, yaw held
      * at zero until the recenter baseline is captured.
@@ -2279,9 +2293,14 @@ internal object GalaxyBudsSpatialPose {
             }
             val base = baselineYaw
             return GalaxyBudsSpatialEuler(
-                if (base == null) 0.0 else accumulatedYaw - base,
-                Math.toDegrees(kotlin.math.atan2(sinPitch, cosPitch)),
-                Math.toDegrees(kotlin.math.atan2(sinRoll, cosRoll))
+                (if (base == null) 0.0
+                else accumulatedYaw - base) * SENSITIVITY_GAIN,
+                Math.toDegrees(
+                    kotlin.math.atan2(sinPitch, cosPitch)
+                ) * SENSITIVITY_GAIN,
+                Math.toDegrees(
+                    kotlin.math.atan2(sinRoll, cosRoll)
+                ) * SENSITIVITY_GAIN
             )
         }
     }

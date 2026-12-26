@@ -2137,4 +2137,39 @@ class GalaxyBudsModelTest {
         assertTrue(GalaxyBudsModel.BUDS_LIVE.hasFeature(
             GalaxyBudsFeature.AUDIO_360, 9))
     }
+
+    @Test fun round616SpatialSensitivityGain() {
+        // REA: original gain is 1:1 with EMA alpha 0.5;
+        // LiveBridge compensates fusion amplitude loss
+        // with a modest 1.15 output gain, alpha unchanged.
+        assertEquals(
+            1.15, GalaxyBudsSpatialPose.SENSITIVITY_GAIN, 0.0
+        )
+        val smoother = GalaxyBudsSpatialPose.Smoother()
+        smoother.next(
+            GalaxyBudsSpatialEuler(0.0, 0.0, 0.0),
+            recenterReady = true
+        )
+        var out = smoother.next(
+            GalaxyBudsSpatialEuler(20.0, 10.0, -10.0),
+            recenterReady = true
+        )
+        repeat(12) {
+            out = smoother.next(
+                GalaxyBudsSpatialEuler(20.0, 10.0, -10.0),
+                recenterReady = true
+            )
+        }
+        // Converged pose is the raw angle x 1.15.
+        assertEquals(23.0, out.yawDeg, 0.2)
+        assertEquals(11.5, out.pitchDeg, 0.2)
+        assertEquals(-11.5, out.rollDeg, 0.2)
+        // Yaw still held at zero before recenter, gain
+        // or not.
+        val held = GalaxyBudsSpatialPose.Smoother().next(
+            GalaxyBudsSpatialEuler(40.0, 0.0, 0.0),
+            recenterReady = false
+        )
+        assertEquals(0.0, held.yawDeg, 0.001)
+    }
 }

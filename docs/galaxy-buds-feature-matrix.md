@@ -157,3 +157,15 @@ never sends. Round 613 implements the proven sequence:
   switching between phone-fused and buds-only pose
   re-baselines instead of keeping a constant yaw offset.
   Axis/sign still needs Buds3 + Flip5 device proof.
+
+## Round 616: 360 sensitivity toward the original
+
+Owner device proof (27/12): 360 head tracking works on
+Buds3 + Flip5, but moves less than the Samsung app.
+REA jellymgr RelativeQuat.a + Ca.k: original gain is
+exactly 1:1, smoothing EMA alpha 0.5 on sin/cos, wire
+poll 10 ms — all already matched. The hand-written
+fusion therefore loses amplitude versus native
+RelativeQuat, so output yaw/pitch/roll get a modest
+1.15 gain; alpha stays 0.5 to avoid jitter. Needs the
+owner's A/B feel test against the Samsung app.

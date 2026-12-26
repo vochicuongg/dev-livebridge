@@ -289,3 +289,70 @@ class _BudsChargingBoltIconState extends State<BudsChargingBoltIcon> {
     );
   }
 }
+
+/// Round 617: Samsung Galaxy Buds / Buds3 menu icon for
+/// one Tùy chỉnh entry, loaded natively at runtime from
+/// SystemUI / jellymgr / budsunitemgr. The Material icon
+/// is only the fallback when no Samsung package answers.
+class BudsEntryIcon extends StatefulWidget {
+  const BudsEntryIcon({
+    super.key,
+    required this.entry,
+    required this.fallback,
+    this.size = 26,
+    this.color = Colors.white,
+  });
+
+  final String entry;
+  final IconData fallback;
+  final double size;
+  final Color color;
+
+  @override
+  State<BudsEntryIcon> createState() => _BudsEntryIconState();
+}
+
+class _BudsEntryIconState extends State<BudsEntryIcon> {
+  static final Map<String, Uint8List> _cache = <String, Uint8List>{};
+  Uint8List? _bytes;
+
+  @override
+  void initState() {
+    super.initState();
+    _bytes = _cache[widget.entry];
+    if (_bytes == null) _load();
+  }
+
+  @override
+  void didUpdateWidget(BudsEntryIcon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.entry != widget.entry) {
+      _bytes = _cache[widget.entry];
+      if (_bytes == null) _load();
+    }
+  }
+
+  Future<void> _load() async {
+    final String entry = widget.entry;
+    final Uint8List? bytes = await LiveBridgePlatform.getBudsEntryIcon(entry);
+    if (bytes != null) _cache[entry] = bytes;
+    if (mounted && bytes != null && widget.entry == entry) {
+      setState(() => _bytes = bytes);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Uint8List? bytes = _bytes;
+    if (bytes != null) {
+      return Image.memory(
+        bytes,
+        width: widget.size,
+        height: widget.size,
+        fit: BoxFit.contain,
+        gaplessPlayback: true,
+      );
+    }
+    return Icon(widget.fallback, color: widget.color, size: widget.size);
+  }
+}

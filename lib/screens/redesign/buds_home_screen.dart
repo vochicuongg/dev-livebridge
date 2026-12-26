@@ -1808,6 +1808,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
       if (state.hasFeature('EQUALIZER'))
         _entry(
           icon: Icons.equalizer,
+          entry: 'EQUALIZER',
           title: 'Equalizer',
           subtitle: customEq
               ? 'Cân bằng, Tăng âm trầm, Tùy chỉnh 9 dải tần'
@@ -1830,6 +1831,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
       if (state.hasFeature('TOUCH_CONTROLS'))
         _entry(
           icon: Icons.touch_app_outlined,
+          entry: 'TOUCH_CONTROLS',
           title: 'Điều khiển cảm ứng',
           subtitle: budsTouchControlsSubtitle(state),
           onTap: () => _openFeature('Điều khiển cảm ứng', {'TOUCH_CONTROLS'}, touchControlsBody),
@@ -1837,6 +1839,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
       if (state.hasFeature('IN_EAR_DETECTION'))
         _entry(
           icon: Icons.hearing_outlined,
+          entry: 'IN_EAR_DETECTION',
           title: 'Nhận diện đeo tai',
           subtitle: 'Tự tạm dừng / phát nhạc',
           onTap: () => _openFeature('Nhận diện đeo tai', {'IN_EAR_DETECTION'}, inEarBody),
@@ -1844,6 +1847,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
       if (state.hasFeature('FIND_EARBUDS'))
         _entry(
           icon: Icons.ring_volume_outlined,
+          entry: 'FIND_EARBUDS',
           title: 'Tìm tai nghe',
           subtitle: 'Phát tiếng tai trái / phải',
           onTap: () => _openFeature(
@@ -1860,6 +1864,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
               state.hasFeature('VOICE_BOOST')))
         _entry(
           icon: Icons.spatial_audio_outlined,
+          entry: 'AUDIO',
           title: 'Âm thanh',
           subtitle: 'Âm thanh của ${state.modelName ?? 'Galaxy Buds'}',
           onTap: () => _openFeature('Âm thanh', {'AUDIO'}, audioBody),
@@ -1867,6 +1872,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
       if (state.hasFeature('EARBUD_LIGHTS'))
         _entry(
           icon: Icons.lightbulb_circle_outlined,
+          entry: 'EARBUD_LIGHTS',
           title: 'Đèn tai nghe',
           subtitle: 'Blade Lights, kiểu sáng',
           onTap: () => _openFeature('Đèn tai nghe', {'EARBUD_LIGHTS'}, bladeLightsBody),
@@ -1874,6 +1880,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
       if (state.hasFeature('HEARING_ENHANCEMENTS'))
         _entry(
           icon: Icons.hearing_outlined,
+          entry: 'HEARING_ENHANCEMENTS',
           title: 'Tăng cường thính giác',
           subtitle: 'Xuyên âm theo từng tai',
           onTap: () =>
@@ -1882,6 +1889,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
       if (state.hasFeature('AUDIO_360'))
         _entry(
           icon: Icons.spatial_audio,
+          entry: 'AUDIO_360',
           title: 'Âm thanh 360',
           subtitle: 'Âm thanh vòm, theo dõi đầu',
           onTap: () => _openFeature('Âm thanh 360', {'AUDIO_360'}, spatialBody),
@@ -1889,6 +1897,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
       if (state.hasFeature('NECK_STRETCH'))
         _entry(
           icon: Icons.self_improvement_outlined,
+          entry: 'NECK_STRETCH',
           title: 'Giãn cổ',
           subtitle: 'Nhắc tư thế cổ',
           onTap: () => _openFeature('Giãn cổ', {'NECK_STRETCH'}, neckBody),
@@ -1896,6 +1905,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
       if (state.hasFeature('VOICE_CONTROLS'))
         _entry(
           icon: Icons.record_voice_over_outlined,
+          entry: 'VOICE_CONTROLS',
           title: 'Điều khiển giọng nói',
           subtitle: 'Bixby và lệnh giọng nói',
           onTap: () =>
@@ -1904,6 +1914,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
       if (state.hasFeature('NOTIFICATIONS'))
         _entry(
           icon: Icons.notifications_active_outlined,
+          entry: 'NOTIFICATIONS',
           title: 'Thông báo giọng nói',
           subtitle: 'Đọc thông báo qua tai nghe',
           onTap: () => _openFeature(
@@ -1915,6 +1926,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
       if (state.hasFeature('FIT_TEST'))
         _entry(
           icon: Icons.hearing,
+          entry: 'FIT_TEST',
           title: 'Kiểm tra độ vừa tai',
           subtitle: 'Đeo cả hai tai để kiểm tra',
           onTap: () => _openFeature(
@@ -1926,6 +1938,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
       if (state.hasFeature('SEAMLESS_CONNECTION'))
         _entry(
           icon: Icons.swap_horiz,
+          entry: 'SEAMLESS_CONNECTION',
           title: 'Kết nối liền mạch',
           subtitle: 'Tự chuyển giữa thiết bị Samsung',
           onTap: () => _openFeature('Kết nối liền mạch', {'SEAMLESS_CONNECTION'}, seamlessBody),
@@ -1933,6 +1946,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
       if (state.hasFeature('GAMING_MODE'))
         _entry(
           icon: Icons.sports_esports_outlined,
+          entry: 'GAMING_MODE',
           title: 'Chế độ chơi game',
           subtitle: 'Giảm độ trễ âm thanh',
           onTap: () => _openFeature('Chế độ chơi game', {'GAMING_MODE'}, gamingBody),
@@ -1940,6 +1954,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
       if (state.hasFeature('TIPS'))
         _entry(
           icon: Icons.lightbulb_outline,
+          entry: 'TIPS',
           title: 'Mẹo và hướng dẫn',
           subtitle: 'Cử chỉ, ghép nối, manual',
           onTap: () => _openFeature('Mẹo và hướng dẫn', {'TIPS'}, tipsBody),
@@ -1947,6 +1962,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
       if (state.hasFeature('ABOUT'))
         _entry(
           icon: Icons.info_outline,
+          entry: 'ABOUT',
           title: 'Thông tin tai nghe',
           subtitle: state.modelName ?? 'Galaxy Buds',
           onTap: () => _openFeature(
@@ -1971,6 +1987,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
   }
 
   Widget _entry({
+    required String entry,
     required IconData icon,
     required String title,
     required String subtitle,
@@ -1984,8 +2001,9 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
         child: Row(
           children: <Widget>[
-            Icon(
-              icon,
+            BudsEntryIcon(
+              entry: entry,
+              fallback: icon,
               color: enabled ? Colors.white : const Color(0xFF636366),
               size: 26,
             ),

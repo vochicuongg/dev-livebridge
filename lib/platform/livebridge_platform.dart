@@ -1173,6 +1173,19 @@ class LiveBridgePlatform {
     }
   }
 
+  /// Round 617: exact Samsung Galaxy Buds / Buds3 menu
+  /// icon PNG bytes for a Tùy chỉnh entry; null keeps
+  /// the Material fallback.
+  static Future<Uint8List?> getBudsEntryIcon(String entry) async {
+    try {
+      return await _channel.invokeMethod<Uint8List>('getBudsEntryIcon', {
+        'entry': entry,
+      });
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Round 357: exact Samsung charging-bolt PNG bytes
   /// loaded natively from SystemUI / the Samsung Buds
   /// manager package; null keeps the current text bolt.

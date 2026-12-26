@@ -1562,6 +1562,139 @@ internal object SamsungDeviceIcons {
         return candidates
     }
 
+    // Round 617: Tùy chỉnh Galaxy Buds entry icons use
+    // Samsung's own Galaxy Buds / Buds3 menu glyphs,
+    // loaded at runtime (SystemUI first, then jellymgr
+    // and budsunitemgr). REA resources.arsc names:
+    // jellymgr image_icon_* menu set plus Buds3/UI8
+    // ic_* siblings; budsunitemgr routine icons cover
+    // gaming. Nothing is copied; no match returns null
+    // and Dart keeps its Material fallback. Earbud
+    // lights has no proven Samsung menu drawable in
+    // the REA managers, so it deliberately falls back.
+    private val entryIconCache = ConcurrentHashMap<String, Bitmap>()
+    private val entryIconMissing = ConcurrentHashMap.newKeySet<String>()
+
+    internal fun budsEntryIconCandidates(
+        entry: String
+    ): List<Pair<String, String>> {
+        val names = when (entry) {
+            "EQUALIZER" -> listOf(
+                "image_icon_equalizer",
+                "home_settings_ic_equalizer",
+                "routines_ic_action_equalizer",
+                "ic_able_routine_equalizer"
+            )
+            "TOUCH_CONTROLS" -> listOf(
+                "ic_touch_controls_buds3",
+                "ic_touch_controls_ui8",
+                "image_icon_earbuds_control",
+                "widget_ic_touch_controls",
+                "routines_ic_action_touchpad"
+            )
+            "IN_EAR_DETECTION" -> listOf(
+                "image_icon_in_ear_detection",
+                "ic_inear_detection_buds3"
+            )
+            "FIND_EARBUDS" -> listOf(
+                "image_icon_find_my_earbuds",
+                "ic_fme_buds3",
+                "ic_fme_ui8",
+                "home_settings_ic_fme",
+                "ic_find_my_earbuds_sound"
+            )
+            "AUDIO" -> listOf(
+                "image_icon_sound_effect",
+                "ic_sounds_ui8",
+                "ic_sounds",
+                "home_settings_ic_sounds"
+            )
+            "HEARING_ENHANCEMENTS" -> listOf(
+                "image_icon_hearing_enhancement"
+            )
+            "AUDIO_360" -> listOf(
+                "image_icon_360_audio",
+                "widget_ic_360_audio",
+                "routines_ic_spatial_audio",
+                "ic_able_routine_360_audio"
+            )
+            "NECK_STRETCH" -> listOf("image_icon_neck_stretch")
+            "VOICE_CONTROLS" -> listOf(
+                "image_icon_voice_control",
+                "ic_voice_control_ui8",
+                "home_setting_ic_voice_control_non_bixby",
+                "routines_ic_action_voice_commands",
+                "ic_able_routine_hot_command"
+            )
+            "NOTIFICATIONS" -> listOf(
+                "image_icon_notification",
+                "home_settings_ic_notifications"
+            )
+            "FIT_TEST" -> listOf(
+                "image_icon_fit_test",
+                "home_settings_ic_fit_test",
+                "ic_buds3_left_fit_test",
+                "ic_tws_left_fit_test"
+            )
+            "SEAMLESS_CONNECTION" -> listOf(
+                "image_icon_seamless_connection",
+                "ic_earbuds_connection_buds3",
+                "ic_earbuds_connection_ui8",
+                "ic_earbuds_connection_ui9",
+                "ic_gw_auto_switching"
+            )
+            "GAMING_MODE" -> listOf(
+                "ic_able_routine_gaming_mode",
+                "routines_ic_action_gaming_mode",
+                "routines_ic_action_buds_gaming_mode"
+            )
+            "TIPS" -> listOf(
+                "image_icon_tips_and_manual",
+                "ic_tips_ui8",
+                "home_settings_ic_tips"
+            )
+            "ABOUT" -> listOf(
+                "image_icon_about_earbuds",
+                "ic_about_earbuds_ui8"
+            )
+            else -> emptyList()
+        }
+        val candidates = mutableListOf<Pair<String, String>>()
+        for (name in names) {
+            candidates += SYSTEMUI_PACKAGE to name
+            candidates += "com.samsung.accessory.jellymgr" to name
+            candidates += "com.samsung.accessory.budsunitemgr" to name
+        }
+        return candidates.distinct()
+    }
+
+    fun budsEntryIconBitmap(
+        context: Context,
+        entry: String,
+        tintColor: Int
+    ): Bitmap? {
+        val key = "$entry|$tintColor"
+        entryIconCache[key]?.let { return it }
+        if (key in entryIconMissing) return null
+        val appContext = context.applicationContext
+        for ((sourcePackage, resourceName) in
+            budsEntryIconCandidates(entry)) {
+            val raw = loadBitmap(appContext, sourcePackage, resourceName)
+                ?: continue
+            val tinted = scaledForRemoteViews(tintBitmap(raw, tintColor))
+            Log.i(
+                TAG,
+                "SamsungIcons: Buds entry icon $entry from " +
+                    "$sourcePackage $resourceName"
+            )
+            entryIconCache[key] = tinted
+            return tinted
+        }
+        Log.i(TAG, "SamsungIcons: no Samsung Buds entry icon for $entry")
+        entryIconMissing.add(key)
+        return null
+    }
+
     // Round 357 (owner request): the small white charging
     // bolt Samsung draws in the status-bar battery pill,
     // loaded as a real drawable at runtime — never redrawn
