@@ -163,7 +163,19 @@ object LiveUpdateNotifier {
     // circle centres coincide for 2/3/4 buttons; at
     // uncapped height adjustViewBounds keeps the aspect
     // and nothing stretches. Repost once for the form.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 627
+    // Round 628: Round 627's layout-land cap never took
+    // effect on device — the Samsung Now Bar host inflates
+    // the portrait RemoteViews and does not re-inflate on
+    // rotation, so the match_parent segment stretched to
+    // the landscape card width (huge heads-up buttons,
+    // oval shade buttons, 2/3/4 alike). The cap therefore
+    // lives in the base layouts: segment fixed at the
+    // 330dp design width, centred. Portrait cards are
+    // already ~330dp inside, so portrait is unchanged;
+    // landscape keeps portrait button size/shape. Narrower
+    // cards overflow symmetrically into the 14dp circle
+    // edge inset before any circle is clipped.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 628
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
