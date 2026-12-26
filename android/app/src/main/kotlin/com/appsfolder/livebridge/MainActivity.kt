@@ -445,7 +445,9 @@ class MainActivity : FlutterActivity() {
             )?.map { it.name } ?: emptyList<String>()),
             // Round 290: per-model feature settings, persisted
             // so Buds3 / Buds3 Pro / FE each keep their own.
-            "touchLocked" to budsSetting(model, "touchLocked", false),
+            "touchLocked" to (model?.hasFeature(
+                GalaxyBudsFeature.TOUCH_LOCK
+            ) == true && budsSetting(model, "touchLocked", false)),
             "touchHoldLeft" to budsSetting(model, "touchHoldLeft", 2),
             "touchHoldRight" to budsSetting(model, "touchHoldRight", 2),
             "mediaControls" to budsSetting(model, "mediaControls", true),
@@ -2069,7 +2071,8 @@ class MainActivity : FlutterActivity() {
                 if (device == null || model == null) {
                     res.success(
                         budsHomeMap(device) +
-                            ("featureCommandSent" to false)
+                            ("featureCommandSent" to false) +
+                            ("featureCommandSaved" to false)
                     )
                 } else {
                     // Reset gate: catalogued model, connected,
@@ -2094,6 +2097,17 @@ class MainActivity : FlutterActivity() {
                         command == "spatialAudio" && value != 0 ->
                             GalaxyBudsAdvanced
                                 .spatialSupported(this)
+                        // Round 615: head-on while 360 is
+                        // desired-on needs the same phone
+                        // gate; otherwise msg 124 lands but
+                        // the phone engine refuses and the
+                        // saved switches disagree.
+                        command == "headTracking" && value != 0 &&
+                            budsSetting(
+                                model, "spatialAudio", false
+                            ) ->
+                            GalaxyBudsAdvanced
+                                .spatialSupported(this)
                         command == "bixbyWakeUp" && value != 0 ->
                             GalaxyBudsAdvanced
                                 .bixbySupported(this)
@@ -2116,13 +2130,19 @@ class MainActivity : FlutterActivity() {
                     // and reapplies on reconnect; Dart shows
                     // feedback from featureCommandSent=false.
                     // One-shot actions have no desired state.
+                    // Round 614: a refused command (not in
+                    // this model's catalog, or phone gate)
+                    // persists nothing, so the reply carries
+                    // featureCommandSaved separately; Dart
+                    // must not tell the user it was saved.
                     val oneShot = command in setOf(
                         "findStart", "findStop", "findMute",
                         "findMuteLeft", "findMuteRight",
                         "fitTest", "resetBuds", "bladeLightsOff",
                         "gyroCalibration", "neckCalibration"
                     )
-                    if (allowed && phoneGate && !oneShot) {
+                    val saved = allowed && phoneGate && !oneShot
+                    if (saved) {
                         val e = budsSettings().edit()
                         val prefix = budsSettingPrefix(model)
                         when (command) {
@@ -2236,7 +2256,8 @@ class MainActivity : FlutterActivity() {
                     }
                     res.success(
                         budsHomeMap(budsHomeDevice()) +
-                            ("featureCommandSent" to sent)
+                            ("featureCommandSent" to sent) +
+                            ("featureCommandSaved" to saved)
                     )
                 }
             }

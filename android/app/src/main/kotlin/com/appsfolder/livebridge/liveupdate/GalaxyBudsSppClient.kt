@@ -541,6 +541,83 @@ internal object GalaxyBudsSppClient {
                 snapshot.wearingLeft || snapshot.wearingRight
             )
             restoreAdvancedEngines(snapshot)
+            // Round 613: 360 running is gate-driven;
+            // wearing/connected changes must reach
+            // ShtCore state even after restore ran once.
+            // Round 615: pass extRevision (Live/Pro/Buds2
+            // gate AUDIO_360 on it, so the bare check
+            // never fed them state), and retry a restore
+            // that the phone gate / unknown revision
+            // blocked, throttled to once per 5 s.
+            if (snapshot.model.hasFeature(
+                    GalaxyBudsFeature.AUDIO_360,
+                    snapshot.extRevision
+                ) && prefBool(snapshot.model, "spatialAudio", false)
+            ) {
+                appContext?.let { ctx ->
+                    val connectedNow =
+                        snapshot.sessionConnected &&
+                            snapshot.detailKnown &&
+                            !snapshot.explicitDisconnect &&
+                            !snapshot.lidClosed
+                    val wearingNow = snapshot.wearingLeft ||
+                        snapshot.wearingRight
+                    val key = advancedKey(
+                        snapshot.address, snapshot.model
+                    )
+                    val needsRetry = connectedNow &&
+                        (GalaxyBudsAdvanced
+                            .spatialNeedsConfigure() ||
+                            spatialAssertedFor != key)
+                    if (needsRetry &&
+                        now - lastSpatialRetryMs >= 5_000L
+                    ) {
+                        lastSpatialRetryMs = now
+                        val configured = GalaxyBudsAdvanced
+                            .configureSpatial(
+                                ctx, true,
+                                prefBool(
+                                    snapshot.model,
+                                    "headTracking", false
+                                ),
+                                connected = true,
+                                wearing = wearingNow,
+                                address = snapshot.address
+                            )
+                        if (configured &&
+                            spatialAssertedFor != key &&
+                            sendFeatureCommand(
+                                snapshot.address,
+                                snapshot.model,
+                                "spatialAudio", 1, 0, 0
+                            )
+                        ) {
+                            spatialAssertedFor = key
+                            if (prefBool(
+                                    snapshot.model,
+                                    "headTracking", false
+                                )
+                            ) {
+                                startSensorSession(
+                                    snapshot.address,
+                                    snapshot.model
+                                )
+                            }
+                            Log.i(
+                                TAG,
+                                "Buds 360 restore retry " +
+                                    "asserted model=" +
+                                    snapshot.model
+                            )
+                        }
+                    } else {
+                        GalaxyBudsAdvanced.updateSpatialState(
+                            ctx, connectedNow, wearingNow,
+                            snapshot.address
+                        )
+                    }
+                }
+            }
         }
         if (!GalaxyBudsDisconnectPolicy.shouldPublishSnapshot(
                 previousSignature, signature, forcePublish
@@ -1238,6 +1315,14 @@ internal object GalaxyBudsSppClient {
     // restore and by feature commands alike, so disconnect
     // shutdown works even when restore never ran.
     @Volatile private var advancedOwnerKey: String? = null
+    // Round 615: pair whose buds-side msg 124 spatial-on
+    // we have actually written this connection, plus the
+    // last restore-retry time. Restore runs once, so a
+    // phone-gate refusal or an unknown ext revision at
+    // that moment must retry (throttled) from snapshots
+    // instead of leaving 360 dead until reconnect.
+    @Volatile private var spatialAssertedFor: String? = null
+    @Volatile private var lastSpatialRetryMs = 0L
 
     private fun advancedKey(address: String, model: GalaxyBudsModel) =
         address + "|" + model.name
@@ -1247,9 +1332,10 @@ internal object GalaxyBudsSppClient {
         val ctx = context ?: return
         advancedRestoredFor = null
         advancedOwnerKey = null
+        spatialAssertedFor = null
         GalaxyBudsAdvanced.VoiceNoti.shutdown(ctx)
         GalaxyBudsAdvanced.NeckEngine.shutdown(ctx)
-        GalaxyBudsAdvanced.applySpatial(ctx, false, false)
+        GalaxyBudsAdvanced.shutdownSpatial(ctx)
         sensorAliveFor?.let { address ->
             val model = sessions[address]?.model
                 ?: cache[address]?.model
@@ -1297,7 +1383,38 @@ internal object GalaxyBudsSppClient {
                 send(command, prefInt(m, key, fallback))
             }
         }
-        boolCmd("touchLocked", "touchLock", false)
+        if (m.hasFeature(GalaxyBudsFeature.TOUCH_LOCK)) {
+            boolCmd("touchLocked", "touchLock", false)
+        } else if (
+            GalaxyBudsCommandPolicy.needsStaleTouchLockMigration(
+                m, prefPresent(m, "touchLocked")
+            )
+        ) {
+            // Round 614: pinch models have no official touch
+            // lock (Round 613), but a stale touchLocked pref
+            // from an older build may have left master=0 on
+            // the buds with no lock row left to undo it.
+            // Resend the full touch-options payload through
+            // mediaControls (master forced to 1, media/call
+            // fields from their own persisted switches), and
+            // delete the stale pref only after that send
+            // lands; a failed send keeps it so the next
+            // connection retries the migration.
+            val sent = sendFeatureCommand(
+                address, m, "mediaControls",
+                if (prefBool(m, "mediaControls", true)) 1 else 0,
+                0, 0
+            )
+            if (sent) {
+                featurePrefs()?.edit()
+                    ?.remove(m.name + "_touchLocked")?.apply()
+                Log.i(TAG, "Buds stale touchLocked migrated " +
+                    "model=$m master=1 pref removed")
+            } else {
+                Log.i(TAG, "Buds stale touchLocked migration " +
+                    "deferred model=$m send failed, pref kept")
+            }
+        }
         boolCmd("mediaControls", "mediaControls", true)
         boolCmd("callPinch", "callPinch", true)
         boolCmd("callPinchHold", "callPinchHold", true)
@@ -1385,18 +1502,78 @@ internal object GalaxyBudsSppClient {
         GalaxyBudsAdvanced.NeckEngine.setEnabled(
             context, neckOn, prefInt(m, "neckInterval", 20), m
         )
-        val spatialOn = prefBool(m, "spatialAudio", false)
+        val spatialDesired = prefBool(m, "spatialAudio", false)
+        // Round 615: catalog + ext-revision gate, exactly
+        // like a live command. A stale pref on a model /
+        // revision without AUDIO_360 must not start the
+        // phone engine while msg 124 is refused.
+        val spatialOn = spatialDesired && m.hasFeature(
+            GalaxyBudsFeature.AUDIO_360, snapshot.extRevision
+        )
         if (spatialOn) {
             val head = prefBool(m, "headTracking", false)
             // Re-assert buds-side msg 124 on every reconnect;
             // phone prefs alone do not prove buds state.
-            sendFeatureCommand(
-                snapshot.address, m, "spatialAudio", 1, 0, 0
+            if (sendFeatureCommand(
+                    snapshot.address, m, "spatialAudio", 1, 0, 0
+                )
+            ) {
+                spatialAssertedFor = key
+            }
+            val configured = GalaxyBudsAdvanced.configureSpatial(
+                context, true, head,
+                connected = true,
+                wearing = snapshot.wearingLeft ||
+                    snapshot.wearingRight,
+                address = snapshot.address
             )
-            GalaxyBudsAdvanced.applySpatial(context, true, head)
+            if (!configured) {
+                // Snapshot retry takes over after 5 s;
+                // restore itself runs only once.
+                lastSpatialRetryMs =
+                    SystemClock.elapsedRealtime()
+                Log.i(
+                    TAG,
+                    "Buds 360 restore configure refused " +
+                        "model=$m; snapshot retry armed"
+                )
+            }
+        } else {
+            spatialAssertedFor = null
+            if (spatialDesired) {
+                Log.i(
+                    TAG,
+                    "Buds 360 restore skipped model=$m " +
+                        "extRevision=${snapshot.extRevision} " +
+                        "feature not allowed"
+                )
+            } else if (prefPresent(m, "spatialAudio") &&
+                m.hasFeature(
+                    GalaxyBudsFeature.AUDIO_360,
+                    snapshot.extRevision
+                )
+            ) {
+                // Desired-off saved while disconnected
+                // lands now, buds side included; a pref
+                // the user never set touches nothing.
+                sendFeatureCommand(
+                    snapshot.address, m, "spatialAudio", 0, 0, 0
+                )
+            }
+            // Undo phone state we own (no-op otherwise),
+            // e.g. toggled off while disconnected.
+            GalaxyBudsAdvanced.configureSpatial(
+                context, false, false,
+                connected = true, wearing = false,
+                address = snapshot.address
+            )
         }
-        if (spatialOn || neckOn) {
+        if ((spatialOn &&
+                prefBool(m, "headTracking", false)) || neckOn
+        ) {
             startSensorSession(snapshot.address, m)
+        } else {
+            stopSensorSession(snapshot.address, m)
         }
         // Desired settings saved while disconnected land now.
         reapplyPersistedFeatureSettings(snapshot)
@@ -1876,10 +2053,27 @@ internal object GalaxyBudsSppClient {
                 } else {
                     prefBool(m, "headTracking", false)
                 }
-                GalaxyBudsAdvanced.applySpatial(
-                    context, spatial, head
-                )
-                if (spatial ||
+                val snap = cache[session.address]
+                // msg 124 was written before this hook, so
+                // the buds side is asserted either way.
+                spatialAssertedFor = if (spatial) {
+                    advancedKey(session.address, m)
+                } else {
+                    null
+                }
+                val configured = GalaxyBudsAdvanced
+                    .configureSpatial(
+                        context, spatial, head,
+                        connected = true,
+                        wearing = (snap?.wearingLeft == true ||
+                            snap?.wearingRight == true),
+                        address = session.address
+                    )
+                if (spatial && !configured) {
+                    lastSpatialRetryMs =
+                        SystemClock.elapsedRealtime()
+                }
+                if ((spatial && head) ||
                     prefBool(m, "neckStretch", false)
                 ) {
                     startSensorSession(session.address, m)
@@ -1904,7 +2098,8 @@ internal object GalaxyBudsSppClient {
                 if (on) {
                     startSensorSession(session.address, m)
                 } else if (
-                    !prefBool(m, "spatialAudio", false)
+                    !(prefBool(m, "spatialAudio", false) &&
+                        prefBool(m, "headTracking", false))
                 ) {
                     stopSensorSession(session.address, m)
                 }
@@ -1957,7 +2152,9 @@ internal object GalaxyBudsSppClient {
                 model.name + "_" + key, fallback) ?: fallback
             return if (command == key) value != 0 else current
         }
-        val locked = if (command == "touchLock") value != 0 else prefs?.getBoolean(model.name + "_touchLocked", false) ?: false
+        val locked = model.hasFeature(
+            GalaxyBudsFeature.TOUCH_LOCK
+        ) && (if (command == "touchLock") value != 0 else prefs?.getBoolean(model.name + "_touchLocked", false) ?: false)
         val media = setting("mediaControls", true)
         val callPinch = setting("callPinch", true)
         val callHold = setting("callPinchHold", true)
@@ -2928,7 +3125,10 @@ internal object GalaxyBudsSppClient {
             ?.toInt()?.and(0xFF) ?: return
         when (sub) {
             32 -> {
-                // GRV: 4 x int16 LE / 10000 quaternion.
+                // GRV: 4 x int16 LE / 10000 quaternion;
+                // longer frames carry accel/gyro/throughput
+                // and a final role byte (role = byte==0),
+                // which selects the head-to-buds constant.
                 if (frame.payload.size < 9) return
                 fun f16(off: Int): Float {
                     val raw = (frame.payload[off].toInt() and 0xFF) or
@@ -2942,8 +3142,10 @@ internal object GalaxyBudsSppClient {
                 )
                 val wasCalibrating =
                     GalaxyBudsAdvanced.NeckEngine.calibrating
+                val role = frame.payload.size > 9 &&
+                    frame.payload.last().toInt() == 0
                 appContext?.let {
-                    GalaxyBudsAdvanced.onHeadPose(it, q)
+                    GalaxyBudsAdvanced.onHeadPose(it, q, role)
                 }
                 if (wasCalibrating) {
                     val done =
@@ -2959,6 +3161,20 @@ internal object GalaxyBudsSppClient {
                             forcePublish = true
                         )
                     }
+                }
+            }
+            33, 34 -> {
+                // REA ShtCore wear on/off frames; wear-on
+                // is delayed 3 s inside the 360 engine.
+                Log.i(
+                    TAG,
+                    "Buds spatial wear frame sub=$sub " +
+                        "payload=${frame.payload.size}B"
+                )
+                appContext?.let {
+                    GalaxyBudsAdvanced.updateSpatialWearing(
+                        it, sub == 33
+                    )
                 }
             }
             35, 38 -> {

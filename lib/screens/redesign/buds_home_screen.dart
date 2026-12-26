@@ -543,6 +543,15 @@ double budsNoiseLiquidPostFillFraction(
 String budsEtaLearningText(int day) =>
     'Đang học cách sử dụng pin\nNgày ${day.clamp(0, 7)}/7';
 
+/// Round 614: the touch-controls entry only advertises the
+/// touch lock on models whose catalog actually has it
+/// (tap generations). Pinch models have no lock row inside
+/// (Round 613), so their subtitle must not promise one.
+String budsTouchControlsSubtitle(BudsHomeState state) =>
+    state.hasFeature('TOUCH_LOCK')
+    ? 'Nhấn giữ tai trái/phải, khóa cảm ứng'
+    : 'Nhấn giữ tai trái/phải';
+
 /// Round 352: fixed status block under each battery bar.
 /// Learning needs three lines (status + the two learning
 /// lines); numeric ETA / plain status keep the original
@@ -1822,7 +1831,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
         _entry(
           icon: Icons.touch_app_outlined,
           title: 'Điều khiển cảm ứng',
-          subtitle: 'Nhấn giữ tai trái/phải, khóa cảm ứng',
+          subtitle: budsTouchControlsSubtitle(state),
           onTap: () => _openFeature('Điều khiển cảm ứng', {'TOUCH_CONTROLS'}, touchControlsBody),
         ),
       if (state.hasFeature('IN_EAR_DETECTION'))

@@ -205,6 +205,7 @@ class BudsHomeState {
     this.voiceNotiIgnoreScreen = false,
     this.callActive = false,
     this.featureCommandSent = true,
+    this.featureCommandSaved = false,
     this.simulatorEnabled = false,
     this.simulatorModel,
     this.simulatorColor,
@@ -325,6 +326,11 @@ class BudsHomeState {
   // never reached the buds because no SPP session was live;
   // Dart must not run a fake checking phase on it.
   final bool featureCommandSent;
+  // Round 614: true only when native really persisted the
+  // setting as desired state. A refused command (feature
+  // not in this model's catalog, phone gate) is neither
+  // sent nor saved, and feedback must not claim it was.
+  final bool featureCommandSaved;
   // Round 413 dev simulator (hidden long-press entry).
   final bool simulatorEnabled;
   final String? simulatorModel;
@@ -428,6 +434,7 @@ class BudsHomeState {
     bool? voiceNotiIgnoreScreen,
     bool? callActive,
     bool? featureCommandSent,
+    bool? featureCommandSaved,
     bool? simulatorEnabled,
     String? simulatorModel,
     String? simulatorColor,
@@ -529,6 +536,7 @@ class BudsHomeState {
           voiceNotiIgnoreScreen ?? this.voiceNotiIgnoreScreen,
       callActive: callActive ?? this.callActive,
       featureCommandSent: featureCommandSent ?? this.featureCommandSent,
+      featureCommandSaved: featureCommandSaved ?? this.featureCommandSaved,
       simulatorEnabled: simulatorEnabled ?? this.simulatorEnabled,
       simulatorModel: simulatorModel ?? this.simulatorModel,
       simulatorColor: simulatorColor ?? this.simulatorColor,
@@ -643,6 +651,7 @@ class BudsHomeState {
       voiceNotiIgnoreScreen: boolOf(m['voiceNotiIgnoreScreen']),
       callActive: boolOf(m['callActive']),
       featureCommandSent: boolOf(m['featureCommandSent'], true),
+      featureCommandSaved: boolOf(m['featureCommandSaved']),
       simulatorEnabled: boolOf(m['simulatorEnabled']),
       simulatorModel: stringOf(m['simulatorModel']),
       simulatorColor: stringOf(m['simulatorColor']),

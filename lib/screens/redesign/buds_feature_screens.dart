@@ -39,27 +39,49 @@ class BudsFeatureScreen extends StatefulWidget {
   State<BudsFeatureScreen> createState() => _BudsFeatureScreenState();
 }
 
+/// One-shot actions have no persisted desired state; every
+/// other command is a setting native persists and reapplies
+/// on reconnect (Round 583), so feedback can say so.
+const Set<String> budsOneShotCommands = <String>{
+  'findStart',
+  'findStop',
+  'findMute',
+  'findMuteLeft',
+  'findMuteRight',
+  'fitTest',
+  'resetBuds',
+  'bladeLightsOff',
+  'gyroCalibration',
+  'neckCalibration',
+};
+
+/// Round 614: feedback for a feature command that did not
+/// reach the buds. "Saved, applies on reconnect" is only
+/// honest when native really persisted the setting
+/// (featureCommandSaved); a refused command — feature not
+/// in this model's catalog, e.g. touch lock on a pinch
+/// model — saved nothing and must say so.
+String? budsFeatureCommandFeedback(String command, BudsHomeState s) {
+  final bool oneShot = budsOneShotCommands.contains(command);
+  if (s.simulatorEnabled && oneShot) {
+    return 'Đang giả lập: lệnh này không gửi tới tai nghe thật.';
+  }
+  if (s.featureCommandSent) return null;
+  if (oneShot) {
+    return 'Chưa gửi được lệnh tới tai nghe. Kiểm tra kết nối rồi thử lại.';
+  }
+  if (s.featureCommandSaved) {
+    return 'Đã lưu cài đặt, sẽ áp dụng khi tai nghe kết nối lại.';
+  }
+  return 'Cài đặt này không áp dụng cho tai nghe đang kết nối '
+      'nên chưa được lưu.';
+}
+
 class _BudsFeatureScreenState extends State<BudsFeatureScreen> {
   late BudsHomeState _state = widget.initial;
   StreamSubscription<BudsHomeState>? _events;
   bool _closing = false;
   Future<void> _sendQueue = Future<void>.value();
-
-  // One-shot actions have no persisted desired state; every
-  // other command is a setting native persists and reapplies
-  // on reconnect (Round 583), so feedback can say so.
-  static const Set<String> _oneShotCommands = <String>{
-    'findStart',
-    'findStop',
-    'findMute',
-    'findMuteLeft',
-    'findMuteRight',
-    'fitTest',
-    'resetBuds',
-    'bladeLightsOff',
-    'gyroCalibration',
-    'neckCalibration',
-  };
 
   void _maybeCloseForModelChange(BudsHomeState s) {
     if (_closing || !mounted) return;
@@ -119,15 +141,7 @@ class _BudsFeatureScreenState extends State<BudsFeatureScreen> {
   }
 
   void _feedback(String command, BudsHomeState s) {
-    final bool oneShot = _oneShotCommands.contains(command);
-    String? message;
-    if (s.simulatorEnabled && oneShot) {
-      message = 'Đang giả lập: lệnh này không gửi tới tai nghe thật.';
-    } else if (!s.featureCommandSent) {
-      message = oneShot
-          ? 'Chưa gửi được lệnh tới tai nghe. Kiểm tra kết nối rồi thử lại.'
-          : 'Đã lưu cài đặt, sẽ áp dụng khi tai nghe kết nối lại.';
-    }
+    final String? message = budsFeatureCommandFeedback(command, s);
     if (message == null) return;
     ScaffoldMessenger.of(
       context,
@@ -386,14 +400,16 @@ Widget touchControlsBody(
               onChanged: (bool v) =>
                   unawaited(send('mediaControls', value: v ? 1 : 0)),
             ),
-            const SizedBox(height: 20),
-            budsSwitchRow(
-              title: 'Khóa cảm ứng',
-              subtitle: 'Chặn thao tác cảm ứng trên tai nghe',
-              value: state.touchLocked,
-              onChanged: (bool v) =>
-                  unawaited(send('touchLock', value: v ? 1 : 0)),
-            ),
+            if (state.hasFeature('TOUCH_LOCK')) ...<Widget>[
+              const SizedBox(height: 20),
+              budsSwitchRow(
+                title: 'Khóa cảm ứng',
+                subtitle: 'Chặn thao tác cảm ứng trên tai nghe',
+                value: state.touchLocked,
+                onChanged: (bool v) =>
+                    unawaited(send('touchLock', value: v ? 1 : 0)),
+              ),
+            ],
           ],
         ),
       ),
@@ -1751,7 +1767,10 @@ Widget spatialBody(BudsHomeState state, BudsSend send) {
               ? 'Âm thanh vòm theo hướng đầu'
               : 'Điện thoại này không hỗ trợ xử lý 360',
           value: state.spatialAudio,
-          enabled: state.spatialSupported,
+          // Round 615: turning off must stay possible
+          // even when the phone gate closes (route
+          // change); only turning on needs support.
+          enabled: state.spatialSupported || state.spatialAudio,
           onChanged: (bool v) =>
               unawaited(send('spatialAudio', value: v ? 1 : 0)),
         ),
@@ -1775,8 +1794,11 @@ Widget spatialBody(BudsHomeState state, BudsSend send) {
           () => unawaited(send('gyroCalibration', value: 1)),
         ),
         _note(
-          'LiveBridge gửi lệnh tới tai nghe và tự xử lý '
-          'hướng đầu trên điện thoại, không cần ứng dụng Samsung.',
+          '360 chỉ chạy khi đang phát media, đeo tai nghe '
+          'và âm thanh đi qua đúng tai nghe này. '
+          'LiveBridge tự xử lý hướng đầu trên điện thoại; '
+          'Dolby/SoundAlive là quyền nội bộ của Samsung '
+          'nên có thể bị chặn, khi đó 360 có thể không chạy.',
         ),
       ],
     ),

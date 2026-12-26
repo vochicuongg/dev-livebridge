@@ -1,4 +1,4 @@
-# Galaxy Buds feature matrix (Round 579)
+# Galaxy Buds feature matrix (Round 613)
 
 Catalog source of truth: `GalaxyBudsModel.kt`. UI visibility and
 the native command guard both use it; a feature not listed for
@@ -36,8 +36,12 @@ Firmware update is excluded by owner decision.
   msg 128 (Buds/Buds+); legacy ANC msg 152 (Live). UUIDs:
   legacy `00001102…`, standard `00001101…`, modern
   `2e73a4ad…`.
-- Touch lock msg 144 payload by generation: 5 bytes legacy,
+- Touch options msg 144 payload by generation: 5 bytes legacy,
   5/7 standard tap, 9 Buds3 pinch, 10 Buds4 pinch.
+  Round 613 REA: official Khóa cảm ứng exists on tap
+  generations only (Buds..Buds Core); pinch Buds3/3 Pro/
+  3 FE/Buds4/4 Pro hide the row, refuse touchLock, and
+  ignore any stale locked preference in msg 144.
 - Gaming: msg 135 payload `[2/0]` pre-Buds3, msg 133
   payload `[1/0]` Buds3 generation (REA).
 - Preset EQ msg 134: original Buds `[enabled, preset+5]`;
@@ -52,8 +56,7 @@ Firmware update is excluded by owner decision.
   10-byte payload [8] (3 Pro/3 FE only), sync/off msg 142;
   hearing customize-ambient msg 130 6-byte, readback ext
   [25]/[26]; 360 msg 124 [spatial, head] (1-byte Live/Pro),
-  sensor control msg 195, GRV msg 194, phone rendering via
-  headtracking parameters gated by Samsung floating feature;
+  sensor control msg 195, GRV msg 194;
   neck msg 201 + pose engine + reminder notification;
   Bixby wake msg 151, language 153, keyword 102, hot
   commands msg 100, wake event msg 154; voice notifications
@@ -75,3 +78,82 @@ Round 579 features still need per-model device logs
 device-proven; only Buds3 is owner-testable today. Siren,
 auto-power and head gestures stay hidden until REA proves
 payload + model + revision.
+
+## Round 613: 360 audio ShtCore sequence
+
+REA jellymgr 8.5.26070351 (ShtCoreImpl): the old LiveBridge
+position string sent a raw quaternion float, which ShtCore
+never sends. Round 613 implements the proven sequence:
+
+- Setting on: `feature=true;`, SoundAlive
+  `SPATIAL_AUDIO_SWITCH=1`, `Spatializer.semSetEnabled(true)`.
+- Running gate: setting + connected + media active +
+  wearing (wear-on delayed 3 s, wear-off immediate) +
+  proper A2DP route to this pair + (screen on or phone
+  GAME_ROTATION_VECTOR present). No media/wearing/route
+  means not running, however the switch is set.
+- Running on: Dolby `SemDolbyAudioEffect` session -3,
+  save previous profile, `setProfileEnabled(true)` +
+  `setProfile(8)`; SoundAlive `SPATIAL_AUDIO=1`;
+  `enable=true;ht_enable=<head>;` on SEM_PLATFORM_INT
+  >= 140100. Gate loss / setting off restores the
+  previous Dolby profile (5 = off), writes
+  `SPATIAL_AUDIO=0`, and setting-off also sends
+  `feature=false;`, `SPATIAL_AUDIO_SWITCH=0` and
+  `semSetEnabled(profile != 5)` so user Dolby is not
+  forced off. `g_effect_headtracker_available=` tracks
+  connected + setting + head switch.
+- Head pose: buds GRV msg 194 sub 32 (role = final
+  byte == 0 on long frames) fused with phone
+  GAME_ROTATION_VECTOR (type 15, 10 ms) and the
+  jellymgr head-to-buds constants, EMA alpha 0.5 on
+  sin/cos, yaw unwrap + 1 s recenter baseline, pitch
+  sign-inverted, polled every 10 ms as
+  `g_effect_headtracking_fx;position=<yaw*128>,<-pitch*128>,<roll*128>`
+  with no trailing semicolon. Native `libRelativeQuat.so`
+  is not copied; fusion is standard quaternion math
+  (`q_phone^-1 * q_head2buds * q_buds`) and its
+  axis/sign still needs Buds3 + Flip5 device proof.
+- Limits: `semSetEnabled`, `SemDolbyAudioEffect`,
+  `semGetActiveStreamDevice` and the SoundAlive provider
+  (`content://com.sec.android.app.soundalive.compatibility.SAContentProvider`,
+  keys `DOLBY_ATMOS_LEVEL`, `SPATIAL_AUDIO_SWITCH`,
+  `SPATIAL_AUDIO`, `SPATIAL_AUDIO_DEVICE_CONNECTED`) are
+  hidden/signature-gated Samsung surfaces. Every call is
+  reflection + try/catch with a `Buds 360 ...` log line;
+  a denied call is reported in logcat, never claimed as
+  working. Decisive device log:
+  `adb logcat -d -s "LiveUpdateListener:I" | findstr /I /C:"Buds 360"`.
+
+## Round 615: 360 audit fixes
+
+- Lifecycle: disconnect/simulator shutdown and
+  setting-off both undo exactly the phone state
+  LiveBridge turned on (`feature=false`,
+  `SPATIAL_AUDIO_SWITCH=0`, sem restored from the Dolby
+  profile); state never turned on by LiveBridge is not
+  cleared. Desired-off saved while disconnected asserts
+  msg 124 = 0 on reconnect; desired-on asserts msg 124
+  = 1. Restore honours the catalog + ext-revision gate
+  (Live/Pro/Buds2), and a restore blocked by the phone
+  gate or an unknown revision retries from snapshots
+  every 5 s until configured + asserted.
+- Dolby/SoundAlive: reflection return codes are checked
+  (error int / false is failure, not success), a failed
+  restore keeps the previous profile for the next stop
+  and never logs "restored", and a failed activation
+  retries while running. A proven-absent Dolby surface
+  stops retrying. None of this guarantees Samsung
+  permission: hidden/signature-gated calls can still be
+  denied, in which case 360 may not run and the
+  `Buds 360 ... ok=false` / `failed` log lines say so.
+- Gate/races: speaker/wired active route never passes;
+  Bluetooth route with blank/redacted address passes by
+  type. Gate poll, wearing delay, playback callback and
+  SoundAlive receiver run on the spatial thread with
+  identity-guarded timers; infra registration retries
+  after a transient failure.
+- Fusion: phone GRV older than 1 s is stale and unused;
+  switching between phone-fused and buds-only pose
+  re-baselines instead of keeping a constant yaw offset.
+  Axis/sign still needs Buds3 + Flip5 device proof.

@@ -1588,6 +1588,39 @@ class GalaxyBudsModelTest {
             GalaxyBudsFeature.AUDIO_360 in
                 GalaxyBudsModel.BUDS_CORE.features
         )
+        // Round 613 REA: touch lock is tap-generation
+        // only; pinch Buds3/4 families have no official
+        // lock and the command must be refused.
+        assertEquals(
+            setOf(
+                GalaxyBudsModel.BUDS, GalaxyBudsModel.BUDS_PLUS,
+                GalaxyBudsModel.BUDS_LIVE,
+                GalaxyBudsModel.BUDS_PRO, GalaxyBudsModel.BUDS2,
+                GalaxyBudsModel.BUDS2_PRO, GalaxyBudsModel.BUDS_FE,
+                GalaxyBudsModel.BUDS_CORE
+            ),
+            modelsWith(GalaxyBudsFeature.TOUCH_LOCK)
+        )
+        for (model in listOf(
+            GalaxyBudsModel.BUDS3, GalaxyBudsModel.BUDS3_PRO,
+            GalaxyBudsModel.BUDS3_FE, GalaxyBudsModel.BUDS4,
+            GalaxyBudsModel.BUDS4_PRO
+        )) {
+            assertFalse(
+                model.name,
+                GalaxyBudsCommandPolicy.allows(
+                    model, "touchLock", 1, 0, 0, 99
+                )
+            )
+            // A stale locked preference must not gate
+            // media/call fields on pinch payloads.
+            val payload = GalaxyBudsCommandPolicy
+                .touchOptionsPayload(
+                    model, true, true, true, true, 99
+                )
+            assertEquals(model.name, 1, payload[0].toInt())
+            assertEquals(model.name, 1, payload[1].toInt())
+        }
         assertTrue(
             GalaxyBudsFeature.NECK_STRETCH in
                 GalaxyBudsModel.BUDS2_PRO.features
@@ -1611,6 +1644,50 @@ class GalaxyBudsModelTest {
             assertTrue(
                 model.name,
                 GalaxyBudsFeature.EQUALIZER in model.features
+            )
+        }
+    }
+
+    @Test fun staleTouchLockMigrationOnlyForPinchModels() {
+        // Round 614: only a pinch model carrying a stale
+        // touchLocked pref migrates (full payload with
+        // master=1, then the pref is deleted by the
+        // caller). Tap models keep their real lock setting,
+        // UNKNOWN never guesses, and no pref means no work.
+        for (model in listOf(
+            GalaxyBudsModel.BUDS3, GalaxyBudsModel.BUDS3_PRO,
+            GalaxyBudsModel.BUDS3_FE, GalaxyBudsModel.BUDS4,
+            GalaxyBudsModel.BUDS4_PRO
+        )) {
+            assertTrue(
+                model.name,
+                GalaxyBudsCommandPolicy
+                    .needsStaleTouchLockMigration(model, true)
+            )
+            assertFalse(
+                model.name,
+                GalaxyBudsCommandPolicy
+                    .needsStaleTouchLockMigration(model, false)
+            )
+            // The migration payload is the full touch
+            // options with master forced back to 1 even
+            // though the stale pref said locked.
+            val payload = GalaxyBudsCommandPolicy
+                .touchOptionsPayload(
+                    model, locked = true, media = false,
+                    callPinch = false, callHold = false,
+                    extRevision = 99
+                )
+            assertEquals(model.name, 1, payload[0].toInt())
+        }
+        for (model in listOf(
+            GalaxyBudsModel.BUDS, GalaxyBudsModel.BUDS2,
+            GalaxyBudsModel.BUDS_CORE, GalaxyBudsModel.UNKNOWN
+        )) {
+            assertFalse(
+                model.name,
+                GalaxyBudsCommandPolicy
+                    .needsStaleTouchLockMigration(model, true)
             )
         }
     }
@@ -1939,5 +2016,125 @@ class GalaxyBudsModelTest {
             GalaxyBudsModel.BUDS2_PRO, "headTracking", 1, 0, 0, 7))
         assertTrue(GalaxyBudsCommandPolicy.allows(
             GalaxyBudsModel.BUDS2_PRO, "headTracking", 1, 0, 0, 8))
+    }
+
+    @Test fun round613SpatialPoseWireAndFusion() {
+        // Exact ShtCore wire: Euler degrees x128,
+        // pitch inverted, no trailing semicolon.
+        assertEquals(
+            "g_effect_headtracking_fx;position=5760,-1280,640",
+            GalaxyBudsSpatialPose.formatPosition(
+                GalaxyBudsSpatialEuler(45.0, 10.0, 5.0)
+            )
+        )
+        // Identity buds-only pose is zero Euler.
+        val identity = GalaxyBudsSpatialPose.relativeEuler(
+            floatArrayOf(0f, 0f, 0f, 1f), null, false
+        )!!
+        assertEquals(0.0, identity.yawDeg, 0.001)
+        assertEquals(0.0, identity.pitchDeg, 0.001)
+        assertEquals(0.0, identity.rollDeg, 0.001)
+        // Yaw +90 about Z (x,y,z,w) extracts yaw 90.
+        val s = kotlin.math.sqrt(0.5).toFloat()
+        val yaw90 = GalaxyBudsSpatialPose.relativeEuler(
+            floatArrayOf(0f, 0f, s, s), null, false
+        )!!
+        assertEquals(90.0, yaw90.yawDeg, 0.01)
+        // Malformed quaternion is refused, never posed.
+        assertNull(GalaxyBudsSpatialPose.relativeEuler(
+            floatArrayOf(0f, 0f, 0f, 0f), null, false
+        ))
+        // Smoother: yaw held zero until recenter ready,
+        // then baseline-relative; pitch/roll pass EMA.
+        val smoother = GalaxyBudsSpatialPose.Smoother()
+        val held = smoother.next(
+            GalaxyBudsSpatialEuler(30.0, 10.0, 0.0),
+            recenterReady = false
+        )
+        assertEquals(0.0, held.yawDeg, 0.001)
+        val based = smoother.next(
+            GalaxyBudsSpatialEuler(30.0, 10.0, 0.0),
+            recenterReady = true
+        )
+        assertEquals(0.0, based.yawDeg, 0.001)
+        val turned = smoother.next(
+            GalaxyBudsSpatialEuler(50.0, 10.0, 0.0),
+            recenterReady = true
+        )
+        assertTrue(turned.yawDeg > 5.0)
+        // Role constants are unit quaternions.
+        for (q in listOf(
+            GalaxyBudsSpatialPose.HEAD_TO_BUDS_ROLE_FALSE,
+            GalaxyBudsSpatialPose.HEAD_TO_BUDS_ROLE_TRUE
+        )) {
+            assertTrue(
+                GalaxyBudsSpatialPose.normalize(q) != null
+            )
+        }
+    }
+
+    @Test fun round615SpatialAuditGuards() {
+        // Wire saturates at int16 instead of overflowing
+        // after multiple accumulated turns; pitch sign
+        // inverts for negative pitch too.
+        assertEquals(
+            "g_effect_headtracking_fx;position=32767,1280,-640",
+            GalaxyBudsSpatialPose.formatPosition(
+                GalaxyBudsSpatialEuler(720.0, -10.0, -5.0)
+            )
+        )
+        // NaN / oversized quaternions never pose.
+        assertNull(GalaxyBudsSpatialPose.relativeEuler(
+            floatArrayOf(Float.NaN, 0f, 0f, 1f), null, false
+        ))
+        assertNull(GalaxyBudsSpatialPose.relativeEuler(
+            floatArrayOf(0f, 0f, 0f, 2f), null, false
+        ))
+        // Phone fusion path: identity phone + identity
+        // buds leaves exactly the head-to-buds constant,
+        // a finite non-zero pose (not silently zero).
+        val fused = GalaxyBudsSpatialPose.relativeEuler(
+            floatArrayOf(0f, 0f, 0f, 1f),
+            floatArrayOf(0f, 0f, 0f, 1f),
+            role = false
+        )!!
+        assertTrue(fused.yawDeg.isFinite())
+        assertTrue(kotlin.math.abs(fused.yawDeg) > 1.0)
+        // Yaw unwrap: crossing +180/-180 accumulates a
+        // small positive delta, never a -340 jump.
+        val smoother = GalaxyBudsSpatialPose.Smoother()
+        smoother.next(
+            GalaxyBudsSpatialEuler(170.0, 0.0, 0.0),
+            recenterReady = true
+        )
+        var out = smoother.next(
+            GalaxyBudsSpatialEuler(179.0, 0.0, 0.0),
+            recenterReady = true
+        )
+        repeat(6) {
+            out = smoother.next(
+                GalaxyBudsSpatialEuler(-179.0, 0.0, 0.0),
+                recenterReady = true
+            )
+        }
+        assertTrue(out.yawDeg > 0.0 && out.yawDeg < 30.0)
+        // Boolean 360 commands refuse non-0/1 values.
+        val buds3 = GalaxyBudsModel.BUDS3
+        assertTrue(GalaxyBudsCommandPolicy.allows(
+            buds3, "spatialAudio", 1))
+        assertFalse(GalaxyBudsCommandPolicy.allows(
+            buds3, "spatialAudio", 2))
+        assertFalse(GalaxyBudsCommandPolicy.allows(
+            buds3, "headTracking", -1))
+        assertFalse(GalaxyBudsCommandPolicy.allows(
+            buds3, "gyroCalibration", 2))
+        // Revision-gated models: bare hasFeature is false
+        // without ext revision, true at/above the gate.
+        assertFalse(GalaxyBudsModel.BUDS_LIVE.hasFeature(
+            GalaxyBudsFeature.AUDIO_360))
+        assertFalse(GalaxyBudsModel.BUDS_LIVE.hasFeature(
+            GalaxyBudsFeature.AUDIO_360, 8))
+        assertTrue(GalaxyBudsModel.BUDS_LIVE.hasFeature(
+            GalaxyBudsFeature.AUDIO_360, 9))
     }
 }

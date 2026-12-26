@@ -1211,6 +1211,7 @@ internal enum class GalaxyBudsFeature {
     EQUALIZER,
     CUSTOM_EQUALIZER,
     TOUCH_CONTROLS,
+    TOUCH_LOCK,
     TOUCH_CALL_CONTROLS,
     IN_EAR_DETECTION,
     FIND_EARBUDS,
@@ -1271,26 +1272,37 @@ private val GAMING_SEAMLESS = featuresOf(
 private val AUDIO_BALANCE = featuresOf("AUDIO", "SOUND_BALANCE")
 private val ONE_EAR = featuresOf("ONE_EAR_NOISE")
 private val CALL_TOUCH = featuresOf("TOUCH_CALL_CONTROLS")
+// REA 2026-12-27: official touch lock exists on tap
+// generations only. Pinch models (Buds3/3 Pro/3 FE/
+// Buds4/4 Pro) have no lock row in Samsung manager;
+// the old master byte did not block pinch/swipe.
+private val TOUCH_LOCK = featuresOf("TOUCH_LOCK")
 private val VOICE = featuresOf("VOICE_CONTROLS")
 private val AUDIO_360 = featuresOf("AUDIO_360")
 
-private val BUDS_FEATURES = KNOWN_BASE
-private val BUDS_PLUS_FEATURES = KNOWN_BASE + GAMING_SEAMLESS + VOICE
-private val BUDS_LIVE_FEATURES = KNOWN_BASE + GAMING_SEAMLESS +
+private val BUDS_FEATURES = KNOWN_BASE + TOUCH_LOCK
+private val BUDS_PLUS_FEATURES = KNOWN_BASE + TOUCH_LOCK +
+    GAMING_SEAMLESS + VOICE
+private val BUDS_LIVE_FEATURES = KNOWN_BASE + TOUCH_LOCK +
+    GAMING_SEAMLESS +
     AUDIO_BALANCE + VOICE + AUDIO_360 +
     featuresOf("HEARING_ENHANCEMENTS")
-private val BUDS_PRO_FEATURES = KNOWN_BASE + GAMING_SEAMLESS +
+private val BUDS_PRO_FEATURES = KNOWN_BASE + TOUCH_LOCK +
+    GAMING_SEAMLESS +
     AUDIO_BALANCE + ONE_EAR + VOICE + AUDIO_360 +
     featuresOf("VOICE_DETECT")
-private val BUDS2_FEATURES = KNOWN_BASE + GAMING_SEAMLESS +
+private val BUDS2_FEATURES = KNOWN_BASE + TOUCH_LOCK +
+    GAMING_SEAMLESS +
     AUDIO_BALANCE + ONE_EAR + CALL_TOUCH + VOICE + AUDIO_360 +
     featuresOf("FIT_TEST")
 private val BUDS2_PRO_FEATURES = BUDS2_FEATURES +
     featuresOf("VOICE_DETECT", "HEARING_ENHANCEMENTS", "NECK_STRETCH")
-private val BUDS_FE_FEATURES = KNOWN_BASE + GAMING_SEAMLESS +
+private val BUDS_FE_FEATURES = KNOWN_BASE + TOUCH_LOCK +
+    GAMING_SEAMLESS +
     AUDIO_BALANCE + ONE_EAR + CALL_TOUCH + VOICE +
     featuresOf("FIT_TEST", "HEARING_ENHANCEMENTS")
-private val BUDS_CORE_FEATURES = KNOWN_BASE + GAMING_SEAMLESS +
+private val BUDS_CORE_FEATURES = KNOWN_BASE + TOUCH_LOCK +
+    GAMING_SEAMLESS +
     AUDIO_BALANCE + ONE_EAR + CALL_TOUCH + VOICE
 // Buds3 (open-type): ANC/Tắt only, no ambient, no voice
 // detect, no fit test (Round 333 device proof: msg 157
@@ -1783,7 +1795,8 @@ internal enum class GalaxyBudsModel(
 internal object GalaxyBudsCommandPolicy {
     fun requiredFeature(command: String): GalaxyBudsFeature? =
         when (command) {
-            "touchLock", "mediaControls", "touchHold",
+            "touchLock" -> GalaxyBudsFeature.TOUCH_LOCK
+            "mediaControls", "touchHold",
             "touchHoldLeft", "touchHoldRight" ->
                 GalaxyBudsFeature.TOUCH_CONTROLS
             "callPinch", "callPinchHold" ->
@@ -1852,12 +1865,15 @@ internal object GalaxyBudsCommandPolicy {
             "soundBalance" -> value in 0..32
             "findMute" -> left in 0..1 && right in 0..1
             "bladeLightStyle" -> value in 1..3
+            // Round 615: boolean 360 commands take 0/1
+            // only; value=2 used to read as "on".
+            "spatialAudio", "gyroCalibration" -> value in 0..1
             "hearingAmbient" -> value in 0..1
             "hearingNoiseReduction" -> value in 0..14
             "bixbyLanguage" -> value in 0..10
             "hotCommandLanguage" -> value in 0..1
             "neckInterval" -> value in listOf(10, 20, 30)
-            "headTracking" -> model !in setOf(
+            "headTracking" -> value in 0..1 && model !in setOf(
                 GalaxyBudsModel.BUDS_LIVE,
                 GalaxyBudsModel.BUDS_PRO,
                 GalaxyBudsModel.BUDS2,
@@ -1887,6 +1903,23 @@ internal object GalaxyBudsCommandPolicy {
     ) && mode in model.noiseModes
 
     /**
+     * Round 614 migration: a pinch model carrying a stale
+     * touchLocked preference from before Round 613 may still
+     * have master=0 on the buds themselves, and the lock row
+     * is gone so the user cannot undo it. The caller must
+     * resend the full touch-options payload (master forced
+     * to 1 by [touchOptionsPayload]) and only then delete
+     * the preference; a failed send keeps it for the next
+     * connection. UNKNOWN never migrates (no guessing).
+     */
+    fun needsStaleTouchLockMigration(
+        model: GalaxyBudsModel,
+        touchLockedPrefPresent: Boolean
+    ): Boolean = touchLockedPrefPresent &&
+        model != GalaxyBudsModel.UNKNOWN &&
+        !model.hasFeature(GalaxyBudsFeature.TOUCH_LOCK)
+
+    /**
      * LOCK_TOUCHPAD (144) payload by generation. Fields are
      * master, tap/pinch, double, triple, hold, then call
      * double/hold where supported. Buds3 adds swipe + double
@@ -1906,7 +1939,11 @@ internal object GalaxyBudsCommandPolicy {
         doublePinchAdvanced: Int = 0
     ): ByteArray {
         fun b(v: Boolean) = (if (v) 1 else 0).toByte()
-        val master = !locked
+        // Unsupported pinch models ignore any stale lock
+        // preference: master stays on, media/call fields
+        // keep their own switches.
+        val master = !locked ||
+            !model.hasFeature(GalaxyBudsFeature.TOUCH_LOCK)
         return when (model.touchProfile) {
             GalaxyBudsTouchProfile.PINCH_BUDS4 -> byteArrayOf(
                 1, b(media && master), b(media && master),
@@ -2041,3 +2078,211 @@ internal data class GalaxyBudsIdentity(
     val colorName: String?,
     val deviceId: Int?
 )
+
+/**
+ * Round 613 REA (jellymgr ShtCore): position is Euler
+ * yaw/pitch/roll in degrees, fixed-point x128, pitch
+ * sign-inverted on the wire. Fusion is buds GRV +
+ * phone GAME_ROTATION_VECTOR + a head-to-buds constant,
+ * all quaternions in w,x,y,z order here. The native
+ * RelativeQuat library is not copied; this is standard
+ * quaternion math whose axis/sign still needs the
+ * owner's Buds3/Flip5 test to prove.
+ */
+internal data class GalaxyBudsSpatialEuler(
+    val yawDeg: Double,
+    val pitchDeg: Double,
+    val rollDeg: Double
+)
+
+internal object GalaxyBudsSpatialPose {
+    // jellymgr index 5 head-to-buds constants (w,x,y,z),
+    // selected by the GRV role byte: role=(byte==0).
+    val HEAD_TO_BUDS_ROLE_FALSE = doubleArrayOf(
+        0.7421, 0.0005, -0.4442, -0.5019
+    )
+    val HEAD_TO_BUDS_ROLE_TRUE = doubleArrayOf(
+        0.485, 0.381, -0.029, -0.786
+    )
+
+    fun normalize(q: DoubleArray): DoubleArray? {
+        if (q.size < 4 || q.any { !it.isFinite() }) return null
+        val n = kotlin.math.sqrt(
+            q[0] * q[0] + q[1] * q[1] +
+                q[2] * q[2] + q[3] * q[3]
+        )
+        if (!n.isFinite() || n < 0.5 || n > 1.5) return null
+        return doubleArrayOf(q[0] / n, q[1] / n, q[2] / n, q[3] / n)
+    }
+
+    /** Hamilton product, w,x,y,z. */
+    fun multiply(a: DoubleArray, b: DoubleArray): DoubleArray {
+        val aw = a[0]; val ax = a[1]; val ay = a[2]; val az = a[3]
+        val bw = b[0]; val bx = b[1]; val by = b[2]; val bz = b[3]
+        return doubleArrayOf(
+            aw * bw - ax * bx - ay * by - az * bz,
+            aw * bx + ax * bw + ay * bz - az * by,
+            aw * by - ax * bz + ay * bw + az * bx,
+            aw * bz + ax * by - ay * bx + az * bw
+        )
+    }
+
+    fun inverse(q: DoubleArray): DoubleArray =
+        doubleArrayOf(q[0], -q[1], -q[2], -q[3])
+
+    /**
+     * Relative head pose. [budsXyzw] is the SPP GRV order,
+     * [phoneXyzw] the Android GAME_ROTATION_VECTOR order;
+     * both are converted to w,x,y,z. Without a phone
+     * quaternion the buds pose is used relative to
+     * [initialBudsXyzw] when present (buds-only fallback).
+     */
+    fun relativeEuler(
+        budsXyzw: FloatArray,
+        phoneXyzw: FloatArray?,
+        role: Boolean,
+        initialBudsXyzw: FloatArray? = null
+    ): GalaxyBudsSpatialEuler? {
+        if (budsXyzw.size < 4) return null
+        val buds = normalize(
+            doubleArrayOf(
+                budsXyzw[3].toDouble(), budsXyzw[0].toDouble(),
+                budsXyzw[1].toDouble(), budsXyzw[2].toDouble()
+            )
+        ) ?: return null
+        val phone = phoneXyzw?.takeIf { it.size >= 4 }?.let {
+            normalize(
+                doubleArrayOf(
+                    it[3].toDouble(), it[0].toDouble(),
+                    it[1].toDouble(), it[2].toDouble()
+                )
+            )
+        }
+        val relative = if (phone != null) {
+            val headToBuds = if (role) {
+                HEAD_TO_BUDS_ROLE_TRUE
+            } else {
+                HEAD_TO_BUDS_ROLE_FALSE
+            }
+            multiply(
+                multiply(inverse(phone), headToBuds), buds
+            )
+        } else if (initialBudsXyzw != null &&
+            initialBudsXyzw.size >= 4
+        ) {
+            val initial = normalize(
+                doubleArrayOf(
+                    initialBudsXyzw[3].toDouble(),
+                    initialBudsXyzw[0].toDouble(),
+                    initialBudsXyzw[1].toDouble(),
+                    initialBudsXyzw[2].toDouble()
+                )
+            ) ?: return null
+            multiply(inverse(initial), buds)
+        } else {
+            buds
+        }
+        return eulerDegrees(normalize(relative) ?: return null)
+    }
+
+    /** Standard ZYX Euler extraction, degrees. */
+    fun eulerDegrees(qWxyz: DoubleArray): GalaxyBudsSpatialEuler {
+        val q = normalize(qWxyz)
+            ?: return GalaxyBudsSpatialEuler(0.0, 0.0, 0.0)
+        val w = q[0]; val x = q[1]; val y = q[2]; val z = q[3]
+        val roll = kotlin.math.atan2(
+            2.0 * (w * x + y * z),
+            1.0 - 2.0 * (x * x + y * y)
+        )
+        val pitch = kotlin.math.asin(
+            (2.0 * (w * y - z * x)).coerceIn(-1.0, 1.0)
+        )
+        val yaw = kotlin.math.atan2(
+            2.0 * (w * z + x * y),
+            1.0 - 2.0 * (y * y + z * z)
+        )
+        return GalaxyBudsSpatialEuler(
+            Math.toDegrees(yaw),
+            Math.toDegrees(pitch),
+            Math.toDegrees(roll)
+        )
+    }
+
+    /** Exact ShtCore wire format; pitch inverted, no ';'. */
+    fun formatPosition(euler: GalaxyBudsSpatialEuler): String {
+        fun fixed(deg: Double): Int =
+            (deg * 128.0).toInt().coerceIn(-32768, 32767)
+        return "g_effect_headtracking_fx;position=" +
+            fixed(euler.yawDeg) + "," +
+            fixed(-euler.pitchDeg) + "," +
+            fixed(euler.rollDeg)
+    }
+
+    /**
+     * ShtCore smoothing: EMA alpha=0.5 on sin/cos per
+     * angle, yaw delta unwrapped/accumulated, yaw held
+     * at zero until the recenter baseline is captured.
+     */
+    class Smoother {
+        private var sinYaw = 0.0; private var cosYaw = 1.0
+        private var sinPitch = 0.0; private var cosPitch = 1.0
+        private var sinRoll = 0.0; private var cosRoll = 1.0
+        private var seeded = false
+        private var lastWrappedYaw: Double? = null
+        private var accumulatedYaw = 0.0
+        private var baselineYaw: Double? = null
+
+        fun reset() {
+            seeded = false
+            lastWrappedYaw = null
+            accumulatedYaw = 0.0
+            baselineYaw = null
+        }
+
+        fun next(
+            raw: GalaxyBudsSpatialEuler,
+            recenterReady: Boolean
+        ): GalaxyBudsSpatialEuler {
+            fun ema(
+                deg: Double, sin: Double, cos: Double
+            ): Pair<Double, Double> {
+                val rad = Math.toRadians(deg)
+                return if (!seeded) {
+                    kotlin.math.sin(rad) to kotlin.math.cos(rad)
+                } else {
+                    (sin + kotlin.math.sin(rad)) / 2.0 to
+                        (cos + kotlin.math.cos(rad)) / 2.0
+                }
+            }
+            val y = ema(raw.yawDeg, sinYaw, cosYaw)
+            sinYaw = y.first; cosYaw = y.second
+            val p = ema(raw.pitchDeg, sinPitch, cosPitch)
+            sinPitch = p.first; cosPitch = p.second
+            val r = ema(raw.rollDeg, sinRoll, cosRoll)
+            sinRoll = r.first; cosRoll = r.second
+            seeded = true
+            val wrappedYaw = Math.toDegrees(
+                kotlin.math.atan2(sinYaw, cosYaw)
+            )
+            val last = lastWrappedYaw
+            if (last != null) {
+                var delta = wrappedYaw - last
+                while (delta > 180.0) delta -= 360.0
+                while (delta < -180.0) delta += 360.0
+                accumulatedYaw += delta
+            } else {
+                accumulatedYaw = wrappedYaw
+            }
+            lastWrappedYaw = wrappedYaw
+            if (baselineYaw == null && recenterReady) {
+                baselineYaw = accumulatedYaw
+            }
+            val base = baselineYaw
+            return GalaxyBudsSpatialEuler(
+                if (base == null) 0.0 else accumulatedYaw - base,
+                Math.toDegrees(kotlin.math.atan2(sinPitch, cosPitch)),
+                Math.toDegrees(kotlin.math.atan2(sinRoll, cosRoll))
+            )
+        }
+    }
+}

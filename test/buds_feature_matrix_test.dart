@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:livebridge/platform/livebridge_platform.dart';
 import 'package:livebridge/screens/redesign/buds_feature_screens.dart';
+import 'package:livebridge/screens/redesign/buds_home_screen.dart';
 
 BudsHomeState state({
   String model = 'BUDS3',
@@ -10,6 +11,11 @@ BudsHomeState state({
   bool spotify = false,
   bool mindfulness = false,
   bool interpreter = false,
+  bool featureCommandSent = true,
+  bool featureCommandSaved = false,
+  bool simulatorEnabled = false,
+  bool spatialAudio = false,
+  bool spatialSupported = false,
 }) {
   return BudsHomeState(
     connected: true,
@@ -32,6 +38,11 @@ BudsHomeState state({
     spotifyAvailable: spotify,
     mindfulnessAvailable: mindfulness,
     interpreterAvailable: interpreter,
+    featureCommandSent: featureCommandSent,
+    featureCommandSaved: featureCommandSaved,
+    simulatorEnabled: simulatorEnabled,
+    spatialAudio: spatialAudio,
+    spatialSupported: spatialSupported,
   );
 }
 
@@ -94,6 +105,96 @@ void main() {
     expect(find.textContaining('Cuộc gọi:'), findsNothing);
     expect(find.textContaining('Vuốt lên/xuống'), findsNothing);
     expect(find.text('Giữ tai trái'), findsOneWidget);
+    // Round 613: no TOUCH_LOCK feature, no lock row.
+    expect(find.text('Khóa cảm ứng'), findsNothing);
+  });
+
+  testWidgets('pinch touch page has no touch lock row', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: touchControlsBody(
+              state(features: const <String>{'TOUCH_CONTROLS'}),
+              send,
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Điều khiển media'), findsOneWidget);
+    expect(find.text('Khóa cảm ứng'), findsNothing);
+  });
+
+  testWidgets('tap touch page keeps official touch lock row', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: touchControlsBody(
+              state(
+                model: 'BUDS2',
+                touchProfile: 'STANDARD_TAP',
+                features: const <String>{'TOUCH_CONTROLS', 'TOUCH_LOCK'},
+              ),
+              send,
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Khóa cảm ứng'), findsOneWidget);
+  });
+
+  test('touch entry subtitle advertises lock only with TOUCH_LOCK', () {
+    // Round 614: pinch models have no lock row, so the home
+    // entry must not promise khóa cảm ứng either.
+    expect(
+      budsTouchControlsSubtitle(
+        state(features: const <String>{'TOUCH_CONTROLS'}),
+      ),
+      isNot(contains('khóa cảm ứng')),
+    );
+    expect(
+      budsTouchControlsSubtitle(
+        state(
+          model: 'BUDS2',
+          touchProfile: 'STANDARD_TAP',
+          features: const <String>{'TOUCH_CONTROLS', 'TOUCH_LOCK'},
+        ),
+      ),
+      contains('khóa cảm ứng'),
+    );
+  });
+
+  test('refused command feedback never claims it was saved', () {
+    // Round 614: refused (not sent, not saved) — e.g.
+    // touchLock on a pinch model — must not say "đã lưu".
+    final String? refused = budsFeatureCommandFeedback(
+      'touchLock',
+      state(featureCommandSent: false, featureCommandSaved: false),
+    );
+    expect(refused, isNotNull);
+    expect(refused, isNot(contains('Đã lưu')));
+    expect(refused, contains('chưa được lưu'));
+    // Allowed setting with no live session really was saved.
+    expect(
+      budsFeatureCommandFeedback(
+        'mediaControls',
+        state(featureCommandSent: false, featureCommandSaved: true),
+      ),
+      contains('Đã lưu cài đặt'),
+    );
+    // Sent commands and one-shot failures keep their wording.
+    expect(budsFeatureCommandFeedback('touchLock', state()), isNull);
+    expect(
+      budsFeatureCommandFeedback('findStart', state(featureCommandSent: false)),
+      contains('Chưa gửi được lệnh'),
+    );
   });
 
   testWidgets('audio body has no Samsung delegation', (
@@ -118,6 +219,41 @@ void main() {
     expect(find.textContaining('360 audio'), findsNothing);
     expect(find.textContaining('Hearing enhancements'), findsNothing);
     expect(find.text('Mở ứng dụng Samsung'), findsNothing);
+  });
+
+  testWidgets('spatial off stays possible when phone gate closes', (
+    WidgetTester tester,
+  ) async {
+    final List<String> sent = <String>[];
+    Future<BudsHomeState> recordingSend(
+      String command, {
+      int value = 0,
+      int left = 0,
+      int right = 0,
+    }) async {
+      sent.add('$command=$value');
+      return state();
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: spatialBody(
+              state(spatialAudio: true, spatialSupported: false),
+              recordingSend,
+            ),
+          ),
+        ),
+      ),
+    );
+    // Round 615: gate closed but switch is on, so the
+    // user can still turn 360 off; the note must not
+    // promise Samsung-internal Dolby/SoundAlive access.
+    await tester.tap(find.byType(Switch).first);
+    await tester.pump();
+    expect(sent, contains('spatialAudio=0'));
+    expect(find.textContaining('có thể bị chặn'), findsOneWidget);
   });
 
   testWidgets('unknown about has no rename manual or reset', (

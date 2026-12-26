@@ -64,12 +64,52 @@ internal object SetupBackup {
         }
     }
 
+    // Round 614: touchLocked is only a real setting on
+    // tap-generation models (Round 613 catalog). A pinch,
+    // UNKNOWN or unrecognised model's touchLocked entry is
+    // stale, and a non-boolean one would crash the boolean
+    // pref reads after import, so JSON import drops both
+    // instead of rejecting the whole backup, and export
+    // never writes them back out. Keys look like
+    // BUDS2_touchLocked / SIM_BUDS3_touchLocked.
+    internal fun isTouchLockedKey(store: String, key: String): Boolean =
+        store == "buds_feature_settings" &&
+            key.endsWith("_touchLocked")
+
+    private fun touchLockedModel(key: String): GalaxyBudsModel? =
+        GalaxyBudsModel.entries.firstOrNull {
+            it.name == key.removeSuffix("_touchLocked")
+                .removePrefix("SIM_")
+        }
+
+    private fun touchLockedSupported(
+        store: String, key: String
+    ): Boolean = isTouchLockedKey(store, key) &&
+        touchLockedModel(key)?.hasFeature(
+            GalaxyBudsFeature.TOUCH_LOCK
+        ) == true
+
+    /** Import: drop touchLocked for a wrong model or type. */
+    internal fun shouldDropTouchLockedJson(
+        store: String, key: String, type: String?, value: Any?
+    ): Boolean = isTouchLockedKey(store, key) &&
+        (!touchLockedSupported(store, key) ||
+            type != "boolean" || value !is Boolean)
+
+    /** Export: never write a stale/wrong-typed touchLocked. */
+    internal fun shouldDropTouchLockedExport(
+        store: String, key: String, value: Any?
+    ): Boolean = isTouchLockedKey(store, key) &&
+        (!touchLockedSupported(store, key) || value !is Boolean)
+
     fun export(context: Context, legacy: JSONObject): String {
         val setup = JSONObject()
         stores.forEach { store ->
             val values = JSONObject()
             prefs(context, store).all.toSortedMap().forEach { (key, value) ->
-                if (isAllowedKey(store, key)) {
+                if (isAllowedKey(store, key) &&
+                    !shouldDropTouchLockedExport(store, key, value)
+                ) {
                     encode(value)?.let { values.put(key, it) }
                 }
             }
@@ -176,8 +216,23 @@ internal object SetupBackup {
             require(store in stores)
             val values = setup.getJSONObject(store)
             require(values.length() <= MAX_ENTRIES_PER_STORE)
-            values.keys().forEach { key ->
+            // Snapshot the keys: stale touchLocked entries
+            // are dropped below, mutating the object.
+            values.keys().asSequence().toList().forEach { key ->
                 require(isAllowedKey(store, key))
+                if (isTouchLockedKey(store, key)) {
+                    val entry = values.optJSONObject(key)
+                    if (entry == null ||
+                        shouldDropTouchLockedJson(
+                            store, key,
+                            entry.optString("type").ifBlank { null },
+                            entry.opt("value")
+                        )
+                    ) {
+                        values.remove(key)
+                        return@forEach
+                    }
+                }
                 validate(values.getJSONObject(key))
             }
         }
