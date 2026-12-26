@@ -990,7 +990,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:adjustViewBounds="true"
-            android:scaleType="fitCenter" />
+            android:scaleType="fitXY" />
 
         <!-- Round 382: host-animated blue train overlays.
              Exactly one is visible while a two-mode switch is

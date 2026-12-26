@@ -149,7 +149,21 @@ object LiveUpdateNotifier {
     // Tắt right and ANC left on the shade card while
     // the capsule form was already centred); repost
     // once so a surviving shade card drops that form.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 610
+    // Round 612: pixel-measured on the open shade card
+    // (1079px wide): host circle centres x=338/530/719/
+    // 907 vs glyph centres 347/532/716/901. The shade
+    // caps the segment height, so fitCenter letterboxed
+    // the 330x84 bitmap and compressed its centre span
+    // ~2.6% while the vector circle layer stretched to
+    // the full segment bounds: Tắt/ANC off by ~7-10px,
+    // Xuyên âm/Thích ứng by ~2-3px. The capsule card
+    // (uncapped height) measured centred. fitXY makes
+    // the bitmap share the vector layer's exact bounds
+    // on standby, lock and shade alike, so glyph and
+    // circle centres coincide for 2/3/4 buttons; at
+    // uncapped height adjustViewBounds keeps the aspect
+    // and nothing stretches. Repost once for the form.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 612
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
