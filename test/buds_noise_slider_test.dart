@@ -164,6 +164,53 @@ void main() {
     expect(bounds.right, 270);
   });
 
+  // Round 611: Tùy chỉnh Galaxy Buds is the fourth
+  // surface beside standby capsule, lock capsule and
+  // open shade card. Its 48dp circles use the same
+  // centres and the same centred 36dp Samsung glyph
+  // box as Now Bar for 2/3/4 buttons; lock that here
+  // so a home-only layout change cannot drift icons
+  // off-centre while the three Now Bar surfaces stay
+  // correct. The liquid rect is 48dp wide and bottom-
+  // aligned with its circle, so its left+24/bottom-24
+  // is the exact circle centre in every liquid state.
+  for (final List<String> modes in <List<String>>[
+    <String>['ANC', 'OFF'],
+    <String>['OFF', 'AMBIENT', 'ANC'],
+    <String>['OFF', 'AMBIENT', 'ADAPTIVE', 'ANC'],
+  ]) {
+    testWidgets(
+      'home noise icons centred for ${modes.length} buttons',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(800, 1400);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        homeModes = modes;
+        homeMode = 'OFF';
+
+        await tester.pumpWidget(app());
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.byType(BudsNoiseIcon), findsNWidgets(modes.length));
+        for (final String mode in modes) {
+          final Rect liquid = tester.getRect(
+            find.byKey(ValueKey<String>('buds-noise-liquid-$mode')),
+          );
+          final Offset iconCenter = tester.getCenter(
+            find.byKey(ValueKey<String>('buds-noise-icon-$mode')),
+          );
+          expect(liquid.width, 48, reason: mode);
+          expect(iconCenter.dx, closeTo(liquid.left + 24, 0.001),
+              reason: mode);
+          expect(iconCenter.dy, closeTo(liquid.bottom - 24, 0.001),
+              reason: mode);
+        }
+      },
+    );
+  }
+
   // Round 376: one continuous blue bar, no separate
   // cars or gaps, in both directions, clipped to track.
   test('noise blue bar is one continuous segment both directions', () {
