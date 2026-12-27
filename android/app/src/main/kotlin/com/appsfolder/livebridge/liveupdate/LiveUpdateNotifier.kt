@@ -20,6 +20,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.Point
 import android.graphics.drawable.Icon
 import android.graphics.Paint
 import android.graphics.Path
@@ -28,6 +29,7 @@ import android.graphics.PorterDuffColorFilter
 import android.graphics.RectF
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
+import android.hardware.display.DisplayManager
 import android.icu.text.BreakIterator
 import android.media.RingtoneManager
 import android.media.MediaMetadata
@@ -46,6 +48,7 @@ import android.net.TrafficStats
 import android.os.SystemClock
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import android.util.TypedValue
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.view.View
@@ -163,6 +166,15 @@ object LiveUpdateNotifier {
     // circle centres coincide for 2/3/4 buttons; at
     // uncapped height adjustViewBounds keeps the aspect
     // and nothing stretches. Repost once for the form.
+    // Round 631: segment width follows the current
+    // display surface (BudsNowBarSegmentScalePolicy):
+    // portrait main keeps 330dp untouched, landscape
+    // shrinks to 240dp so the shade height cap cannot
+    // squash the buttons into ovals, and the Flip cover
+    // screen shrinks to 272dp so the host stops cropping
+    // the segment sides. The listener clean-reposts on
+    // rotation/fold so the host re-inflates at the new
+    // size instead of reapplying the old form.
     // Round 628: Round 627's layout-land cap never took
     // effect on device — the Samsung Now Bar host inflates
     // the portrait RemoteViews and does not re-inflate on
@@ -175,7 +187,7 @@ object LiveUpdateNotifier {
     // landscape keeps portrait button size/shape. Narrower
     // cards overflow symmetrically into the 14dp circle
     // edge inset before any circle is clipped.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 629
+    private const val BUDS_CAPSULE_STYLE_VERSION = 631
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -3599,7 +3611,7 @@ object LiveUpdateNotifier {
         } else {
             0xFF5A6472.toInt()
         }
-        return RemoteViews(context.packageName, R.layout.notification_buds_expanded_v629).apply {
+        return RemoteViews(context.packageName, R.layout.notification_buds_expanded).apply {
             val titleSegments =
                 budsBatteryTitleSegments(context, device)
             val titleBoltIcon =
@@ -3821,6 +3833,53 @@ object LiveUpdateNotifier {
                 setViewVisibility(R.id.buds_mode_segment, View.GONE)
             } else {
                 setViewVisibility(R.id.buds_mode_segment, View.VISIBLE)
+                // Round 631: scale the whole segment (bitmap,
+                // vector circles, weighted 2/3/4 tap areas)
+                // to the current surface at the exact design
+                // aspect; portrait main stays 330x84dp.
+                val onDisplays = mutableListOf<Pair<Int, Int>>()
+                runCatching {
+                    context.getSystemService(DisplayManager::class.java)
+                        ?.displays
+                        ?.filter {
+                            it.state == android.view.Display.STATE_ON
+                        }
+                        ?.forEach { display ->
+                            val size = Point()
+                            display.getRealSize(size)
+                            onDisplays += size.x to size.y
+                        }
+                }
+                val segmentSurface =
+                    BudsNowBarSegmentScalePolicy
+                        .surfaceForOnDisplays(onDisplays)
+                setViewLayoutWidth(
+                    R.id.buds_mode_segment,
+                    BudsNowBarSegmentScalePolicy.widthDp(segmentSurface),
+                    TypedValue.COMPLEX_UNIT_DIP
+                )
+                // Portrait keeps wrap_content height exactly
+                // as before; only the shrunken surfaces pin
+                // the aspect height so the host cap cannot
+                // squash them back into ovals.
+                if (segmentSurface !=
+                    BudsNowBarSegmentScalePolicy.Surface.PORTRAIT
+                ) {
+                    setViewLayoutHeight(
+                        R.id.buds_mode_segment,
+                        BudsNowBarSegmentScalePolicy
+                            .heightDp(segmentSurface),
+                        TypedValue.COMPLEX_UNIT_DIP
+                    )
+                }
+                Log.i(
+                    TAG,
+                    "Buds segment surface=$segmentSurface " +
+                        "onDisplays=$onDisplays " +
+                        "widthDp=" +
+                        BudsNowBarSegmentScalePolicy
+                            .widthDp(segmentSurface)
+                )
                 val segmentIds = listOf(
                     R.id.buds_mode_1,
                     R.id.buds_mode_2,

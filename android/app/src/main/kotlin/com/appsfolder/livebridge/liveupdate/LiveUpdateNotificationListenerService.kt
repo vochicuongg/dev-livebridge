@@ -10,6 +10,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
+import android.graphics.Point
+import android.hardware.display.DisplayManager
 import android.hardware.camera2.CameraManager
 import android.os.Build
 import android.os.Handler
@@ -78,6 +81,66 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         override fun onReceive(context: Context?, intent: Intent?) {
             handleChargingInfoBatteryChanged(intent)
         }
+    }
+
+    // Round 631: rotation / fold-unfold changes which
+    // Buds segment size fits (portrait 330dp, landscape
+    // 240dp, cover 272dp). The Samsung host reapplies the
+    // surviving RemoteViews form, so a surface change
+    // clean-reposts the capsule once (debounced, display
+    // callbacks arrive in bursts) to force re-inflate.
+    private var budsSurfaceRepostScheduled = false
+    private val budsSurfaceRepostRunnable = Runnable {
+        budsSurfaceRepostScheduled = false
+        if (destroyed) return@Runnable
+        Log.i(TAG, "Buds capsule surface-change clean repost")
+        LiveUpdateNotifier.requestBudsCapsuleCleanRepost()
+        LiveUpdateNotifier.refreshConnectedDevicesCapsuleCached(
+            applicationContext
+        )
+    }
+    private val budsDisplayListener =
+        object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) =
+                scheduleBudsSurfaceRepost()
+            override fun onDisplayRemoved(displayId: Int) =
+                scheduleBudsSurfaceRepost()
+            override fun onDisplayChanged(displayId: Int) =
+                scheduleBudsSurfaceRepost()
+        }
+    private var budsDisplayListenerRegistered = false
+
+    // Display callbacks also fire for brightness/refresh
+    // changes; only a real surface change (portrait /
+    // landscape / cover) may clean-repost, never a loop.
+    private var lastBudsSurface:
+        BudsNowBarSegmentScalePolicy.Surface? = null
+
+    private fun scheduleBudsSurfaceRepost() {
+        if (destroyed) return
+        val onDisplays = mutableListOf<Pair<Int, Int>>()
+        runCatching {
+            getSystemService(DisplayManager::class.java)
+                ?.displays
+                ?.filter { it.state == android.view.Display.STATE_ON }
+                ?.forEach { display ->
+                    val size = Point()
+                    display.getRealSize(size)
+                    onDisplays += size.x to size.y
+                }
+        }
+        val surface = BudsNowBarSegmentScalePolicy
+            .surfaceForOnDisplays(onDisplays)
+        if (surface == lastBudsSurface) return
+        lastBudsSurface = surface
+        if (budsSurfaceRepostScheduled) return
+        budsSurfaceRepostScheduled = true
+        mainHandler.postDelayed(budsSurfaceRepostRunnable, 350L)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        scheduleBudsSurfaceRepost()
     }
 
     private var deviceConnectionReceiverRegistered = false
@@ -467,6 +530,15 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         // cancels and reposts a surviving capsule once so
         // Samsung rebuilds a standby pill it stopped drawing.
         LiveUpdateNotifier.requestBudsCapsuleCleanRepost()
+        if (!budsDisplayListenerRegistered) {
+            runCatching {
+                getSystemService(DisplayManager::class.java)
+                    ?.registerDisplayListener(
+                        budsDisplayListener, mainHandler
+                    )
+                budsDisplayListenerRegistered = true
+            }
+        }
         registerLockscreenStateReceiver()
         syncTorchMonitoring()
         syncChargingInfoMonitoring()
@@ -917,6 +989,14 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onDestroy() {
+        if (budsDisplayListenerRegistered) {
+            runCatching {
+                getSystemService(DisplayManager::class.java)
+                    ?.unregisterDisplayListener(budsDisplayListener)
+            }
+            budsDisplayListenerRegistered = false
+        }
+        mainHandler.removeCallbacks(budsSurfaceRepostRunnable)
         unregisterLockscreenStateReceiver()
         unregisterTorchCallbackIfNeeded()
         unregisterChargingInfoReceiverIfNeeded()
