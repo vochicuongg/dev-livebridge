@@ -6,8 +6,8 @@
      drains, destination liquid fills
      from head contact to 50% at tail entry, then post-fills. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="330dp" android:height="84dp"
-    android:viewportWidth="330" android:viewportHeight="84">
+    android:width="330dp" android:height="79dp"
+    android:viewportWidth="330" android:viewportHeight="79">
     <path android:fillColor="#3E3E3E" android:pathData="M62,24 h206 v6 h-206 z" />
     <group>
         <clip-path android:pathData="M143.67,0 h42.67 v84 h-42.67 z" />

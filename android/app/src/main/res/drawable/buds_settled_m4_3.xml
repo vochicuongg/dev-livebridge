@@ -7,8 +7,8 @@
      Track included: hostTrack is always on for 3/4 modes,
      so the vector owns the track at rest as while sliding. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="330dp" android:height="84dp"
-    android:viewportWidth="330" android:viewportHeight="84">
+    android:width="330dp" android:height="79dp"
+    android:viewportWidth="330" android:viewportHeight="79">
     <path android:fillColor="#3E3E3E" android:pathData="M62,24 h206 v6 h-206 z" />
     <group>
         <clip-path android:pathData="M14,27 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0" />

@@ -34,10 +34,10 @@ class BudsNowBarSegmentScalePolicyTest {
         assertEquals(
             240f, BudsNowBarSegmentScalePolicy.widthDp(surface)
         )
-        // 61dp tall: fits the ~58-60dp landscape shade cap
-        // instead of squashing into ovals.
+        // 57.5dp tall: fits the ~58-60dp landscape shade
+        // cap instead of squashing into ovals.
         assertEquals(
-            61.09f,
+            57.45f,
             BudsNowBarSegmentScalePolicy.heightDp(surface)!!,
             0.01f
         )
@@ -49,10 +49,10 @@ class BudsNowBarSegmentScalePolicyTest {
             BudsNowBarSegmentScalePolicy.Surface.COVER, surface
         )
         assertEquals(
-            272f, BudsNowBarSegmentScalePolicy.widthDp(surface)
+            260f, BudsNowBarSegmentScalePolicy.widthDp(surface)
         )
         assertEquals(
-            69.24f,
+            62.24f,
             BudsNowBarSegmentScalePolicy.heightDp(surface)!!,
             0.01f
         )
@@ -60,14 +60,14 @@ class BudsNowBarSegmentScalePolicyTest {
 
     @Test fun scaledSurfacesPreserveDesignAspect() {
         // One segment serves 2/3/4 buttons; preserving the
-        // 330:84 aspect keeps every circle round and every
+        // 330:79 aspect keeps every circle round and every
         // tap area centred on its button.
         for (surface in listOf(
             BudsNowBarSegmentScalePolicy.Surface.LANDSCAPE,
             BudsNowBarSegmentScalePolicy.Surface.COVER
         )) {
             assertEquals(
-                330f / 84f,
+                330f / 79f,
                 BudsNowBarSegmentScalePolicy.widthDp(surface)!! /
                     BudsNowBarSegmentScalePolicy.heightDp(surface)!!,
                 0.001f
@@ -119,7 +119,7 @@ class BudsNowBarSegmentScalePolicyTest {
 
     @Test fun foldedCoverOnAndDozeUseCoverForm() {
         // Shade awake and lock pill dozing both get the
-        // 272dp cover form; ON-only reading cropped the
+        // 260dp cover form; ON-only reading cropped the
         // lock pill label.
         for (state in listOf(
             BudsNowBarSegmentScalePolicy.DisplayState.ON,
@@ -140,6 +140,50 @@ class BudsNowBarSegmentScalePolicyTest {
                 )
             )
         }
+    }
+
+    @Test fun foldedCoverOnWinsOverNonDefaultMainOn() {
+        // Folded, the main panel can still report ON as a
+        // non-default display; the cover lock pill must
+        // get the cover form or its label crops.
+        assertEquals(
+            BudsNowBarSegmentScalePolicy.Surface.COVER,
+            BudsNowBarSegmentScalePolicy.surfaceForDisplays(
+                listOf(
+                    reading(
+                        1080, 2640,
+                        BudsNowBarSegmentScalePolicy
+                            .DisplayState.ON
+                    ),
+                    reading(
+                        748, 720,
+                        BudsNowBarSegmentScalePolicy
+                            .DisplayState.ON
+                    )
+                )
+            )
+        )
+    }
+
+    @Test fun foldedCoverDozeWinsOverMainDoze() {
+        assertEquals(
+            BudsNowBarSegmentScalePolicy.Surface.COVER,
+            BudsNowBarSegmentScalePolicy.surfaceForDisplays(
+                listOf(
+                    reading(
+                        1080, 2640,
+                        BudsNowBarSegmentScalePolicy
+                            .DisplayState.DOZE,
+                        isDefault = true
+                    ),
+                    reading(
+                        748, 720,
+                        BudsNowBarSegmentScalePolicy
+                            .DisplayState.DOZE
+                    )
+                )
+            )
+        )
     }
 
     @Test fun mainDozeIsNotCover() {

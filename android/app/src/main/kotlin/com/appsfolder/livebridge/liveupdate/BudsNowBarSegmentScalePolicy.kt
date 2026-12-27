@@ -10,24 +10,34 @@ package com.kakao.taxi.liveupdate
  * - Landscape shade caps the card height (~58-60dp for
  *   the segment), so the portrait segment squashed into
  *   wide ovals and the heads-up buttons blew up. A
- *   240dp segment is 61dp tall at the design aspect,
- *   fits the cap, and stays round (owner-confirmed).
- * - The Flip cover shade fits a 272dp segment
- *   (owner-confirmed), but its lock pill still showed
- *   cropped label text: folded, the cover panel can be
- *   DOZE rather than ON, so an ON-only scan fell back
- *   to the portrait form for the lock pill while the
- *   unlocked shade got the cover form.
+ *   240dp segment stays round (owner-confirmed scale).
+ * - The Flip cover shade fits a scaled segment
+ *   (owner-confirmed), but its lock pill still cropped
+ *   the ANC label at 272dp in Round 632, so the cover
+ *   form is 260dp: the label right edge moves ~6dp
+ *   inside the lock card, circles unchanged in shape.
  *
- * Surface choice therefore reads every display state
- * and never lets a secondary cover panel shrink the
- * main screen: a long panel that is ON wins over a
- * near-square panel that is also ON (Round 631 gave
+ * Round 633: the shade card (portrait and landscape)
+ * still squashed the 84dp-tall design segment into
+ * wide ovals (owner screenshot: circle ~103x97px).
+ * The design canvas is now 330x79dp -- same width,
+ * same 48dp circles at the same centres, only the
+ * label baselines/foot trimmed -- so the portrait
+ * segment is ~81dp tall at card width and the
+ * landscape form 57.5dp, both inside the shade caps
+ * instead of being compressed by them. Capsule/lock/
+ * standby keep the same button size and centres.
+ *
+ * Surface choice reads every display state. Open, the
+ * long main panel is the default display ON and wins
+ * even if the cover also reports ON (Round 631 gave
  * the cover priority and shrank the main screen).
- * The cover form applies only when no long panel is
- * ON, including cover DOZE for the lock pill; a long
- * panel in DOZE with the cover off is main-screen AOD
- * and keeps the portrait form.
+ * Folded, the cover panel ON wins over a main panel
+ * still reporting ON/DOZE as a non-default display,
+ * which otherwise kept the portrait form on the cover
+ * lock pill and cropped its label. With nothing ON, a
+ * dozing cover panel is the folded lock pill/AOD; a
+ * dozing long panel alone is main-screen AOD.
  *
  * The cover display is near-square (748x720) while the
  * main display is long in both orientations, so aspect
@@ -35,9 +45,9 @@ package com.kakao.taxi.liveupdate
  */
 internal object BudsNowBarSegmentScalePolicy {
     const val LANDSCAPE_WIDTH_DP = 240f
-    const val COVER_WIDTH_DP = 272f
+    const val COVER_WIDTH_DP = 260f
     private const val DESIGN_WIDTH_DP = 330f
-    private const val DESIGN_HEIGHT_DP = 84f
+    private const val DESIGN_HEIGHT_DP = 79f
 
     enum class Surface { PORTRAIT, LANDSCAPE, COVER }
 
@@ -59,22 +69,22 @@ internal object BudsNowBarSegmentScalePolicy {
                 it.state != DisplayState.OTHER
         }
         val on = valid.filter { it.state == DisplayState.ON }
-        // Main panel actually in use: it wins even if a
-        // near-square secondary panel also reports ON.
+        // Open: the default long panel ON is in use, even
+        // if the cover panel also reports ON.
         on.firstOrNull { it.isDefault && !it.isCoverPanel() }
             ?.let { return it.orientation() }
+        // Folded: cover ON wins over a main panel still
+        // reporting ON as a non-default display.
+        if (on.any { it.isCoverPanel() }) return Surface.COVER
         on.firstOrNull { !it.isCoverPanel() }
             ?.let { return it.orientation() }
-        // Folded and awake on the cover panel.
-        if (on.any { it.isCoverPanel() }) return Surface.COVER
         val doze = valid.filter { it.state == DisplayState.DOZE }
+        // Folded lock pill / cover AOD: cover panel dozing
+        // (the main panel may also report DOZE folded).
+        if (doze.any { it.isCoverPanel() }) return Surface.COVER
         // Main-screen AOD: long panel dozing, cover off.
-        doze.firstOrNull { it.isDefault && !it.isCoverPanel() }
-            ?.let { return it.orientation() }
         doze.firstOrNull { !it.isCoverPanel() }
             ?.let { return it.orientation() }
-        // Folded lock pill / cover AOD: cover panel dozing.
-        if (doze.any { it.isCoverPanel() }) return Surface.COVER
         return Surface.PORTRAIT
     }
 

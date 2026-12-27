@@ -178,6 +178,15 @@ object LiveUpdateNotifier {
     // from every display state. The listener clean-
     // reposts on rotation/fold/lock transitions so the
     // host re-inflates at the new size.
+    // Round 633: shade card buttons were still wide
+    // ovals in portrait and landscape (the shade height
+    // cap compressed the 84dp design segment), and the
+    // cover lock pill still cropped the ANC label at
+    // 272dp. The design canvas is now 330x79dp (same
+    // width, 48dp circles and centres; label baselines
+    // and foot trimmed) so the segment fits the shade
+    // caps uncompressed, and the cover form is 260dp.
+    // Repost once for the new form.
     // Round 628: Round 627's layout-land cap never took
     // effect on device — the Samsung Now Bar host inflates
     // the portrait RemoteViews and does not re-inflate on
@@ -190,7 +199,7 @@ object LiveUpdateNotifier {
     // landscape keeps portrait button size/shape. Narrower
     // cards overflow symmetrically into the 14dp circle
     // edge inset before any circle is clipped.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 632
+    private const val BUDS_CAPSULE_STYLE_VERSION = 633
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -822,7 +831,7 @@ object LiveUpdateNotifier {
     private val capsuleNotifyTimesMs =
         java.util.ArrayDeque<Long>()
     // Round 385: the host-train slider bitmap has only a
-    // handful of visual states. Rebuilding its 330x84dp
+    // handful of visual states. Rebuilding its 330x79dp
     // bitmap on every travel/arrival/settled post caused
     // repeated allocation/GC beside the notify parcel.
     private val budsNoiseSliderBitmapCache =
@@ -4370,7 +4379,10 @@ object LiveUpdateNotifier {
         // 48dp circles, exact Samsung noise-mode icons, 6dp
         // track centred on the circles and 12sp labels.
         // Round 340 compacts only the Now Bar card: drawn
-        // on a 330x84dp canvas, the long ANC label still
+        // on a 330x79dp canvas (Round 633: trimmed from
+        // 84dp so the shade height cap cannot compress
+        // the circles into wide ovals; width, circle size
+        // and centres unchanged), the long ANC label still
         // wraps to two lines centred under its circle
         // (Round 327), and the layout wraps the bitmap
         // aspect ratio instead of forcing a taller frame,
@@ -4402,7 +4414,7 @@ object LiveUpdateNotifier {
         ).joinToString("|")
         budsNoiseSliderBitmapCache[cacheKey]?.let { return it }
         val width = (330 * scale).toInt()
-        val height = (84 * scale).toInt()
+        val height = (79 * scale).toInt()
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -4677,16 +4689,14 @@ object LiveUpdateNotifier {
                 val textWidth = paint.measureText(line)
                 val x = (centers[index] - textWidth / 2f)
                     .coerceIn(2f, width - textWidth - 2f)
-                // Round 606: restore the Round 432/481
-                // label baselines with its segment
-                // geometry. Circle bottom is 51dp; the
-                // 64dp first baseline leaves the light
-                // gap under the golden button, and the
-                // 78.4dp second baseline keeps both
-                // "Loại bỏ tiếng" / "ồn chủ động" lines
-                // inside the 84dp bitmap on lock and
-                // shade alike.
-                val baseline = (64f + lineIndex * 14.4f) * scale
+                // Circle bottom is 51dp; the 62dp first
+                // baseline leaves the light gap under the
+                // golden button, and the 76.4dp second
+                // baseline keeps both "Loại bỏ tiếng" /
+                // "ồn chủ động" lines inside the 79dp
+                // bitmap on lock and shade alike
+                // (Round 633 trim from 64/78.4dp in 84dp).
+                val baseline = (62f + lineIndex * 14.4f) * scale
                 canvas.drawText(line, x, baseline, paint)
             }
         }
