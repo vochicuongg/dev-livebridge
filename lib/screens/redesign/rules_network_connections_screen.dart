@@ -956,11 +956,15 @@ class _RulesNetworkConnectionsScreenState
     }
 
     LbListItemData deviceToggleItem(NowBarDevice device) {
-      // Round 643: measured-only ETA beside the percent;
-      // absent until that pair's own drain is timed.
+      // Round 643/644: measured-only ETA beside the
+      // percent; học N/7 occupies its slot until that
+      // pair's own drain is timed.
       final int? eta = device.headphonesEtaMinutes;
+      final int? learning = device.headphonesEtaLearningProgress;
       final String etaLabel = eta == null
-          ? ''
+          ? learning == null
+                ? ''
+                : ' · học $learning/7'
           : eta < 60
           ? ' ≈ ${eta}p'
           : eta % 60 == 0

@@ -17,8 +17,17 @@ import kotlin.math.roundToInt
  * segment from that boundary to a later drop of at least
  * [MIN_SEGMENT_POINTS] points is timed exactly, and pooled
  * segments give this pair's measured minutes-per-point.
- * Until one such segment exists there is no ETA at all —
- * the pill shows the percent alone.
+ * Until one such segment exists there is no ETA at all;
+ * instead the pill shows the honest learning slot
+ * ("học N/7") in the exact place the ETA will occupy,
+ * so a pair that is still being measured never looks
+ * like the feature is missing. N is measurement
+ * progress, not days: 0 before the first reporting
+ * boundary, 1 once a boundary is anchored, then the
+ * timed drop toward the 10-point segment, capped at
+ * 6/7 until the segment qualifies and the numeric ETA
+ * replaces it. Progress never falls back when a charge
+ * or gap voids the open segment.
  *
  * A charge (level rises), a long unobserved gap
  * (disconnect / process death) or an implausible jump
@@ -65,7 +74,11 @@ internal object OtherHeadphonesBatteryEta {
         val reportingStep: Int = 0,
         val lastMeasuredAtMs: Long = 0L,
         val lowMeasuredPoints: Int = 0,
-        val lowMeasuredMinutes: Double = 0.0
+        val lowMeasuredMinutes: Double = 0.0,
+        // Round 644: furthest học N/7 progress reached;
+        // retained across charge/gap so the slot never
+        // falls back to 0/7 while re-anchoring.
+        val maxLearningProgress: Int = 0
     )
 
     /** Measured ETA in minutes, or null until measured. */
@@ -162,6 +175,48 @@ internal object OtherHeadphonesBatteryEta {
             )
     }
 
+    private fun isMeasuredReady(
+        state: State,
+        nowMs: Long
+    ): Boolean =
+        state.measuredPoints >= MIN_SEGMENT_POINTS &&
+            state.measuredMinutes >= MIN_SEGMENT_MINUTES &&
+            state.lastMeasuredAtMs > 0L &&
+            nowMs - state.lastMeasuredAtMs <=
+            MEASURED_HISTORY_MAX_AGE_MS &&
+            (state.measuredMinutes / state.measuredPoints) in
+            MIN_MINUTES_PER_POINT..MAX_MINUTES_PER_POINT
+
+    /**
+     * Round 644: học N/7 progress while no numeric ETA
+     * can be shown yet; null once measured (the ETA
+     * itself occupies the slot) or without a percent.
+     */
+    fun learningProgress(
+        state: State,
+        level: Int,
+        nowMs: Long = state.lastSeenAtMs
+    ): Int? {
+        if (level !in 1..100 ||
+            isMeasuredReady(state, nowMs)
+        ) {
+            return null
+        }
+        val anchor = state.anchorLevel
+        val candidate = if (anchor == null) {
+            0
+        } else {
+            val drop = (anchor - level).coerceAtLeast(0)
+            if (drop >= MIN_SEGMENT_POINTS) {
+                6
+            } else {
+                1 + drop / 2
+            }
+        }
+        return maxOf(state.maxLearningProgress, candidate)
+            .coerceIn(0, 6)
+    }
+
     /**
      * Fold one stack-percent observation into [previous]
      * and return the new state plus the ETA to display at
@@ -193,6 +248,8 @@ internal object OtherHeadphonesBatteryEta {
         var lastMeasuredAtMs = previous.lastMeasuredAtMs
         var lowMeasuredPoints = previous.lowMeasuredPoints
         var lowMeasuredMinutes = previous.lowMeasuredMinutes
+        var maxLearningProgress =
+            previous.maxLearningProgress
         if (lastMeasuredAtMs > 0L &&
             nowMs - lastMeasuredAtMs >
             MEASURED_HISTORY_MAX_AGE_MS
@@ -205,6 +262,7 @@ internal object OtherHeadphonesBatteryEta {
             lowMeasuredPoints = 0
             lowMeasuredMinutes = 0.0
             lastMeasuredAtMs = 0L
+            maxLearningProgress = 0
         }
         val gapMs = nowMs - previous.lastSeenAtMs
         when {
@@ -304,6 +362,28 @@ internal object OtherHeadphonesBatteryEta {
                 }
             }
         }
+        val provisional = State(
+            anchorLevel = anchorLevel,
+            anchorAtMs = anchorAtMs,
+            lastLevel = level,
+            lastSeenAtMs = nowMs,
+            measuredPoints = measuredPoints,
+            measuredMinutes = measuredMinutes,
+            lastDropAtMs = lastDropAtMs,
+            reportingStep = reportingStep,
+            lastMeasuredAtMs = lastMeasuredAtMs,
+            lowMeasuredPoints = lowMeasuredPoints,
+            lowMeasuredMinutes = lowMeasuredMinutes,
+            maxLearningProgress = maxLearningProgress
+        )
+        maxLearningProgress = if (
+            isMeasuredReady(provisional, nowMs)
+        ) {
+            7
+        } else {
+            learningProgress(provisional, level, nowMs)
+                ?: maxLearningProgress
+        }
         val state = State(
             anchorLevel = anchorLevel,
             anchorAtMs = anchorAtMs,
@@ -315,7 +395,8 @@ internal object OtherHeadphonesBatteryEta {
             reportingStep = reportingStep,
             lastMeasuredAtMs = lastMeasuredAtMs,
             lowMeasuredPoints = lowMeasuredPoints,
-            lowMeasuredMinutes = lowMeasuredMinutes
+            lowMeasuredMinutes = lowMeasuredMinutes,
+            maxLearningProgress = maxLearningProgress
         )
         return state to etaMinutes(state, level, nowMs)
     }
@@ -331,12 +412,17 @@ internal object OtherHeadphonesBatteryEta {
         state.reportingStep.toString(),
         state.lastMeasuredAtMs.toString(),
         state.lowMeasuredPoints.toString(),
-        state.lowMeasuredMinutes.toString()
+        state.lowMeasuredMinutes.toString(),
+        state.maxLearningProgress.toString()
     ).joinToString(";")
 
     fun decode(raw: String?): State? {
         val parts = raw?.split(";") ?: return null
-        if (parts.size != 6 && parts.size != 11) return null
+        if (parts.size != 6 && parts.size != 11 &&
+            parts.size != 12
+        ) {
+            return null
+        }
         val lastLevel = parts[2].toIntOrNull() ?: return null
         val lastSeenAtMs = parts[3].toLongOrNull() ?: return null
         val measuredPoints = parts[4].toIntOrNull() ?: return null
@@ -366,7 +452,9 @@ internal object OtherHeadphonesBatteryEta {
             lowMeasuredPoints = parts.getOrNull(9)
                 ?.toIntOrNull()?.takeIf { it >= 0 } ?: 0,
             lowMeasuredMinutes = parts.getOrNull(10)
-                ?.toDoubleOrNull()?.takeIf { it >= 0.0 } ?: 0.0
+                ?.toDoubleOrNull()?.takeIf { it >= 0.0 } ?: 0.0,
+            maxLearningProgress = parts.getOrNull(11)
+                ?.toIntOrNull()?.takeIf { it in 0..7 } ?: 0
         )
     }
 
@@ -379,8 +467,9 @@ internal object OtherHeadphonesBatteryEta {
 
     /**
      * Observe [device]'s stack percent and return its
-     * measured ETA minutes, or null while unmeasured or
-     * when the stack reports no percent. Called on every
+     * measured ETA minutes plus học N/7 progress while
+     * unmeasured (exactly one of the two is non-null
+     * when a percent exists). Called on every
      * connected-device sync (about once a second); writes
      * are throttled to real changes plus a heartbeat so a
      * process death still leaves a usable last-seen time
@@ -391,12 +480,13 @@ internal object OtherHeadphonesBatteryEta {
         context: Context,
         device: ConnectedDeviceInfo,
         nowMs: Long = System.currentTimeMillis()
-    ): Int? {
-        val level = device.batteryLevel ?: return null
+    ): Pair<Int?, Int?> {
+        val level = device.batteryLevel
+            ?: return null to null
         if (device.kind != ConnectedDeviceKind.HEADPHONES ||
             device.budsModel != null
         ) {
-            return null
+            return null to null
         }
         val key = storageKey(device.capsuleKey)
         val prefs = context.getSharedPreferences(
@@ -419,7 +509,9 @@ internal object OtherHeadphonesBatteryEta {
             previous.lowMeasuredPoints !=
             state.lowMeasuredPoints ||
             previous.lowMeasuredMinutes !=
-            state.lowMeasuredMinutes
+            state.lowMeasuredMinutes ||
+            previous.maxLearningProgress !=
+            state.maxLearningProgress
         val lastPersisted = persistedAtMs[key] ?: 0L
         if (materialChange ||
             nowMs - lastPersisted >= HEARTBEAT_PERSIST_MS
@@ -427,7 +519,7 @@ internal object OtherHeadphonesBatteryEta {
             prefs.edit().putString(key, encode(state)).apply()
             persistedAtMs[key] = nowMs
         }
-        return eta
+        return eta to learningProgress(state, level, nowMs)
     }
 
     private fun storageKey(capsuleKey: String): String =

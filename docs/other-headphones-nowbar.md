@@ -1,4 +1,4 @@
-# Other headphones on the Now Bar (Rounds 636–643)
+# Other headphones on the Now Bar (Rounds 636–644)
 
 Every non-Galaxy Bluetooth headphone/earbud/headset line connected
 to a Samsung phone gets a display-only Now Bar pill in LiveBridge.
@@ -67,8 +67,15 @@ no ANC/EQ control for them.
   step, and it is rounded to the reporting resolution
   (10 minutes for 10-point steps) instead of claiming
   exact minutes. Only then does the title become
-  "% ≈ ETA" (island subtitle likewise); before that it
-  is the percent alone. Charging, a long unobserved gap
+  "% ≈ ETA" (island subtitle likewise). Before that
+  (Round 644) the same slot reads "% · học N/7" so the
+  measuring state is visible instead of absent: 0/7
+  before the first reporting boundary, 1/7 once a
+  boundary is anchored, then the timed drop toward the
+  10-point segment up to 6/7; the numeric ETA replaces
+  7/7. N is measurement progress, not days, and never
+  falls back when a charge or gap voids the open
+  segment. Charging, a long unobserved gap
   or an implausible jump voids the open segment. The
   "≈" stays because volume, ANC, calls and idle time
   can change the future drain. Bluetooth BAS 1.1 does

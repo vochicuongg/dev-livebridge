@@ -1804,19 +1804,22 @@ class MainActivity : FlutterActivity() {
                         } else {
                             device.watchThemeColorArgb
                         }
+                    val (headphonesEta, headphonesLearning) =
+                        OtherHeadphonesBatteryEta.observeDevice(
+                            applicationContext, device
+                        )
                     mapOf<String, Any?>(
                         "key" to device.capsuleKey,
                         "name" to device.name,
                         "kind" to device.kind.name,
                         "batteryLevel" to device.batteryLevel,
-                        // Round 643: measured-only ETA for
-                        // Tai nghe khác; null until this
-                        // pair's own drain has been timed.
+                        // Round 643/644: measured-only ETA
+                        // for Tai nghe khác, with học N/7
+                        // progress until its drain is timed.
                         "headphonesEtaMinutes" to
-                            OtherHeadphonesBatteryEta
-                                .observeDevice(
-                                    applicationContext, device
-                                ),
+                            headphonesEta,
+                        "headphonesEtaLearningProgress" to
+                            headphonesLearning,
                         "enabled" to prefs.isDeviceCapsuleEnabled(
                             device
                         ),

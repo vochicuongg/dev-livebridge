@@ -1910,21 +1910,25 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                     } else {
                         withCodeColour
                     }
-                    // Round 643: Tai nghe khác ETA is
+                    // Round 643/644: Tai nghe khác ETA is
                     // measured from this pair's own stack
-                    // percent drain; null until measured.
+                    // percent drain; until measured the
+                    // học N/7 progress occupies its slot.
                     val withHeadphonesEta =
                         if (withWidget.kind ==
                             ConnectedDeviceKind.HEADPHONES &&
                             withWidget.budsModel == null
                         ) {
+                            val (eta, learning) =
+                                OtherHeadphonesBatteryEta
+                                    .observeDevice(
+                                        applicationContext,
+                                        withWidget
+                                    )
                             withWidget.copy(
-                                headphonesEtaMinutes =
-                                    OtherHeadphonesBatteryEta
-                                        .observeDevice(
-                                            applicationContext,
-                                            withWidget
-                                        )
+                                headphonesEtaMinutes = eta,
+                                headphonesEtaLearningProgress =
+                                    learning
                             )
                         } else {
                             withWidget
@@ -3307,13 +3311,16 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                                             .HEADPHONES &&
                                         withWidget.budsModel == null
                                     ) {
+                                        val (eta, learning) =
+                                            OtherHeadphonesBatteryEta
+                                                .observeDevice(
+                                                    appContext,
+                                                    withWidget
+                                                )
                                         withWidget.copy(
-                                            headphonesEtaMinutes =
-                                                OtherHeadphonesBatteryEta
-                                                    .observeDevice(
-                                                        appContext,
-                                                        withWidget
-                                                    )
+                                            headphonesEtaMinutes = eta,
+                                            headphonesEtaLearningProgress =
+                                                learning
                                         )
                                     } else {
                                         withWidget

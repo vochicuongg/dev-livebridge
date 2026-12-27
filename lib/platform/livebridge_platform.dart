@@ -17,6 +17,7 @@ class NowBarDevice {
     this.deviceThemeColorArgb,
     this.themeColorIsUserChoice = false,
     this.headphonesEtaMinutes,
+    this.headphonesEtaLearningProgress,
   });
 
   final String key;
@@ -33,6 +34,9 @@ class NowBarDevice {
   // Round 643: measured remaining minutes for Tai nghe
   // khác; null until that pair's own drain is timed.
   final int? headphonesEtaMinutes;
+  // Round 644: học N/7 progress while that pair's drain
+  // is still being measured; null once ETA exists.
+  final int? headphonesEtaLearningProgress;
 
   NowBarDevice copyWith({
     bool? enabled,
@@ -46,6 +50,7 @@ class NowBarDevice {
       kind: kind,
       batteryLevel: batteryLevel,
       headphonesEtaMinutes: headphonesEtaMinutes,
+      headphonesEtaLearningProgress: headphonesEtaLearningProgress,
       enabled: enabled ?? this.enabled,
       themeColorArgb: themeColorArgb ?? this.themeColorArgb,
       deviceThemeColorArgb: deviceThemeColorArgb ?? this.deviceThemeColorArgb,
@@ -1107,6 +1112,10 @@ class LiveBridgePlatform {
             batteryLevel: battery is num ? battery.toInt() : null,
             headphonesEtaMinutes: map['headphonesEtaMinutes'] is num
                 ? (map['headphonesEtaMinutes'] as num).toInt()
+                : null,
+            headphonesEtaLearningProgress:
+                map['headphonesEtaLearningProgress'] is num
+                ? (map['headphonesEtaLearningProgress'] as num).toInt()
                 : null,
             enabled: map['enabled'] is bool ? map['enabled'] as bool : true,
             themeColorArgb: map['themeColorArgb'] is num

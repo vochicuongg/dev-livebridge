@@ -22,6 +22,56 @@ class OtherHeadphonesBatteryEtaTest {
         assertNull(inside.second)
     }
 
+    @Test fun learningProgressOccupiesEtaSlotUntilMeasured() {
+        // Round 644: học 0/7 at first sighting, 1/7 once
+        // the first drop anchors a boundary, then the
+        // timed drop; numeric ETA replaces 7/7.
+        var state = OtherHeadphonesBatteryEta
+            .observe(null, 70, 0L).first
+        assertEquals(
+            0,
+            OtherHeadphonesBatteryEta
+                .learningProgress(state, 70, 0L)
+        )
+        state = OtherHeadphonesBatteryEta
+            .observe(state, 60, 10 * minute).first
+        assertEquals(
+            1,
+            OtherHeadphonesBatteryEta
+                .learningProgress(state, 60, 10 * minute)
+        )
+        // Charge voids the segment but progress holds.
+        val charged = OtherHeadphonesBatteryEta
+            .observe(state, 90, 12 * minute).first
+        assertEquals(
+            1,
+            OtherHeadphonesBatteryEta
+                .learningProgress(charged, 90, 12 * minute)
+        )
+        val (measured, eta) = OtherHeadphonesBatteryEta
+            .observe(state, 50, 70 * minute)
+        assertEquals(300, eta)
+        assertNull(
+            OtherHeadphonesBatteryEta
+                .learningProgress(measured, 50, 70 * minute)
+        )
+    }
+
+    @Test fun learningProgressCountsTimedDrop() {
+        var state = OtherHeadphonesBatteryEta
+            .observe(null, 82, 0L).first
+        state = OtherHeadphonesBatteryEta
+            .observe(state, 81, 4 * minute).first
+        state = OtherHeadphonesBatteryEta
+            .observe(state, 75, 28 * minute).first
+        // Anchored at 81, timed drop 6 points: 1 + 6/2.
+        assertEquals(
+            4,
+            OtherHeadphonesBatteryEta
+                .learningProgress(state, 75, 28 * minute)
+        )
+    }
+
     @Test fun coarseStepSegmentIsTimedBoundaryToBoundary() {
         var state = OtherHeadphonesBatteryEta
             .observe(null, 70, 0L).first
@@ -92,7 +142,8 @@ class OtherHeadphonesBatteryEtaTest {
             reportingStep = 10,
             lastMeasuredAtMs = 456L,
             lowMeasuredPoints = 10,
-            lowMeasuredMinutes = 30.0
+            lowMeasuredMinutes = 30.0,
+            maxLearningProgress = 4
         )
         assertEquals(
             state,
@@ -172,7 +223,8 @@ class OtherHeadphonesBatteryEtaTest {
             reportingStep = 10,
             lastMeasuredAtMs = 100 * minute,
             lowMeasuredPoints = 10,
-            lowMeasuredMinutes = 30.0
+            lowMeasuredMinutes = 30.0,
+            maxLearningProgress = 4
         )
         assertEquals(
             240,

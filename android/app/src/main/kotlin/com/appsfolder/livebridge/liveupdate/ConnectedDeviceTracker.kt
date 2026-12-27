@@ -151,7 +151,11 @@ internal data class ConnectedDeviceInfo(
     // Tai nghe khác, from this pair's own observed stack
     // percent drain only. Null until a full measured
     // segment exists; never a guessed prior.
-    val headphonesEtaMinutes: Int? = null
+    val headphonesEtaMinutes: Int? = null,
+    // Round 644: học N/7 progress in the ETA slot while
+    // the pair is still being measured; null once the
+    // numeric ETA above exists.
+    val headphonesEtaLearningProgress: Int? = null
 ) {
     val hasBudsDetail: Boolean
         get() = budsBatteryLeft != null || budsBatteryRight != null ||

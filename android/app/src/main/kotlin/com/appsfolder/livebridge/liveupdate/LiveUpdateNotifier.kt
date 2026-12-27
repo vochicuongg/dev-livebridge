@@ -3000,14 +3000,18 @@ object LiveUpdateNotifier {
             // Round 643: measured-only ETA joins the
             // title once this pair's own drain has been
             // timed; repost once on upgrade.
-            "headphonesStyle=643|"
+            // Round 644: học N/7 occupies that slot while
+            // measuring; repost once so a held percent-
+            // only pill gains it on upgrade.
+            "headphonesStyle=644|"
         } else {
             ""
         }
         ) + devices.joinToString("|") { d ->
         listOf(
             d.name, d.kind, d.batteryLevel, d.watchEtaMinutes,
-            d.headphonesEtaMinutes, d.watchCharging,
+            d.headphonesEtaMinutes,
+            d.headphonesEtaLearningProgress, d.watchCharging,
             d.watchThemeColorArgb, d.budsThemeColorArgb,
             d.fitModel, d.budsModel,
             d.budsBatteryLeft, d.budsBatteryRight, d.budsBatteryCase,
@@ -3286,8 +3290,9 @@ object LiveUpdateNotifier {
         // invented when the stack reports nothing.
         // Round 643: the ETA beside it is measured from
         // this pair's own observed drain only — no prior,
-        // catalogue or form-factor guess — and stays absent
-        // until a full measured segment exists.
+        // catalogue or form-factor guess. Round 644:
+        // until a full measured segment exists, học N/7
+        // occupies the ETA slot instead of nothing.
         val isHeadphones = single && !budsCapsule &&
             first.kind == ConnectedDeviceKind.HEADPHONES &&
             first.budsModel == null
@@ -3804,15 +3809,27 @@ object LiveUpdateNotifier {
     // Unknown values are omitted, never shown as a stale or
     // invented number. Null when the device has no Buds detail.
     // Round 643: "70% ≈ 4h 7p" once this pair's drain
-    // has actually been measured, plain "70%" before
-    // that. Exact measured minutes, no 5-minute flooring.
+    // has actually been measured. Round 644: before
+    // that the same slot reads "70% · học 0/7" (then
+    // 1/7...6/7 as the timed segment progresses), so
+    // the measuring state is visible instead of absent.
     private fun headphonesBatteryTitleText(
         context: Context,
         device: ConnectedDeviceInfo
     ): String {
         val level = device.batteryLevel ?: return ""
-        val eta = device.headphonesEtaMinutes
-            ?: return "$level%"
+        val eta = device.headphonesEtaMinutes ?: run {
+            val learning =
+                device.headphonesEtaLearningProgress
+                    ?: return "$level%"
+            val learningWord =
+                if (appLocale(context) == AppLocale.VI) {
+                    "học"
+                } else {
+                    "learning"
+                }
+            return "$level% · $learningWord $learning/7"
+        }
         val hours = eta / 60
         val minutes = eta % 60
         val minuteUnit =
