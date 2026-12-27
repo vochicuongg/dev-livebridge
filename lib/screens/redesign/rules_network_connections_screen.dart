@@ -868,7 +868,7 @@ class _RulesNetworkConnectionsScreenState
       'BAND' => 'Vòng đeo',
       'RING' => 'Nhẫn',
       'GLASSES' => 'Kính',
-      'HEADPHONES' => 'Tai nghe chụp tai',
+      'HEADPHONES' => 'Tai nghe khác',
       'SPEAKER' => 'Loa',
       'PHONE' => 'Điện thoại',
       _ => 'Thiết bị',

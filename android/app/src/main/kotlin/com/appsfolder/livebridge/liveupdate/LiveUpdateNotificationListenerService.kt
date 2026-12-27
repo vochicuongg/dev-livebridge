@@ -379,6 +379,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             aclDisconnectedAtElapsedMs.remove(device.address)
             if (info.kind == ConnectedDeviceKind.BUDS ||
                 info.kind == ConnectedDeviceKind.WATCH ||
+                info.kind == ConnectedDeviceKind.HEADPHONES ||
                 info.fitModel != null
             ) {
                 provisionalDevices[device.address] =
@@ -1900,11 +1901,13 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                         withWidget.budsModel == null &&
                         (withWidget.kind ==
                             ConnectedDeviceKind.WATCH ||
+                            withWidget.kind ==
+                            ConnectedDeviceKind.HEADPHONES ||
                             withWidget.fitModel != null)
                     ) {
                         // Explicit ACL disconnect + grace:
-                        // hide Watch/Fit instead of letting
-                        // profile-proxy lag ghost the pill.
+                        // hide Watch/Fit/headphones instead of
+                        // letting profile-proxy lag ghost it.
                         null
                     } else if (aclDisconnected) {
                         withWidget.copy(

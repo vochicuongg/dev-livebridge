@@ -8,14 +8,20 @@ import org.junit.Test
 class NowBarRankingOrderTest {
 
     @Test fun budsWatchFitChargingSortInOwnerOrder() {
-        // Round 635 correction: Buds -> Watch/Fit ->
-        // Charging, with Watch and Fit in the same tier.
+        // Round 635/636 corrections:
+        // Buds/Headphones -> Watch/Fit -> Charging, with
+        // Buds and other headphones in the same top tier
+        // and Watch and Fit in the same middle tier.
+        assertEquals(
+            LiveUpdateNotifier.NOWBAR_SORT_KEY_BUDS,
+            LiveUpdateNotifier.NOWBAR_SORT_KEY_HEADPHONES
+        )
         assertEquals(
             LiveUpdateNotifier.NOWBAR_SORT_KEY_WATCH,
             LiveUpdateNotifier.NOWBAR_SORT_KEY_FIT
         )
         assertTrue(
-            LiveUpdateNotifier.NOWBAR_SORT_KEY_BUDS <
+            LiveUpdateNotifier.NOWBAR_SORT_KEY_HEADPHONES <
                 LiveUpdateNotifier.NOWBAR_SORT_KEY_WATCH
         )
         assertTrue(
@@ -26,6 +32,7 @@ class NowBarRankingOrderTest {
             LiveUpdateNotifier.NOWBAR_SORT_KEY_NOTIFICATION,
             LiveUpdateNotifier.NOWBAR_SORT_KEY_DEVICES,
             LiveUpdateNotifier.NOWBAR_SORT_KEY_CHARGING,
+            LiveUpdateNotifier.NOWBAR_SORT_KEY_HEADPHONES,
             LiveUpdateNotifier.NOWBAR_SORT_KEY_FIT,
             LiveUpdateNotifier.NOWBAR_SORT_KEY_WATCH,
             LiveUpdateNotifier.NOWBAR_SORT_KEY_BUDS
@@ -33,9 +40,12 @@ class NowBarRankingOrderTest {
 
         assertEquals(
             listOf(
+                // Stable sort: equal-tier keys keep input
+                // order; the tier order is what matters.
+                LiveUpdateNotifier.NOWBAR_SORT_KEY_HEADPHONES,
                 LiveUpdateNotifier.NOWBAR_SORT_KEY_BUDS,
-                LiveUpdateNotifier.NOWBAR_SORT_KEY_WATCH,
                 LiveUpdateNotifier.NOWBAR_SORT_KEY_FIT,
+                LiveUpdateNotifier.NOWBAR_SORT_KEY_WATCH,
                 LiveUpdateNotifier.NOWBAR_SORT_KEY_CHARGING,
                 LiveUpdateNotifier.NOWBAR_SORT_KEY_DEVICES,
                 LiveUpdateNotifier.NOWBAR_SORT_KEY_NOTIFICATION
@@ -45,11 +55,11 @@ class NowBarRankingOrderTest {
     }
 
     @Test fun trioChannelImportanceOutranksOtherCapsules() {
-        // Round 575/635: Buds, Watch/Fit and Charging
-        // share silent IMPORTANCE_MAX so ordinary capsules
-        // cannot sit between the tiers; sortKeys order
-        // Buds, then the shared Watch/Fit tier, then
-        // Charging inside it.
+        // Round 575/635/636: Buds/Headphones, Watch/Fit
+        // and Charging share silent IMPORTANCE_MAX so
+        // ordinary capsules cannot sit between the tiers;
+        // sortKeys order the shared Buds/headphones tier,
+        // then the shared Watch/Fit tier, then Charging.
         assertEquals(
             NotificationManager.IMPORTANCE_MAX,
             LiveUpdateNotifier.budsCapsuleChannelImportance()
@@ -177,6 +187,67 @@ class NowBarRankingOrderTest {
                 budsCapsuleActive = false
             )
         )
+    }
+
+    @Test fun headphonesShareBudsTierAboveWatchFit() {
+        // Round 636 correction:
+        // Buds/Headphones -> Watch/Fit -> Charging.
+        // Headphones rank at now like Buds; Watch and Fit
+        // anchor below them even with no Galaxy Buds, and
+        // charging anchors below the Watch/Fit tier.
+        val headphonesWhen =
+            LiveUpdateNotifier.headphonesCapsuleRankingWhenMs(
+                nowMs = 1_000_000L
+            )
+        assertEquals(1_000_000L, headphonesWhen)
+        val watchWhen = LiveUpdateNotifier.watchCapsuleRankingWhenMs(
+            nowMs = headphonesWhen + 60_000L,
+            budsRankingWhenMs = 0L,
+            budsCapsuleActive = false,
+            headphonesRankingWhenMs = headphonesWhen,
+            headphonesCapsuleActive = true
+        )
+        val fitWhen = LiveUpdateNotifier.fitCapsuleRankingWhenMs(
+            nowMs = headphonesWhen + 60_000L,
+            budsRankingWhenMs = 0L,
+            budsCapsuleActive = false,
+            headphonesRankingWhenMs = headphonesWhen,
+            headphonesCapsuleActive = true
+        )
+        assertEquals(headphonesWhen - 1L, watchWhen)
+        assertEquals(watchWhen, fitWhen)
+        val chargingWhen =
+            LiveUpdateNotifier.chargingInfoRankingWhenMs(
+                nowMs = headphonesWhen + 90_000L,
+                budsRankingWhenMs = 0L,
+                budsCapsuleActive = false,
+                watchRankingWhenMs = watchWhen,
+                watchCapsuleActive = true,
+                fitRankingWhenMs = fitWhen,
+                fitCapsuleActive = true,
+                headphonesRankingWhenMs = headphonesWhen,
+                headphonesCapsuleActive = true
+            )
+        assertEquals(watchWhen - 1L, chargingWhen)
+        assertTrue(chargingWhen < watchWhen)
+        assertTrue(watchWhen < headphonesWhen)
+    }
+
+    @Test fun watchFitAnchorBelowOlderOfBudsAndHeadphones() {
+        // Both top-tier capsules active: Watch/Fit must
+        // stay below the older one, whichever it is.
+        val headphonesWhen = 1_000_000L
+        val budsWhen = 1_060_000L
+        val watchWhen = LiveUpdateNotifier.watchCapsuleRankingWhenMs(
+            nowMs = budsWhen + 60_000L,
+            budsRankingWhenMs = budsWhen,
+            budsCapsuleActive = true,
+            headphonesRankingWhenMs = headphonesWhen,
+            headphonesCapsuleActive = true
+        )
+        assertEquals(headphonesWhen - 1L, watchWhen)
+        assertTrue(watchWhen < headphonesWhen)
+        assertTrue(watchWhen < budsWhen)
     }
 
     @Test fun chargingAnchorsBelowOlderOfBudsAndWatch() {

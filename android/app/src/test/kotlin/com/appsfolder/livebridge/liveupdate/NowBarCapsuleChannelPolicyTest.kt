@@ -58,8 +58,14 @@ class NowBarCapsuleChannelPolicyTest {
 
     @Test
     fun trioSharesTopSilentTierSoNothingInterleaves() {
-        // Round 575/635: Buds -> Watch/Fit -> Charging
-        // contiguous, with Watch and Fit in the same tier.
+        // Round 575/635/636:
+        // Buds/Headphones -> Watch/Fit -> Charging
+        // contiguous, with Buds/headphones and Watch/Fit
+        // each sharing a tier.
+        assertEquals(
+            "livebridge_headphones_nowbar_v1",
+            LiveUpdateNotifier.HEADPHONES_CAPSULE_CHANNEL_ID
+        )
         assertEquals(
             "livebridge_watch_nowbar_v1",
             LiveUpdateNotifier.WATCH_CAPSULE_CHANNEL_ID

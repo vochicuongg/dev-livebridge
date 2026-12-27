@@ -1701,6 +1701,17 @@ class MainActivity : FlutterActivity() {
                             "fit:${device.fitModel.name}:" +
                                 device.name.orEmpty().trim()
                                     .lowercase()
+                        } else if (
+                            device.kind ==
+                                ConnectedDeviceKind.HEADPHONES
+                        ) {
+                            // Round 636: LE/classic twins of
+                            // one non-Galaxy pair are one
+                            // display-only island/toggle.
+                            "headphones:" +
+                                device.name.orEmpty().trim()
+                                    .lowercase()
+                                    .ifEmpty { device.address }
                         } else {
                             device.capsuleKey
                         }

@@ -175,6 +175,12 @@ internal data class ConnectedDeviceInfo(
                         ":${model.name}"
                 model != null ->
                     "buds:unknown:${normalizedName ?: address}"
+                // Round 636: one non-Galaxy pair can scan as
+                // LE + classic twins. Key its display-only
+                // toggle by name so enabling either twin keeps
+                // the one pill; address stays a legacy variant.
+                kind == ConnectedDeviceKind.HEADPHONES ->
+                    "headphones:${normalizedName ?: address}"
                 else -> "addr:$address"
             }
         }
@@ -617,6 +623,37 @@ internal object ConnectedDeviceScanner {
         return GalaxyBudsSimulator.inject(context, result)
     }
 
+    /**
+     * Round 636: non-Galaxy headphones/earbuds are display-only
+     * Now Bar devices. Their Bluetooth name is a useful signal
+     * when the stack reports a generic/wearable class (common
+     * for BLE earbuds); Galaxy Buds identity is resolved before
+     * classify() in infoFor(), so a name containing "buds" here
+     * is another brand and must never enter the Samsung SPP /
+     * Tùy chỉnh Galaxy Buds path.
+     */
+    internal fun isHeadphonesName(name: String?): Boolean {
+        val normalized = name?.lowercase(Locale.ROOT).orEmpty()
+        if (normalized.isBlank()) return false
+        if (normalized.contains("speaker") ||
+            normalized.contains("loa ")
+        ) {
+            return false
+        }
+        return listOf(
+            "airpods",
+            "earbuds",
+            "earbud",
+            "headphones",
+            "headphone",
+            "headset",
+            "soundcore",
+            "buds"
+        ).any { normalized.contains(it) } ||
+            Regex("""\b(wh|wf|mdr)-[a-z0-9]""")
+                .containsMatchIn(normalized)
+    }
+
     fun classify(
         name: String?,
         bluetoothClass: BluetoothClass?
@@ -628,13 +665,18 @@ internal object ConnectedDeviceScanner {
             GalaxyFitCatalog.detect(name) != null ->
                 return ConnectedDeviceKind.BAND
             normalized.contains("watch") -> return ConnectedDeviceKind.WATCH
+            isHeadphonesName(name) ->
+                return ConnectedDeviceKind.HEADPHONES
         }
         val deviceClass = bluetoothClass?.deviceClass ?: return ConnectedDeviceKind.GENERIC
         return when (deviceClass) {
             BluetoothClass.Device.AUDIO_VIDEO_HEADPHONES,
+            BluetoothClass.Device.AUDIO_VIDEO_WEARABLE_HEADSET,
             BluetoothClass.Device.AUDIO_VIDEO_HANDSFREE,
             BluetoothClass.Device.AUDIO_VIDEO_PORTABLE_AUDIO -> ConnectedDeviceKind.HEADPHONES
             BluetoothClass.Device.AUDIO_VIDEO_LOUDSPEAKER,
+            BluetoothClass.Device.AUDIO_VIDEO_HIFI_AUDIO,
+            BluetoothClass.Device.AUDIO_VIDEO_SET_TOP_BOX,
             BluetoothClass.Device.AUDIO_VIDEO_CAR_AUDIO -> ConnectedDeviceKind.SPEAKER
             else -> when (bluetoothClass.majorDeviceClass) {
                 BluetoothClass.Device.Major.WEARABLE -> ConnectedDeviceKind.WATCH
