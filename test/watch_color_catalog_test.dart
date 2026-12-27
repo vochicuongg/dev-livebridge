@@ -88,7 +88,7 @@ void main() {
           .toList();
       expect(swatches.first.colorArgb, 0xFF383D42);
       expect(
-        find.text('Tự nhận diện màu dây mặc định thật'),
+        find.text('Tự nhận diện màu thiết bị thật'),
         findsOneWidget,
       );
     },
@@ -138,7 +138,7 @@ void main() {
           )
           .toList();
       expect(swatches.first.colorArgb, 0xFF383D42);
-      expect(find.text('Tự nhận diện màu dây mặc định thật'), findsOneWidget);
+      expect(find.text('Tự nhận diện màu thiết bị thật'), findsOneWidget);
     },
   );
 

@@ -220,6 +220,7 @@ internal object SamsungBatteryWidgetHost {
     private const val KEY_SAMPLE_ANCHORED =
         "sample_anchored_v1"
     private const val KEY_WATCH_PROFILE = "watch_profile_v1"
+    private const val KEY_BAND_PROFILE = "band_profile_v1"
     private const val KEY_CHARGING = "watch_charging"
     private const val KEY_CHARGING_AT_MS = "watch_charging_at_ms"
     private const val KEY_CHARGING_KEYWORD_SEEN = "watch_charging_keyword_seen"
@@ -402,6 +403,30 @@ internal object SamsungBatteryWidgetHost {
         }
         return watchProfile(id)
     }
+    // Round 635: Fit ETA prior is per released line, not
+    // Fit3 for every band. Connected model wins, then the
+    // widget label, then the last stored Fit profile.
+    private fun detectFitProfile(
+        context: Context,
+        texts: List<String>
+    ): GalaxyFitModel {
+        runCatching {
+            ConnectedDeviceScanner.scan(context)
+                .firstOrNull { it.fitModel != null }
+                ?.fitModel
+        }.getOrNull()?.let { return it }
+        texts.firstNotNullOfOrNull {
+            GalaxyFitCatalog.detect(it)
+        }?.let { return it }
+        return storedFitProfile(context)
+    }
+
+    private fun storedFitProfile(
+        context: Context
+    ): GalaxyFitModel = GalaxyFitModel.entries.firstOrNull {
+        it.name == prefs(context).getString(KEY_BAND_PROFILE, null)
+    } ?: GalaxyFitModel.FIT
+
     // Round 527: time-to-full prior while charging, in
     // percent per hour, replaced by measured charge rate.
     // Round 535: a flat rate contradicts Galaxy Wearable
@@ -600,7 +625,14 @@ internal object SamsungBatteryWidgetHost {
         fracLevel: Double
     ): Double {
         if (kind == ConnectedDeviceKind.BAND) {
-            return 60.0 / PRIOR_FIT_CHARGE_RATE_PER_HOUR
+            val profile = storedFitProfile(context)
+            val learnedScale = prefs(context).getFloat(
+                chargeScaleKey(kind) + "_" + profile.name, 0f
+            )
+            val scale = if (learnedScale in 0.5f..2f) {
+                learnedScale.toDouble()
+            } else 1.0
+            return 60.0 / PRIOR_FIT_CHARGE_RATE_PER_HOUR * scale
         }
         val profile = watchProfile(
             prefs(context).getString(KEY_WATCH_PROFILE, null)
@@ -623,11 +655,13 @@ internal object SamsungBatteryWidgetHost {
         kind: ConnectedDeviceKind
     ): Double {
         if (kind == ConnectedDeviceKind.BAND) {
-            val measured = prefs(context)
-                .getFloat(drainRateKey(kind), 0f)
-            val ratePerHour = if (measured in 0.05f..1.5f) {
-                measured
-            } else PRIOR_FIT_DRAIN_RATE_PER_HOUR
+            val profile = storedFitProfile(context)
+            val measured = prefs(context).getFloat(
+                drainRateKey(kind) + "_" + profile.name, 0f
+            )
+            val ratePerHour = if (measured in 0.02f..2.0f) {
+                measured.toDouble()
+            } else profile.priorDrainRatePerHour
             return 60.0 / ratePerHour
         }
         val profile = watchProfile(
@@ -721,6 +755,15 @@ internal object SamsungBatteryWidgetHost {
         if (kind == ConnectedDeviceKind.BAND) {
             "band_charge_sample_at_ms"
         } else "watch_charge_sample_at_ms"
+    private fun sampleAnchoredKey(kind: ConnectedDeviceKind) =
+        if (kind == ConnectedDeviceKind.BAND) {
+            "band_sample_anchored_v1"
+        } else KEY_SAMPLE_ANCHORED
+    private fun chargeSampleAnchoredKey(
+        kind: ConnectedDeviceKind
+    ) = if (kind == ConnectedDeviceKind.BAND) {
+        "band_charge_sample_anchored_v1"
+    } else KEY_CHARGE_SAMPLE_ANCHORED
     private fun chargingSignatureKey(kind: ConnectedDeviceKind) =
         if (kind == ConnectedDeviceKind.BAND) {
             "band_charging_signature"
@@ -1402,8 +1445,9 @@ internal object SamsungBatteryWidgetHost {
         if (charging) {
             maxMinutes = 24 * 60
             minutes = if (kind == ConnectedDeviceKind.BAND) {
-                (100.0 - frac) *
-                    (60.0 / PRIOR_FIT_CHARGE_RATE_PER_HOUR)
+                (100.0 - frac) * chargeMinutesPerPoint(
+                    context, kind, frac
+                )
             } else {
                 val profile = watchProfile(
                     prefs(context)
@@ -1424,7 +1468,7 @@ internal object SamsungBatteryWidgetHost {
                 .coerceAtLeast(frac * 0.25)
             minutes = usable * slope
         } else {
-            maxMinutes = 14 * 24 * 60
+            maxMinutes = 22 * 24 * 60
             minutes = frac *
                 drainMinutesPerPoint(context, kind)
         }
@@ -1658,8 +1702,7 @@ internal object SamsungBatteryWidgetHost {
                 val lower = event.substring(2)
                     .lowercase(Locale.ROOT)
                 if (kind == ConnectedDeviceKind.BAND) {
-                    "fit" in lower || "band" in lower ||
-                        "vòng đeo" in lower
+                    GalaxyFitCatalog.isWidgetLabel(lower)
                 } else {
                     "watch" in lower || "đồng hồ" in lower
                 }
@@ -1782,6 +1825,9 @@ internal object SamsungBatteryWidgetHost {
         val profile = if (kind == ConnectedDeviceKind.WATCH) {
             detectWatchProfile(context, texts)
         } else watchProfile(null)
+        val fitProfile = if (kind == ConnectedDeviceKind.BAND) {
+            detectFitProfile(context, texts)
+        } else null
         val previous = store.getInt(levelKey(kind), -1)
         val previousCharging =
             store.getBoolean(chargingKey(kind), false)
@@ -1800,11 +1846,26 @@ internal object SamsungBatteryWidgetHost {
             ) {
                 editor.putInt(sampleLevelKey(kind), level)
                     .putLong(sampleAtKey(kind), nowMs)
-                    .putBoolean(KEY_SAMPLE_ANCHORED, false)
+                    .putBoolean(sampleAnchoredKey(kind), false)
                     .putInt(chargeSampleLevelKey(kind), level)
                     .putLong(chargeSampleAtKey(kind), nowMs)
                     .putBoolean(
-                        KEY_CHARGE_SAMPLE_ANCHORED, false
+                        chargeSampleAnchoredKey(kind), false
+                    )
+            }
+        }
+        if (fitProfile != null) {
+            editor.putString(KEY_BAND_PROFILE, fitProfile.name)
+            if (store.getString(KEY_BAND_PROFILE, null) !=
+                fitProfile.name
+            ) {
+                editor.putInt(sampleLevelKey(kind), level)
+                    .putLong(sampleAtKey(kind), nowMs)
+                    .putBoolean(sampleAnchoredKey(kind), false)
+                    .putInt(chargeSampleLevelKey(kind), level)
+                    .putLong(chargeSampleAtKey(kind), nowMs)
+                    .putBoolean(
+                        chargeSampleAnchoredKey(kind), false
                     )
             }
         }
@@ -1832,8 +1893,7 @@ internal object SamsungBatteryWidgetHost {
         val entryIndices = lowerTexts.indices.filter { index ->
             val text = lowerTexts[index]
             if (kind == ConnectedDeviceKind.BAND) {
-                "fit" in text || "band" in text ||
-                    "vòng đeo" in text
+                GalaxyFitCatalog.isWidgetLabel(text)
             } else {
                 "watch" in text || "đồng hồ" in text
             }
@@ -2026,38 +2086,56 @@ internal object SamsungBatteryWidgetHost {
         val sampleAtMs = store.getLong(sampleAtKey(kind), 0L)
         val elapsedMs = nowMs - sampleAtMs
         if (kind == ConnectedDeviceKind.BAND) {
-            // Fit keeps its Round 526 blend unchanged.
+            // Round 635: learn per Fit line. First drop
+            // only anchors (start was not a percent
+            // crossing); later drops blend toward the
+            // measured rate, bounded near that line's
+            // rated-life prior so one quantized step
+            // cannot invent a different device.
+            val anchored = store.getBoolean(
+                sampleAnchoredKey(kind), false
+            )
             when {
                 sampleLevel !in 0..100 || charging ||
                     level > sampleLevel -> {
                     editor.putInt(sampleLevelKey(kind), level)
                         .putLong(sampleAtKey(kind), nowMs)
+                        .putBoolean(sampleAnchoredKey(kind), false)
+                }
+                level < sampleLevel && !anchored -> {
+                    editor.putInt(sampleLevelKey(kind), level)
+                        .putLong(sampleAtKey(kind), nowMs)
+                        .putBoolean(sampleAnchoredKey(kind), true)
                 }
                 level < sampleLevel &&
                     elapsedMs >= 3L * 60L * 1000L -> {
                     val measuredRate =
                         (sampleLevel - level) * 3_600_000.0 /
                             elapsedMs
-                    if (measuredRate in 0.05..1.5) {
-                        val previousRate = store.getFloat(
-                            drainRateKey(kind), 0f
-                        )
+                    val prior = fitProfile
+                        ?.priorDrainRatePerHour
+                        ?: PRIOR_FIT_DRAIN_RATE_PER_HOUR.toDouble()
+                    if (measuredRate in prior * 0.4..prior * 2.5) {
+                        val key = drainRateKey(kind) + "_" +
+                            (fitProfile?.name ?: "FIT")
+                        val previousRate = store.getFloat(key, 0f)
                         val base = if (
-                            previousRate in 0.05f..1.5f
+                            previousRate in
+                                (prior * 0.4).toFloat()..
+                                (prior * 2.5).toFloat()
                         ) {
                             previousRate.toDouble()
-                        } else {
-                            PRIOR_FIT_DRAIN_RATE_PER_HOUR
-                                .toDouble()
-                        }
+                        } else prior
                         editor.putFloat(
-                            drainRateKey(kind),
-                            (measuredRate * 0.75 + base * 0.25)
+                            key,
+                            (measuredRate * 0.5 + base * 0.5)
+                                .coerceIn(prior * 0.5, prior * 2.0)
                                 .toFloat()
                         )
                     }
                     editor.putInt(sampleLevelKey(kind), level)
                         .putLong(sampleAtKey(kind), nowMs)
+                        .putBoolean(sampleAnchoredKey(kind), true)
                 }
             }
         } else {
@@ -2072,19 +2150,19 @@ internal object SamsungBatteryWidgetHost {
             // at 10.8 min/point, so accumulated real drain
             // (AOD/usage/aging) replaces it gradually.
             val anchored = store.getBoolean(
-                KEY_SAMPLE_ANCHORED, false
+                sampleAnchoredKey(kind), false
             )
             when {
                 sampleLevel !in 0..100 || charging ||
                     level > sampleLevel -> {
                     editor.putInt(sampleLevelKey(kind), level)
                         .putLong(sampleAtKey(kind), nowMs)
-                        .putBoolean(KEY_SAMPLE_ANCHORED, false)
+                        .putBoolean(sampleAnchoredKey(kind), false)
                 }
                 level < sampleLevel && !anchored -> {
                     editor.putInt(sampleLevelKey(kind), level)
                         .putLong(sampleAtKey(kind), nowMs)
-                        .putBoolean(KEY_SAMPLE_ANCHORED, true)
+                        .putBoolean(sampleAnchoredKey(kind), true)
                 }
                 level <= sampleLevel - 5 &&
                     elapsedMs >= 30L * 60L * 1000L -> {
@@ -2140,7 +2218,7 @@ internal object SamsungBatteryWidgetHost {
                     }
                     editor.putInt(sampleLevelKey(kind), level)
                         .putLong(sampleAtKey(kind), nowMs)
-                        .putBoolean(KEY_SAMPLE_ANCHORED, true)
+                        .putBoolean(sampleAnchoredKey(kind), true)
                 }
             }
         }
@@ -2161,7 +2239,7 @@ internal object SamsungBatteryWidgetHost {
         val chargeSampleAtMs =
             store.getLong(chargeSampleAtKey(kind), 0L)
         val chargeAnchored = store.getBoolean(
-            KEY_CHARGE_SAMPLE_ANCHORED, false
+            chargeSampleAnchoredKey(kind), false
         )
         when {
             !charging || chargeSampleLevel !in 0..100 ||
@@ -2169,20 +2247,27 @@ internal object SamsungBatteryWidgetHost {
                 editor.putInt(chargeSampleLevelKey(kind), level)
                     .putLong(chargeSampleAtKey(kind), nowMs)
                     .putBoolean(
-                        KEY_CHARGE_SAMPLE_ANCHORED, false
+                        chargeSampleAnchoredKey(kind), false
                     )
             }
             level > chargeSampleLevel && !chargeAnchored -> {
                 editor.putInt(chargeSampleLevelKey(kind), level)
                     .putLong(chargeSampleAtKey(kind), nowMs)
-                    .putBoolean(KEY_CHARGE_SAMPLE_ANCHORED, true)
+                    .putBoolean(chargeSampleAnchoredKey(kind), true)
             }
             level >= chargeSampleLevel + 5 &&
                 nowMs - chargeSampleAtMs >= 60_000L -> {
-                if (kind != ConnectedDeviceKind.BAND) {
-                    val expectedMinutes =
+                run {
+                    val expectedMinutes = if (
+                        kind == ConnectedDeviceKind.BAND
+                    ) {
+                        (level - chargeSampleLevel) *
+                            (60.0 /
+                                PRIOR_FIT_CHARGE_RATE_PER_HOUR)
+                    } else {
                         modelChargeMinutes(chargeSampleLevel) -
                             modelChargeMinutes(level)
+                    }
                     val actualMinutes =
                         (nowMs - chargeSampleAtMs) / 60_000.0
                     if (expectedMinutes > 0.0 &&
@@ -2191,24 +2276,27 @@ internal object SamsungBatteryWidgetHost {
                         val decay = evidenceDecay(
                             nowMs,
                             store.getLong(
-                                KEY_CHARGE_SUM_AT_MS + "_" + profile.id, 0L
+                                KEY_CHARGE_SUM_AT_MS + "_" + (fitProfile?.name ?: profile.id), 0L
                             ),
                             14L * 24L * 60L * 60L * 1000L
                         )
                         val actualSum = store.getFloat(
-                            KEY_CHARGE_ACTUAL_SUM + "_" + profile.id, 0f
+                            KEY_CHARGE_ACTUAL_SUM + "_" + (fitProfile?.name ?: profile.id), 0f
                         ) * decay + actualMinutes
                         val expectedSum = store.getFloat(
-                            KEY_CHARGE_EXPECTED_SUM + "_" + profile.id, 0f
+                            KEY_CHARGE_EXPECTED_SUM + "_" + (fitProfile?.name ?: profile.id), 0f
                         ) * decay + expectedMinutes
                         val pseudoMinutes = 120.0
+                        val priorScale = if (
+                            kind == ConnectedDeviceKind.BAND
+                        ) 1.0 else profile.priorChargeScale
                         val learnedScale = (
                             (actualSum + pseudoMinutes *
-                                profile.priorChargeScale) /
+                                priorScale) /
                                 (expectedSum + pseudoMinutes)
                             ).coerceIn(
-                                profile.priorChargeScale * 0.75,
-                                profile.priorChargeScale * 1.35
+                                priorScale * 0.75,
+                                priorScale * 1.35
                             )
                         editor.putFloat(
                             KEY_CHARGE_ACTUAL_SUM + "_" +
@@ -2224,12 +2312,12 @@ internal object SamsungBatteryWidgetHost {
                             )
                             .putFloat(
                                 chargeScaleKey(kind) + "_" +
-                                    profile.id,
+                                    (fitProfile?.name ?: profile.id),
                                 learnedScale.toFloat()
                             )
                         Log.i(
                             TAG,
-                            "Battery widget WATCH charge " +
+                            "Battery widget $kind charge " +
                                 "learned scale=$learnedScale " +
                                 "actual=$actualSum " +
                                 "expected=$expectedSum"
@@ -2238,7 +2326,7 @@ internal object SamsungBatteryWidgetHost {
                 }
                 editor.putInt(chargeSampleLevelKey(kind), level)
                     .putLong(chargeSampleAtKey(kind), nowMs)
-                    .putBoolean(KEY_CHARGE_SAMPLE_ANCHORED, true)
+                    .putBoolean(chargeSampleAnchoredKey(kind), true)
             }
         }
         // Round 544: keep the fractional level continuous.
@@ -2388,8 +2476,7 @@ internal object SamsungBatteryWidgetHost {
         val watchIndex = texts.indexOfFirst { text ->
             val lower = text.lowercase(Locale.ROOT)
             if (kind == ConnectedDeviceKind.BAND) {
-                "fit" in lower || "band" in lower ||
-                    "vòng đeo" in lower
+                GalaxyFitCatalog.isWidgetLabel(lower)
             } else {
                 "watch" in lower || "đồng hồ" in lower
             }
@@ -2421,10 +2508,17 @@ internal object SamsungBatteryWidgetHost {
         // belong to. Anything else stays ambiguous.
         val levels = texts.mapNotNull { levelOf(it) }
         val phone = phoneLevel(context)
-        val kinds = runCatching {
-            ConnectedDeviceScanner.scan(context).map { it.kind }
+        val scanned = runCatching {
+            ConnectedDeviceScanner.scan(context)
         }.getOrDefault(emptyList())
-        val watchConnected = kind in kinds
+        val kinds = scanned.map { it.kind }
+        val watchConnected = if (
+            kind == ConnectedDeviceKind.BAND
+        ) {
+            scanned.any { it.fitModel != null }
+        } else {
+            kind in kinds
+        }
         val othersConnected = kinds.any {
             it != kind &&
                 it != ConnectedDeviceKind.PHONE &&

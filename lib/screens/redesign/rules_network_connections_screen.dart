@@ -133,7 +133,13 @@ class _RulesNetworkConnectionsScreenState
           await LiveBridgePlatform.getSamsungBatteryWidgetStatus();
       if (!mounted) return;
       final Set<String> watchKeys = devices
-          .where((NowBarDevice d) => d.kind == 'WATCH')
+          .where(
+            (NowBarDevice d) =>
+                d.kind == 'WATCH' ||
+                (d.kind == 'BAND' &&
+                    ((d.name?.contains('Fit3') ?? false) ||
+                        (d.name?.contains('Fit4') ?? false))),
+          )
           .map((NowBarDevice d) => d.key)
           .toSet();
       final Set<String>? knownWatchKeys = _knownWatchKeys;
@@ -149,7 +155,11 @@ class _RulesNetworkConnectionsScreenState
       // cycles a Watch that was already connected.
       if (knownWatchKeys != null) {
         for (final NowBarDevice device in devices) {
-          if (device.kind == 'WATCH' &&
+          if ((device.kind == 'WATCH' ||
+                  (device.kind == 'BAND' &&
+                      ((device.name?.contains('Fit3') ?? false) ||
+                          (device.name?.contains('Fit4') ??
+                              false)))) &&
               device.deviceThemeColorArgb == null &&
               !knownWatchKeys.contains(device.key)) {
             unawaited(
@@ -260,7 +270,13 @@ class _RulesNetworkConnectionsScreenState
         unawaited(_refreshNowBarDevices());
       }
       _knownWatchKeys = nowBarDevices
-          .where((NowBarDevice d) => d.kind == 'WATCH')
+          .where(
+            (NowBarDevice d) =>
+                d.kind == 'WATCH' ||
+                (d.kind == 'BAND' &&
+                    ((d.name?.contains('Fit3') ?? false) ||
+                        (d.name?.contains('Fit4') ?? false))),
+          )
           .map((NowBarDevice d) => d.key)
           .toSet();
       _syncNowBarDevicePolling();
@@ -396,7 +412,10 @@ class _RulesNetworkConnectionsScreenState
     // out to a manual capture row. Native safety rails
     // (call / Buds profile) still apply; the sheet polls
     // and recolours the preview in place when it lands.
-    if (device.deviceThemeColorArgb == null) {
+    if (device.deviceThemeColorArgb == null &&
+        (device.kind == 'WATCH' ||
+            (device.name?.contains('Fit3') ?? false) ||
+            (device.name?.contains('Fit4') ?? false))) {
       await _startWatchColourCapture(device, automatic: true);
       if (!mounted) {
         return;
@@ -406,12 +425,21 @@ class _RulesNetworkConnectionsScreenState
         await showLbModalBottomSheet<WatchColorSelection>(
       context: context,
       builder: (BuildContext context) {
+        final bool isFit = device.kind == 'BAND';
         return WatchColorCatalogPickerSheet(
           currentColorArgb: device.themeColorArgb,
           deviceColorArgb: device.deviceThemeColorArgb,
           isUserChoice: device.themeColorIsUserChoice,
           refreshDeviceColorArgb: () =>
               _refreshWatchDeviceColor(device.key),
+          title: isFit
+              ? 'Màu Now Bar vòng đeo'
+              : 'Màu Now Bar đồng hồ',
+          catalog: isFit ? fitColorCatalog : watchColorCatalog,
+          catalogTitle: isFit
+              ? 'Custom theo màu 7 dòng Galaxy Fit / Gear Fit'
+              : 'Custom theo màu dây mặc định 18 dòng Galaxy Watch\n(chấm màu là dây; nhãn ghi Vỏ · Dây)',
+          deviceNoun: isFit ? 'vòng đeo' : 'đồng hồ',
         );
       },
     );
@@ -855,10 +883,10 @@ class _RulesNetworkConnectionsScreenState
     };
 
     Widget deviceDisc(NowBarDevice device) {
-      final Color background = device.kind == 'WATCH'
+      final Color background = device.kind == 'WATCH' || device.kind == 'BAND'
           ? Color(device.themeColorArgb ?? watchDefaultBlueArgb)
           : palette.surfaceSoft;
-      final Color foreground = device.kind == 'WATCH'
+      final Color foreground = device.kind == 'WATCH' || device.kind == 'BAND'
           ? (background.computeLuminance() > 0.45
                 ? Colors.black
                 : Colors.white)
@@ -899,7 +927,7 @@ class _RulesNetworkConnectionsScreenState
       );
     }
 
-    LbListItemData batteryWidgetItem() {
+    LbListItemData batteryWidgetItem({String noun = 'đồng hồ'}) {
       final bool canRefresh =
           _externalDevicesEnabled &&
           _batteryWidgetStatus != 'unavailable' &&
@@ -907,8 +935,8 @@ class _RulesNetworkConnectionsScreenState
       return LbListItemData(
         title: 'Pin qua widget Samsung',
         subtitle: switch (_batteryWidgetStatus) {
-          'ready' => 'Đang nhận % pin đồng hồ',
-          'bound' => 'Đã bind widget Pin danh sách, đang chờ % pin đồng hồ',
+          'ready' => 'Đang nhận % pin $noun',
+          'bound' => 'Đã bind widget Pin danh sách, đang chờ % pin $noun',
           'unbound' =>
             'Bấm nút xoay để đồng ý bind widget Pin danh sách, chạy ẩn',
           _ => 'Máy này không có widget Pin Samsung',
@@ -925,7 +953,7 @@ class _RulesNetworkConnectionsScreenState
           ),
           clipBehavior: Clip.antiAlias,
           child: IconButton(
-            tooltip: 'Làm mới pin đồng hồ',
+            tooltip: 'Làm mới pin $noun',
             onPressed: canRefresh
                 ? () => unawaited(_refreshBatteryWidget())
                 : null,
@@ -981,10 +1009,19 @@ class _RulesNetworkConnectionsScreenState
     final List<NowBarDevice> budsDevices = _nowBarDevices
         .where((NowBarDevice device) => device.kind == 'BUDS')
         .toList();
+    bool isFitDevice(NowBarDevice device) =>
+        device.kind == 'BAND' &&
+        ((device.name?.contains('Fit') ?? false) ||
+            (device.name?.contains('Gear Fit') ?? false));
+    final List<NowBarDevice> fitDevices = _nowBarDevices
+        .where(isFitDevice)
+        .toList();
     final List<NowBarDevice> otherDevices = _nowBarDevices
         .where(
           (NowBarDevice device) =>
-              device.kind != 'WATCH' && device.kind != 'BUDS',
+              device.kind != 'WATCH' &&
+              device.kind != 'BUDS' &&
+              !isFitDevice(device),
         )
         .toList();
 
@@ -1044,6 +1081,35 @@ class _RulesNetworkConnectionsScreenState
             ],
           for (final NowBarDevice device in budsDevices)
             <LbListItemData>[deviceToggleItem(device), budsCustomizeItem()],
+          for (final NowBarDevice device in fitDevices)
+            <LbListItemData>[
+              deviceToggleItem(device),
+              LbListItemData(
+                title: 'Màu Now Bar vòng đeo',
+                subtitle: device.themeColorIsUserChoice
+                    ? 'Đang dùng màu bạn chọn · bấm để đổi'
+                    : device.themeColorArgb != null
+                    ? 'Đã tự nhận diện màu vòng đeo · bấm để chọn màu khác'
+                    : 'Bấm để chọn màu vòng đeo',
+                showChevron: false,
+                enabled: _externalDevicesEnabled,
+                trailingWidget: NotificationColorSwatch(
+                  colorArgb: device.themeColorArgb ?? watchDefaultBlueArgb,
+                ),
+                onTap: _externalDevicesEnabled
+                    ? () => unawaited(_openWatchThemeColorPicker(device))
+                    : null,
+              ),
+              if (_capturingWatchColourKeys.contains(device.key))
+                LbListItemData(
+                  title: 'Đang tự nhận màu vòng đeo…',
+                  subtitle:
+                      'App đang chờ vòng đeo phát tín hiệu nhận diện màu',
+                  showChevron: false,
+                  enabled: false,
+                ),
+              batteryWidgetItem(noun: 'vòng đeo'),
+            ],
           for (final NowBarDevice device in otherDevices)
             <LbListItemData>[deviceToggleItem(device)],
         ];

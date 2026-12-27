@@ -118,7 +118,11 @@ internal object GalaxyWatchTheme {
         // colours above stay allowed so a stored choice
         // from an earlier build is never silently dropped.
         0xFFE3A6B8.toInt(), 0xFF7B6FD6.toInt(),
-        0xFF8A5A33.toInt(), 0xFF7E914D.toInt(), DARK_GRAY
+        0xFF8A5A33.toInt(), 0xFF7E914D.toInt(), DARK_GRAY,
+        // Round 635 Galaxy Fit/Gear Fit catalog colours.
+        0xFFC93A3A.toInt(), 0xFFD64545.toInt(),
+        0xFFE3C341.toInt(), 0xFF4A7FC7.toInt(),
+        0xFFD86F95.toInt(), 0xFF9FAAB5.toInt()
     )
 
     /** True for a catalog colour or the default blue. */
@@ -174,7 +178,9 @@ internal object GalaxyWatchTheme {
         "grey" to 0xFF66717D.toInt(),
         "xam" to 0xFF66717D.toInt(),
         "sapphire" to 0xFF2B5DB1.toInt(),
-        "aqua" to 0xFF1F9DB2.toInt()
+        "aqua" to 0xFF1F9DB2.toInt(),
+        "scarlet" to 0xFFC93A3A.toInt(),
+        "yellow" to 0xFFE3C341.toInt()
     )
 
     // Proven retail-SKU colour codes, keyed by base model

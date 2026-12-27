@@ -64,6 +64,11 @@ const int _violet = 0xFF7B6FD6;
 const int _brown = 0xFF8A5A33;
 const int _olive = 0xFF7E914D;
 const int _darkGray = 0xFF454B52;
+const int _scarlet = 0xFFC93A3A;
+const int _red = 0xFFD64545;
+const int _yellow = 0xFFE3C341;
+const int _fitBlue = 0xFF4A7FC7;
+const int _fitPink = 0xFFD86F95;
 
 /// Round 591 (owner request): colours of all 18 Galaxy
 /// Watch lines follow the manufacturer's DEFAULT strap
@@ -188,6 +193,44 @@ const List<WatchCatalogLine> watchColorCatalog = <WatchCatalogLine>[
   ]),
 ];
 
+/// Round 635: official colours of the seven released
+/// Galaxy Fit / Gear Fit lines. Fit4 is not listed: its
+/// colours are not proven yet, so no catalog is invented.
+const List<WatchCatalogLine> fitColorCatalog = <WatchCatalogLine>[
+  WatchCatalogLine('Galaxy Fit3', <WatchCatalogColor>[
+    WatchCatalogColor('Gray', _grayTitanium),
+    WatchCatalogColor('Silver', _silver),
+    WatchCatalogColor('Pink Gold', _pinkGold),
+  ]),
+  WatchCatalogLine('Galaxy Fit2', <WatchCatalogColor>[
+    WatchCatalogColor('Black', _black),
+    WatchCatalogColor('Scarlet', _scarlet),
+  ]),
+  WatchCatalogLine('Galaxy Fit', <WatchCatalogColor>[
+    WatchCatalogColor('Black', _black),
+    WatchCatalogColor('Silver', _silver),
+  ]),
+  WatchCatalogLine('Galaxy Fit e', <WatchCatalogColor>[
+    WatchCatalogColor('Black', _black),
+    WatchCatalogColor('White', _white),
+    WatchCatalogColor('Yellow', _yellow),
+  ]),
+  WatchCatalogLine('Gear Fit2 Pro', <WatchCatalogColor>[
+    WatchCatalogColor('Black', _black),
+    WatchCatalogColor('Red', _red),
+  ]),
+  WatchCatalogLine('Gear Fit2', <WatchCatalogColor>[
+    WatchCatalogColor('Black', _black),
+    WatchCatalogColor('Blue', _fitBlue),
+    WatchCatalogColor('Pink', _fitPink),
+  ]),
+  WatchCatalogLine('Gear Fit', <WatchCatalogColor>[
+    WatchCatalogColor('Black', _black),
+    WatchCatalogColor('Gray', _grayTitanium),
+    WatchCatalogColor('Orange', _orange),
+  ]),
+];
+
 class WatchColorCatalogPickerSheet extends StatefulWidget {
   const WatchColorCatalogPickerSheet({
     super.key,
@@ -195,6 +238,11 @@ class WatchColorCatalogPickerSheet extends StatefulWidget {
     required this.deviceColorArgb,
     required this.isUserChoice,
     this.refreshDeviceColorArgb,
+    this.title = 'Màu Now Bar đồng hồ',
+    this.catalog = watchColorCatalog,
+    this.catalogTitle =
+        'Custom theo màu dây mặc định 18 dòng Galaxy Watch\n(chấm màu là dây; nhãn ghi Vỏ · Dây)',
+    this.deviceNoun = 'đồng hồ',
   });
 
   /// Effective colour now (automatic or user choice).
@@ -210,6 +258,10 @@ class WatchColorCatalogPickerSheet extends StatefulWidget {
   /// detected case colour in place once automatic capture
   /// lands — no close/reopen, no manual capture tap.
   final Future<int?> Function()? refreshDeviceColorArgb;
+  final String title;
+  final List<WatchCatalogLine> catalog;
+  final String catalogTitle;
+  final String deviceNoun;
 
   @override
   State<WatchColorCatalogPickerSheet> createState() =>
@@ -279,7 +331,7 @@ class _WatchColorCatalogPickerSheetState
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Text(
-            'Màu Now Bar đồng hồ',
+            widget.title,
             style: textTheme.titleMedium?.copyWith(
               fontWeight: FontWeight.w800,
             ),
@@ -288,11 +340,11 @@ class _WatchColorCatalogPickerSheetState
           _ChoiceRow(
             label: 'Màu thiết bị',
             description: deviceColorArgb != null
-                ? 'Tự nhận diện màu dây mặc định thật'
+                ? 'Tự nhận diện màu thiết bị thật'
                 : _detecting
-                ? 'Đang tự nhận diện màu dây thật…'
-                : 'Chưa nhận diện được màu dây thật · app sẽ tự '
-                      'thử lại khi đồng hồ kết nối lại',
+                ? 'Đang tự nhận diện màu thiết bị thật…'
+                : 'Chưa nhận diện được màu thiết bị thật · app sẽ tự '
+                      'thử lại khi ${widget.deviceNoun} kết nối lại',
             colorArgb:
                 deviceColorArgb ?? watchUnknownDeviceColorArgb,
             selected: !isUserChoice,
@@ -311,7 +363,7 @@ class _WatchColorCatalogPickerSheetState
           ),
           const Divider(height: 24),
           Text(
-            'Custom theo màu dây mặc định 18 dòng Galaxy Watch\n(chấm màu là dây; nhãn ghi Vỏ · Dây)',
+            widget.catalogTitle,
             style: textTheme.titleSmall?.copyWith(
               fontWeight: FontWeight.w700,
             ),
@@ -320,9 +372,9 @@ class _WatchColorCatalogPickerSheetState
           Flexible(
             child: ListView.builder(
               shrinkWrap: true,
-              itemCount: watchColorCatalog.length,
+              itemCount: widget.catalog.length,
               itemBuilder: (BuildContext context, int index) {
-                final WatchCatalogLine line = watchColorCatalog[index];
+                final WatchCatalogLine line = widget.catalog[index];
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 14),
                   child: Column(

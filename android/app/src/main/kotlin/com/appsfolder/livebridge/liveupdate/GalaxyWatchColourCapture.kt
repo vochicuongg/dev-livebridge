@@ -77,7 +77,9 @@ internal object GalaxyWatchColourCapture {
         }.getOrDefault(false)
         if (!bonded) return "not-found"
         val info = ConnectedDeviceScanner.infoFor(device)
-        if (info.kind != ConnectedDeviceKind.WATCH) {
+        if (info.kind != ConnectedDeviceKind.WATCH &&
+            info.fitModel?.hasEasySetupDeviceCode != true
+        ) {
             return "not-found"
         }
         // A held code with a known colour needs no capture.

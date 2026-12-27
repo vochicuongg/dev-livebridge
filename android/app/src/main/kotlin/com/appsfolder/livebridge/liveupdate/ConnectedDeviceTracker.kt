@@ -130,7 +130,12 @@ internal data class ConnectedDeviceInfo(
     // only (full SKU in name/alias, else explicit colour
     // word; no model guessing). Null keeps the neutral
     // capsule blue. User choice overrides in the notifier.
-    val watchThemeColorArgb: Int? = null
+    val watchThemeColorArgb: Int? = null,
+    // Round 635: exact Galaxy Fit/Gear Fit line when the
+    // Bluetooth name, proven Fit3 SKU or Easy Setup
+    // deviceCode identifies it. Null for a generic band:
+    // no Fit island, widget percent or colour is guessed.
+    val fitModel: GalaxyFitModel? = null
 ) {
     val hasBudsDetail: Boolean
         get() = budsBatteryLeft != null || budsBatteryRight != null ||
@@ -392,8 +397,14 @@ internal object ConnectedDeviceScanner {
         } else {
             detected
         }
+        val fitModel = GalaxyFitCatalog.detect(alias, rawName)
+            ?: GalaxyWatchEasySetup
+                .deviceCodeFromServiceUuids(serviceUuids)
+                ?.let { GalaxyFitCatalog.fromDeviceCode(it) }
         val kind = if (identity != null) {
             ConnectedDeviceKind.BUDS
+        } else if (fitModel != null) {
+            ConnectedDeviceKind.BAND
         } else {
             classify(
                 name = rawName,
@@ -413,13 +424,16 @@ internal object ConnectedDeviceScanner {
                 GalaxyBudsUnknownProbePolicy
                     .channelFor(serviceUuids),
             watchThemeColorArgb =
-                if (kind == ConnectedDeviceKind.WATCH) {
+                if (kind == ConnectedDeviceKind.WATCH ||
+                    fitModel != null
+                ) {
                     GalaxyWatchTheme.automaticColorArgb(
                         alias, rawName
                     )
                 } else {
                     null
-                }
+                },
+            fitModel = fitModel
         )
     }
 
@@ -519,7 +533,9 @@ internal object ConnectedDeviceScanner {
         } else {
             for (device in byAddress.values) {
                 val info = infoFor(device)
-                if (info.kind == ConnectedDeviceKind.WATCH) {
+                if (info.kind == ConnectedDeviceKind.WATCH ||
+                    info.fitModel?.hasEasySetupDeviceCode == true
+                ) {
                     GalaxyWatchCodeProbe.ensureProbe(
                         context, device, connected = true
                     )
@@ -532,7 +548,9 @@ internal object ConnectedDeviceScanner {
                 if (device.address in byAddress) continue
                 val info = runCatching { infoFor(device) }
                     .getOrNull() ?: continue
-                if (info.kind == ConnectedDeviceKind.WATCH) {
+                if (info.kind == ConnectedDeviceKind.WATCH ||
+                    info.fitModel?.hasEasySetupDeviceCode == true
+                ) {
                     GalaxyWatchCodeProbe.ensureProbe(
                         context, device, connected = false
                     )
@@ -607,7 +625,8 @@ internal object ConnectedDeviceScanner {
         when {
             normalized.contains("ring") -> return ConnectedDeviceKind.RING
             normalized.contains("glass") -> return ConnectedDeviceKind.GLASSES
-            normalized.contains("fit") -> return ConnectedDeviceKind.BAND
+            GalaxyFitCatalog.detect(name) != null ->
+                return ConnectedDeviceKind.BAND
             normalized.contains("watch") -> return ConnectedDeviceKind.WATCH
         }
         val deviceClass = bluetoothClass?.deviceClass ?: return ConnectedDeviceKind.GENERIC

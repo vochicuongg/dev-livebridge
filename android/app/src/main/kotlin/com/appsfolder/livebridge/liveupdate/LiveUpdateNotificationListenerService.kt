@@ -273,8 +273,12 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                         handleDeviceConnected(it)
                         // Round 552: reconnect window may carry
                         // the Easy Setup deviceCode frame.
-                        if (ConnectedDeviceScanner.infoFor(it).kind ==
-                            ConnectedDeviceKind.WATCH
+                        val aclInfo =
+                            ConnectedDeviceScanner.infoFor(it)
+                        if (aclInfo.kind ==
+                            ConnectedDeviceKind.WATCH ||
+                            aclInfo.fitModel
+                                ?.hasEasySetupDeviceCode == true
                         ) {
                             GalaxyBudsBleScanner.boostWatchCapture(
                                 applicationContext, "acl-connected"
@@ -286,8 +290,12 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                         handleDeviceDisconnected(it)
                         // Round 552: disconnect window is the
                         // proven advertisement opportunity.
-                        if (ConnectedDeviceScanner.infoFor(it).kind ==
-                            ConnectedDeviceKind.WATCH
+                        val aclInfo =
+                            ConnectedDeviceScanner.infoFor(it)
+                        if (aclInfo.kind ==
+                            ConnectedDeviceKind.WATCH ||
+                            aclInfo.fitModel
+                                ?.hasEasySetupDeviceCode == true
                         ) {
                             GalaxyBudsBleScanner.boostWatchCapture(
                                 applicationContext, "acl-disconnected"
@@ -323,9 +331,14 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                         BluetoothDevice.EXTRA_BOND_STATE,
                         BluetoothDevice.BOND_NONE
                     )
-                    if (device != null &&
-                        ConnectedDeviceScanner.infoFor(device).kind ==
-                        ConnectedDeviceKind.WATCH
+                    val bondInfo = device?.let {
+                        ConnectedDeviceScanner.infoFor(it)
+                    }
+                    if (device != null && bondInfo != null &&
+                        (bondInfo.kind ==
+                            ConnectedDeviceKind.WATCH ||
+                            bondInfo.fitModel
+                                ?.hasEasySetupDeviceCode == true)
                     ) {
                         if (bondState ==
                             BluetoothDevice.BOND_NONE
@@ -364,7 +377,10 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         val info = ConnectedDeviceScanner.infoFor(device)
         connectedDevicesSyncLock.withLock {
             aclDisconnectedAtElapsedMs.remove(device.address)
-            if (info.kind == ConnectedDeviceKind.BUDS) {
+            if (info.kind == ConnectedDeviceKind.BUDS ||
+                info.kind == ConnectedDeviceKind.WATCH ||
+                info.fitModel != null
+            ) {
                 provisionalDevices[device.address] =
                     info to SystemClock.elapsedRealtime()
             }
@@ -1737,8 +1753,15 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                 syncConnectedDevicesMonitoring()
             }
             SamsungBatteryWidgetHost.ensureListening(applicationContext)
+            val fitPhysicalCount = scanned
+                .filter { it.fitModel != null }
+                .map {
+                    it.fitModel!!.name + "|" +
+                        it.name.orEmpty().trim().lowercase()
+                }
+                .distinct().size
             val merged = GalaxyBudsSppClient.mergeInto(scanned)
-                .map { device ->
+                .mapNotNull { device ->
                     // Round 599: an ACL flap must not mark a
                     // held open case explicit-disconnected at
                     // grace end while its own BLE advertisement
@@ -1763,7 +1786,8 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                         }
                     val widgetLevel = if (
                         device.kind == ConnectedDeviceKind.WATCH ||
-                        device.kind == ConnectedDeviceKind.BAND
+                        (device.fitModel != null &&
+                            fitPhysicalCount == 1)
                     ) {
                         SamsungBatteryWidgetHost.level(
                             applicationContext, device.kind
@@ -1775,7 +1799,9 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                     // the per-watch user choice (notifier)
                     // both win over it. Unknown code = neutral.
                     val withCodeColour = if (
-                        device.kind == ConnectedDeviceKind.WATCH &&
+                        (device.kind == ConnectedDeviceKind.WATCH ||
+                            device.fitModel
+                                ?.hasEasySetupDeviceCode == true) &&
                         device.watchThemeColorArgb == null
                     ) {
                         val observation =
@@ -1802,8 +1828,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                                 // Twins share one name.
                                 allowModelFallback = scanned
                                     .filter {
-                                        it.kind ==
-                                            ConnectedDeviceKind.WATCH
+                                        it.kind == device.kind
                                     }
                                     .map {
                                         it.name.orEmpty()
@@ -1853,8 +1878,9 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                         device
                     }
                     val withWidget = if (
-                        withCodeColour.batteryLevel == null &&
-                        widgetLevel != null
+                        widgetLevel != null &&
+                        (withCodeColour.batteryLevel == null ||
+                            withCodeColour.fitModel != null)
                     ) {
                         withCodeColour.copy(
                             batteryLevel = widgetLevel,
@@ -1870,7 +1896,17 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                     } else {
                         withCodeColour
                     }
-                    if (aclDisconnected) {
+                    if (aclDisconnected &&
+                        withWidget.budsModel == null &&
+                        (withWidget.kind ==
+                            ConnectedDeviceKind.WATCH ||
+                            withWidget.fitModel != null)
+                    ) {
+                        // Explicit ACL disconnect + grace:
+                        // hide Watch/Fit instead of letting
+                        // profile-proxy lag ghost the pill.
+                        null
+                    } else if (aclDisconnected) {
                         withWidget.copy(
                             budsSessionConnected = false,
                             budsDetailKnown = true,
@@ -3171,14 +3207,22 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                             .ensureScanning(appContext)
                         val scanned =
                             ConnectedDeviceScanner.scan(appContext)
+                        val fitPhysicalCount = scanned
+                            .filter { it.fitModel != null }
+                            .map {
+                                it.fitModel!!.name + "|" +
+                                    it.name.orEmpty().trim()
+                                        .lowercase()
+                            }
+                            .distinct().size
                         val merged =
                             GalaxyBudsSppClient.mergeInto(scanned)
                                 .map { device ->
                                     val widgetLevel = if (
                                         device.kind ==
                                             ConnectedDeviceKind.WATCH ||
-                                        device.kind ==
-                                            ConnectedDeviceKind.BAND
+                                        (device.fitModel != null &&
+                                            fitPhysicalCount == 1)
                                     ) {
                                         SamsungBatteryWidgetHost.level(
                                             appContext, device.kind
@@ -3187,8 +3231,9 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                                         null
                                     }
                                     if (
-                                        device.batteryLevel == null &&
-                                        widgetLevel != null
+                                        widgetLevel != null &&
+                                        (device.batteryLevel == null ||
+                                            device.fitModel != null)
                                     ) {
                                         device.copy(
                                             batteryLevel = widgetLevel,

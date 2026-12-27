@@ -1697,6 +1697,10 @@ class MainActivity : FlutterActivity() {
                             model != GalaxyBudsModel.UNKNOWN
                         ) {
                             "buds:model:${model.name}"
+                        } else if (device.fitModel != null) {
+                            "fit:${device.fitModel.name}:" +
+                                device.name.orEmpty().trim()
+                                    .lowercase()
                         } else {
                             device.capsuleKey
                         }
@@ -1735,7 +1739,9 @@ class MainActivity : FlutterActivity() {
                     val deviceThemeColorArgb =
                         if (
                             device.kind ==
-                                ConnectedDeviceKind.WATCH
+                                ConnectedDeviceKind.WATCH ||
+                            device.fitModel
+                                ?.hasEasySetupDeviceCode == true
                         ) {
                             GalaxyWatchEasySetup
                                 .chooseObservation(
@@ -1752,8 +1758,7 @@ class MainActivity : FlutterActivity() {
                                     deviceName = device.name,
                                     allowModelFallback =
                                         scanned.filter {
-                                            it.kind ==
-                                                ConnectedDeviceKind.WATCH
+                                            it.kind == device.kind
                                         }.map {
                                             it.name.orEmpty()
                                                 .trim()

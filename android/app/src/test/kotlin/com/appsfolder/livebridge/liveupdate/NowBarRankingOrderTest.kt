@@ -7,12 +7,26 @@ import org.junit.Test
 
 class NowBarRankingOrderTest {
 
-    @Test fun budsWatchChargingSortInOwnerOrder() {
-        // Round 549 audit: (a) Buds -> Watch -> Charging.
+    @Test fun budsWatchFitChargingSortInOwnerOrder() {
+        // Round 635 correction: Buds -> Watch/Fit ->
+        // Charging, with Watch and Fit in the same tier.
+        assertEquals(
+            LiveUpdateNotifier.NOWBAR_SORT_KEY_WATCH,
+            LiveUpdateNotifier.NOWBAR_SORT_KEY_FIT
+        )
+        assertTrue(
+            LiveUpdateNotifier.NOWBAR_SORT_KEY_BUDS <
+                LiveUpdateNotifier.NOWBAR_SORT_KEY_WATCH
+        )
+        assertTrue(
+            LiveUpdateNotifier.NOWBAR_SORT_KEY_FIT <
+                LiveUpdateNotifier.NOWBAR_SORT_KEY_CHARGING
+        )
         val keys = listOf(
             LiveUpdateNotifier.NOWBAR_SORT_KEY_NOTIFICATION,
             LiveUpdateNotifier.NOWBAR_SORT_KEY_DEVICES,
             LiveUpdateNotifier.NOWBAR_SORT_KEY_CHARGING,
+            LiveUpdateNotifier.NOWBAR_SORT_KEY_FIT,
             LiveUpdateNotifier.NOWBAR_SORT_KEY_WATCH,
             LiveUpdateNotifier.NOWBAR_SORT_KEY_BUDS
         ).sorted()
@@ -21,6 +35,7 @@ class NowBarRankingOrderTest {
             listOf(
                 LiveUpdateNotifier.NOWBAR_SORT_KEY_BUDS,
                 LiveUpdateNotifier.NOWBAR_SORT_KEY_WATCH,
+                LiveUpdateNotifier.NOWBAR_SORT_KEY_FIT,
                 LiveUpdateNotifier.NOWBAR_SORT_KEY_CHARGING,
                 LiveUpdateNotifier.NOWBAR_SORT_KEY_DEVICES,
                 LiveUpdateNotifier.NOWBAR_SORT_KEY_NOTIFICATION
@@ -30,9 +45,11 @@ class NowBarRankingOrderTest {
     }
 
     @Test fun trioChannelImportanceOutranksOtherCapsules() {
-        // Round 575: Buds/Watch/Charging share silent
-        // IMPORTANCE_MAX so ordinary capsules cannot sit
-        // between them; sortKeys order inside the tier.
+        // Round 575/635: Buds, Watch/Fit and Charging
+        // share silent IMPORTANCE_MAX so ordinary capsules
+        // cannot sit between the tiers; sortKeys order
+        // Buds, then the shared Watch/Fit tier, then
+        // Charging inside it.
         assertEquals(
             NotificationManager.IMPORTANCE_MAX,
             LiveUpdateNotifier.budsCapsuleChannelImportance()
@@ -119,6 +136,44 @@ class NowBarRankingOrderTest {
             LiveUpdateNotifier.watchCapsuleRankingWhenMs(
                 nowMs = 2_000_000L,
                 budsRankingWhenMs = 1_000_000L,
+                budsCapsuleActive = false
+            )
+        )
+    }
+
+    @Test fun fitSharesWatchTierBelowBudsAndAboveCharging() {
+        val watchWhen = LiveUpdateNotifier.watchCapsuleRankingWhenMs(
+            nowMs = 2_000_000L,
+            budsRankingWhenMs = 1_000_000L,
+            budsCapsuleActive = true
+        )
+        val fitWhen = LiveUpdateNotifier.fitCapsuleRankingWhenMs(
+            nowMs = 2_000_000L,
+            budsRankingWhenMs = 1_000_000L,
+            budsCapsuleActive = true
+        )
+        assertEquals(999_999L, watchWhen)
+        assertEquals(watchWhen, fitWhen)
+        val chargingWhen = LiveUpdateNotifier.chargingInfoRankingWhenMs(
+            nowMs = 2_000_000L,
+            budsRankingWhenMs = 1_000_000L,
+            budsCapsuleActive = true,
+            watchRankingWhenMs = watchWhen,
+            watchCapsuleActive = true,
+            fitRankingWhenMs = fitWhen,
+            fitCapsuleActive = true
+        )
+        assertEquals(999_998L, chargingWhen)
+        assertTrue(chargingWhen < watchWhen)
+        assertTrue(chargingWhen < fitWhen)
+    }
+
+    @Test fun fitUsesNowWhenBudsAbsent() {
+        assertEquals(
+            2_000_000L,
+            LiveUpdateNotifier.fitCapsuleRankingWhenMs(
+                nowMs = 2_000_000L,
+                budsRankingWhenMs = 0L,
                 budsCapsuleActive = false
             )
         )

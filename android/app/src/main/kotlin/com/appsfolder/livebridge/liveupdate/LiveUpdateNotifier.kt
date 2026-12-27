@@ -87,6 +87,9 @@ object LiveUpdateNotifier {
     private const val NOTIFICATION_CAPSULE_ID = 41242
     private const val CHARGING_INFO_ID = 41243
     private const val DEVICES_CAPSULE_ID = 41244
+    // Round 635: Galaxy Fit gets its own capsule in the
+    // same tier as Watch, above phone charging.
+    private const val FIT_CAPSULE_ID = 41239
     // Round 153: each Galaxy Buds pair gets its own Now Bar
     // capsule, separate from the connected-devices capsule, so
     // the L/R/case battery + noise-mode detail stays visible
@@ -233,14 +236,23 @@ object LiveUpdateNotifier {
     // anchor below Buds (watchCapsuleRankingWhenMs)
     // keep Buds -> Watch -> Charging in the shade as
     // well as on the Now Bar pill.
+    // Round 635 correction (owner request): the order is
+    // Buds -> Watch/Fit -> Charging, with Watch and Fit
+    // in the same tier rather than Watch forced above
+    // Fit. They therefore intentionally share the exact
+    // sortKey (keeping Watch's historic value so a
+    // surviving Watch capsule needs no migration), the
+    // same silent IMPORTANCE_MAX tier and the same
+    // ranking-time anchor below Buds.
     internal const val NOWBAR_SORT_KEY_BUDS = "000_livebridge_buds"
     internal const val NOWBAR_SORT_KEY_WATCH = "001_livebridge_watch"
-    internal const val NOWBAR_SORT_KEY_CHARGING = "002_livebridge_charging"
-    internal const val NOWBAR_SORT_KEY_DEVICES = "003_livebridge_devices"
+    internal const val NOWBAR_SORT_KEY_FIT = "001_livebridge_watch"
+    internal const val NOWBAR_SORT_KEY_CHARGING = "003_livebridge_charging"
+    internal const val NOWBAR_SORT_KEY_DEVICES = "004_livebridge_devices"
     internal const val NOWBAR_SORT_KEY_NOTIFICATION =
-        "004_livebridge_notification"
+        "005_livebridge_notification"
     internal const val NOWBAR_SORT_KEY_MIRROR =
-        "005_livebridge_mirror"
+        "006_livebridge_mirror"
 
     // Round 398 (owner request): Alerts must not pop up / auto-open
     // the Now Bar. IMPORTANCE_HIGH is what makes Samsung show the
@@ -290,6 +302,8 @@ object LiveUpdateNotifier {
         "livebridge_charging_info_v5"
     internal const val WATCH_CAPSULE_CHANNEL_ID =
         "livebridge_watch_nowbar_v1"
+    internal const val FIT_CAPSULE_CHANNEL_ID =
+        "livebridge_fit_nowbar_v1"
     internal const val CONNECTED_DEVICES_CHANNEL_ID =
         "livebridge_connected_devices_v4"
     internal val LEGACY_HIGH_IMPORTANCE_CHANNEL_IDS = listOf(
@@ -334,6 +348,9 @@ object LiveUpdateNotifier {
     // Samsung still own final cross-app rank: another
     // IMPORTANCE_MAX, call, or system alert can interleave
     // or sit above - no app API can forbid that.
+    // Round 635: Fit joins Watch in the middle tier, so
+    // Buds -> Watch/Fit -> Charging all share this top
+    // silent importance tier.
     internal fun trioCapsuleChannelImportance(): Int =
         NotificationManager.IMPORTANCE_MAX
 
@@ -409,12 +426,17 @@ object LiveUpdateNotifier {
     @Volatile
     private var lastWatchCapsuleRankingWhenMs: Long = 0L
 
+    @Volatile
+    private var lastFitCapsuleRankingWhenMs: Long = 0L
+
     internal fun chargingInfoRankingWhenMs(
         nowMs: Long,
         budsRankingWhenMs: Long,
         budsCapsuleActive: Boolean,
         watchRankingWhenMs: Long = 0L,
-        watchCapsuleActive: Boolean = false
+        watchCapsuleActive: Boolean = false,
+        fitRankingWhenMs: Long = 0L,
+        fitCapsuleActive: Boolean = false
     ): Long {
         val anchors = listOfNotNull(
             budsRankingWhenMs.takeIf {
@@ -422,6 +444,9 @@ object LiveUpdateNotifier {
             },
             watchRankingWhenMs.takeIf {
                 watchCapsuleActive && it > 1L
+            },
+            fitRankingWhenMs.takeIf {
+                fitCapsuleActive && it > 1L
             }
         )
         val anchor = anchors.minOrNull() ?: return nowMs
@@ -443,6 +468,20 @@ object LiveUpdateNotifier {
         }
         return minOf(nowMs, budsRankingWhenMs - 1L)
     }
+
+    // Round 635: Buds -> Watch/Fit -> Charging. Fit uses
+    // exactly Watch's ranking-time anchor below Buds; it
+    // is not anchored below Watch. Charging then anchors
+    // below the older of the Watch/Fit tier in turn.
+    internal fun fitCapsuleRankingWhenMs(
+        nowMs: Long,
+        budsRankingWhenMs: Long,
+        budsCapsuleActive: Boolean
+    ): Long = watchCapsuleRankingWhenMs(
+        nowMs = nowMs,
+        budsRankingWhenMs = budsRankingWhenMs,
+        budsCapsuleActive = budsCapsuleActive
+    )
     private const val DEVICES_CAPSULE_COLOR = 0xFF2E7CF6.toInt()
 
     // Shade-side color for the devices capsule (round 79): One UI
@@ -1516,6 +1555,7 @@ object LiveUpdateNotifier {
         // so IMPORTANCE_MAX ranks without peeking/auto-open.
         val trioChannel = channel == MirrorNotificationChannel.BUDS_CAPSULE ||
             channel == MirrorNotificationChannel.WATCH_CAPSULE ||
+            channel == MirrorNotificationChannel.FIT_CAPSULE ||
             channel == MirrorNotificationChannel.CHARGING_INFO
         val effectiveAudible = !trioChannel &&
             (audible || channel == MirrorNotificationChannel.ALERTS)
@@ -1527,6 +1567,7 @@ object LiveUpdateNotifier {
             channelText.name,
             if (channel == MirrorNotificationChannel.BUDS_CAPSULE ||
                 channel == MirrorNotificationChannel.WATCH_CAPSULE ||
+                channel == MirrorNotificationChannel.FIT_CAPSULE ||
                 channel == MirrorNotificationChannel.CHARGING_INFO
             ) {
                 trioCapsuleChannelImportance()
@@ -2275,7 +2316,9 @@ object LiveUpdateNotifier {
         val otherDevices = visibleDevices
             .filter { it.budsModel == null }
             .map { device ->
-                if (device.kind == ConnectedDeviceKind.WATCH) {
+                if (device.kind == ConnectedDeviceKind.WATCH ||
+                    device.fitModel != null
+                ) {
                     prefs.getWatchThemeColorArgb(device.capsuleKey)
                         ?.let { chosen ->
                             device.copy(watchThemeColorArgb = chosen)
@@ -2622,15 +2665,44 @@ object LiveUpdateNotifier {
             }
             return ok
         }
-        if (otherDevices.isEmpty()) {
-            runCatching { manager.cancel(DEVICES_CAPSULE_ID) }
-            synchronized(stateLock) {
-                postedCapsuleSignatures.remove(DEVICES_CAPSULE_ID)
+        // Round 635: Watch, Fit and generic devices each
+        // own a capsule. Watch keeps the historic devices
+        // id; Fit gets FIT_CAPSULE_ID; generic devices keep
+        // DEVICES_CAPSULE_ID only when no Watch owns it.
+        val watchDevices = otherDevices.filter {
+            it.kind == ConnectedDeviceKind.WATCH
+        }
+        val fitDevices = fitRepresentatives(otherDevices)
+        val genericDevices = otherDevices.filter {
+            it.kind != ConnectedDeviceKind.WATCH &&
+                it.fitModel == null
+        }
+        fun postGroup(
+            id: Int,
+            group: List<ConnectedDeviceInfo>
+        ) {
+            if (group.isEmpty()) {
+                runCatching { manager.cancel(id) }
+                synchronized(stateLock) {
+                    postedCapsuleSignatures.remove(id)
+                }
+            } else {
+                posted = postIfChanged(
+                    id, group, budsCapsule = false
+                ) || posted
             }
-        } else {
-            posted = postIfChanged(
-                DEVICES_CAPSULE_ID, otherDevices, budsCapsule = false
+        }
+        postGroup(FIT_CAPSULE_ID, fitDevices)
+        if (watchDevices.isNotEmpty()) {
+            // Generic devices ride in Watch's historic
+            // capsule; Fit is separate, in Watch's tier
+            // above charging.
+            postGroup(
+                DEVICES_CAPSULE_ID,
+                watchDevices + genericDevices
             )
+        } else {
+            postGroup(DEVICES_CAPSULE_ID, genericDevices)
         }
         val desiredBudsIds = mutableSetOf<Int>()
         for (buds in budsPairs) {
@@ -2675,6 +2747,28 @@ object LiveUpdateNotifier {
         .values
         .map { group ->
             GalaxyBudsCapsuleVisibilityPolicy.representative(group)
+        }
+
+    /**
+     * Round 635: one representative per physical Fit across
+     * LE/classic twins (same model + name), preferring the
+     * entry carrying battery detail.
+     */
+    private fun fitRepresentatives(
+        devices: List<ConnectedDeviceInfo>
+    ): List<ConnectedDeviceInfo> = devices
+        .filter { it.fitModel != null }
+        .groupBy {
+            it.fitModel!!.name + "|" +
+                it.name.orEmpty().trim().lowercase(Locale.ROOT)
+        }
+        .values
+        .map { group ->
+            group.maxWithOrNull(
+                compareBy<ConnectedDeviceInfo> {
+                    it.batteryLevel != null
+                }.thenBy { it.watchCharging }
+            ) ?: group.first()
         }
 
     /**
@@ -2741,13 +2835,17 @@ object LiveUpdateNotifier {
             // (no recovery re-adoption, candidate confirm
             // is not starved by dedupe); repost once.
             "watchStyle=588|"
+        } else if (devices.any { it.fitModel != null }) {
+            // Round 635: separate Fit capsule/channel/
+            // ranking/status colour; repost once.
+            "fitStyle=635|"
         } else {
             ""
         }
         ) + devices.joinToString("|") { d ->
         listOf(
             d.name, d.kind, d.batteryLevel, d.watchEtaMinutes, d.watchCharging,
-            d.watchThemeColorArgb, d.budsModel,
+            d.watchThemeColorArgb, d.fitModel, d.budsModel,
             d.budsBatteryLeft, d.budsBatteryRight, d.budsBatteryCase,
             d.budsNoiseMode,
             GalaxyBudsSppClient.confirmedNoiseMode(d.address, d.budsModel),
@@ -2807,6 +2905,23 @@ object LiveUpdateNotifier {
         }.getOrDefault(0L)
     }
 
+    private fun activeFitCapsuleRankingWhenMs(
+        context: Context
+    ): Long {
+        val manager = context.getSystemService(
+            Context.NOTIFICATION_SERVICE
+        ) as? NotificationManager ?: return 0L
+        return runCatching {
+            manager.activeNotifications
+                .firstOrNull {
+                    it.id == FIT_CAPSULE_ID &&
+                        it.notification.sortKey ==
+                        NOWBAR_SORT_KEY_FIT
+                }
+                ?.notification?.`when` ?: 0L
+        }.getOrDefault(0L)
+    }
+
     private fun activeBudsCapsuleIds(context: Context): Set<Int> {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE)
             as? NotificationManager ?: return emptySet()
@@ -2831,6 +2946,7 @@ object LiveUpdateNotifier {
         val manager = NotificationManagerCompat.from(context)
         runCatching {
             manager.cancel(DEVICES_CAPSULE_ID)
+            manager.cancel(FIT_CAPSULE_ID)
         }.onFailure { error ->
             Log.e(TAG, "Failed to cancel connected devices capsule", error)
         }
@@ -2874,8 +2990,14 @@ object LiveUpdateNotifier {
             manager.activeNotifications.map { it.id }.toSet()
         }.getOrDefault(emptySet())
         val desiredIds = mutableSetOf<Int>()
-        if (visibleDevices.any { it.budsModel == null }) {
+        if (visibleDevices.any {
+                it.budsModel == null && it.fitModel == null
+            }
+        ) {
             desiredIds.add(DEVICES_CAPSULE_ID)
+        }
+        if (visibleDevices.any { it.fitModel != null }) {
+            desiredIds.add(FIT_CAPSULE_ID)
         }
         // Round 296: only pills that would actually show are
         // desired; a hidden (disconnected / closed-case) pair
@@ -2906,7 +3028,8 @@ object LiveUpdateNotifier {
         // real device colour.
         val watchThemeColor = if (
             single && !budsCapsule &&
-            first.kind == ConnectedDeviceKind.WATCH
+            (first.kind == ConnectedDeviceKind.WATCH ||
+                first.fitModel != null)
         ) {
             GalaxyWatchTheme.statusColorArgb(
                 baseColorArgb = first.watchThemeColorArgb,
@@ -2932,7 +3055,7 @@ object LiveUpdateNotifier {
         val watchBatteryTitle = if (
             single && !budsCapsule &&
             (first.kind == ConnectedDeviceKind.WATCH ||
-                first.kind == ConnectedDeviceKind.BAND) &&
+                first.fitModel != null) &&
             first.batteryLevel != null
         ) {
             watchBatteryTitleText(first)
@@ -2978,7 +3101,7 @@ object LiveUpdateNotifier {
                     budsExpandedText(context, device)
             } else if (
                 (device.kind == ConnectedDeviceKind.WATCH ||
-                    device.kind == ConnectedDeviceKind.BAND) &&
+                    device.fitModel != null) &&
                 device.batteryLevel != null
             ) {
                 watchBatteryTitleText(device) + "\n" +
@@ -3033,7 +3156,11 @@ object LiveUpdateNotifier {
         val watchBlackIcon = watchThemeColor?.let {
             GalaxyWatchTheme.useBlackIcon(it)
         } == true
-        val iconRes = if (watchBlackIcon) {
+        val iconRes = if (watchBlackIcon &&
+            first.fitModel != null
+        ) {
+            R.drawable.ic_device_band_black
+        } else if (watchBlackIcon) {
             R.drawable.ic_device_watch_black
         } else {
             connectedDevicesIconRes(first.kind)
@@ -3088,6 +3215,18 @@ object LiveUpdateNotifier {
             ).also { anchoredMs ->
                 lastWatchCapsuleRankingWhenMs = anchoredMs
             }
+        } else if (devices.any { it.fitModel != null }) {
+            fitCapsuleRankingWhenMs(
+                nowMs = nowMs,
+                budsRankingWhenMs = maxOf(
+                    lastBudsCapsuleRankingWhenMs,
+                    activeBudsCapsuleRankingWhenMs(context)
+                ),
+                budsCapsuleActive =
+                    activeBudsCapsuleIds(context).isNotEmpty()
+            ).also { anchoredMs ->
+                lastFitCapsuleRankingWhenMs = anchoredMs
+            }
         } else {
             nowMs
         }
@@ -3099,6 +3238,8 @@ object LiveUpdateNotifier {
                 devices.any {
                     it.kind == ConnectedDeviceKind.WATCH
                 } -> MirrorNotificationChannel.WATCH_CAPSULE.id
+                devices.any { it.fitModel != null } ->
+                    MirrorNotificationChannel.FIT_CAPSULE.id
                 else ->
                     MirrorNotificationChannel.CONNECTED_DEVICES.id
             }
@@ -3121,7 +3262,8 @@ object LiveUpdateNotifier {
             .setCategory(Notification.CATEGORY_PROGRESS)
             .setPriority(
                 if (budsCapsule || devices.any {
-                        it.kind == ConnectedDeviceKind.WATCH
+                        it.kind == ConnectedDeviceKind.WATCH ||
+                            it.fitModel != null
                     }
                 ) {
                     NotificationCompat.PRIORITY_MAX
@@ -3135,6 +3277,8 @@ object LiveUpdateNotifier {
                     devices.any {
                         it.kind == ConnectedDeviceKind.WATCH
                     } -> NOWBAR_SORT_KEY_WATCH
+                    devices.any { it.fitModel != null } ->
+                        NOWBAR_SORT_KEY_FIT
                     else -> NOWBAR_SORT_KEY_DEVICES
                 }
             )
@@ -5254,6 +5398,8 @@ object LiveUpdateNotifier {
         // ranking time when it stands alone.
         val activeWatchWhenMs =
             activeWatchCapsuleRankingWhenMs(context)
+        val activeFitWhenMs =
+            activeFitCapsuleRankingWhenMs(context)
         val builder = NotificationCompat.Builder(
             context,
             MirrorNotificationChannel.CHARGING_INFO.id
@@ -5287,7 +5433,12 @@ object LiveUpdateNotifier {
                         lastWatchCapsuleRankingWhenMs,
                         activeWatchWhenMs
                     ),
-                    watchCapsuleActive = activeWatchWhenMs > 0L
+                    watchCapsuleActive = activeWatchWhenMs > 0L,
+                    fitRankingWhenMs = maxOf(
+                        lastFitCapsuleRankingWhenMs,
+                        activeFitWhenMs
+                    ),
+                    fitCapsuleActive = activeFitWhenMs > 0L
                 )
             )
             .setShowWhen(false)
@@ -7768,6 +7919,11 @@ object LiveUpdateNotifier {
                     name = "Galaxy Watch",
                     description = "Galaxy Watch battery on the Now Bar"
                 )
+            MirrorNotificationChannel.FIT_CAPSULE ->
+                MirrorChannelText(
+                    name = "Galaxy Fit",
+                    description = "Galaxy Fit battery on the Now Bar"
+                )
             MirrorNotificationChannel.BUDS_CAPSULE ->
                 MirrorChannelText(
                     name = "Galaxy Buds",
@@ -7817,6 +7973,7 @@ object LiveUpdateNotifier {
             MirrorNotificationChannel.CHARGING_INFO -> chargingInfoChannelText(context)
             MirrorNotificationChannel.CONNECTED_DEVICES -> connectedDevicesChannelText(context)
             MirrorNotificationChannel.WATCH_CAPSULE -> base
+            MirrorNotificationChannel.FIT_CAPSULE -> base
             MirrorNotificationChannel.BUDS_CAPSULE -> base
             MirrorNotificationChannel.ALERTS -> MirrorChannelText(NativeAppStrings.text(context, base.name, base.name, "Alertas", "Warnungen"), NativeAppStrings.text(context, base.description, base.description, "Notificaciones de chat que siempre alertan", "Chat-Benachrichtigungen, die immer alarmieren"))
         }
@@ -14866,6 +15023,7 @@ object LiveUpdateNotifier {
         ),
         BUDS_CAPSULE("livebridge_buds_nowbar_v1"),
         WATCH_CAPSULE("livebridge_watch_nowbar_v1"),
+        FIT_CAPSULE("livebridge_fit_nowbar_v1"),
         ALERTS("livebridge_alerts_v4"),
         BYPASS(
             "livebridge_bypass_applications_v2",
