@@ -84,9 +84,6 @@ object LiveUpdateNotifier {
     // (push-files transport cannot carry binary PNG) and is
     // decoded once; the vector remains only a decode fallback.
     private var otherHeadphonesIconBitmap: Bitmap? = null
-    // Round 638: black twin of the same PNG for light
-    // custom discs, where the #FFFFFF silhouette sinks.
-    private var otherHeadphonesBlackIconBitmap: Bitmap? = null
     private const val MEDIA_ONGOING_ACTIVITY_MARKER = "mediaongoingactivity"
     private const val MAX_MIRRORED_ACTIONS = 3
     private const val OTP_REPEAT_SUPPRESS_MS = 60_000L
@@ -223,7 +220,8 @@ object LiveUpdateNotifier {
     // landscape keeps portrait button size/shape. Narrower
     // cards overflow symmetrically into the 14dp circle
     // edge inset before any circle is clipped.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 634
+    // Round 639: custom colour for Galaxy Buds only.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 639
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -2321,9 +2319,11 @@ object LiveUpdateNotifier {
         }
         // Round 157: devices the owner switched off in the app
         // (Network & Connections) never reach the Now Bar.
-        val visibleDevices = devices.filter {
-            prefs.isDeviceCapsuleEnabled(it)
-        }
+        val visibleDevices = CurrentHeadphonesPolicy.filter(
+            devices.filter {
+                prefs.isDeviceCapsuleEnabled(it)
+            }
+        )
         if (visibleDevices.isEmpty()) {
             cancelConnectedDevicesCapsule(context)
             return false
@@ -2349,6 +2349,17 @@ object LiveUpdateNotifier {
         // earbuds are in the closed case (Round 191).
         var budsPairs = budsPairRepresentatives(visibleDevices)
             .filter { budsPillVisible(it) }
+            .map { buds ->
+                // Round 639: custom colour rides into
+                // signature/build so picking one reposts
+                // the Buds pill exactly once.
+                buds.capsuleKeyVariants
+                    .firstNotNullOfOrNull { key ->
+                        prefs.getBudsThemeColorArgb(key)
+                    }?.let { chosen ->
+                        buds.copy(budsThemeColorArgb = chosen)
+                    } ?: buds
+            }
         if (budsPairs.isNotEmpty()) {
             lastBudsPair = budsPairs.first()
         } else if (visibleDevices.any {
@@ -2363,7 +2374,17 @@ object LiveUpdateNotifier {
         } else if (visibleDevices.any { it.budsModel != null }) {
             // No event detail yet: keep the last pill only for
             // the brief gap before the first SPP status frame.
-            lastBudsPair?.let { budsPairs = listOf(it) }
+            lastBudsPair?.let { held ->
+                budsPairs = listOf(
+                    held.copy(
+                        budsThemeColorArgb = held
+                            .capsuleKeyVariants
+                            .firstNotNullOfOrNull { key ->
+                                prefs.getBudsThemeColorArgb(key)
+                            }
+                    )
+                )
+            }
         } else {
             lastBudsPair = null
         }
@@ -2385,19 +2406,6 @@ object LiveUpdateNotifier {
                         ?.let { chosen ->
                             device.copy(watchThemeColorArgb = chosen)
                         } ?: device
-                } else if (
-                    device.kind == ConnectedDeviceKind.HEADPHONES
-                ) {
-                    // Round 638: the owner's custom colour
-                    // rides into signature/build the same
-                    // way, so picking one reposts once.
-                    prefs.getHeadphonesThemeColorArgb(
-                        device.capsuleKey
-                    )?.let { chosen ->
-                        device.copy(
-                            headphonesThemeColorArgb = chosen
-                        )
-                    } ?: device
                 } else {
                     device
                 }
@@ -2981,16 +2989,18 @@ object LiveUpdateNotifier {
             // so a held setup pill is replaced. 637b swaps
             // in Cường's supplied PNG icon; repost once so
             // a held pill does not keep the old glyph.
-            // Round 638: custom colour + black icon on
-            // light discs; repost once on upgrade.
-            "headphonesStyle=638|"
+            // Round 639: current audio headphones win
+            // over previously paired Buds, and Tai nghe
+            // khác returns to the default blue with no
+            // custom colour; repost once on upgrade.
+            "headphonesStyle=639|"
         } else {
             ""
         }
         ) + devices.joinToString("|") { d ->
         listOf(
             d.name, d.kind, d.batteryLevel, d.watchEtaMinutes, d.watchCharging,
-            d.watchThemeColorArgb, d.headphonesThemeColorArgb,
+            d.watchThemeColorArgb, d.budsThemeColorArgb,
             d.fitModel, d.budsModel,
             d.budsBatteryLeft, d.budsBatteryRight, d.budsBatteryCase,
             d.budsNoiseMode,
@@ -3276,31 +3286,28 @@ object LiveUpdateNotifier {
         } else {
             null
         }
-        // Round 638: custom colour per pair; low battery
-        // red still wins over it, exactly like the Watch/Fit
-        // status colours, so the warning is never painted
-        // over by a pretty disc.
+        // Round 639: custom colour is Galaxy Buds only;
+        // Tai nghe khác below always uses default blue
+        // (low-battery red aside).
+        val budsCustomColor = if (budsCapsule) {
+            first.budsThemeColorArgb
+        } else {
+            null
+        }
+        val budsBlackIcon = budsCustomColor?.let {
+            GalaxyBudsTheme.useBlackIcon(it)
+        } == true
         val headphonesColor = if (isHeadphones) {
             if ((first.batteryLevel ?: 100) <=
                 LOW_BATTERY_THRESHOLD_PERCENT
             ) {
                 CHARGING_INFO_LOW_BATTERY_COLOR
             } else {
-                first.headphonesThemeColorArgb
-                    ?: DEVICES_CAPSULE_COLOR
+                DEVICES_CAPSULE_COLOR
             }
         } else {
             null
         }
-        // Round 638: Samsung's host does not recolour the
-        // supplied icon to match the disc — Round 558 proved
-        // the white glyph simply sinks into a light Watch
-        // disc until the app itself swaps in a black one.
-        // Cường's PNG is a #FFFFFF silhouette, so a light
-        // custom colour gets the black twin below.
-        val headphonesBlackIcon = headphonesColor?.let {
-            OtherHeadphonesTheme.useBlackIcon(it)
-        } == true
         val title = budsBatteryTitle ?: watchBatteryTitle ?:
             headphonesBatteryTitle ?: if (single) {
             first.name ?: connectedDevicesKindLabel(context, first.kind)
@@ -3411,23 +3418,28 @@ object LiveUpdateNotifier {
         val watchBlackIcon = watchThemeColor?.let {
             GalaxyWatchTheme.useBlackIcon(it)
         } == true
-        val iconRes = if (watchBlackIcon &&
+        val iconRes = if (budsBlackIcon) {
+            R.drawable.ic_device_buds_black
+        } else if (watchBlackIcon &&
             first.fitModel != null
         ) {
             R.drawable.ic_device_band_black
         } else if (watchBlackIcon) {
             R.drawable.ic_device_watch_black
-        } else if (headphonesBlackIcon) {
-            R.drawable.ic_device_headphones_black
         } else {
             connectedDevicesIconRes(first.kind)
         }
         val deviceBitmap = if (budsCapsule) {
-            SamsungDeviceIcons.budsIconBitmap(context, first.budsModel)
-        } else if (isHeadphones) {
-            otherHeadphonesIconBitmap(
-                context, blackIcon = headphonesBlackIcon
+            SamsungDeviceIcons.budsIconBitmap(
+                context, first.budsModel,
+                tintColor = if (budsBlackIcon) {
+                    0xFF000000.toInt()
+                } else {
+                    null
+                }
             )
+        } else if (isHeadphones) {
+            otherHeadphonesIconBitmap(context)
         } else {
             SamsungDeviceIcons.iconBitmap(
                 context, first.kind, first.name,
@@ -3445,7 +3457,12 @@ object LiveUpdateNotifier {
         // standard Now Bar pill icon above is unchanged.
         val smallPillBitmap = if (budsCapsule) {
             SamsungDeviceIcons.budsIconBitmap(
-                context, first.budsModel, smallPill = true
+                context, first.budsModel, smallPill = true,
+                tintColor = if (budsBlackIcon) {
+                    0xFF000000.toInt()
+                } else {
+                    null
+                }
             )
         } else {
             null
@@ -3535,6 +3552,7 @@ object LiveUpdateNotifier {
             .setContentText(collapsedText)
             .setColor(
                 watchThemeColor ?: headphonesColor
+                    ?: budsCustomColor
                     ?: DEVICES_SHADE_BADGE_COLOR
             )
             .setOngoing(true)
@@ -3661,6 +3679,7 @@ object LiveUpdateNotifier {
         @Suppress("DEPRECATION")
         val bridgeSource = Notification().apply {
             color = watchThemeColor ?: headphonesColor
+                ?: budsCustomColor
                 ?: DEVICES_CAPSULE_COLOR
             extras = Bundle()
             // Round 158: the bridge only stamps the Now Bar
@@ -5368,16 +5387,9 @@ object LiveUpdateNotifier {
     }
 
     private fun otherHeadphonesIconBitmap(
-        context: Context,
-        blackIcon: Boolean = false
+        context: Context
     ): Bitmap? {
-        // Round 638: two cached renders of the one PNG —
-        // white as supplied, black for light custom discs.
-        if (blackIcon) {
-            otherHeadphonesBlackIconBitmap?.let { return it }
-        } else {
-            otherHeadphonesIconBitmap?.let { return it }
-        }
+        otherHeadphonesIconBitmap?.let { return it }
         return runCatching {
             val encoded = context.assets
                 .open("other_headphones_icon.png.b64")
@@ -5408,29 +5420,10 @@ object LiveUpdateNotifier {
                 ),
                 Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     isFilterBitmap = true
-                    // SRC_IN recolours only the opaque
-                    // silhouette; the transparent details
-                    // stay transparent and keep showing the
-                    // disc colour through, exactly as in
-                    // Cường's PNG.
-                    colorFilter = PorterDuffColorFilter(
-                        if (blackIcon) {
-                            0xFF000000.toInt()
-                        } else {
-                            0xFFFFFFFF.toInt()
-                        },
-                        PorterDuff.Mode.SRC_IN
-                    )
                 }
             )
             source.recycle()
-            bitmap.also {
-                if (blackIcon) {
-                    otherHeadphonesBlackIconBitmap = it
-                } else {
-                    otherHeadphonesIconBitmap = it
-                }
-            }
+            bitmap.also { otherHeadphonesIconBitmap = it }
         }.onFailure { error ->
             Log.w(
                 TAG,

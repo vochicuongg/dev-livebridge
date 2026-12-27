@@ -287,4 +287,44 @@ class HeadphonesClassificationTest {
                 classic.capsuleKeyVariants
         )
     }
+
+    @Test fun currentAudioHeadphonesWinOverPreviouslyPairedBuds() {
+        val buds = ConnectedDeviceInfo(
+            address = "AA:BB:CC:DD:EE:10",
+            name = "Buds3 của Chí Cường",
+            kind = ConnectedDeviceKind.BUDS,
+            budsModel = GalaxyBudsModel.BUDS3,
+            audioProfileConnected = false
+        )
+        val other = ConnectedDeviceInfo(
+            address = "AA:BB:CC:DD:EE:11",
+            name = "soundcore R50i",
+            kind = ConnectedDeviceKind.HEADPHONES,
+            audioProfileConnected = true
+        )
+        assertEquals(
+            listOf(other),
+            CurrentHeadphonesPolicy.filter(listOf(buds, other))
+        )
+        // Vice versa: Buds owning audio hides a GATT-only
+        // other pair; both owning audio keeps both.
+        assertEquals(
+            listOf(buds.copy(audioProfileConnected = true)),
+            CurrentHeadphonesPolicy.filter(
+                listOf(
+                    buds.copy(audioProfileConnected = true),
+                    other.copy(audioProfileConnected = false)
+                )
+            )
+        )
+        assertEquals(
+            2,
+            CurrentHeadphonesPolicy.filter(
+                listOf(
+                    buds.copy(audioProfileConnected = true),
+                    other
+                )
+            ).size
+        )
+    }
 }

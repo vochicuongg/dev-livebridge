@@ -1743,23 +1743,25 @@ class MainActivity : FlutterActivity() {
                     // colour, so the picker preview for
                     // "Màu thiết bị" stays truthful while a
                     // custom colour is active.
-                    // Round 638: Tai nghe khác colours are
-                    // free-form and stored separately; the
-                    // Watch/Fit catalog validation must not
-                    // drop a colour the owner picked by hand.
-                    val userThemeColorArgb =
-                        if (
-                            device.kind ==
-                                ConnectedDeviceKind.HEADPHONES
-                        ) {
-                            prefs.getHeadphonesThemeColorArgb(
-                                device.capsuleKey
-                            )
-                        } else {
+                    // Round 639: custom colour is for the
+                    // Galaxy Buds line only (plus the
+                    // existing Watch/Fit catalogues). Tai
+                    // nghe khác reports no user colour and
+                    // keeps the default blue.
+                    val userThemeColorArgb = when {
+                        device.budsModel != null ->
+                            device.capsuleKeyVariants
+                                .firstNotNullOfOrNull { key ->
+                                    prefs.getBudsThemeColorArgb(key)
+                                }
+                        device.kind ==
+                            ConnectedDeviceKind.WATCH ||
+                            device.fitModel != null ->
                             prefs.getWatchThemeColorArgb(
                                 device.capsuleKey
                             )
-                        }
+                        else -> null
+                    }
                     val deviceThemeColorArgb =
                         if (
                             device.kind ==
@@ -1844,21 +1846,19 @@ class MainActivity : FlutterActivity() {
                 res.success(true)
             }
             // Round 547: per-watch Now Bar theme colour.
-            // Null clears the user choice back to automatic
-            // (colour word in name, else model theme).
-            // Round 638: a headphones: key is a Tai nghe
-            // khác pair and stores its free-form custom
-            // colour in its own map; null clears it back to
-            // the default blue.
+            // Round 639: a buds: key stores the Galaxy
+            // Buds custom colour; a headphones: key is
+            // ignored (Tai nghe khác: default blue, no
+            // custom colour). Null clears back to default.
             "setNowBarDeviceThemeColor" -> {
                 val key = call.argument<String>("key")
                 val color = call.argument<Number>("colorArgb")
                     ?.toInt()
-                if (key != null) {
-                    if (key.startsWith("headphones:")) {
-                        prefs.setHeadphonesThemeColorArgb(
-                            key, color
-                        )
+                if (key != null &&
+                    !key.startsWith("headphones:")
+                ) {
+                    if (key.startsWith("buds:")) {
+                        prefs.setBudsThemeColorArgb(key, color)
                     } else {
                         prefs.setWatchThemeColorArgb(key, color)
                     }

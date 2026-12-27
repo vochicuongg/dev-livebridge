@@ -3173,7 +3173,8 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             if (listener != null) {
                 listener.scheduleExternalDevicesRecovery(
                     reason,
-                    bypassThrottle = reason == "watch-theme-color"
+                    bypassThrottle = reason == "device-theme-color" ||
+                                reason == "watch-theme-color"
                 )
                 return
             }
@@ -3190,7 +3191,12 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                         if (activeInstance != null) {
                             activeInstance
                                 ?.scheduleExternalDevicesRecovery(
-                                    reason
+                                    reason,
+                                    bypassThrottle =
+                                        reason ==
+                                            "device-theme-color" ||
+                                            reason ==
+                                            "watch-theme-color"
                                 )
                         } else {
                             recoverExternalDevicesDirectly(

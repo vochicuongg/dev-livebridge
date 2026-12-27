@@ -1,4 +1,4 @@
-# Other headphones on the Now Bar (Rounds 636–638)
+# Other headphones on the Now Bar (Rounds 636–639)
 
 Every non-Galaxy Bluetooth headphone/earbud/headset line connected
 to a Samsung phone gets a display-only Now Bar pill in LiveBridge.
@@ -38,17 +38,14 @@ no ANC/EQ control for them.
   Buds UNKNOWN keeps its enabled choice. Tap opens system
   Bluetooth settings.
 - Disconnect hides the pill after the same ACL grace as Watch/Fit.
-- Custom colour (Round 638): each pair has a "Màu Now Bar
-  tai nghe khác" row in its island with the free HSV/hex
-  picker (no official catalog exists across other brands),
-  stored per pair and carried by the whole-setup JSON
-  backup. Low battery red still overrides the custom
-  colour. Samsung's host does not recolour the supplied
-  icon to match the disc — Round 558 proved the white
-  glyph sinks into light Watch discs until the app swaps
-  in a black one — so on a light custom colour (relative
-  luminance > 0.30, where #FFFFFF contrast drops below
-  3:1) the same PNG silhouette renders black, transparent
-  details still showing the disc through; the in-app
-  island disc previews the same flip. Default blue and
-  low-battery red keep the white icon.
+- Colour: default blue only, no custom colour for Tai
+  nghe khác (custom Now Bar colour is for the Galaxy
+  Buds line only). Low battery red still overrides the
+  blue.
+- Current headphones (Round 639): Buds vs Tai nghe khác
+  follows the pair connected on Headset/A2DP now. A
+  previously paired Galaxy Buds visible only through
+  GATT/SPP, a cached snapshot or the held open-case entry
+  no longer outranks a non-Buds pair owning the audio
+  profiles (and vice versa); both owning audio, or neither
+  signal known yet, keeps both.

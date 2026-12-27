@@ -455,19 +455,18 @@ class _RulesNetworkConnectionsScreenState
     await _refreshNowBarDevices();
   }
 
-  // Round 638: Tai nghe khác custom Now Bar colour. No
-  // official catalog exists across other brands, so the
-  // owner picks any colour with the same HSV/hex picker as
-  // the notification colour. The native side flips the
-  // white PNG icon to black on light discs by itself.
-  Future<void> _openHeadphonesThemeColorPicker(
+  // Round 639: custom Now Bar colour is for the Galaxy
+  // Buds line only. Tai nghe khác keeps the default blue
+  // and has no colour row. Free HSV/hex picker; native
+  // flips the white Buds glyph to black on light discs.
+  Future<void> _openBudsThemeColorPicker(
     NowBarDevice device,
   ) async {
     final int? selectedColor = await showLbModalBottomSheet<int>(
       context: context,
       builder: (BuildContext context) {
         return NotificationColorPickerSheet(
-          title: 'Màu Now Bar tai nghe khác',
+          title: 'Màu Now Bar Galaxy Buds',
           doneLabel: AppStrings.of(context).save,
           initialColorArgb:
               device.themeColorArgb ?? watchDefaultBlueArgb,
@@ -917,19 +916,19 @@ class _RulesNetworkConnectionsScreenState
     };
 
     Widget deviceDisc(NowBarDevice device) {
-      // Round 638: the Tai nghe khác disc previews the real
-      // Now Bar disc (custom colour or default blue) and
-      // flips the white PNG icon to black on light colours,
-      // the same 0.30-luminance rule the native side uses,
-      // so what the owner sees here is what the pill shows.
+      // Round 639: Buds disc previews its custom colour
+      // (or default blue) with the same black-glyph flip
+      // on light colours as the native pill. Tai nghe
+      // khác stays on the neutral island disc: default
+      // blue pill, no custom colour.
       final bool themedDisc =
           device.kind == 'WATCH' ||
           device.kind == 'BAND' ||
-          device.kind == 'HEADPHONES';
+          device.kind == 'BUDS';
       final Color background = themedDisc
           ? Color(device.themeColorArgb ?? watchDefaultBlueArgb)
           : palette.surfaceSoft;
-      final Color foreground = device.kind == 'HEADPHONES'
+      final Color foreground = device.kind == 'BUDS'
           ? (background.computeLuminance() > 0.30
                 ? Colors.black
                 : Colors.white)
@@ -1070,15 +1069,11 @@ class _RulesNetworkConnectionsScreenState
     final List<NowBarDevice> fitDevices = _nowBarDevices
         .where(isFitDevice)
         .toList();
-    final List<NowBarDevice> headphonesDevices = _nowBarDevices
-        .where((NowBarDevice device) => device.kind == 'HEADPHONES')
-        .toList();
     final List<NowBarDevice> otherDevices = _nowBarDevices
         .where(
           (NowBarDevice device) =>
               device.kind != 'WATCH' &&
               device.kind != 'BUDS' &&
-              device.kind != 'HEADPHONES' &&
               !isFitDevice(device),
         )
         .toList();
@@ -1138,7 +1133,29 @@ class _RulesNetworkConnectionsScreenState
               batteryWidgetItem(),
             ],
           for (final NowBarDevice device in budsDevices)
-            <LbListItemData>[deviceToggleItem(device), budsCustomizeItem()],
+            <LbListItemData>[
+              deviceToggleItem(device),
+              LbListItemData(
+                title: 'Màu Now Bar Galaxy Buds',
+                subtitle: device.themeColorIsUserChoice
+                    ? 'Đang dùng màu bạn chọn '
+                          '${_formatNotificationColorHex(device.themeColorArgb ?? watchDefaultBlueArgb)}'
+                          ' · bấm để đổi'
+                    : 'Đang dùng xanh mặc định · bấm để chọn màu',
+                showChevron: false,
+                enabled: _externalDevicesEnabled,
+                trailingWidget: NotificationColorSwatch(
+                  colorArgb:
+                      device.themeColorArgb ?? watchDefaultBlueArgb,
+                ),
+                onTap: _externalDevicesEnabled
+                    ? () => unawaited(
+                        _openBudsThemeColorPicker(device),
+                      )
+                    : null,
+              ),
+              budsCustomizeItem(),
+            ],
           for (final NowBarDevice device in fitDevices)
             <LbListItemData>[
               deviceToggleItem(device),
@@ -1167,29 +1184,6 @@ class _RulesNetworkConnectionsScreenState
                   enabled: false,
                 ),
               batteryWidgetItem(noun: 'vòng đeo'),
-            ],
-          for (final NowBarDevice device in headphonesDevices)
-            <LbListItemData>[
-              deviceToggleItem(device),
-              LbListItemData(
-                title: 'Màu Now Bar tai nghe khác',
-                subtitle: device.themeColorIsUserChoice
-                    ? 'Đang dùng màu bạn chọn '
-                          '${_formatNotificationColorHex(device.themeColorArgb ?? watchDefaultBlueArgb)}'
-                          ' · bấm để đổi'
-                    : 'Đang dùng xanh mặc định · bấm để chọn màu',
-                showChevron: false,
-                enabled: _externalDevicesEnabled,
-                trailingWidget: NotificationColorSwatch(
-                  colorArgb:
-                      device.themeColorArgb ?? watchDefaultBlueArgb,
-                ),
-                onTap: _externalDevicesEnabled
-                    ? () => unawaited(
-                        _openHeadphonesThemeColorPicker(device),
-                      )
-                    : null,
-              ),
             ],
           for (final NowBarDevice device in otherDevices)
             <LbListItemData>[deviceToggleItem(device)],

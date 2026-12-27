@@ -40,7 +40,9 @@ void main() {
         case 'getNowBarDevices':
           deviceScans++;
           if (!permissionGranted ||
-              (!budsConnected && !watchConnected && !headphonesConnected)) {
+              (!budsConnected &&
+                  !watchConnected &&
+                  !headphonesConnected)) {
             return const <Object?>[];
           }
           return <Object?>[
@@ -54,16 +56,6 @@ void main() {
                 'themeColorArgb': 0xFF383D42,
                 'deviceThemeColorArgb': 0xFF383D42,
               },
-            if (headphonesConnected)
-              const <String, Object?>{
-                'key': 'headphones:soundcore r50i',
-                'name': 'soundcore R50i',
-                'kind': 'HEADPHONES',
-                'batteryLevel': 82,
-                'enabled': true,
-                'themeColorArgb': 0xFFFFFFFF,
-                'themeColorIsUserChoice': true,
-              },
             if (budsConnected)
               const <String, Object?>{
               'key': 'buds:buds3:BUDS_3',
@@ -71,7 +63,17 @@ void main() {
               'kind': 'BUDS',
               'batteryLevel': 90,
               'enabled': false,
+              'themeColorArgb': 0xFFFFFFFF,
+              'themeColorIsUserChoice': true,
             },
+            if (headphonesConnected)
+              const <String, Object?>{
+                'key': 'headphones:soundcore r50i',
+                'name': 'soundcore R50i',
+                'kind': 'HEADPHONES',
+                'batteryLevel': 82,
+                'enabled': true,
+              },
           ];
         case 'setNowBarDeviceThemeColor':
           themeColorCalls.add(call.arguments);
@@ -177,6 +179,7 @@ void main() {
       lists.any(
         (titles) =>
             titles.contains('Buds3') &&
+            titles.contains('Màu Now Bar Galaxy Buds') &&
             titles.contains('Tùy chỉnh Galaxy Buds') &&
             !titles.contains('Watch FE'),
       ),
@@ -227,46 +230,45 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('Tai nghe khác island carries custom colour row',
-      (tester) async {
-    externalEnabled = true;
-    permissionGranted = true;
-    budsConnected = false;
-    headphonesConnected = true;
-    await tester.pumpWidget(
-      const MaterialApp(home: RulesNetworkConnectionsScreen()),
-    );
-    await tester.pumpAndSettle();
 
-    final lists = tester
-        .widgetList<LbListComponent>(find.byType(LbListComponent))
-        .map((list) => list.items.map((item) => item.title).toList())
-        .toList();
-    expect(
-      lists.any(
-        (titles) =>
-            titles.contains('soundcore R50i') &&
-            titles.contains('Màu Now Bar tai nghe khác') &&
-            !titles.contains('Tùy chỉnh Galaxy Buds'),
-      ),
-      isTrue,
-    );
-    // The stored white custom colour is reported truthfully.
-    expect(
-      item(tester, 'Màu Now Bar tai nghe khác').subtitle,
-      contains('#FFFFFF'),
-    );
+  testWidgets(
+    'custom colour is Buds only, Tai nghe khác has no colour row',
+    (tester) async {
+      externalEnabled = true;
+      permissionGranted = true;
+      headphonesConnected = true;
+      await tester.pumpWidget(
+        const MaterialApp(home: RulesNetworkConnectionsScreen()),
+      );
+      await tester.pumpAndSettle();
 
-    // Picking a colour stores it against the headphones key.
-    item(tester, 'Màu Now Bar tai nghe khác').onTap!();
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Save'));
-    await tester.pumpAndSettle();
-    expect(themeColorCalls, hasLength(1));
-    final Map<dynamic, dynamic> args =
-        themeColorCalls.single! as Map<dynamic, dynamic>;
-    expect(args['key'], 'headphones:soundcore r50i');
-    expect(args['colorArgb'], 0xFFFFFFFF);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+      final lists = tester
+          .widgetList<LbListComponent>(find.byType(LbListComponent))
+          .map((list) => list.items.map((item) => item.title).toList())
+          .toList();
+      expect(
+        lists.any(
+          (titles) =>
+              titles.contains('soundcore R50i') &&
+              !titles.any((title) => title.contains('Màu Now Bar')),
+        ),
+        isTrue,
+      );
+      expect(
+        item(tester, 'Màu Now Bar Galaxy Buds').subtitle,
+        contains('#FFFFFF'),
+      );
+
+      item(tester, 'Màu Now Bar Galaxy Buds').onTap!();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(themeColorCalls, hasLength(1));
+      final Map<dynamic, dynamic> args =
+          themeColorCalls.single! as Map<dynamic, dynamic>;
+      expect(args['key'], 'buds:buds3:BUDS_3');
+      expect(args['colorArgb'], 0xFFFFFFFF);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }

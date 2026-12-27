@@ -924,23 +924,22 @@ class ConverterPrefs(context: Context) {
     }
 
     /**
-     * Round 638: user-chosen Tai nghe khác Now Bar colour,
-     * or null for the default blue. Any opaque colour is
-     * allowed (HSV/hex picker); there is no official catalog
-     * across other headphone brands to restrict it to.
+     * Round 639: user-chosen Galaxy Buds Now Bar colour,
+     * or null for the default blue. Custom colour is for
+     * the Buds line only; Tai nghe khác has none.
      */
-    fun getHeadphonesThemeColorArgb(capsuleKey: String): Int? =
-        OtherHeadphonesTheme.decodeEntries(
-            prefs.getString(KEY_HEADPHONES_THEME_COLORS, null)
+    fun getBudsThemeColorArgb(capsuleKey: String): Int? =
+        GalaxyBudsTheme.decodeEntries(
+            prefs.getString(KEY_BUDS_THEME_COLORS, null)
         )[capsuleKey]
 
-    /** Round 638: store (or clear with null) the choice. */
-    fun setHeadphonesThemeColorArgb(
+    /** Round 639: store (or clear with null) the choice. */
+    fun setBudsThemeColorArgb(
         capsuleKey: String,
         colorArgb: Int?
     ) {
-        val colors = OtherHeadphonesTheme.decodeEntries(
-            prefs.getString(KEY_HEADPHONES_THEME_COLORS, null)
+        val colors = GalaxyBudsTheme.decodeEntries(
+            prefs.getString(KEY_BUDS_THEME_COLORS, null)
         ).toMutableMap()
         if (colorArgb == null) {
             colors.remove(capsuleKey)
@@ -949,8 +948,8 @@ class ConverterPrefs(context: Context) {
         }
         prefs.edit()
             .putString(
-                KEY_HEADPHONES_THEME_COLORS,
-                OtherHeadphonesTheme.encodeEntries(colors)
+                KEY_BUDS_THEME_COLORS,
+                GalaxyBudsTheme.encodeEntries(colors)
             )
             .apply()
     }
@@ -1900,13 +1899,11 @@ class ConverterPrefs(context: Context) {
         // (explicit colour word in name, else model theme).
         private const val KEY_WATCH_THEME_COLORS =
             "watch_theme_colors_v1"
-        // Round 638: per-pair Tai nghe khác custom Now Bar
-        // colour, keyed by capsule key (Base64-url encoded
-        // in the entry list; names may contain ';'/'=').
-        // Absent = default blue. Rides the whole-setup JSON
-        // backup with the rest of live_bridge_prefs.
-        private const val KEY_HEADPHONES_THEME_COLORS =
-            "headphones_theme_colors_v1"
+        // Round 639: per-pair Galaxy Buds custom Now Bar
+        // colour. Absent = default blue. Rides the
+        // whole-setup JSON backup with live_bridge_prefs.
+        private const val KEY_BUDS_THEME_COLORS =
+            "buds_theme_colors_v1"
         // Round 552: Easy Setup deviceCode captured during a
         // disconnect/reconnect advertisement window, keyed by
         // Bluetooth address; survives process death/upgrade.

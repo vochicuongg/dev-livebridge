@@ -5195,12 +5195,15 @@ internal object GalaxyBudsSppClient {
         }
         val merged = devices.map { mergeDevice(it) }
         if (GalaxyBudsSimulator.enabled) return merged
+        // Round 639: current audio headphones win over a
+        // previously paired/held Galaxy Buds entry.
+        val current = CurrentHeadphonesPolicy.filter(merged)
         // Round 598/599: remember detailed open-case entry,
         // then re-add it while scan/profile flap loses pair
         // or leaves only stale/provisional twin. Closed lid /
         // explicit disconnect / sustained BLE silence never
         // resurrects; fresh own-pair BLE holds indefinitely.
-        for (device in merged) {
+        for (device in current) {
             val model = device.budsModel ?: continue
             if (model == GalaxyBudsModel.UNKNOWN) continue
             if (device.hasBudsDetail &&
@@ -5214,7 +5217,7 @@ internal object GalaxyBudsSppClient {
                 lastDetailedOpenCaseDevices[model] = device
             }
         }
-        val result = merged.toMutableList()
+        val result = current.toMutableList()
         for ((model, held) in lastDetailedOpenCaseDevices) {
             val snapshot = bestSnapshot(model, held.address)
                 ?: continue
@@ -5271,7 +5274,10 @@ internal object GalaxyBudsSppClient {
                 result += mergeDevice(held)
             }
         }
-        return result
+        // Held Buds re-added above has no audio profile;
+        // if Tai nghe khác owns it now, it is filtered
+        // back out instead of resurrecting the old pair.
+        return CurrentHeadphonesPolicy.filter(result)
     }
 
     private fun mergeDevice(

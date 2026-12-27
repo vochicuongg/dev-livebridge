@@ -131,12 +131,17 @@ internal data class ConnectedDeviceInfo(
     // word; no model guessing). Null keeps the neutral
     // capsule blue. User choice overrides in the notifier.
     val watchThemeColorArgb: Int? = null,
-    // Round 638: owner-chosen custom Now Bar colour for a
-    // Tai nghe khác pair (any opaque colour; no official
-    // catalog exists across other brands). Null keeps the
-    // default blue. Low battery still overrides it in the
-    // notifier, like Watch/Fit status colours.
-    val headphonesThemeColorArgb: Int? = null,
+    // Round 639: owner-chosen custom Now Bar colour,
+    // Galaxy Buds line only. Tai nghe khác always keeps
+    // the default blue and has no custom colour. Null
+    // keeps the Buds default blue.
+    val budsThemeColorArgb: Int? = null,
+    // Round 639: Headset/A2DP profile is connected now.
+    // A previously paired Galaxy Buds can remain visible
+    // through GATT/SPP while another headphone owns the
+    // audio profiles; classification of the *current*
+    // headphones must follow this signal, not pair history.
+    val audioProfileConnected: Boolean = false,
     // Round 635: exact Galaxy Fit/Gear Fit line when the
     // Bluetooth name, proven Fit3 SKU or Easy Setup
     // deviceCode identifies it. Null for a generic band:
@@ -224,6 +229,39 @@ internal data class ConnectedDeviceInfo(
             }
             return variants
         }
+}
+
+/**
+ * Round 639: Buds vs Tai nghe khác follows the headphones
+ * connected on an audio profile now. Pairing history, a
+ * GATT-only Galaxy Buds entry, an SPP snapshot or a held
+ * open-case entry must not outrank a non-Buds pair that
+ * currently owns Headset/A2DP (and vice versa). When both
+ * own an audio profile, or neither signal is known yet,
+ * both stay: multipoint/proxy lag is not proof either way.
+ */
+internal object CurrentHeadphonesPolicy {
+    fun filter(
+        devices: List<ConnectedDeviceInfo>
+    ): List<ConnectedDeviceInfo> {
+        val budsAudio = devices.any {
+            it.budsModel != null && it.audioProfileConnected
+        }
+        val otherAudio = devices.any {
+            it.kind == ConnectedDeviceKind.HEADPHONES &&
+                it.budsModel == null &&
+                it.audioProfileConnected
+        }
+        return when {
+            otherAudio && !budsAudio -> devices.filter {
+                it.budsModel == null
+            }
+            budsAudio && !otherAudio -> devices.filter {
+                it.kind != ConnectedDeviceKind.HEADPHONES
+            }
+            else -> devices
+        }
+    }
 }
 
 /**
@@ -501,7 +539,8 @@ internal object ConnectedDeviceScanner {
                 } else {
                     null
                 },
-            fitModel = fitModel
+            fitModel = fitModel,
+            audioProfileConnected = audioConnected
         )
     }
 

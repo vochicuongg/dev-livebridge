@@ -138,10 +138,14 @@ internal object SamsungDeviceIcons {
     fun budsIconBitmap(
         context: Context,
         model: GalaxyBudsModel? = null,
-        smallPill: Boolean = false
+        smallPill: Boolean = false,
+        // Round 639: black glyph for light custom Buds
+        // discs, where the white glyph would sink.
+        tintColor: Int? = null
     ): Bitmap? {
         val key = (model?.name ?: "UNKNOWN") +
-            if (smallPill) "|small" else "|standard"
+            (if (smallPill) "|small" else "|standard") +
+            (tintColor?.let { "|tint=$it" } ?: "")
         budsIconCache[key]?.let { return it }
         if (key in budsIconMissing) return null
         val appContext = context.applicationContext
@@ -234,8 +238,11 @@ internal object SamsungDeviceIcons {
                     TAG,
                     "SamsungIcons: Buds pill icon $key from SystemUI $resourceName"
                 )
-                budsIconCache[key] = bitmap
-                return bitmap
+                val rendered = tintColor?.let {
+                    tintBitmap(bitmap, it)
+                } ?: bitmap
+                budsIconCache[key] = rendered
+                return rendered
             }
         }
         // No SystemUI glyph on this build: return null so the

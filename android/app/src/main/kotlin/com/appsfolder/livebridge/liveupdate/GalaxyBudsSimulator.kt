@@ -148,6 +148,7 @@ internal object GalaxyBudsSimulator {
             budsWearingRight = true,
             budsSessionConnected = true,
             budsDetailKnown = true,
+            audioProfileConnected = true,
             budsFitResultLeft = 1,
             budsFitResultRight = 1
         )
