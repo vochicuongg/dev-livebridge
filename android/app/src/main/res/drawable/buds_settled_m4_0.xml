@@ -7,24 +7,24 @@
      Track included: hostTrack is always on for 3/4 modes,
      so the vector owns the track at rest as while sliding. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="330dp" android:height="79dp"
-    android:viewportWidth="330" android:viewportHeight="79">
-    <path android:fillColor="#3E3E3E" android:pathData="M62,24 h206 v6 h-206 z" />
+    android:width="330dp" android:height="76dp"
+    android:viewportWidth="330" android:viewportHeight="76">
+    <path android:fillColor="#3E3E3E" android:pathData="M62,21 h206 v6 h-206 z" />
     <group>
-        <clip-path android:pathData="M14,27 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0" />
-        <path android:fillColor="#3E3E3E" android:pathData="M14,3 h48 v48 h-48 z" />
-        <path android:fillColor="#387AFF" android:pathData="M14,3 h48 v48 h-48 z" />
+        <clip-path android:pathData="M14,24 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0" />
+        <path android:fillColor="#3E3E3E" android:pathData="M14,0 h48 v48 h-48 z" />
+        <path android:fillColor="#387AFF" android:pathData="M14,0 h48 v48 h-48 z" />
     </group>
     <group>
-        <clip-path android:pathData="M98.67,27 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0" />
-        <path android:fillColor="#3E3E3E" android:pathData="M98.67,3 h48 v48 h-48 z" />
+        <clip-path android:pathData="M98.67,24 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0" />
+        <path android:fillColor="#3E3E3E" android:pathData="M98.67,0 h48 v48 h-48 z" />
     </group>
     <group>
-        <clip-path android:pathData="M183.33,27 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0" />
-        <path android:fillColor="#3E3E3E" android:pathData="M183.33,3 h48 v48 h-48 z" />
+        <clip-path android:pathData="M183.33,24 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0" />
+        <path android:fillColor="#3E3E3E" android:pathData="M183.33,0 h48 v48 h-48 z" />
     </group>
     <group>
-        <clip-path android:pathData="M268,27 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0" />
-        <path android:fillColor="#3E3E3E" android:pathData="M268,3 h48 v48 h-48 z" />
+        <clip-path android:pathData="M268,24 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0" />
+        <path android:fillColor="#3E3E3E" android:pathData="M268,0 h48 v48 h-48 z" />
     </group>
 </vector>

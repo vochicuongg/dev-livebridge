@@ -34,10 +34,10 @@ class BudsNowBarSegmentScalePolicyTest {
         assertEquals(
             240f, BudsNowBarSegmentScalePolicy.widthDp(surface)
         )
-        // 57.5dp tall: fits the ~58-60dp landscape shade
+        // 55.3dp tall: fits the ~58-60dp landscape shade
         // cap instead of squashing into ovals.
         assertEquals(
-            57.45f,
+            55.27f,
             BudsNowBarSegmentScalePolicy.heightDp(surface)!!,
             0.01f
         )
@@ -52,7 +52,7 @@ class BudsNowBarSegmentScalePolicyTest {
             260f, BudsNowBarSegmentScalePolicy.widthDp(surface)
         )
         assertEquals(
-            62.24f,
+            59.88f,
             BudsNowBarSegmentScalePolicy.heightDp(surface)!!,
             0.01f
         )
@@ -60,14 +60,14 @@ class BudsNowBarSegmentScalePolicyTest {
 
     @Test fun scaledSurfacesPreserveDesignAspect() {
         // One segment serves 2/3/4 buttons; preserving the
-        // 330:79 aspect keeps every circle round and every
+        // 330:76 aspect keeps every circle round and every
         // tap area centred on its button.
         for (surface in listOf(
             BudsNowBarSegmentScalePolicy.Surface.LANDSCAPE,
             BudsNowBarSegmentScalePolicy.Surface.COVER
         )) {
             assertEquals(
-                330f / 79f,
+                330f / 76f,
                 BudsNowBarSegmentScalePolicy.widthDp(surface)!! /
                     BudsNowBarSegmentScalePolicy.heightDp(surface)!!,
                 0.001f

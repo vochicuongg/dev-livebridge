@@ -5,20 +5,20 @@
      destination stays empty until head contact, then
      fills bottom-up while the tail enters. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="330dp" android:height="79dp"
-    android:viewportWidth="330" android:viewportHeight="79">
+    android:width="330dp" android:height="76dp"
+    android:viewportWidth="330" android:viewportHeight="76">
     <group>
-        <clip-path android:pathData="M14,27 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0" />
-        <path android:fillColor="#3E3E3E" android:pathData="M14,3 h48 v48 h-48 z" />
+        <clip-path android:pathData="M14,24 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0" />
+        <path android:fillColor="#3E3E3E" android:pathData="M14,0 h48 v48 h-48 z" />
         <group android:name="sourceLiquid">
-            <path android:fillColor="#387AFF" android:pathData="M14,3 h48 v48 h-48 z" />
+            <path android:fillColor="#387AFF" android:pathData="M14,0 h48 v48 h-48 z" />
         </group>
     </group>
     <group>
-        <clip-path android:pathData="M268,27 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0" />
-        <path android:fillColor="#3E3E3E" android:pathData="M268,3 h48 v48 h-48 z" />
+        <clip-path android:pathData="M268,24 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0" />
+        <path android:fillColor="#3E3E3E" android:pathData="M268,0 h48 v48 h-48 z" />
         <group android:name="destinationLiquid">
-            <path android:fillColor="#387AFF" android:pathData="M268,3 h48 v48 h-48 z" />
+            <path android:fillColor="#387AFF" android:pathData="M268,0 h48 v48 h-48 z" />
         </group>
     </group>
 </vector>

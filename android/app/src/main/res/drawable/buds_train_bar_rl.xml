@@ -7,10 +7,10 @@
      source edge and tail ends at the destination
      edge, so blue never covers either icon. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="330dp" android:height="79dp"
-    android:viewportWidth="330" android:viewportHeight="79">
-    <clip-path android:pathData="M62,0 h206 v84 h-206 z" />
+    android:width="330dp" android:height="76dp"
+    android:viewportWidth="330" android:viewportHeight="76">
+    <clip-path android:pathData="M62,0 h206 v76 h-206 z" />
     <group android:name="train">
-        <path android:fillColor="#387AFF" android:pathData="M268,24 h129 v6 h-129 z" />
+        <path android:fillColor="#387AFF" android:pathData="M268,21 h129 v6 h-129 z" />
     </group>
 </vector>

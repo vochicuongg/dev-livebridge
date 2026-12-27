@@ -17,16 +17,19 @@ package com.kakao.taxi.liveupdate
  *   form is 260dp: the label right edge moves ~6dp
  *   inside the lock card, circles unchanged in shape.
  *
- * Round 633: the shade card (portrait and landscape)
- * still squashed the 84dp-tall design segment into
- * wide ovals (owner screenshot: circle ~103x97px).
- * The design canvas is now 330x79dp -- same width,
- * same 48dp circles at the same centres, only the
- * label baselines/foot trimmed -- so the portrait
- * segment is ~81dp tall at card width and the
- * landscape form 57.5dp, both inside the shade caps
- * instead of being compressed by them. Capsule/lock/
- * standby keep the same button size and centres.
+ * Round 633 trimmed the 84dp design canvas to 79dp,
+ * but the owner still measured a slight oval outside
+ * landscape (portrait shade circle 107x104px): at the
+ * ~263dp portrait segment width the 79dp canvas is
+ * ~63dp tall and the host still caps it near 61dp.
+ * Round 634 trims the canvas to 330x76dp -- same
+ * width, same 48dp circles at the same horizontal
+ * centres, circle centre/labels shifted up 3dp -- so
+ * portrait is ~60.6dp tall and cover ~59.9dp, inside
+ * the cap instead of being compressed by it.
+ * Landscape stays round; its 240dp width is unchanged
+ * and the circle diameter is unchanged on every
+ * surface because only the canvas foot/top trim.
  *
  * Surface choice reads every display state. Open, the
  * long main panel is the default display ON and wins
@@ -47,7 +50,7 @@ internal object BudsNowBarSegmentScalePolicy {
     const val LANDSCAPE_WIDTH_DP = 240f
     const val COVER_WIDTH_DP = 260f
     private const val DESIGN_WIDTH_DP = 330f
-    private const val DESIGN_HEIGHT_DP = 79f
+    private const val DESIGN_HEIGHT_DP = 76f
 
     enum class Surface { PORTRAIT, LANDSCAPE, COVER }
 
