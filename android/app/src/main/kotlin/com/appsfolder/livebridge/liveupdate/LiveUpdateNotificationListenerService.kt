@@ -4,14 +4,14 @@ import android.app.Notification
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothProfile
-import android.content.BroadcastReceiver
+import android.app.KeyguardManager
 import android.app.NotificationManager
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Configuration
-import android.graphics.Point
 import android.hardware.display.DisplayManager
 import android.hardware.camera2.CameraManager
 import android.os.Build
@@ -83,12 +83,16 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         }
     }
 
-    // Round 631: rotation / fold-unfold changes which
-    // Buds segment size fits (portrait 330dp, landscape
-    // 240dp, cover 272dp). The Samsung host reapplies the
-    // surviving RemoteViews form, so a surface change
-    // clean-reposts the capsule once (debounced, display
-    // callbacks arrive in bursts) to force re-inflate.
+    // Round 632: rotation / fold-unfold / lock changes
+    // which Buds segment form fits (portrait main
+    // match_parent, landscape 240dp, cover 272dp). The
+    // Samsung host reapplies the surviving RemoteViews
+    // form, so a surface-or-lock change clean-reposts
+    // the capsule once (debounced, callbacks arrive in
+    // bursts) to force re-inflate. Lock state is part
+    // of the key: the folded cover lock pill kept the
+    // portrait form (cropped label) even though the
+    // cover shade already had the 272dp form.
     private var budsSurfaceRepostScheduled = false
     private val budsSurfaceRepostRunnable = Runnable {
         budsSurfaceRepostScheduled = false
@@ -111,28 +115,30 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
     private var budsDisplayListenerRegistered = false
 
     // Display callbacks also fire for brightness/refresh
-    // changes; only a real surface change (portrait /
-    // landscape / cover) may clean-repost, never a loop.
-    private var lastBudsSurface:
-        BudsNowBarSegmentScalePolicy.Surface? = null
+    // changes; only a real surface-or-lock change may
+    // clean-repost, never a loop.
+    private var lastBudsSurfaceKey: String? = null
 
     private fun scheduleBudsSurfaceRepost() {
         if (destroyed) return
-        val onDisplays = mutableListOf<Pair<Int, Int>>()
-        runCatching {
-            getSystemService(DisplayManager::class.java)
-                ?.displays
-                ?.filter { it.state == android.view.Display.STATE_ON }
-                ?.forEach { display ->
-                    val size = Point()
-                    display.getRealSize(size)
-                    onDisplays += size.x to size.y
-                }
-        }
-        val surface = BudsNowBarSegmentScalePolicy
-            .surfaceForOnDisplays(onDisplays)
-        if (surface == lastBudsSurface) return
-        lastBudsSurface = surface
+        val (surface, displays) =
+            LiveUpdateNotifier.budsSegmentSurface(
+                applicationContext
+            )
+        val locked = runCatching {
+            val keyguard = getSystemService(
+                KeyguardManager::class.java
+            )
+            keyguard?.isKeyguardLocked == true ||
+                keyguard?.isDeviceLocked == true
+        }.getOrDefault(false)
+        val key = "$surface|locked=$locked"
+        if (key == lastBudsSurfaceKey) return
+        lastBudsSurfaceKey = key
+        Log.i(
+            TAG,
+            "Buds segment state $key displays=[$displays]"
+        )
         if (budsSurfaceRepostScheduled) return
         budsSurfaceRepostScheduled = true
         mainHandler.postDelayed(budsSurfaceRepostRunnable, 350L)
@@ -2179,6 +2185,13 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
     }
 
     private fun handleLockscreenStateChanged(action: String?) {
+        // Round 632: lock/unlock/screen transitions can
+        // move the Buds card between main, cover shade
+        // and cover lock pill forms even when the display
+        // surface itself does not change; repost once per
+        // real state change, independent of the privacy
+        // preference below.
+        scheduleBudsSurfaceRepost()
         if (!prefs.getConverterEnabled() || !prefs.getHideLockscreenContentEnabled()) {
             return
         }

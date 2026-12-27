@@ -417,7 +417,7 @@
          and every feature above are unchanged. -->
     <FrameLayout
         android:id="@+id/buds_mode_segment"
-        android:layout_width="330dp"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="0dp"
         android:layout_gravity="center_horizontal">

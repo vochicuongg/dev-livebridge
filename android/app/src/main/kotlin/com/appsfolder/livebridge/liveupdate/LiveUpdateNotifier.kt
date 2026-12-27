@@ -166,15 +166,18 @@ object LiveUpdateNotifier {
     // circle centres coincide for 2/3/4 buttons; at
     // uncapped height adjustViewBounds keeps the aspect
     // and nothing stretches. Repost once for the form.
-    // Round 631: segment width follows the current
-    // display surface (BudsNowBarSegmentScalePolicy):
-    // portrait main keeps 330dp untouched, landscape
-    // shrinks to 240dp so the shade height cap cannot
-    // squash the buttons into ovals, and the Flip cover
-    // screen shrinks to 272dp so the host stops cropping
-    // the segment sides. The listener clean-reposts on
-    // rotation/fold so the host re-inflates at the new
-    // size instead of reapplying the old form.
+    // Round 632: Round 631's 330dp portrait cap changed
+    // the main-screen lock / standby / shade buttons and
+    // its cover-first surface choice could shrink the
+    // main screen, while the folded cover lock pill
+    // (panel DOZE, not ON) kept the portrait form and
+    // cropped its label. Portrait main is restored to
+    // match_parent x wrap_content exactly; only the
+    // owner-confirmed landscape 240dp and cover 272dp
+    // forms scale, chosen by BudsNowBarSegmentScalePolicy
+    // from every display state. The listener clean-
+    // reposts on rotation/fold/lock transitions so the
+    // host re-inflates at the new size.
     // Round 628: Round 627's layout-land cap never took
     // effect on device — the Samsung Now Bar host inflates
     // the portrait RemoteViews and does not re-inflate on
@@ -187,7 +190,7 @@ object LiveUpdateNotifier {
     // landscape keeps portrait button size/shape. Narrower
     // cards overflow symmetrically into the 14dp circle
     // edge inset before any circle is clipped.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 631
+    private const val BUDS_CAPSULE_STYLE_VERSION = 632
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -1940,6 +1943,59 @@ object LiveUpdateNotifier {
     // standby/AOD Now Bar.
     @Volatile
     private var lastConnectedDevices: List<ConnectedDeviceInfo> = emptyList()
+
+    /**
+     * Round 632: one display reading for the Buds segment
+     * surface, shared by the card builder and the listener
+     * repost trigger so they can never disagree. Every
+     * display state is read: the folded cover lock pill
+     * can be DOZE, and a secondary cover panel reporting
+     * ON must not shrink the main screen (policy decides).
+     */
+    internal fun budsSegmentSurface(
+        context: Context
+    ): Pair<BudsNowBarSegmentScalePolicy.Surface, String> {
+        val readings = mutableListOf<
+            BudsNowBarSegmentScalePolicy.DisplayReading
+        >()
+        runCatching {
+            context.getSystemService(DisplayManager::class.java)
+                ?.displays
+                ?.forEach { display ->
+                    val size = Point()
+                    display.getRealSize(size)
+                    readings += BudsNowBarSegmentScalePolicy
+                        .DisplayReading(
+                            widthPx = size.x,
+                            heightPx = size.y,
+                            state = when (display.state) {
+                                android.view.Display.STATE_ON,
+                                android.view.Display.STATE_ON_SUSPEND ->
+                                    BudsNowBarSegmentScalePolicy
+                                        .DisplayState.ON
+                                android.view.Display.STATE_DOZE,
+                                android.view.Display.STATE_DOZE_SUSPEND ->
+                                    BudsNowBarSegmentScalePolicy
+                                        .DisplayState.DOZE
+                                android.view.Display.STATE_OFF ->
+                                    BudsNowBarSegmentScalePolicy
+                                        .DisplayState.OFF
+                                else -> BudsNowBarSegmentScalePolicy
+                                    .DisplayState.OTHER
+                            },
+                            isDefault = display.displayId ==
+                                android.view.Display.DEFAULT_DISPLAY
+                        )
+                }
+        }
+        val surface = BudsNowBarSegmentScalePolicy
+            .surfaceForDisplays(readings)
+        val detail = readings.joinToString(",") {
+            "${it.widthPx}x${it.heightPx}:${it.state}" +
+                if (it.isDefault) ":default" else ""
+        }
+        return surface to detail
+    }
 
     /**
      * Round 312: animation-frame refresh reuses the last scan
@@ -3833,52 +3889,52 @@ object LiveUpdateNotifier {
                 setViewVisibility(R.id.buds_mode_segment, View.GONE)
             } else {
                 setViewVisibility(R.id.buds_mode_segment, View.VISIBLE)
-                // Round 631: scale the whole segment (bitmap,
-                // vector circles, weighted 2/3/4 tap areas)
-                // to the current surface at the exact design
-                // aspect; portrait main stays 330x84dp.
-                val onDisplays = mutableListOf<Pair<Int, Int>>()
-                runCatching {
-                    context.getSystemService(DisplayManager::class.java)
-                        ?.displays
-                        ?.filter {
-                            it.state == android.view.Display.STATE_ON
-                        }
-                        ?.forEach { display ->
-                            val size = Point()
-                            display.getRealSize(size)
-                            onDisplays += size.x to size.y
-                        }
-                }
-                val segmentSurface =
-                    BudsNowBarSegmentScalePolicy
-                        .surfaceForOnDisplays(onDisplays)
-                setViewLayoutWidth(
-                    R.id.buds_mode_segment,
-                    BudsNowBarSegmentScalePolicy.widthDp(segmentSurface),
-                    TypedValue.COMPLEX_UNIT_DIP
-                )
-                // Portrait keeps wrap_content height exactly
-                // as before; only the shrunken surfaces pin
-                // the aspect height so the host cap cannot
-                // squash them back into ovals.
-                if (segmentSurface !=
-                    BudsNowBarSegmentScalePolicy.Surface.PORTRAIT
+                // Round 632: portrait main restores the
+                // pre-landscape match_parent x wrap_content
+                // segment on lock / standby / shade alike;
+                // only landscape (240dp) and cover (272dp)
+                // pin a fixed aspect size. The portrait
+                // values are set explicitly so a surviving
+                // form shrunk for landscape/cover reapplies
+                // back to the main geometry on repost.
+                val (segmentSurface, segmentDisplays) =
+                    budsSegmentSurface(context)
+                val segmentWidthDp = BudsNowBarSegmentScalePolicy
+                    .widthDp(segmentSurface)
+                val segmentHeightDp = BudsNowBarSegmentScalePolicy
+                    .heightDp(segmentSurface)
+                if (segmentWidthDp == null ||
+                    segmentHeightDp == null
                 ) {
+                    setViewLayoutWidth(
+                        R.id.buds_mode_segment,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                            .toFloat(),
+                        TypedValue.COMPLEX_UNIT_PX
+                    )
                     setViewLayoutHeight(
                         R.id.buds_mode_segment,
-                        BudsNowBarSegmentScalePolicy
-                            .heightDp(segmentSurface),
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                            .toFloat(),
+                        TypedValue.COMPLEX_UNIT_PX
+                    )
+                } else {
+                    setViewLayoutWidth(
+                        R.id.buds_mode_segment,
+                        segmentWidthDp,
+                        TypedValue.COMPLEX_UNIT_DIP
+                    )
+                    setViewLayoutHeight(
+                        R.id.buds_mode_segment,
+                        segmentHeightDp,
                         TypedValue.COMPLEX_UNIT_DIP
                     )
                 }
                 Log.i(
                     TAG,
                     "Buds segment surface=$segmentSurface " +
-                        "onDisplays=$onDisplays " +
-                        "widthDp=" +
-                        BudsNowBarSegmentScalePolicy
-                            .widthDp(segmentSurface)
+                        "displays=[$segmentDisplays] " +
+                        "widthDp=$segmentWidthDp"
                 )
                 val segmentIds = listOf(
                     R.id.buds_mode_1,

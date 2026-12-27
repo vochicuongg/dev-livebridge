@@ -1,21 +1,29 @@
 package com.kakao.taxi.liveupdate
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class BudsNowBarSegmentScalePolicyTest {
 
-    @Test fun portraitMainKeepsDesignSize() {
+    private fun reading(
+        width: Int,
+        height: Int,
+        state: BudsNowBarSegmentScalePolicy.DisplayState,
+        isDefault: Boolean = false
+    ) = BudsNowBarSegmentScalePolicy.DisplayReading(
+        width, height, state, isDefault
+    )
+
+    @Test fun portraitMainIsNotScaled() {
         val surface = BudsNowBarSegmentScalePolicy.surface(1080, 2640)
         assertEquals(
             BudsNowBarSegmentScalePolicy.Surface.PORTRAIT, surface
         )
-        assertEquals(
-            330f, BudsNowBarSegmentScalePolicy.widthDp(surface), 0f
-        )
-        assertEquals(
-            84f, BudsNowBarSegmentScalePolicy.heightDp(surface), 0f
-        )
+        // Null = match_parent x wrap_content, the exact
+        // pre-landscape main lock/standby/shade form.
+        assertNull(BudsNowBarSegmentScalePolicy.widthDp(surface))
+        assertNull(BudsNowBarSegmentScalePolicy.heightDp(surface))
     }
 
     @Test fun landscapeMainShrinksToShadeHeightCap() {
@@ -24,12 +32,14 @@ class BudsNowBarSegmentScalePolicyTest {
             BudsNowBarSegmentScalePolicy.Surface.LANDSCAPE, surface
         )
         assertEquals(
-            240f, BudsNowBarSegmentScalePolicy.widthDp(surface), 0f
+            240f, BudsNowBarSegmentScalePolicy.widthDp(surface)
         )
         // 61dp tall: fits the ~58-60dp landscape shade cap
-        // instead of squashing 84dp into ovals.
+        // instead of squashing into ovals.
         assertEquals(
-            61.09f, BudsNowBarSegmentScalePolicy.heightDp(surface), 0.01f
+            61.09f,
+            BudsNowBarSegmentScalePolicy.heightDp(surface)!!,
+            0.01f
         )
     }
 
@@ -39,45 +49,117 @@ class BudsNowBarSegmentScalePolicyTest {
             BudsNowBarSegmentScalePolicy.Surface.COVER, surface
         )
         assertEquals(
-            272f, BudsNowBarSegmentScalePolicy.widthDp(surface), 0f
+            272f, BudsNowBarSegmentScalePolicy.widthDp(surface)
         )
         assertEquals(
-            69.24f, BudsNowBarSegmentScalePolicy.heightDp(surface), 0.01f
+            69.24f,
+            BudsNowBarSegmentScalePolicy.heightDp(surface)!!,
+            0.01f
         )
     }
 
-    @Test fun aspectPreservedForEverySurface() {
+    @Test fun scaledSurfacesPreserveDesignAspect() {
         // One segment serves 2/3/4 buttons; preserving the
-        // 330:84 aspect is what keeps every circle round
-        // and every tap area centred on its button.
-        for (surface in BudsNowBarSegmentScalePolicy.Surface.entries) {
+        // 330:84 aspect keeps every circle round and every
+        // tap area centred on its button.
+        for (surface in listOf(
+            BudsNowBarSegmentScalePolicy.Surface.LANDSCAPE,
+            BudsNowBarSegmentScalePolicy.Surface.COVER
+        )) {
             assertEquals(
                 330f / 84f,
-                BudsNowBarSegmentScalePolicy.widthDp(surface) /
-                    BudsNowBarSegmentScalePolicy.heightDp(surface),
+                BudsNowBarSegmentScalePolicy.widthDp(surface)!! /
+                    BudsNowBarSegmentScalePolicy.heightDp(surface)!!,
                 0.001f
             )
         }
     }
 
-    @Test fun foldedOnlyCoverDisplayOn() {
-        // Folded: main panel off, only cover panel on.
+    @Test fun mainOnWinsOverCoverOn() {
+        // Round 631 gave the cover priority and shrank the
+        // main screen; a long panel ON is the surface in
+        // use even if the cover panel also reports ON.
         assertEquals(
-            BudsNowBarSegmentScalePolicy.Surface.COVER,
-            BudsNowBarSegmentScalePolicy.surfaceForOnDisplays(
-                listOf(748 to 720)
+            BudsNowBarSegmentScalePolicy.Surface.PORTRAIT,
+            BudsNowBarSegmentScalePolicy.surfaceForDisplays(
+                listOf(
+                    reading(
+                        748, 720,
+                        BudsNowBarSegmentScalePolicy
+                            .DisplayState.ON
+                    ),
+                    reading(
+                        1080, 2640,
+                        BudsNowBarSegmentScalePolicy
+                            .DisplayState.ON,
+                        isDefault = true
+                    )
+                )
             )
         )
         assertEquals(
             BudsNowBarSegmentScalePolicy.Surface.LANDSCAPE,
-            BudsNowBarSegmentScalePolicy.surfaceForOnDisplays(
-                listOf(2640 to 1080)
+            BudsNowBarSegmentScalePolicy.surfaceForDisplays(
+                listOf(
+                    reading(
+                        748, 720,
+                        BudsNowBarSegmentScalePolicy
+                            .DisplayState.ON
+                    ),
+                    reading(
+                        2640, 1080,
+                        BudsNowBarSegmentScalePolicy
+                            .DisplayState.ON,
+                        isDefault = true
+                    )
+                )
             )
         )
+    }
+
+    @Test fun foldedCoverOnAndDozeUseCoverForm() {
+        // Shade awake and lock pill dozing both get the
+        // 272dp cover form; ON-only reading cropped the
+        // lock pill label.
+        for (state in listOf(
+            BudsNowBarSegmentScalePolicy.DisplayState.ON,
+            BudsNowBarSegmentScalePolicy.DisplayState.DOZE
+        )) {
+            assertEquals(
+                BudsNowBarSegmentScalePolicy.Surface.COVER,
+                BudsNowBarSegmentScalePolicy.surfaceForDisplays(
+                    listOf(
+                        reading(
+                            1080, 2640,
+                            BudsNowBarSegmentScalePolicy
+                                .DisplayState.OFF,
+                            isDefault = true
+                        ),
+                        reading(748, 720, state)
+                    )
+                )
+            )
+        }
+    }
+
+    @Test fun mainDozeIsNotCover() {
+        // Main-screen AOD keeps the portrait form.
         assertEquals(
             BudsNowBarSegmentScalePolicy.Surface.PORTRAIT,
-            BudsNowBarSegmentScalePolicy.surfaceForOnDisplays(
-                emptyList()
+            BudsNowBarSegmentScalePolicy.surfaceForDisplays(
+                listOf(
+                    reading(
+                        1080, 2640,
+                        BudsNowBarSegmentScalePolicy
+                            .DisplayState.DOZE,
+                        isDefault = true
+                    ),
+                    reading(
+                        748, 720,
+                        BudsNowBarSegmentScalePolicy
+                            .DisplayState.OFF
+                    )
+                )
             )
         )
     }
@@ -86,6 +168,12 @@ class BudsNowBarSegmentScalePolicyTest {
         assertEquals(
             BudsNowBarSegmentScalePolicy.Surface.PORTRAIT,
             BudsNowBarSegmentScalePolicy.surface(0, 0)
+        )
+        assertEquals(
+            BudsNowBarSegmentScalePolicy.Surface.PORTRAIT,
+            BudsNowBarSegmentScalePolicy.surfaceForDisplays(
+                emptyList()
+            )
         )
     }
 }
