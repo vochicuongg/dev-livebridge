@@ -62,7 +62,8 @@ class HeadphonesClassificationTest {
             "EarFun Air Pro",
             "TOZO T6",
             "Creative Zen Air",
-            "Audio-Technica ATH-M50xBT2"
+            "Audio-Technica ATH-M50xBT2",
+            "SOUNDPEATS Air3 Deluxe HS"
         )
         for (name in names) {
             assertEquals(
@@ -113,6 +114,89 @@ class HeadphonesClassificationTest {
                 alias = "soundcore R50i của Thùy Linh",
                 serviceUuids = genericSpp
             )
+        )
+    }
+
+    @Test fun factoryNameFromAnyBrandIsOtherHeadphones() {
+        // Round 641 feedback: SOUNDPEATS Air3 Deluxe HS
+        // (70% stack battery) stayed Galaxy Buds UNKNOWN:
+        // island kept Màu/Tùy chỉnh Galaxy Buds and the
+        // pill stayed on Đang thiết lập Now Bar. A factory
+        // product name is other-brand evidence even when
+        // the brand is not in the known-brand list.
+        val genericSpp = listOf(
+            GalaxyBudsModel.SPP_STANDARD_UUID
+        )
+        for (name in listOf(
+            "SOUNDPEATS Air3 Deluxe HS",
+            "Acme Air3 Deluxe HS",
+            "NOVA X9 Pro",
+            "Foobar Elite 10",
+            "Zeta Wireless",
+            "Acme Air Deluxe"
+        )) {
+            assertNull(
+                name,
+                ConnectedDeviceScanner.acceptedBudsIdentity(
+                    rawName = name,
+                    alias = name,
+                    serviceUuids = genericSpp
+                )
+            )
+            assertEquals(
+                name,
+                ConnectedDeviceKind.HEADPHONES,
+                ConnectedDeviceScanner.classify(name, null)
+            )
+        }
+        // Factory structure must not swallow a phone or
+        // peripheral that merely carries a model code.
+        assertEquals(
+            ConnectedDeviceKind.PHONE,
+            ConnectedDeviceScanner.classify(
+                name = "Acme S24 Ultra",
+                deviceClass =
+                    BluetoothClass.Device.PHONE_SMART,
+                majorDeviceClass =
+                    BluetoothClass.Device.Major.PHONE,
+                audioProfileConnected = true
+            )
+        )
+        assertEquals(
+            ConnectedDeviceKind.GENERIC,
+            ConnectedDeviceScanner.classify(
+                name = "Acme K8 Keyboard",
+                deviceClass =
+                    BluetoothClass.Device.PERIPHERAL_KEYBOARD,
+                majorDeviceClass =
+                    BluetoothClass.Device.Major.PERIPHERAL,
+                audioProfileConnected = false
+            )
+        )
+        // Fully renamed other pair: its proprietary app
+        // UUID beside generic SPP is other-brand proof.
+        assertNull(
+            ConnectedDeviceScanner.acceptedBudsIdentity(
+                rawName = "Tai nghe của tôi",
+                alias = "Tai nghe của tôi",
+                serviceUuids = genericSpp + listOf(
+                    "0000110b-0000-1000-8000-00805f9b34fb",
+                    "12345678-1234-5678-1234-56789abcdef0"
+                )
+            )
+        )
+        // Standard UUIDs alone keep renamed Galaxy Buds.
+        assertEquals(
+            GalaxyBudsModel.UNKNOWN,
+            ConnectedDeviceScanner.acceptedBudsIdentity(
+                rawName = "văn thái",
+                alias = "văn thái",
+                serviceUuids = genericSpp + listOf(
+                    "0000110b-0000-1000-8000-00805f9b34fb",
+                    "0000111e-0000-1000-8000-00805f9b34fb",
+                    "0000fe2c-0000-1000-8000-00805f9b34fb"
+                )
+            )?.model
         )
     }
 

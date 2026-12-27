@@ -851,7 +851,7 @@ internal object ConnectedDeviceScanner {
             return true
         }
         return Regex(
-            """\b(soundcore|anker|apple|sony|bose|beats|""" +
+            """\b(soundcore|soundpeats|anker|apple|sony|bose|beats|""" +
                 """sennheiser|jabra|jbl|akg|marshall|beoplay|""" +
                 """technics|panasonic|philips|xiaomi|redmi|""" +
                 """huawei|honor|oppo|oneplus|realme|vivo|iqoo|""" +
@@ -863,8 +863,98 @@ internal object ConnectedDeviceScanner {
                 """blon|jlab|mpow|avantree|taotronics|tranya|""" +
                 """aukey|ugreen|remax|hoco|borofone|joyroom|havit|""" +
                 """rapoo|monster|urbanears|adidas|motorola|nokia|""" +
-                """lg|asus|rog|kz|harman|samsung\s+level)\b"""
+                """lg|asus|rog|kz|harman|tribit|awei|tcl|sharp|""" +
+                """hisense|blaupunkt|samsung\s+level)\b"""
         ).containsMatchIn(normalized)
+    }
+
+    /**
+     * Round 641: brand lists can never cover every other
+     * headphone line. SOUNDPEATS Air3 Deluxe HS proved the
+     * gap: its generic Serial Port UUID created Galaxy
+     * Buds UNKNOWN, so the island kept Màu/Tùy chỉnh
+     * Galaxy Buds and the pill stayed on Đang thiết lập
+     * Now Bar instead of showing the 70% stack battery.
+     * A factory product name is itself other-brand
+     * evidence: a model code (Air3/R50i/X9), a product
+     * word plus a model number (Elite 10), an all-caps
+     * brand plus a model suffix, or a wireless/ANC/TWS
+     * product phrase. A human rename ("văn thái", "Tai
+     * nghe của tôi") has none of that structure and keeps
+     * the renamed-Galaxy UNKNOWN probe path. Proven
+     * Samsung UUIDs and a Galaxy Buds name still win in
+     * acceptedBudsIdentity(), before this is consulted.
+     */
+    private fun hasFactoryHeadphonesName(name: String?): Boolean {
+        val original = name?.trim().orEmpty()
+        if (original.isBlank() || isSpeakerName(original)) {
+            return false
+        }
+        // Judge the factory part before a Vietnamese
+        // possessive suffix ("Acme Air3 của tôi"); the
+        // suffix alone is a human rename, not a product.
+        val factoryPart = original
+            .substringBefore(" của ", original)
+            .substringBefore(" Của ", original)
+            .trim()
+        val normalized = normalizedDeviceName(factoryPart)
+        if (normalized.contains("galaxy buds")) return false
+        val tokens = factoryPart
+            .split(Regex("""[^A-Za-z0-9+]+"""))
+            .filter { it.isNotBlank() }
+        if (tokens.isEmpty()) return false
+        val lowerTokens = tokens.map {
+            it.lowercase(Locale.ROOT)
+        }
+        // Model code carrying both letters and digits:
+        // Air3, R50i, X9, T13, WH1000, M50xBT2.
+        if (tokens.any { token ->
+                token.any { it.isLetter() } &&
+                    token.any { it.isDigit() }
+            }
+        ) {
+            return true
+        }
+        // Product word plus a separate model number:
+        // Elite 10, Momentum 4, Tune 770 (770NC above).
+        if (tokens.size >= 2 &&
+            lowerTokens.zipWithNext().any { (word, number) ->
+                word.length >= 3 &&
+                    word.all { it.isLetter() } &&
+                    number.all { it.isDigit() }
+            }
+        ) {
+            return true
+        }
+        val productWords = setOf(
+            "air", "pro", "max", "ultra", "plus", "lite",
+            "mini", "neo", "prime", "elite", "studio",
+            "sport", "anc", "enc", "hs", "nc", "se", "fe",
+            "wireless", "bluetooth", "stereo", "tws",
+            "openfit", "clip", "deluxe"
+        )
+        val hasProductWord = lowerTokens.any {
+            it in productWords
+        }
+        // All-caps brand plus a model suffix:
+        // SOUNDPEATS Air3 Deluxe HS, NOVA X9 Pro.
+        val hasAllCapsBrand = tokens.first().length >= 3 &&
+            tokens.first().any { it.isLetter() } &&
+            tokens.first() == tokens.first()
+                .uppercase(Locale.ROOT)
+        if (tokens.size >= 2 && hasAllCapsBrand &&
+            hasProductWord
+        ) {
+            return true
+        }
+        // Title-case factory phrase ending in a product
+        // suffix, or carrying a wireless/ANC product word:
+        // Acme Air Deluxe, Zeta Wireless, Foobar ANC.
+        val titleCaseBrand = tokens.first().firstOrNull()
+            ?.isUpperCase() == true &&
+            tokens.first().drop(1).any { it.isLowerCase() }
+        return tokens.size >= 2 && titleCaseBrand &&
+            hasProductWord
     }
 
     internal fun isHeadphonesName(name: String?): Boolean =
@@ -948,12 +1038,39 @@ internal object ConnectedDeviceScanner {
                 alias = alias,
                 deviceClass = deviceClass,
                 majorDeviceClass = majorDeviceClass
-            )
+            ) ||
+            hasOtherProprietaryServiceUuid(serviceUuids)
         ) {
             null
         } else {
             detected
         }
+    }
+
+    /**
+     * Round 641: a non-standard proprietary service UUID
+     * beside the generic Serial Port UUID is another
+     * brand's app channel, even when that pair was fully
+     * renamed. Standard Bluetooth base UUIDs (A2DP, HFP,
+     * AVRCP, PnP, Fast Pair, generic SPP) do not count,
+     * so a renamed Galaxy pair whose SDP cache holds
+     * only standard UUIDs keeps its UNKNOWN probe path.
+     * Proven Samsung channels return earlier above.
+     */
+    private fun hasOtherProprietaryServiceUuid(
+        serviceUuids: Collection<String>
+    ): Boolean = serviceUuids.any { raw ->
+        val uuid = raw.lowercase(Locale.ROOT)
+        Regex(
+            """^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-""" +
+                """[0-9a-f]{4}-[0-9a-f]{12}$"""
+        ).matches(uuid) &&
+            !uuid.endsWith(
+                "-0000-1000-8000-00805f9b34fb"
+            ) &&
+            !uuid.endsWith(
+                "-0000-1000-8000-00805f9b34fd"
+            )
     }
 
     /**
@@ -982,7 +1099,20 @@ internal object ConnectedDeviceScanner {
         val aliasProduct = hasHeadphonesProductWord(
             alias, genericWords = false
         )
-        if (rawProduct || aliasProduct) return true
+        // Round 641: a factory product name from any
+        // brand, known or not, defeats the weak generic
+        // Serial Port UNKNOWN. Raw name only: an alias is
+        // user text and needs brand/specific evidence
+        // above, so renaming Galaxy Buds cannot throw
+        // away its UNKNOWN probe path by itself.
+        if (rawProduct || aliasProduct ||
+            (hasFactoryHeadphonesName(rawName) &&
+                !isNonAudioClass(
+                    deviceClass, majorDeviceClass
+                ))
+        ) {
+            return true
+        }
         val brand = hasOtherHeadphonesBrand(rawName) ||
             hasOtherHeadphonesBrand(alias)
         return brand &&

@@ -2993,7 +2993,11 @@ object LiveUpdateNotifier {
             // over previously paired Buds, and Tai nghe
             // khác returns to the default blue with no
             // custom colour; repost once on upgrade.
-            "headphonesStyle=639|"
+            // Round 641: factory product names from any
+            // brand classify as Tai nghe khác, so a held
+            // Galaxy Buds setup pill is replaced by
+            // title "% pin" / subtitle "tên · Tai nghe".
+            "headphonesStyle=641|"
         } else {
             ""
         }

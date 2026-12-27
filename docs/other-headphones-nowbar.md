@@ -1,4 +1,4 @@
-# Other headphones on the Now Bar (Rounds 636–639)
+# Other headphones on the Now Bar (Rounds 636–641)
 
 Every non-Galaxy Bluetooth headphone/earbud/headset line connected
 to a Samsung phone gets a display-only Now Bar pill in LiveBridge.
@@ -19,6 +19,20 @@ no ANC/EQ control for them.
   Samsung device-ID/proprietary SPP channel and a Galaxy Buds
   name still win, and a fully renamed Galaxy pair with no
   other-brand evidence keeps its UNKNOWN battery-probe path.
+- Round 641: brand lists cannot cover every line, so a factory
+  product name is other-brand evidence by itself — model code
+  (Air3/R50i/X9), product word + model number (Elite 10),
+  all-caps brand + model suffix, or a wireless/ANC product
+  phrase (SOUNDPEATS Air3 Deluxe HS feedback: 70% in the island
+  but Màu/Tùy chỉnh Galaxy Buds rows and a setup pill). A human
+  rename ("văn thái", "Tai nghe của tôi") has no such structure
+  and keeps the renamed-Galaxy UNKNOWN probe path, unless a
+  non-standard proprietary app UUID beside generic SPP proves
+  another brand; phone and
+  peripheral Bluetooth classes still block the factory-name
+  route. After classification the pill is title "% pin",
+  subtitle "<tên thiết bị> · Tai nghe", with no Galaxy Buds
+  colour/customise rows in the island.
 - Display: one pill per pair (LE/classic twins merged), one shared
   icon for every line — the exact PNG Cường supplied on
   2026-12-27 (white earbud pair, transparent details), shipped
