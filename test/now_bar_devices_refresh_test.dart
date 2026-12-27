@@ -12,6 +12,8 @@ void main() {
   int deviceScans = 0;
   bool budsConnected = true;
   bool watchConnected = false;
+  bool headphonesConnected = false;
+  final List<Object?> themeColorCalls = <Object?>[];
   int batteryWidgetBinds = 0;
 
   setUp(() {
@@ -20,6 +22,8 @@ void main() {
     deviceScans = 0;
     budsConnected = true;
     watchConnected = false;
+    headphonesConnected = false;
+    themeColorCalls.clear();
     batteryWidgetBinds = 0;
     binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
       call,
@@ -35,7 +39,8 @@ void main() {
           return true;
         case 'getNowBarDevices':
           deviceScans++;
-          if (!permissionGranted || (!budsConnected && !watchConnected)) {
+          if (!permissionGranted ||
+              (!budsConnected && !watchConnected && !headphonesConnected)) {
             return const <Object?>[];
           }
           return <Object?>[
@@ -49,6 +54,16 @@ void main() {
                 'themeColorArgb': 0xFF383D42,
                 'deviceThemeColorArgb': 0xFF383D42,
               },
+            if (headphonesConnected)
+              const <String, Object?>{
+                'key': 'headphones:soundcore r50i',
+                'name': 'soundcore R50i',
+                'kind': 'HEADPHONES',
+                'batteryLevel': 82,
+                'enabled': true,
+                'themeColorArgb': 0xFFFFFFFF,
+                'themeColorIsUserChoice': true,
+              },
             if (budsConnected)
               const <String, Object?>{
               'key': 'buds:buds3:BUDS_3',
@@ -58,6 +73,9 @@ void main() {
               'enabled': false,
             },
           ];
+        case 'setNowBarDeviceThemeColor':
+          themeColorCalls.add(call.arguments);
+          return true;
         case 'getSamsungBatteryWidgetStatus':
           return 'ready';
         case 'requestSamsungBatteryWidgetBind':
@@ -209,4 +227,46 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('Tai nghe khác island carries custom colour row',
+      (tester) async {
+    externalEnabled = true;
+    permissionGranted = true;
+    budsConnected = false;
+    headphonesConnected = true;
+    await tester.pumpWidget(
+      const MaterialApp(home: RulesNetworkConnectionsScreen()),
+    );
+    await tester.pumpAndSettle();
+
+    final lists = tester
+        .widgetList<LbListComponent>(find.byType(LbListComponent))
+        .map((list) => list.items.map((item) => item.title).toList())
+        .toList();
+    expect(
+      lists.any(
+        (titles) =>
+            titles.contains('soundcore R50i') &&
+            titles.contains('Màu Now Bar tai nghe khác') &&
+            !titles.contains('Tùy chỉnh Galaxy Buds'),
+      ),
+      isTrue,
+    );
+    // The stored white custom colour is reported truthfully.
+    expect(
+      item(tester, 'Màu Now Bar tai nghe khác').subtitle,
+      contains('#FFFFFF'),
+    );
+
+    // Picking a colour stores it against the headphones key.
+    item(tester, 'Màu Now Bar tai nghe khác').onTap!();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(themeColorCalls, hasLength(1));
+    final Map<dynamic, dynamic> args =
+        themeColorCalls.single! as Map<dynamic, dynamic>;
+    expect(args['key'], 'headphones:soundcore r50i');
+    expect(args['colorArgb'], 0xFFFFFFFF);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

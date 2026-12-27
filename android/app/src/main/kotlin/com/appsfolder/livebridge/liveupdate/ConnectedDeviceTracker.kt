@@ -131,6 +131,12 @@ internal data class ConnectedDeviceInfo(
     // word; no model guessing). Null keeps the neutral
     // capsule blue. User choice overrides in the notifier.
     val watchThemeColorArgb: Int? = null,
+    // Round 638: owner-chosen custom Now Bar colour for a
+    // Tai nghe khác pair (any opaque colour; no official
+    // catalog exists across other brands). Null keeps the
+    // default blue. Low battery still overrides it in the
+    // notifier, like Watch/Fit status colours.
+    val headphonesThemeColorArgb: Int? = null,
     // Round 635: exact Galaxy Fit/Gear Fit line when the
     // Bluetooth name, proven Fit3 SKU or Easy Setup
     // deviceCode identifies it. Null for a generic band:

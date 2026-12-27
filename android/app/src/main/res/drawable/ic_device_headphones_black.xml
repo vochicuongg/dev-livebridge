@@ -1,0 +1,17 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Round 638 black twin of ic_device_headphones for
+         light custom Tai nghe khác discs, where the white
+         glyph would sink into the background. Same path,
+         black fill; fallback only, the Now Bar normally
+         uses Cường's supplied PNG. -->
+    <group
+        android:translateY="1">
+        <path
+            android:fillColor="#FF000000"
+            android:pathData="M7,7.5 a3.6,3.6 0 1 1 -0.02,0 z M8.4,7 h2.4 v9.8 a1.2,1.2 0 0 1 -2.4,0 z M17,7.5 a3.6,3.6 0 1 1 -0.02,0 z M13.2,7 h2.4 v9.8 a1.2,1.2 0 0 1 -2.4,0 z" />
+    </group>
+</vector>

@@ -84,6 +84,9 @@ object LiveUpdateNotifier {
     // (push-files transport cannot carry binary PNG) and is
     // decoded once; the vector remains only a decode fallback.
     private var otherHeadphonesIconBitmap: Bitmap? = null
+    // Round 638: black twin of the same PNG for light
+    // custom discs, where the #FFFFFF silhouette sinks.
+    private var otherHeadphonesBlackIconBitmap: Bitmap? = null
     private const val MEDIA_ONGOING_ACTIVITY_MARKER = "mediaongoingactivity"
     private const val MAX_MIRRORED_ACTIONS = 3
     private const val OTP_REPEAT_SUPPRESS_MS = 60_000L
@@ -2382,6 +2385,19 @@ object LiveUpdateNotifier {
                         ?.let { chosen ->
                             device.copy(watchThemeColorArgb = chosen)
                         } ?: device
+                } else if (
+                    device.kind == ConnectedDeviceKind.HEADPHONES
+                ) {
+                    // Round 638: the owner's custom colour
+                    // rides into signature/build the same
+                    // way, so picking one reposts once.
+                    prefs.getHeadphonesThemeColorArgb(
+                        device.capsuleKey
+                    )?.let { chosen ->
+                        device.copy(
+                            headphonesThemeColorArgb = chosen
+                        )
+                    } ?: device
                 } else {
                     device
                 }
@@ -2965,14 +2981,17 @@ object LiveUpdateNotifier {
             // so a held setup pill is replaced. 637b swaps
             // in Cường's supplied PNG icon; repost once so
             // a held pill does not keep the old glyph.
-            "headphonesStyle=637b|"
+            // Round 638: custom colour + black icon on
+            // light discs; repost once on upgrade.
+            "headphonesStyle=638|"
         } else {
             ""
         }
         ) + devices.joinToString("|") { d ->
         listOf(
             d.name, d.kind, d.batteryLevel, d.watchEtaMinutes, d.watchCharging,
-            d.watchThemeColorArgb, d.fitModel, d.budsModel,
+            d.watchThemeColorArgb, d.headphonesThemeColorArgb,
+            d.fitModel, d.budsModel,
             d.budsBatteryLeft, d.budsBatteryRight, d.budsBatteryCase,
             d.budsNoiseMode,
             GalaxyBudsSppClient.confirmedNoiseMode(d.address, d.budsModel),
@@ -3257,17 +3276,31 @@ object LiveUpdateNotifier {
         } else {
             null
         }
+        // Round 638: custom colour per pair; low battery
+        // red still wins over it, exactly like the Watch/Fit
+        // status colours, so the warning is never painted
+        // over by a pretty disc.
         val headphonesColor = if (isHeadphones) {
             if ((first.batteryLevel ?: 100) <=
                 LOW_BATTERY_THRESHOLD_PERCENT
             ) {
                 CHARGING_INFO_LOW_BATTERY_COLOR
             } else {
-                DEVICES_CAPSULE_COLOR
+                first.headphonesThemeColorArgb
+                    ?: DEVICES_CAPSULE_COLOR
             }
         } else {
             null
         }
+        // Round 638: Samsung's host does not recolour the
+        // supplied icon to match the disc — Round 558 proved
+        // the white glyph simply sinks into a light Watch
+        // disc until the app itself swaps in a black one.
+        // Cường's PNG is a #FFFFFF silhouette, so a light
+        // custom colour gets the black twin below.
+        val headphonesBlackIcon = headphonesColor?.let {
+            OtherHeadphonesTheme.useBlackIcon(it)
+        } == true
         val title = budsBatteryTitle ?: watchBatteryTitle ?:
             headphonesBatteryTitle ?: if (single) {
             first.name ?: connectedDevicesKindLabel(context, first.kind)
@@ -3384,13 +3417,17 @@ object LiveUpdateNotifier {
             R.drawable.ic_device_band_black
         } else if (watchBlackIcon) {
             R.drawable.ic_device_watch_black
+        } else if (headphonesBlackIcon) {
+            R.drawable.ic_device_headphones_black
         } else {
             connectedDevicesIconRes(first.kind)
         }
         val deviceBitmap = if (budsCapsule) {
             SamsungDeviceIcons.budsIconBitmap(context, first.budsModel)
         } else if (isHeadphones) {
-            otherHeadphonesIconBitmap(context)
+            otherHeadphonesIconBitmap(
+                context, blackIcon = headphonesBlackIcon
+            )
         } else {
             SamsungDeviceIcons.iconBitmap(
                 context, first.kind, first.name,
@@ -5331,9 +5368,16 @@ object LiveUpdateNotifier {
     }
 
     private fun otherHeadphonesIconBitmap(
-        context: Context
+        context: Context,
+        blackIcon: Boolean = false
     ): Bitmap? {
-        otherHeadphonesIconBitmap?.let { return it }
+        // Round 638: two cached renders of the one PNG —
+        // white as supplied, black for light custom discs.
+        if (blackIcon) {
+            otherHeadphonesBlackIconBitmap?.let { return it }
+        } else {
+            otherHeadphonesIconBitmap?.let { return it }
+        }
         return runCatching {
             val encoded = context.assets
                 .open("other_headphones_icon.png.b64")
@@ -5364,10 +5408,29 @@ object LiveUpdateNotifier {
                 ),
                 Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     isFilterBitmap = true
+                    // SRC_IN recolours only the opaque
+                    // silhouette; the transparent details
+                    // stay transparent and keep showing the
+                    // disc colour through, exactly as in
+                    // Cường's PNG.
+                    colorFilter = PorterDuffColorFilter(
+                        if (blackIcon) {
+                            0xFF000000.toInt()
+                        } else {
+                            0xFFFFFFFF.toInt()
+                        },
+                        PorterDuff.Mode.SRC_IN
+                    )
                 }
             )
             source.recycle()
-            bitmap.also { otherHeadphonesIconBitmap = it }
+            bitmap.also {
+                if (blackIcon) {
+                    otherHeadphonesBlackIconBitmap = it
+                } else {
+                    otherHeadphonesIconBitmap = it
+                }
+            }
         }.onFailure { error ->
             Log.w(
                 TAG,

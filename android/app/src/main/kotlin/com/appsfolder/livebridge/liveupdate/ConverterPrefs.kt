@@ -923,6 +923,38 @@ class ConverterPrefs(context: Context) {
             .apply()
     }
 
+    /**
+     * Round 638: user-chosen Tai nghe khác Now Bar colour,
+     * or null for the default blue. Any opaque colour is
+     * allowed (HSV/hex picker); there is no official catalog
+     * across other headphone brands to restrict it to.
+     */
+    fun getHeadphonesThemeColorArgb(capsuleKey: String): Int? =
+        OtherHeadphonesTheme.decodeEntries(
+            prefs.getString(KEY_HEADPHONES_THEME_COLORS, null)
+        )[capsuleKey]
+
+    /** Round 638: store (or clear with null) the choice. */
+    fun setHeadphonesThemeColorArgb(
+        capsuleKey: String,
+        colorArgb: Int?
+    ) {
+        val colors = OtherHeadphonesTheme.decodeEntries(
+            prefs.getString(KEY_HEADPHONES_THEME_COLORS, null)
+        ).toMutableMap()
+        if (colorArgb == null) {
+            colors.remove(capsuleKey)
+        } else {
+            colors[capsuleKey] = colorArgb or 0xFF000000.toInt()
+        }
+        prefs.edit()
+            .putString(
+                KEY_HEADPHONES_THEME_COLORS,
+                OtherHeadphonesTheme.encodeEntries(colors)
+            )
+            .apply()
+    }
+
     /** Round 552: held Watch deviceCode by Bluetooth address. */
     fun getWatchDeviceCodes(): Map<String, Int> {
         val raw = prefs.getString(KEY_WATCH_DEVICE_CODES, null)
@@ -1868,6 +1900,13 @@ class ConverterPrefs(context: Context) {
         // (explicit colour word in name, else model theme).
         private const val KEY_WATCH_THEME_COLORS =
             "watch_theme_colors_v1"
+        // Round 638: per-pair Tai nghe khác custom Now Bar
+        // colour, keyed by capsule key (Base64-url encoded
+        // in the entry list; names may contain ';'/'=').
+        // Absent = default blue. Rides the whole-setup JSON
+        // backup with the rest of live_bridge_prefs.
+        private const val KEY_HEADPHONES_THEME_COLORS =
+            "headphones_theme_colors_v1"
         // Round 552: Easy Setup deviceCode captured during a
         // disconnect/reconnect advertisement window, keyed by
         // Bluetooth address; survives process death/upgrade.
