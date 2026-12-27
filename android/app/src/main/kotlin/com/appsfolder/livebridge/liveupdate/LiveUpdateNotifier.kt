@@ -9566,7 +9566,7 @@ object LiveUpdateNotifier {
             text
         }
         val customDisplayText = if (preferMediaControls || callMirrorActive || otpOverride != null) null else
-            renderNotificationTemplate(NotificationTextFilters.template(runtimePrefs.getNotificationTextFiltersRaw(), sbn.packageName), title, text, appName)
+            NotificationTextFilters.renderTemplate(NotificationTextFilters.template(runtimePrefs.getNotificationTextFiltersRaw(), sbn.packageName), title, text, appName)
         var displayTitle = if (customDisplayText != null) customDisplayText else if (preferMediaControls) {
             title.takeIfMeaningfulMediaPlaybackText()
                 ?: configuredDisplayTitle.takeIfMeaningfulMediaPlaybackText()
