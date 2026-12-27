@@ -789,14 +789,33 @@ class ConverterPrefs(context: Context) {
     // that choice persists across reconnects. Monitoring
     // itself stays continuous while the master external-
     // devices toggle is on, even for devices still OFF here.
+    // Round 642: headphones Now Bar setup is general, with
+    // no distinction between Galaxy Buds and Tai nghe khác.
+    // The first manual setup readies every Bluetooth
+    // headphone pair in both directions, including installs
+    // that enabled a pair before this round: switching from
+    // Buds to SOUNDPEATS, or back to Buds, shows the pill at
+    // once instead of requiring a fresh toggle per pair. A
+    // new user still enables the first pair by hand. The
+    // disabled set below records an explicit OFF for one
+    // pair, Buds or Tai nghe khác, which wins over that
+    // inheritance.
     fun getEnabledDeviceCapsuleKeys(): Set<String> {
         return prefs.getStringSet(KEY_ENABLED_DEVICE_CAPSULE_KEYS, emptySet())
             ?: emptySet()
     }
 
-    fun isDeviceCapsuleEnabled(capsuleKey: String): Boolean {
-        return capsuleKey in getEnabledDeviceCapsuleKeys()
+    fun getDisabledDeviceCapsuleKeys(): Set<String> {
+        return prefs.getStringSet(KEY_DISABLED_DEVICE_CAPSULE_KEYS, emptySet())
+            ?: emptySet()
     }
+
+    fun isDeviceCapsuleEnabled(capsuleKey: String): Boolean =
+        HeadphonesCapsuleEnablePolicy.isEnabled(
+            capsuleKey,
+            getEnabledDeviceCapsuleKeys(),
+            getDisabledDeviceCapsuleKeys()
+        )
 
     // Round 402: twin-proof check. The scan lists one Buds
     // pair twice (LE/classic, UNKNOWN vs known model, alias
@@ -806,36 +825,15 @@ class ConverterPrefs(context: Context) {
     // live. Default stays OFF: no stored key, no pill.
     internal fun isDeviceCapsuleEnabled(
         device: ConnectedDeviceInfo
-    ): Boolean {
-        val enabledKeys = getEnabledDeviceCapsuleKeys()
-        if (enabledKeys.isEmpty()) return false
-        if (device.capsuleKeyVariants.any { it in enabledKeys }) {
-            return true
-        }
-        // Legacy name+model key stored under either twin's
-        // name (alias vs raw): any key ending in this model
-        // counts, as does any "buds:<this name>:<anything>".
-        val model = device.budsModel
-        if (model != null &&
-            model != GalaxyBudsModel.UNKNOWN &&
-            enabledKeys.any {
-                it.startsWith("buds:") &&
-                    it.endsWith(":${model.name}")
-            }
-        ) {
-            return true
-        }
-        val name = device.name?.trim()
-            ?.lowercase(Locale.ROOT)
-            ?.takeIf { it.isNotEmpty() }
-            ?: return false
-        return enabledKeys.any {
-            it.startsWith("buds:$name:")
-        }
-    }
+    ): Boolean = HeadphonesCapsuleEnablePolicy.isEnabled(
+        device,
+        getEnabledDeviceCapsuleKeys(),
+        getDisabledDeviceCapsuleKeys()
+    )
 
     fun setDeviceCapsuleEnabled(capsuleKey: String, enabled: Boolean) {
         val enabledKeys = getEnabledDeviceCapsuleKeys().toMutableSet()
+        val disabledKeys = getDisabledDeviceCapsuleKeys().toMutableSet()
         // Round 402: drop every stale twin variant of this
         // pair first, so enabling stores exactly one canonical
         // key and disabling cannot leave an old UNKNOWN/name
@@ -846,24 +844,34 @@ class ConverterPrefs(context: Context) {
             ?.takeIf { it != "UNKNOWN" }
         if (model != null) {
             val modelToken = model.lowercase(Locale.ROOT)
-            enabledKeys.removeAll { key ->
+            // Round 642 cleans the explicit opt-out set the
+            // same way, so the newest manual choice for this
+            // Buds pair is the only one stored.
+            val staleBudsKey: (String) -> Boolean = { key ->
                 key.startsWith("buds:") && (
                     key.endsWith(":$model") ||
                         (key.contains("unknown") &&
                             key.contains(modelToken))
                     )
             }
+            enabledKeys.removeAll(staleBudsKey)
+            disabledKeys.removeAll(staleBudsKey)
         } else if (capsuleKey.startsWith("headphones:")) {
             // Round 637: toggling Tai nghe khác must also
             // drop the old misread Galaxy Buds UNKNOWN key
             // for this name, or the legacy buds:<name>:
             // fallback would keep the pill enabled after
-            // the owner switches it off.
+            // the owner switches it off. Round 642 cleans
+            // the explicit opt-out set the same way, so the
+            // newest manual choice is the only one stored.
             val name = capsuleKey.removePrefix("headphones:")
             enabledKeys.removeAll { key ->
-                key == capsuleKey ||
-                    key == "buds:unknown:$name" ||
-                    key.startsWith("buds:$name:")
+                HeadphonesCapsuleEnablePolicy
+                    .isOtherHeadphonesKey(key, name)
+            }
+            disabledKeys.removeAll { key ->
+                HeadphonesCapsuleEnablePolicy
+                    .isOtherHeadphonesKey(key, name)
             }
         } else if (capsuleKey.startsWith("buds:")) {
             val name = capsuleKey
@@ -873,14 +881,33 @@ class ConverterPrefs(context: Context) {
                 key == capsuleKey ||
                     key.startsWith("buds:$name:")
             }
+            disabledKeys.removeAll { key ->
+                key == capsuleKey ||
+                    key.startsWith("buds:$name:") ||
+                    key == "headphones:$name"
+            }
         }
         if (enabled) {
             enabledKeys.add(capsuleKey)
+            disabledKeys.remove(capsuleKey)
         } else {
             enabledKeys.remove(capsuleKey)
+            // Round 642: every headphones pair needs a
+            // stored opt-out, Buds and Tai nghe khác alike,
+            // because its pill may be inherited from the
+            // general manual headphones setup. Every other
+            // device stays off by absence, and the simulator
+            // never stores an opt-out.
+            if ((capsuleKey.startsWith("headphones:") ||
+                    capsuleKey.startsWith("buds:")) &&
+                !capsuleKey.contains(GalaxyBudsSimulator.ADDRESS)
+            ) {
+                disabledKeys.add(capsuleKey)
+            }
         }
         prefs.edit()
             .putStringSet(KEY_ENABLED_DEVICE_CAPSULE_KEYS, enabledKeys)
+            .putStringSet(KEY_DISABLED_DEVICE_CAPSULE_KEYS, disabledKeys)
             .apply()
     }
 

@@ -1,4 +1,4 @@
-# Other headphones on the Now Bar (Rounds 636–641)
+# Other headphones on the Now Bar (Rounds 636–642)
 
 Every non-Galaxy Bluetooth headphone/earbud/headset line connected
 to a Samsung phone gets a display-only Now Bar pill in LiveBridge.
@@ -46,9 +46,19 @@ no ANC/EQ control for them.
   headphones share Buds' top tier (same sortKey and ranking-time
   behaviour), on a silent IMPORTANCE_MAX channel like the other
   device tiers.
-- Toggle: Thiết bị ngoài must be on and the pair enabled in its
-  "Tai nghe khác" island (per-device toggles default off, as for
-  every connected device). A pair enabled while misread as Galaxy
+- Toggle: Thiết bị ngoài must be on. Per-device toggles still
+  default off, so a new user enables the first headphones pair
+  by hand during setup. Headphones setup is then general,
+  with no distinction between Galaxy Buds and Tai nghe khác:
+  that first manual setup readies every Bluetooth headphone
+  pair in both directions, so disconnecting Galaxy Buds and
+  connecting SOUNDPEATS shows the percent pill at once, and
+  switching back to Buds shows its pill at once too, with no
+  fresh toggle per pair. This also applies to installs that
+  enabled any headphones pair before this round — the stored
+  key is the existing opt-in, no re-setup. Switching one pair
+  off stores an explicit opt-out for that pair only, Buds or
+  Tai nghe khác alike. A pair enabled while misread as Galaxy
   Buds UNKNOWN keeps its enabled choice. Tap opens system
   Bluetooth settings.
 - Disconnect hides the pill after the same ACL grace as Watch/Fit.
