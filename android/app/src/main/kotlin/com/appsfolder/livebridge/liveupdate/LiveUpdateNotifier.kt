@@ -247,8 +247,19 @@ object LiveUpdateNotifier {
     // (owner screenshot 25/12: Google, Watch, Buds).
     // Distinct sortKeys plus the Watch ranking-time
     // anchor below Buds (watchCapsuleRankingWhenMs)
-    // keep Buds -> Watch -> Charging in the shade as
-    // well as on the Now Bar pill.
+    // keep Buds -> Watch -> Charging in the shade.
+    // Round 646 correction (owner request): that order
+    // is for the notification shade only. The same
+    // notification also feeds the lock-screen pill, so
+    // the tiered sortKeys/anchors were accidentally
+    // forcing the lock pill order too. While locked,
+    // every tier therefore posts with one neutral
+    // sortKey and keeps the when of its first post
+    // (no anchor, never refreshed to now): the lock
+    // pill stays at Samsung's default placement and
+    // only moves when the user manipulates it.
+    // Unlocking reposts with the tiered shade
+    // keys/anchors below.
     // Round 635 correction (owner request): the order is
     // Buds -> Watch/Fit -> Charging, with Watch and Fit
     // in the same tier rather than Watch forced above
@@ -275,6 +286,40 @@ object LiveUpdateNotifier {
         "005_livebridge_notification"
     internal const val NOWBAR_SORT_KEY_MIRROR =
         "006_livebridge_mirror"
+    // Round 646: one shared key for Buds/Headphones,
+    // Watch/Fit and Charging while locked, so no tier
+    // outranks another on the lock-screen pill.
+    internal const val NOWBAR_SORT_KEY_LOCK_NEUTRAL =
+        "000_livebridge_nowbar"
+
+    internal fun nowBarSortKey(
+        shadeSortKey: String,
+        locked: Boolean
+    ): String = if (locked) {
+        NOWBAR_SORT_KEY_LOCK_NEUTRAL
+    } else {
+        shadeSortKey
+    }
+
+    // Round 646 correction (owner clarification): the
+    // lock pill sits at Samsung's default placement;
+    // LiveBridge must not re-rank it by itself. While
+    // locked an update therefore keeps the when the
+    // capsule first posted with (existingWhenMs), so
+    // a battery tick or the lock-transition repost
+    // cannot push it ahead of the other pills. Only
+    // a capsule first appearing while locked starts
+    // at now, like any new notification.
+    internal fun nowBarRankingWhenMs(
+        locked: Boolean,
+        nowMs: Long,
+        shadeRankingWhenMs: Long,
+        existingWhenMs: Long = 0L
+    ): Long = if (locked) {
+        if (existingWhenMs > 0L) existingWhenMs else nowMs
+    } else {
+        shadeRankingWhenMs
+    }
 
     // Round 398 (owner request): Alerts must not pop up / auto-open
     // the Now Bar. IMPORTANCE_HIGH is what makes Samsung show the
@@ -853,6 +898,15 @@ object LiveUpdateNotifier {
     private val postedBudsCapsuleIds = mutableSetOf<Int>()
     private val postedHeadphonesCapsuleIds = mutableSetOf<Int>()
     private val postedCapsuleSignatures = mutableMapOf<Int, String>()
+    // Round 646: real first-appearance time per tiered
+    // capsule id (guarded by stateLock). The shade
+    // ranking anchors distort Notification.when, so the
+    // lock pill cannot recover Samsung's default
+    // placement from the active notification alone;
+    // this map remembers when the pill first appeared.
+    private val capsuleFirstPostedWhenMs =
+        mutableMapOf<Int, Long>()
+    private var chargingFirstPostedWhenMs: Long = 0L
     // Round 370: guarded by capsulePostLock. One clean
     // cancel+repost per Buds pair per service/process start;
     // requestBudsCapsuleCleanRepost() re-arms it on service
@@ -1690,6 +1744,7 @@ object LiveUpdateNotifier {
             chargingInfoDelayScheduled = false
             chargingInfoDelayGeneration += 1
             chargingInfoVisible = false
+            chargingFirstPostedWhenMs = 0L
             retainedLowBatteryPowerSavingAction = null
             lastSystemLowBatteryRemainingMinutes = null
             lastSystemLowBatteryPercent = -1
@@ -2035,6 +2090,7 @@ object LiveUpdateNotifier {
             chargingInfoTickScheduled = false
             chargingInfoTickGeneration += 1
             chargingInfoVisible = false
+            chargingFirstPostedWhenMs = 0L
             retainedLowBatteryPowerSavingAction = null
             lastSystemLowBatteryRemainingMinutes = null
             lastSystemLowBatteryPercent = -1
@@ -2411,6 +2467,7 @@ object LiveUpdateNotifier {
                 }
             }
         val manager = NotificationManagerCompat.from(context)
+        val rankingLocked = isDeviceShowingLockscreen(context)
         var posted = false
         // Rendered-content dedupe: Samsung re-animates the pill
         // on every notify, so identical content must not repost.
@@ -2425,7 +2482,9 @@ object LiveUpdateNotifier {
             devices: List<ConnectedDeviceInfo>,
             budsCapsule: Boolean
         ): Boolean {
-            val signature = capsuleSignature(devices)
+            val signature = capsuleSignature(
+                devices, locked = rankingLocked
+            )
             val signatureChanged = synchronized(stateLock) {
                 postedCapsuleSignatures[id] != signature ||
                     id !in activeIds
@@ -2613,6 +2672,7 @@ object LiveUpdateNotifier {
                 val notification =
                     buildConnectedDevicesNotification(
                         context, devices, budsCapsule = budsCapsule,
+                        capsuleId = id,
                         // Round 382: AOSP exempts completed
                         // progress notifications from the
                         // ~5/sec update rate limit, so the
@@ -2774,6 +2834,7 @@ object LiveUpdateNotifier {
                 runCatching { manager.cancel(id) }
                 synchronized(stateLock) {
                     postedCapsuleSignatures.remove(id)
+                    capsuleFirstPostedWhenMs.remove(id)
                 }
             } else {
                 posted = postIfChanged(
@@ -2810,6 +2871,7 @@ object LiveUpdateNotifier {
             for (staleId in staleHeadphonesIds) {
                 runCatching { manager.cancel(staleId) }
                 postedCapsuleSignatures.remove(staleId)
+                capsuleFirstPostedWhenMs.remove(staleId)
             }
             postedHeadphonesCapsuleIds.clear()
             postedHeadphonesCapsuleIds.addAll(
@@ -2835,6 +2897,7 @@ object LiveUpdateNotifier {
             for (staleId in staleIds) {
                 runCatching { manager.cancel(staleId) }
                 postedCapsuleSignatures.remove(staleId)
+                capsuleFirstPostedWhenMs.remove(staleId)
                 lastPostedBudsNoiseMode.remove(staleId)
                 lastPostedBudsPendingMode.remove(staleId)
                 lastPostedBudsTrainArriving.remove(staleId)
@@ -2936,8 +2999,25 @@ object LiveUpdateNotifier {
     }
 
     private fun capsuleSignature(
-        devices: List<ConnectedDeviceInfo>
+        devices: List<ConnectedDeviceInfo>,
+        locked: Boolean = false
     ): String = (
+        // Round 646: lock/unlock flips the ranking mode
+        // (neutral lock pill vs tiered shade order), so
+        // the signature must change with it or dedupe
+        // would keep the previous surface's ranking.
+        if (devices.any {
+                it.budsModel != null ||
+                    it.kind == ConnectedDeviceKind.WATCH ||
+                    it.kind == ConnectedDeviceKind.HEADPHONES ||
+                    it.fitModel != null
+            }
+        ) {
+            "ranking=${if (locked) "lock" else "shade"}|"
+        } else {
+            ""
+        }
+        ) + (
         if (devices.any { it.budsModel != null }) {
             "budsStyle=$BUDS_CAPSULE_STYLE_VERSION|"
         } else if (devices.any {
@@ -3055,8 +3135,10 @@ object LiveUpdateNotifier {
                     it.id in HEADPHONES_CAPSULE_ID_BASE until
                         HEADPHONES_CAPSULE_ID_BASE +
                         HEADPHONES_CAPSULE_ID_COUNT &&
-                        it.notification.sortKey ==
-                        NOWBAR_SORT_KEY_HEADPHONES
+                        (it.notification.sortKey ==
+                            NOWBAR_SORT_KEY_HEADPHONES ||
+                            it.notification.sortKey ==
+                            NOWBAR_SORT_KEY_LOCK_NEUTRAL)
                 }
                 .map { it.id }
                 .toSet()
@@ -3075,8 +3157,10 @@ object LiveUpdateNotifier {
                     it.id in HEADPHONES_CAPSULE_ID_BASE until
                         HEADPHONES_CAPSULE_ID_BASE +
                         HEADPHONES_CAPSULE_ID_COUNT &&
-                        it.notification.sortKey ==
-                        NOWBAR_SORT_KEY_HEADPHONES
+                        (it.notification.sortKey ==
+                            NOWBAR_SORT_KEY_HEADPHONES ||
+                            it.notification.sortKey ==
+                            NOWBAR_SORT_KEY_LOCK_NEUTRAL)
                 }
                 .maxOfOrNull { it.notification.`when` } ?: 0L
         }.getOrDefault(0L)
@@ -3110,6 +3194,9 @@ object LiveUpdateNotifier {
                     it.id == DEVICES_CAPSULE_ID &&
                         (it.notification.sortKey ==
                             NOWBAR_SORT_KEY_WATCH ||
+                            // Round 646 locked neutral form.
+                            it.notification.sortKey ==
+                            NOWBAR_SORT_KEY_LOCK_NEUTRAL ||
                             // Pre-Round 555 surviving capsule.
                             it.notification.sortKey ==
                             "000_livebridge_watch")
@@ -3128,9 +3215,47 @@ object LiveUpdateNotifier {
             manager.activeNotifications
                 .firstOrNull {
                     it.id == FIT_CAPSULE_ID &&
-                        it.notification.sortKey ==
-                        NOWBAR_SORT_KEY_FIT
+                        (it.notification.sortKey ==
+                            NOWBAR_SORT_KEY_FIT ||
+                            it.notification.sortKey ==
+                            NOWBAR_SORT_KEY_LOCK_NEUTRAL)
                 }
+                ?.notification?.`when` ?: 0L
+        }.getOrDefault(0L)
+    }
+
+    // Round 646: first-appearance time of a tiered
+    // capsule, recorded on its first build in this
+    // process. A capsule surviving a process restart
+    // falls back to its active notification's when
+    // (the best remaining evidence); a brand-new one
+    // starts at now, Samsung's default for a new pill.
+    private fun capsuleFirstPostedWhenMs(
+        context: Context,
+        id: Int,
+        nowMs: Long
+    ): Long {
+        synchronized(stateLock) {
+            capsuleFirstPostedWhenMs[id]?.let { return it }
+        }
+        val firstMs = activeNotificationWhenMs(context, id)
+            .takeIf { it > 0L } ?: nowMs
+        synchronized(stateLock) {
+            return capsuleFirstPostedWhenMs
+                .getOrPut(id) { firstMs }
+        }
+    }
+
+    private fun activeNotificationWhenMs(
+        context: Context,
+        id: Int
+    ): Long {
+        val manager = context.getSystemService(
+            Context.NOTIFICATION_SERVICE
+        ) as? NotificationManager ?: return 0L
+        return runCatching {
+            manager.activeNotifications
+                .firstOrNull { it.id == id }
                 ?.notification?.`when` ?: 0L
         }.getOrDefault(0L)
     }
@@ -3174,6 +3299,7 @@ object LiveUpdateNotifier {
             postedBudsCapsuleIds.clear()
             postedHeadphonesCapsuleIds.clear()
             postedCapsuleSignatures.clear()
+            capsuleFirstPostedWhenMs.clear()
         }
     }
 
@@ -3232,7 +3358,8 @@ object LiveUpdateNotifier {
         context: Context,
         devices: List<ConnectedDeviceInfo>,
         budsCapsule: Boolean = false,
-        completedProgress: Boolean = false
+        completedProgress: Boolean = false,
+        capsuleId: Int = DEVICES_CAPSULE_ID
     ): Notification {
         val first = devices.first()
         val single = devices.size == 1
@@ -3503,7 +3630,12 @@ object LiveUpdateNotifier {
             IconCompat.createWithBitmap(bitmap)
         } ?: icon
         val nowMs = System.currentTimeMillis()
-        val rankingWhenMs = if (budsCapsule) {
+        // Round 646: tiered ranking is shade-only. While
+        // locked the pill keeps Samsung's default
+        // placement: neutral sortKey below and the
+        // original post time, never refreshed to now.
+        val rankingLocked = isDeviceShowingLockscreen(context)
+        val shadeRankingWhenMs = if (budsCapsule) {
             lastBudsCapsuleRankingWhenMs = nowMs
             nowMs
         } else if (devices.any {
@@ -3562,6 +3694,37 @@ object LiveUpdateNotifier {
         } else {
             nowMs
         }
+        val tieredCapsule = budsCapsule || isHeadphones ||
+            devices.any {
+                it.kind == ConnectedDeviceKind.WATCH ||
+                    it.fitModel != null
+            }
+        // Record first appearance even while unlocked, so
+        // locking later can restore Samsung's default
+        // placement instead of the shade anchor times.
+        val firstPostedWhenMs = if (tieredCapsule) {
+            capsuleFirstPostedWhenMs(
+                context, capsuleId, nowMs
+            )
+        } else {
+            0L
+        }
+        val rankingWhenMs = nowBarRankingWhenMs(
+            locked = rankingLocked,
+            nowMs = nowMs,
+            shadeRankingWhenMs = shadeRankingWhenMs,
+            existingWhenMs = firstPostedWhenMs
+        )
+        val shadeSortKey = when {
+            budsCapsule -> NOWBAR_SORT_KEY_BUDS
+            devices.any {
+                it.kind == ConnectedDeviceKind.WATCH
+            } -> NOWBAR_SORT_KEY_WATCH
+            devices.any { it.fitModel != null } ->
+                NOWBAR_SORT_KEY_FIT
+            isHeadphones -> NOWBAR_SORT_KEY_HEADPHONES
+            else -> NOWBAR_SORT_KEY_DEVICES
+        }
         val builder = NotificationCompat.Builder(
             context,
             when {
@@ -3612,16 +3775,10 @@ object LiveUpdateNotifier {
                 }
             )
             .setSortKey(
-                when {
-                    budsCapsule -> NOWBAR_SORT_KEY_BUDS
-                    devices.any {
-                        it.kind == ConnectedDeviceKind.WATCH
-                    } -> NOWBAR_SORT_KEY_WATCH
-                    devices.any { it.fitModel != null } ->
-                        NOWBAR_SORT_KEY_FIT
-                    isHeadphones ->
-                        NOWBAR_SORT_KEY_HEADPHONES
-                    else -> NOWBAR_SORT_KEY_DEVICES
+                if (tieredCapsule) {
+                    nowBarSortKey(shadeSortKey, rankingLocked)
+                } else {
+                    shadeSortKey
                 }
             )
             .setRequestPromotedOngoing(true)
@@ -5819,6 +5976,30 @@ object LiveUpdateNotifier {
             activeFitCapsuleRankingWhenMs(context)
         val activeHeadphonesWhenMs =
             activeHeadphonesCapsuleRankingWhenMs(context)
+        // Round 646: charging joins the neutral lock-pill
+        // placement while locked (original post time
+        // kept, never refreshed to now); its tiered
+        // shade anchor and sortKey return on unlock.
+        val rankingLocked = isDeviceShowingLockscreen(context)
+        val chargingNowMs = System.currentTimeMillis()
+        val chargingExistingWhenMs = run {
+            val recorded = synchronized(stateLock) {
+                chargingFirstPostedWhenMs
+            }
+            if (recorded > 0L) {
+                recorded
+            } else {
+                val firstMs = activeNotificationWhenMs(
+                    context, CHARGING_INFO_ID
+                ).takeIf { it > 0L } ?: chargingNowMs
+                synchronized(stateLock) {
+                    if (chargingFirstPostedWhenMs == 0L) {
+                        chargingFirstPostedWhenMs = firstMs
+                    }
+                    chargingFirstPostedWhenMs
+                }
+            }
+        }
         val builder = NotificationCompat.Builder(
             context,
             MirrorNotificationChannel.CHARGING_INFO.id
@@ -5838,8 +6019,13 @@ object LiveUpdateNotifier {
             .setSilent(true)
             .setDefaults(0)
             .setWhen(
-                chargingInfoRankingWhenMs(
-                    nowMs = System.currentTimeMillis(),
+                nowBarRankingWhenMs(
+                    locked = rankingLocked,
+                    nowMs = chargingNowMs,
+                    existingWhenMs = chargingExistingWhenMs,
+                    shadeRankingWhenMs =
+                    chargingInfoRankingWhenMs(
+                    nowMs = chargingNowMs,
                     budsRankingWhenMs = maxOf(
                         lastBudsCapsuleRankingWhenMs,
                         activeBudsCapsuleRankingWhenMs(context)
@@ -5865,13 +6051,18 @@ object LiveUpdateNotifier {
                     ),
                     headphonesCapsuleActive =
                         activeHeadphonesWhenMs > 0L
+                    )
                 )
             )
             .setShowWhen(false)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setCategory(Notification.CATEGORY_PROGRESS)
             .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setSortKey(NOWBAR_SORT_KEY_CHARGING)
+            .setSortKey(
+                nowBarSortKey(
+                    NOWBAR_SORT_KEY_CHARGING, rankingLocked
+                )
+            )
             .setRequestPromotedOngoing(true)
             .setShortCriticalText(capsuleChipText)
 

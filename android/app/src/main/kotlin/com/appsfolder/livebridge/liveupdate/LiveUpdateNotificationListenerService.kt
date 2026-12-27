@@ -67,6 +67,18 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         requestImmediateSnapshotSync()
     }
 
+    // Round 646: lock/unlock flips charging between the
+    // neutral lock-pill ranking and the tiered shade
+    // ranking; repost it once the keyguard state settles
+    // (connected-device capsules repost through the
+    // surface-change path below, whose key includes the
+    // lock state and whose signature carries the mode).
+    private val chargingRankingRefreshRunnable = Runnable {
+        if (!destroyed) {
+            refreshChargingInfoFromActiveNotifications()
+        }
+    }
+
     private val lockscreenStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
@@ -2251,6 +2263,12 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         // real state change, independent of the privacy
         // preference below.
         scheduleBudsSurfaceRepost()
+        mainHandler.removeCallbacks(
+            chargingRankingRefreshRunnable
+        )
+        mainHandler.postDelayed(
+            chargingRankingRefreshRunnable, 350L
+        )
         if (!prefs.getConverterEnabled() || !prefs.getHideLockscreenContentEnabled()) {
             return
         }

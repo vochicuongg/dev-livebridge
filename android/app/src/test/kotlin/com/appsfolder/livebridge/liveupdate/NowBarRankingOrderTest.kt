@@ -54,6 +54,73 @@ class NowBarRankingOrderTest {
         )
     }
 
+    @Test fun lockPillRankingIsNeutralShadeKeepsTiers() {
+        // Round 646: Buds/Headphones -> Watch/Fit ->
+        // Charging is shade-only. While locked every
+        // tier shares one neutral sortKey and keeps its
+        // first-appearance time, so the lock pill stays
+        // at Samsung's default placement and only moves
+        // when the user manipulates it; unlocked, the
+        // tiered shade keys and anchors return.
+        val shadeKeys = listOf(
+            LiveUpdateNotifier.NOWBAR_SORT_KEY_BUDS,
+            LiveUpdateNotifier.NOWBAR_SORT_KEY_HEADPHONES,
+            LiveUpdateNotifier.NOWBAR_SORT_KEY_WATCH,
+            LiveUpdateNotifier.NOWBAR_SORT_KEY_FIT,
+            LiveUpdateNotifier.NOWBAR_SORT_KEY_CHARGING
+        )
+        shadeKeys.forEach { shadeKey ->
+            assertEquals(
+                LiveUpdateNotifier
+                    .NOWBAR_SORT_KEY_LOCK_NEUTRAL,
+                LiveUpdateNotifier.nowBarSortKey(
+                    shadeKey, locked = true
+                )
+            )
+            assertEquals(
+                shadeKey,
+                LiveUpdateNotifier.nowBarSortKey(
+                    shadeKey, locked = false
+                )
+            )
+        }
+        // Locked: the pill keeps its first-appearance
+        // time (Samsung's default placement). A tick or
+        // the lock-transition repost must not refresh
+        // it to now and push it ahead of other pills,
+        // and the shade anchor must not leak in either.
+        assertEquals(
+            1_500_000L,
+            LiveUpdateNotifier.nowBarRankingWhenMs(
+                locked = true,
+                nowMs = 2_000_000L,
+                shadeRankingWhenMs = 999_999L,
+                existingWhenMs = 1_500_000L
+            )
+        )
+        // Locked with no earlier appearance (capsule
+        // first appears while locked): starts at now,
+        // like any new notification.
+        assertEquals(
+            2_000_000L,
+            LiveUpdateNotifier.nowBarRankingWhenMs(
+                locked = true,
+                nowMs = 2_000_000L,
+                shadeRankingWhenMs = 999_999L,
+                existingWhenMs = 0L
+            )
+        )
+        // Unlocked: the shade anchor is kept.
+        assertEquals(
+            999_999L,
+            LiveUpdateNotifier.nowBarRankingWhenMs(
+                locked = false,
+                nowMs = 2_000_000L,
+                shadeRankingWhenMs = 999_999L
+            )
+        )
+    }
+
     @Test fun trioChannelImportanceOutranksOtherCapsules() {
         // Round 575/635/636: Buds/Headphones, Watch/Fit
         // and Charging share silent IMPORTANCE_MAX so

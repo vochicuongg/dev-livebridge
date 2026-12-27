@@ -56,10 +56,23 @@ no ANC/EQ control for them.
   The Galaxy Buds battery tube (Now Bar card rows and
   Galaxy Buds home) likewise fills red at ≤20% and not
   charging; the Buds pill colour itself is unchanged.
-- Order: Buds/Headphones -> Watch/Fit -> Charging. Other
+- Order (notification shade only, Round 646):
+  Buds/Headphones -> Watch/Fit -> Charging. Other
   headphones share Buds' top tier (same sortKey and ranking-time
   behaviour), on a silent IMPORTANCE_MAX channel like the other
-  device tiers.
+  device tiers. The tiered sortKeys/anchors apply only while
+  unlocked: the same notification also feeds the lock-screen
+  pill, so while locked every tier posts with one neutral
+  sortKey and keeps the time it first appeared (recorded per
+  capsule, since the shade anchors distort `Notification.when`;
+  a capsule first appearing while locked starts at now like any
+  new notification). The lock pill therefore stays at Samsung's
+  default placement: LiveBridge never re-ranks it by itself,
+  and it only moves when the user manipulates it. Lock/unlock
+  reposts the capsules so each surface gets its own ranking;
+  a shade pulled down while still locked therefore shows the
+  neutral order until unlock, because Android gives one
+  notification one ranking.
 - Toggle: Thiết bị ngoài must be on. Per-device toggles still
   default off, so a new user enables the first headphones pair
   by hand during setup. Headphones setup is then general,
