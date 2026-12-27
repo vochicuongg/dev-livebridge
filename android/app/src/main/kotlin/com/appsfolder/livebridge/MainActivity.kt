@@ -47,7 +47,6 @@ import com.kakao.taxi.liveupdate.GalaxyBudsSimulator
 import com.kakao.taxi.liveupdate.GalaxyBudsNoiseMode
 import com.kakao.taxi.liveupdate.ConnectedDeviceInfo
 import com.kakao.taxi.liveupdate.ConnectedDeviceKind
-import com.kakao.taxi.liveupdate.OtherHeadphonesBatteryEta
 import com.kakao.taxi.liveupdate.GalaxyBudsBleScanner
 import com.kakao.taxi.liveupdate.GalaxyWatchCodeProbe
 import com.kakao.taxi.liveupdate.GalaxyWatchColourCapture
@@ -1804,22 +1803,13 @@ class MainActivity : FlutterActivity() {
                         } else {
                             device.watchThemeColorArgb
                         }
-                    val (headphonesEta, headphonesLearning) =
-                        OtherHeadphonesBatteryEta.observeDevice(
-                            applicationContext, device
-                        )
                     mapOf<String, Any?>(
                         "key" to device.capsuleKey,
                         "name" to device.name,
                         "kind" to device.kind.name,
                         "batteryLevel" to device.batteryLevel,
-                        // Round 643/644: measured-only ETA
-                        // for Tai nghe khác, with học N/7
-                        // progress until its drain is timed.
-                        "headphonesEtaMinutes" to
-                            headphonesEta,
-                        "headphonesEtaLearningProgress" to
-                            headphonesLearning,
+                        "headphonesCharging" to
+                            device.headphonesCharging,
                         "enabled" to prefs.isDeviceCapsuleEnabled(
                             device
                         ),

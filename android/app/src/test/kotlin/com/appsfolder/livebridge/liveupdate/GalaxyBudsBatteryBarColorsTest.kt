@@ -13,6 +13,35 @@ class GalaxyBudsBatteryBarColorsTest {
         )
     }
 
+    @Test fun lowBatteryBarIsRedAtTwentyAndBelow() {
+        // Round 645: battery tube only; charging keeps
+        // the established blue, pill colour unchanged.
+        assertEquals(
+            0xFFE53935.toInt(),
+            GalaxyBudsBatteryBarColors.fillColor(
+                charging = false, level = 20
+            )
+        )
+        assertEquals(
+            0xFFE53935.toInt(),
+            GalaxyBudsBatteryBarColors.fillColor(
+                charging = false, level = 5
+            )
+        )
+        assertEquals(
+            0xFFFFFFFF.toInt(),
+            GalaxyBudsBatteryBarColors.fillColor(
+                charging = false, level = 21
+            )
+        )
+        assertEquals(
+            0xFF2E7CF6.toInt(),
+            GalaxyBudsBatteryBarColors.fillColor(
+                charging = true, level = 20
+            )
+        )
+    }
+
     @Test fun notChargingBarIsWhite() {
         assertEquals(
             0xFFFFFFFF.toInt(),

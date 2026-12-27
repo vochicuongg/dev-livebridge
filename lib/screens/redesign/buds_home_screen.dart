@@ -608,15 +608,20 @@ Widget budsBatteryStatusBlock(String statusText, {required bool learning}) {
 
 /// Round 351: battery-bar colours, mirroring native
 /// GalaxyBudsBatteryBarColors. Charging keeps the established
-/// blue; not charging is white. Home is always on a black
+/// blue; not charging is white; Round 645 fills a part at
+/// ≤20% and not charging red. Home is always on a black
 /// card; Round 356 uses the brighter neutral-grey dark track
 /// so the bar frame no longer sinks into the card.
 const Color budsBatteryChargingBarColor = Color(0xFF2E7CF6);
 const Color budsBatteryNotChargingBarColor = Colors.white;
+const Color budsBatteryLowBarColor = Color(0xFFE53935);
 const Color budsBatteryBarTrackColor = Color(0xFF7A828F);
 
-Color budsBatteryBarColor(bool charging) =>
-    charging ? budsBatteryChargingBarColor : budsBatteryNotChargingBarColor;
+Color budsBatteryBarColor(bool charging, [int? level]) => charging
+    ? budsBatteryChargingBarColor
+    : (level != null && level <= 20)
+    ? budsBatteryLowBarColor
+    : budsBatteryNotChargingBarColor;
 
 String budsEtaCompact(int minutes, {required bool charging}) {
   const int step = 5;
@@ -1765,7 +1770,7 @@ class _BudsHomeScreenState extends State<BudsHomeScreen> {
                         ? 0
                         : (level.clamp(0, 100) / 100).toDouble(),
                     minHeight: 4,
-                    color: budsBatteryBarColor(charging),
+                    color: budsBatteryBarColor(charging, level),
                     backgroundColor: budsBatteryBarTrackColor,
                   ),
                 ),

@@ -147,15 +147,12 @@ internal data class ConnectedDeviceInfo(
     // deviceCode identifies it. Null for a generic band:
     // no Fit island, widget percent or colour is guessed.
     val fitModel: GalaxyFitModel? = null,
-    // Round 643: measured remaining-time estimate for
-    // Tai nghe khác, from this pair's own observed stack
-    // percent drain only. Null until a full measured
-    // segment exists; never a guessed prior.
-    val headphonesEtaMinutes: Int? = null,
-    // Round 644: học N/7 progress in the ETA slot while
-    // the pair is still being measured; null once the
-    // numeric ETA above exists.
-    val headphonesEtaLearningProgress: Int? = null
+    // Round 645: Tai nghe khác charging bolt, only on
+    // real evidence (Samsung Battery widget bolt entry
+    // or a stack percent rise while continuously
+    // connected; see OtherHeadphonesCharging). The stack
+    // itself reports no charging flag for other brands.
+    val headphonesCharging: Boolean = false
 ) {
     val hasBudsDetail: Boolean
         get() = budsBatteryLeft != null || budsBatteryRight != null ||
@@ -735,6 +732,40 @@ internal object ConnectedDeviceScanner {
         }
         val result = byAddress.values
             .map { device -> scannedInfo(device) }
+            .map { info ->
+                // Round 645: fold the Tai nghe khác
+                // charging evidence in at scan time so
+                // Now Bar, island and recovery all read
+                // the same bolt state.
+                if (info.kind ==
+                    ConnectedDeviceKind.HEADPHONES &&
+                    info.budsModel == null
+                ) {
+                    info.copy(
+                        headphonesCharging =
+                            OtherHeadphonesCharging.observe(
+                                key = OtherHeadphonesCharging
+                                    .keyFor(
+                                        info.name,
+                                        info.address
+                                    ),
+                                level = info.batteryLevel,
+                                nowMs = android.os
+                                    .SystemClock
+                                    .elapsedRealtime(),
+                                widgetCharging =
+                                    SamsungBatteryWidgetHost
+                                        .headphonesCharging(
+                                            context,
+                                            info.name,
+                                            info.batteryLevel
+                                        )
+                            )
+                    )
+                } else {
+                    info
+                }
+            }
             .sortedWith(
                 compareBy<ConnectedDeviceInfo> { it.kind.ordinal }
                     .thenBy { it.name.orEmpty() }

@@ -224,6 +224,14 @@ internal object SamsungBatteryWidgetHost {
     private const val KEY_CHARGING = "watch_charging"
     private const val KEY_CHARGING_AT_MS = "watch_charging_at_ms"
     private const val KEY_CHARGING_KEYWORD_SEEN = "watch_charging_keyword_seen"
+    // Round 645: per-label widget entries (label, percent,
+    // bolt) so a Tai nghe khác pair the widget lists can
+    // show its real charging bolt. Watch/Fit keep their
+    // dedicated keys above; this map is read only for
+    // other headphones, matched by device name + percent.
+    private const val KEY_ENTRY_STATES = "entry_states_v1"
+    private const val KEY_ENTRY_STATES_AT_MS =
+        "entry_states_at_ms_v1"
     const val REQUEST_BIND = 51051
 
     // A widget percent older than this is not shown as current.
@@ -1506,6 +1514,140 @@ internal object SamsungBatteryWidgetHost {
     fun watchCharging(context: Context): Boolean =
         charging(context, ConnectedDeviceKind.WATCH)
 
+    /**
+     * Round 645: direct widget bolt state for one Tai
+     * nghe khác pair, matched by its widget label (the
+     * device name) and, when known, the same percent the
+     * Bluetooth stack reports. Null when the widget is
+     * unbound, stale, or does not list this pair — the
+     * caller then falls back to rising-percent evidence
+     * and never invents a bolt.
+     */
+    fun headphonesCharging(
+        context: Context,
+        name: String?,
+        level: Int?
+    ): Boolean? {
+        val wanted = name?.trim()?.lowercase(Locale.ROOT)
+            ?.takeIf { it.isNotEmpty() } ?: return null
+        val store = prefs(context)
+        val atMs = store.getLong(KEY_ENTRY_STATES_AT_MS, 0L)
+        if (System.currentTimeMillis() - atMs > FRESH_MS) {
+            return null
+        }
+        val raw = store.getString(KEY_ENTRY_STATES, null)
+            ?: return null
+        for (entry in raw.split("\u0002")) {
+            val parts = entry.split("\u0001")
+            if (parts.size != 3) continue
+            val label = parts[0]
+            val percent = parts[2].toIntOrNull()
+            val labelMatches = label == wanted ||
+                label.contains(wanted) ||
+                wanted.contains(label)
+            if (!labelMatches) continue
+            if (level != null && percent != null &&
+                percent != level
+            ) {
+                continue
+            }
+            return parts[1] == "1"
+        }
+        return null
+    }
+
+    // Round 645: every widget entry as label -> (bolt,
+    // percent), read with the same rendered-tree events
+    // as entryState: label TextView, optional bolt
+    // ImageView, percent TextView.
+    private fun entryStatesByLabel(
+    ): Map<String, Pair<Boolean, Int>> {
+        val root = hostView ?: return emptyMap()
+        val entries = mutableListOf<android.view.View>()
+        fun collect(view: android.view.View) {
+            if (view.javaClass.simpleName ==
+                "AdapterChildHostView"
+            ) {
+                entries.add(view)
+                return
+            }
+            if (view is android.view.ViewGroup) {
+                for (i in 0 until view.childCount) {
+                    collect(view.getChildAt(i))
+                }
+            }
+        }
+        runCatching { collect(root) }
+        val result = mutableMapOf<String, Pair<Boolean, Int>>()
+        for (entry in entries) {
+            val events = mutableListOf<String>()
+            fun walk(view: android.view.View) {
+                if (view.visibility !=
+                    android.view.View.VISIBLE
+                ) {
+                    if (view is android.view.ViewGroup) {
+                        for (i in 0 until view.childCount) {
+                            walk(view.getChildAt(i))
+                        }
+                    }
+                    return
+                }
+                if (view is android.widget.ImageView &&
+                    view.drawable != null
+                ) {
+                    val desc = view.contentDescription
+                        ?.toString()?.trim().orEmpty()
+                        .lowercase(Locale.ROOT)
+                    events.add("I|$desc")
+                }
+                if (view is android.widget.TextView) {
+                    view.text?.toString()?.trim()
+                        ?.takeIf { it.isNotEmpty() }
+                        ?.let { events.add("T:$it") }
+                }
+                if (view is android.view.ViewGroup) {
+                    for (i in 0 until view.childCount) {
+                        walk(view.getChildAt(i))
+                    }
+                }
+            }
+            runCatching { walk(entry) }
+            val percentIndex = events.indexOfFirst { event ->
+                event.startsWith("T:") &&
+                    Regex("""\d{1,3}\s*%""")
+                        .containsMatchIn(event)
+            }
+            if (percentIndex <= 0) continue
+            val percent = Regex("""(\d{1,3})\s*%""")
+                .find(events[percentIndex])
+                ?.groupValues?.getOrNull(1)?.toIntOrNull()
+                ?: continue
+            val label = (0 until percentIndex)
+                .map { events[it] }
+                .firstOrNull { it.startsWith("T:") }
+                ?.substring(2)?.trim()
+                ?.lowercase(Locale.ROOT)
+                ?.takeIf { it.isNotEmpty() }
+                ?: continue
+            val labelIndex = events.indexOfFirst {
+                it.startsWith("T:") &&
+                    it.substring(2).trim()
+                        .lowercase(Locale.ROOT) == label
+            }
+            val bolt = (labelIndex + 1 until percentIndex)
+                .any { events[it].startsWith("I|") } ||
+                events.any { event ->
+                    event.startsWith("I|") && (
+                        "charging" in event ||
+                            "sạc" in event ||
+                            "bolt" in event
+                        )
+                }
+            result[label] = bolt to percent
+        }
+        return result
+    }
+
     fun status(context: Context): String {
         val provider = findProvider(context)
         if (provider == null) {
@@ -1764,10 +1906,22 @@ internal object SamsungBatteryWidgetHost {
             ConnectedDeviceKind.WATCH,
             ConnectedDeviceKind.BAND
         ).associateWith { entryState(it) }
+        // Round 645: a Tai nghe khác bolt toggling with
+        // unchanged texts must not be deduped away either.
+        val entryStates = entryStatesByLabel()
+        val entryStatesEncoded = entryStates.entries
+            .sortedBy { it.key }
+            .joinToString("\u0002") { (label, state) ->
+                label.replace("\u0001", " ")
+                    .replace("\u0002", " ") +
+                    "\u0001" +
+                    (if (state.first) "1" else "0") +
+                    "\u0001" + state.second
+            }
         val key = texts.joinToString("\u0001") + "|" +
             direct.values.joinToString(",") {
                 "${it.charging}:${it.signature}"
-            }
+            } + "|" + entryStatesEncoded
         val nowMs = System.currentTimeMillis()
         // Round 588: identical captures are deduped for
         // 60s, which starved the removal candidate of
@@ -1789,6 +1943,14 @@ internal object SamsungBatteryWidgetHost {
         }
         lastCaptureKey = key
         lastCaptureAtMs = nowMs
+        if (entryStates.isNotEmpty()) {
+            prefs(context).edit()
+                .putString(
+                    KEY_ENTRY_STATES, entryStatesEncoded
+                )
+                .putLong(KEY_ENTRY_STATES_AT_MS, nowMs)
+                .apply()
+        }
         Log.i(TAG, "Battery widget texts=$texts")
         var captured = false
         for (kind in listOf(

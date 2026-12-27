@@ -13,11 +13,10 @@ class NowBarDevice {
     required this.kind,
     required this.batteryLevel,
     required this.enabled,
+    this.headphonesCharging = false,
     this.themeColorArgb,
     this.deviceThemeColorArgb,
     this.themeColorIsUserChoice = false,
-    this.headphonesEtaMinutes,
-    this.headphonesEtaLearningProgress,
   });
 
   final String key;
@@ -25,18 +24,15 @@ class NowBarDevice {
   final String kind;
   final int? batteryLevel;
   final bool enabled;
+
+  /// Round 645: Tai nghe khác charging bolt evidence.
+  final bool headphonesCharging;
   // Round 547: effective Watch Now Bar theme colour.
   final int? themeColorArgb;
   // Round 572: automatic device colour, kept separate so
   // the picker preview stays truthful under a custom colour.
   final int? deviceThemeColorArgb;
   final bool themeColorIsUserChoice;
-  // Round 643: measured remaining minutes for Tai nghe
-  // khác; null until that pair's own drain is timed.
-  final int? headphonesEtaMinutes;
-  // Round 644: học N/7 progress while that pair's drain
-  // is still being measured; null once ETA exists.
-  final int? headphonesEtaLearningProgress;
 
   NowBarDevice copyWith({
     bool? enabled,
@@ -49,9 +45,8 @@ class NowBarDevice {
       name: name,
       kind: kind,
       batteryLevel: batteryLevel,
-      headphonesEtaMinutes: headphonesEtaMinutes,
-      headphonesEtaLearningProgress: headphonesEtaLearningProgress,
       enabled: enabled ?? this.enabled,
+      headphonesCharging: headphonesCharging,
       themeColorArgb: themeColorArgb ?? this.themeColorArgb,
       deviceThemeColorArgb: deviceThemeColorArgb ?? this.deviceThemeColorArgb,
       themeColorIsUserChoice:
@@ -1110,13 +1105,9 @@ class LiveBridgePlatform {
             name: map['name'] is String ? map['name'] as String : null,
             kind: map['kind'] is String ? map['kind'] as String : 'GENERIC',
             batteryLevel: battery is num ? battery.toInt() : null,
-            headphonesEtaMinutes: map['headphonesEtaMinutes'] is num
-                ? (map['headphonesEtaMinutes'] as num).toInt()
-                : null,
-            headphonesEtaLearningProgress:
-                map['headphonesEtaLearningProgress'] is num
-                ? (map['headphonesEtaLearningProgress'] as num).toInt()
-                : null,
+            headphonesCharging: map['headphonesCharging'] is bool
+                ? map['headphonesCharging'] as bool
+                : false,
             enabled: map['enabled'] is bool ? map['enabled'] as bool : true,
             themeColorArgb: map['themeColorArgb'] is num
                 ? (map['themeColorArgb'] as num).toInt()

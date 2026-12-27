@@ -29,6 +29,11 @@ void main() {
   test('battery bar is blue charging and white otherwise', () {
     expect(budsBatteryBarColor(true).toARGB32(), 0xFF2E7CF6);
     expect(budsBatteryBarColor(false).toARGB32(), 0xFFFFFFFF);
+    // Round 645: tube fills red at ≤20% not charging;
+    // charging keeps blue, 21% stays white.
+    expect(budsBatteryBarColor(false, 20).toARGB32(), 0xFFE53935);
+    expect(budsBatteryBarColor(false, 21).toARGB32(), 0xFFFFFFFF);
+    expect(budsBatteryBarColor(true, 20).toARGB32(), 0xFF2E7CF6);
     // Round 356: brighter neutral-grey track on the black
     // Galaxy Buds card, distinct from both fills.
     expect(budsBatteryBarTrackColor.toARGB32(), 0xFF7A828F);

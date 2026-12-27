@@ -2997,21 +2997,19 @@ object LiveUpdateNotifier {
             // brand classify as Tai nghe khác, so a held
             // Galaxy Buds setup pill is replaced by
             // title "% pin" / subtitle "tên · Tai nghe".
-            // Round 643: measured-only ETA joins the
-            // title once this pair's own drain has been
-            // timed; repost once on upgrade.
-            // Round 644: học N/7 occupies that slot while
-            // measuring; repost once so a held percent-
-            // only pill gains it on upgrade.
-            "headphonesStyle=644|"
+            // Round 645: Tai nghe khác shows battery
+            // percent only — no ETA, no "học N/7" — plus
+            // the Buds Now Bar charging bolt on real
+            // evidence and low-battery red at ≤20%; repost
+            // once to replace a Round 643/644 pill.
+            "headphonesStyle=645|"
         } else {
             ""
         }
         ) + devices.joinToString("|") { d ->
         listOf(
-            d.name, d.kind, d.batteryLevel, d.watchEtaMinutes,
-            d.headphonesEtaMinutes,
-            d.headphonesEtaLearningProgress, d.watchCharging,
+            d.name, d.kind, d.batteryLevel, d.watchEtaMinutes, d.watchCharging,
+            d.headphonesCharging,
             d.watchThemeColorArgb, d.budsThemeColorArgb,
             d.fitModel, d.budsModel,
             d.budsBatteryLeft, d.budsBatteryRight, d.budsBatteryCase,
@@ -3286,20 +3284,23 @@ object LiveUpdateNotifier {
         }
         // Round 636: other headphones display only. The
         // Bluetooth stack percent (when it reports one) is
-        // the title/chip; no percent or charging state is
-        // invented when the stack reports nothing.
-        // Round 643: the ETA beside it is measured from
-        // this pair's own observed drain only — no prior,
-        // catalogue or form-factor guess. Round 644:
-        // until a full measured segment exists, học N/7
-        // occupies the ETA slot instead of nothing.
+        // the title/chip; no percent or ETA is invented
+        // when the stack reports nothing. Round 645 adds
+        // the Buds-style charging bolt before the percent,
+        // only on real charging evidence (widget bolt
+        // entry or a percent rise while connected).
         val isHeadphones = single && !budsCapsule &&
             first.kind == ConnectedDeviceKind.HEADPHONES &&
             first.budsModel == null
         val headphonesBatteryTitle = if (
             isHeadphones && first.batteryLevel != null
         ) {
-            headphonesBatteryTitleText(context, first)
+            val bolt = if (first.headphonesCharging) {
+                "⚡︎ "
+            } else {
+                ""
+            }
+            "$bolt${first.batteryLevel}%"
         } else {
             null
         }
@@ -3314,9 +3315,14 @@ object LiveUpdateNotifier {
         val budsBlackIcon = budsCustomColor?.let {
             GalaxyBudsTheme.useBlackIcon(it)
         } == true
+        // Round 645: ≤20% turns the pill red (owner);
+        // charging keeps the default blue with the bolt,
+        // the same precedence as Watch/Fit.
         val headphonesColor = if (isHeadphones) {
-            if ((first.batteryLevel ?: 100) <=
-                LOW_BATTERY_THRESHOLD_PERCENT
+            if (OtherHeadphonesCharging.isLowBattery(
+                    first.batteryLevel,
+                    first.headphonesCharging
+                )
             ) {
                 CHARGING_INFO_LOW_BATTERY_COLOR
             } else {
@@ -3379,9 +3385,14 @@ object LiveUpdateNotifier {
             ) {
                 val percent = device.batteryLevel
                     ?.let {
-                        headphonesBatteryTitleText(
-                            context, device
-                        ) + "\n"
+                        val bolt = if (
+                            device.headphonesCharging
+                        ) {
+                            "⚡︎ "
+                        } else {
+                            ""
+                        }
+                        "$bolt$it%\n"
                     }.orEmpty()
                 percent +
                     (device.name
@@ -3808,40 +3819,6 @@ object LiveUpdateNotifier {
     // snapshot, e.g. "L 82% · R 79% · Hộp 64% · Thích ứng".
     // Unknown values are omitted, never shown as a stale or
     // invented number. Null when the device has no Buds detail.
-    // Round 643: "70% ≈ 4h 7p" once this pair's drain
-    // has actually been measured. Round 644: before
-    // that the same slot reads "70% · học 0/7" (then
-    // 1/7...6/7 as the timed segment progresses), so
-    // the measuring state is visible instead of absent.
-    private fun headphonesBatteryTitleText(
-        context: Context,
-        device: ConnectedDeviceInfo
-    ): String {
-        val level = device.batteryLevel ?: return ""
-        val eta = device.headphonesEtaMinutes ?: run {
-            val learning =
-                device.headphonesEtaLearningProgress
-                    ?: return "$level%"
-            val learningWord =
-                if (appLocale(context) == AppLocale.VI) {
-                    "học"
-                } else {
-                    "learning"
-                }
-            return "$level% · $learningWord $learning/7"
-        }
-        val hours = eta / 60
-        val minutes = eta % 60
-        val minuteUnit =
-            if (appLocale(context) == AppLocale.VI) "p" else "m"
-        val etaText = when {
-            hours <= 0 -> "$minutes$minuteUnit"
-            minutes == 0 -> "${hours}h"
-            else -> "${hours}h $minutes$minuteUnit"
-        }
-        return "$level% ≈ $etaText"
-    }
-
     // Round 510: "34% ~ 13h" once drain is learned, plain
     // "34%" before that; never an invented estimate.
     private fun watchBatteryTitleText(
@@ -4289,7 +4266,9 @@ object LiveUpdateNotifier {
                 setColorStateList(
                     barId, "setProgressTintList",
                     ColorStateList.valueOf(
-                        GalaxyBudsBatteryBarColors.fillColor(charging)
+                        GalaxyBudsBatteryBarColors.fillColor(
+                            charging, level
+                        )
                     )
                 )
                 setColorStateList(
