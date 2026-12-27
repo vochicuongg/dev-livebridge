@@ -956,10 +956,21 @@ class _RulesNetworkConnectionsScreenState
     }
 
     LbListItemData deviceToggleItem(NowBarDevice device) {
+      // Round 643: measured-only ETA beside the percent;
+      // absent until that pair's own drain is timed.
+      final int? eta = device.headphonesEtaMinutes;
+      final String etaLabel = eta == null
+          ? ''
+          : eta < 60
+          ? ' ≈ ${eta}p'
+          : eta % 60 == 0
+          ? ' ≈ ${eta ~/ 60}h'
+          : ' ≈ ${eta ~/ 60}h ${eta % 60}p';
       return LbListItemData(
         title: device.name ?? kindLabel(device.kind),
         subtitle: device.batteryLevel != null
             ? '${kindLabel(device.kind)} · ${device.batteryLevel}%'
+                  '$etaLabel'
             : kindLabel(device.kind),
         showChevron: false,
         enabled: _externalDevicesEnabled,

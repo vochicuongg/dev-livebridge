@@ -2997,13 +2997,17 @@ object LiveUpdateNotifier {
             // brand classify as Tai nghe khác, so a held
             // Galaxy Buds setup pill is replaced by
             // title "% pin" / subtitle "tên · Tai nghe".
-            "headphonesStyle=641|"
+            // Round 643: measured-only ETA joins the
+            // title once this pair's own drain has been
+            // timed; repost once on upgrade.
+            "headphonesStyle=643|"
         } else {
             ""
         }
         ) + devices.joinToString("|") { d ->
         listOf(
-            d.name, d.kind, d.batteryLevel, d.watchEtaMinutes, d.watchCharging,
+            d.name, d.kind, d.batteryLevel, d.watchEtaMinutes,
+            d.headphonesEtaMinutes, d.watchCharging,
             d.watchThemeColorArgb, d.budsThemeColorArgb,
             d.fitModel, d.budsModel,
             d.budsBatteryLeft, d.budsBatteryRight, d.budsBatteryCase,
@@ -3278,15 +3282,19 @@ object LiveUpdateNotifier {
         }
         // Round 636: other headphones display only. The
         // Bluetooth stack percent (when it reports one) is
-        // the title/chip; no percent, charging state or ETA
-        // is invented when the stack reports nothing.
+        // the title/chip; no percent or charging state is
+        // invented when the stack reports nothing.
+        // Round 643: the ETA beside it is measured from
+        // this pair's own observed drain only — no prior,
+        // catalogue or form-factor guess — and stays absent
+        // until a full measured segment exists.
         val isHeadphones = single && !budsCapsule &&
             first.kind == ConnectedDeviceKind.HEADPHONES &&
             first.budsModel == null
         val headphonesBatteryTitle = if (
             isHeadphones && first.batteryLevel != null
         ) {
-            "${first.batteryLevel}%"
+            headphonesBatteryTitleText(context, first)
         } else {
             null
         }
@@ -3365,7 +3373,11 @@ object LiveUpdateNotifier {
                 device.kind == ConnectedDeviceKind.HEADPHONES
             ) {
                 val percent = device.batteryLevel
-                    ?.let { "$it%\n" }.orEmpty()
+                    ?.let {
+                        headphonesBatteryTitleText(
+                            context, device
+                        ) + "\n"
+                    }.orEmpty()
                 percent +
                     (device.name
                         ?: connectedDevicesKindLabel(
@@ -3791,6 +3803,28 @@ object LiveUpdateNotifier {
     // snapshot, e.g. "L 82% · R 79% · Hộp 64% · Thích ứng".
     // Unknown values are omitted, never shown as a stale or
     // invented number. Null when the device has no Buds detail.
+    // Round 643: "70% ≈ 4h 7p" once this pair's drain
+    // has actually been measured, plain "70%" before
+    // that. Exact measured minutes, no 5-minute flooring.
+    private fun headphonesBatteryTitleText(
+        context: Context,
+        device: ConnectedDeviceInfo
+    ): String {
+        val level = device.batteryLevel ?: return ""
+        val eta = device.headphonesEtaMinutes
+            ?: return "$level%"
+        val hours = eta / 60
+        val minutes = eta % 60
+        val minuteUnit =
+            if (appLocale(context) == AppLocale.VI) "p" else "m"
+        val etaText = when {
+            hours <= 0 -> "$minutes$minuteUnit"
+            minutes == 0 -> "${hours}h"
+            else -> "${hours}h $minutes$minuteUnit"
+        }
+        return "$level% ≈ $etaText"
+    }
+
     // Round 510: "34% ~ 13h" once drain is learned, plain
     // "34%" before that; never an invented estimate.
     private fun watchBatteryTitleText(

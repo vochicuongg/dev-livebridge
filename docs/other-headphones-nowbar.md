@@ -1,4 +1,4 @@
-# Other headphones on the Now Bar (Rounds 636–642)
+# Other headphones on the Now Bar (Rounds 636–643)
 
 Every non-Galaxy Bluetooth headphone/earbud/headset line connected
 to a Samsung phone gets a display-only Now Bar pill in LiveBridge.
@@ -39,9 +39,56 @@ no ANC/EQ control for them.
   base64-encoded for both the native Now Bar and the in-app
   island — title is the Bluetooth stack
   battery percent when the stack reports one, subtitle is
-  "<name> · Tai nghe". No percent, charging bolt or ETA is
+  "<name> · Tai nghe". No percent or charging bolt is
   invented when the stack reports nothing. Low battery (≤15%)
   turns the pill red.
+- ETA (Round 643, research-corrected): measured only,
+  never guessed. There is no prior, catalogue figure or
+  form-factor average, because the stack percent alone
+  cannot support an exact future time: HFP/Apple battery
+  reporting is commonly quantized to 10-point steps
+  (Microsoft accessory guidance requires at least 11
+  steps, 0..100 by 10s; Apple's AT+IPHONEACCEV digit is
+  0..9 and Android maps it to (n+1)x10), voltage-based
+  percent fluctuates under load and as internal
+  resistance rises with aging, and Samsung/Google both
+  document capacity and runtime falling with charge
+  cycles, temperature and usage pattern. A chai-pin pair
+  therefore drains percent faster, which only its own
+  recent drain can show. The first observed percent drop
+  only marks a reporting boundary (70 -> 60); the segment
+  from that boundary to a later drop of at least 10
+  points over at least 20 minutes is timed. History is
+  recency-capped (20 effective points, so a fresh segment
+  always carries at least a third of the weight) and
+  expires after 30 days, segments wholly at <=30% are
+  learned as a separate low-band rate and combined
+  piecewise, the ETA counts down inside one reporting
+  step, and it is rounded to the reporting resolution
+  (10 minutes for 10-point steps) instead of claiming
+  exact minutes. Only then does the title become
+  "% ≈ ETA" (island subtitle likewise); before that it
+  is the percent alone. Charging, a long unobserved gap
+  or an implausible jump voids the open segment. The
+  "≈" stays because volume, ANC, calls and idle time
+  can change the future drain. Bluetooth BAS 1.1 does
+  define a device-reported Battery Time Status
+  ("Time until Discharged", minutes) and Battery Health
+  Status, which would outrank this estimate if a pair
+  exposed them, but classic HFP headphones generally do
+  not expose BAS 1.1 GATT characteristics and the stack
+  percent LiveBridge reads carries no time/health field,
+  so no device-reported ETA is claimed. Sources:
+  Bluetooth SIG Battery Service v1.1
+  https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html
+  Microsoft Bluetooth accessory battery guidelines
+  https://learn.microsoft.com/en-us/windows-hardware/design/accessory-guidelines/bluetooth-accessory-guidelines/bluetooth-accessory-guidelines-battery-profiles-services
+  Android Bluetooth RemoteDevices source
+  https://android.googlesource.com/platform/packages/modules/Bluetooth/+/3dbc6fb11f1fb668597bd31c43d92e16098fe6a5/android/app/src/com/android/bluetooth/btservice/RemoteDevices.java
+  Samsung Buds battery aging
+  https://www.samsung.com/ae/support/mobile-devices/why-does-the-battery-of-the-buds3buds3-pro-deplete-faster-than-when-it-was-first-purchased/
+  Google Pixel battery capacity/aging
+  https://support.google.com/pixelphone/answer/15738128
 - Order: Buds/Headphones -> Watch/Fit -> Charging. Other
   headphones share Buds' top tier (same sortKey and ranking-time
   behaviour), on a silent IMPORTANCE_MAX channel like the other

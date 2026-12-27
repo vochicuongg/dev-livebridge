@@ -1910,27 +1910,46 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                     } else {
                         withCodeColour
                     }
+                    // Round 643: Tai nghe khác ETA is
+                    // measured from this pair's own stack
+                    // percent drain; null until measured.
+                    val withHeadphonesEta =
+                        if (withWidget.kind ==
+                            ConnectedDeviceKind.HEADPHONES &&
+                            withWidget.budsModel == null
+                        ) {
+                            withWidget.copy(
+                                headphonesEtaMinutes =
+                                    OtherHeadphonesBatteryEta
+                                        .observeDevice(
+                                            applicationContext,
+                                            withWidget
+                                        )
+                            )
+                        } else {
+                            withWidget
+                        }
                     if (aclDisconnected &&
-                        withWidget.budsModel == null &&
-                        (withWidget.kind ==
+                        withHeadphonesEta.budsModel == null &&
+                        (withHeadphonesEta.kind ==
                             ConnectedDeviceKind.WATCH ||
-                            withWidget.kind ==
+                            withHeadphonesEta.kind ==
                             ConnectedDeviceKind.HEADPHONES ||
-                            withWidget.fitModel != null)
+                            withHeadphonesEta.fitModel != null)
                     ) {
                         // Explicit ACL disconnect + grace:
                         // hide Watch/Fit/headphones instead of
                         // letting profile-proxy lag ghost it.
                         null
                     } else if (aclDisconnected) {
-                        withWidget.copy(
+                        withHeadphonesEta.copy(
                             budsSessionConnected = false,
                             budsDetailKnown = true,
                             budsExplicitDisconnect = true,
                             budsFindRinging = false
                         )
                     } else {
-                        withWidget
+                        withHeadphonesEta
                     }
                 }
             // Round 186: capture the scan change BEFORE updating
@@ -1964,7 +1983,8 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                     budsFindRinging = false,
                     budsFindMuteLeft = false,
                     budsFindMuteRight = false,
-                    budsEventAtElapsedMs = 0L
+                    budsEventAtElapsedMs = 0L,
+                    headphonesEtaMinutes = null
                 )
             }
             // Round 157: also re-post when a capsule the owner
@@ -3259,7 +3279,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                                     } else {
                                         null
                                     }
-                                    if (
+                                    val withWidget = if (
                                         widgetLevel != null &&
                                         (device.batteryLevel == null ||
                                             device.fitModel != null)
@@ -3281,6 +3301,22 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                                         )
                                     } else {
                                         device
+                                    }
+                                    if (withWidget.kind ==
+                                        ConnectedDeviceKind
+                                            .HEADPHONES &&
+                                        withWidget.budsModel == null
+                                    ) {
+                                        withWidget.copy(
+                                            headphonesEtaMinutes =
+                                                OtherHeadphonesBatteryEta
+                                                    .observeDevice(
+                                                        appContext,
+                                                        withWidget
+                                                    )
+                                        )
+                                    } else {
+                                        withWidget
                                     }
                                 }
                         Log.i(

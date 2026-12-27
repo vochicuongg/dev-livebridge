@@ -146,7 +146,12 @@ internal data class ConnectedDeviceInfo(
     // Bluetooth name, proven Fit3 SKU or Easy Setup
     // deviceCode identifies it. Null for a generic band:
     // no Fit island, widget percent or colour is guessed.
-    val fitModel: GalaxyFitModel? = null
+    val fitModel: GalaxyFitModel? = null,
+    // Round 643: measured remaining-time estimate for
+    // Tai nghe khác, from this pair's own observed stack
+    // percent drain only. Null until a full measured
+    // segment exists; never a guessed prior.
+    val headphonesEtaMinutes: Int? = null
 ) {
     val hasBudsDetail: Boolean
         get() = budsBatteryLeft != null || budsBatteryRight != null ||

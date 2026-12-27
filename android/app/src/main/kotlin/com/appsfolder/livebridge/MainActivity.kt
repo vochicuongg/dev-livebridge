@@ -47,6 +47,7 @@ import com.kakao.taxi.liveupdate.GalaxyBudsSimulator
 import com.kakao.taxi.liveupdate.GalaxyBudsNoiseMode
 import com.kakao.taxi.liveupdate.ConnectedDeviceInfo
 import com.kakao.taxi.liveupdate.ConnectedDeviceKind
+import com.kakao.taxi.liveupdate.OtherHeadphonesBatteryEta
 import com.kakao.taxi.liveupdate.GalaxyBudsBleScanner
 import com.kakao.taxi.liveupdate.GalaxyWatchCodeProbe
 import com.kakao.taxi.liveupdate.GalaxyWatchColourCapture
@@ -1808,6 +1809,14 @@ class MainActivity : FlutterActivity() {
                         "name" to device.name,
                         "kind" to device.kind.name,
                         "batteryLevel" to device.batteryLevel,
+                        // Round 643: measured-only ETA for
+                        // Tai nghe khác; null until this
+                        // pair's own drain has been timed.
+                        "headphonesEtaMinutes" to
+                            OtherHeadphonesBatteryEta
+                                .observeDevice(
+                                    applicationContext, device
+                                ),
                         "enabled" to prefs.isDeviceCapsuleEnabled(
                             device
                         ),
