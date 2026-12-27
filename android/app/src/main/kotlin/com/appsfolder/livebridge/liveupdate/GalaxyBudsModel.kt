@@ -1761,12 +1761,34 @@ internal enum class GalaxyBudsModel(
             if (normalized.contains("galaxy buds")) {
                 return GalaxyBudsIdentity(UNKNOWN, null, null)
             }
-            // Samsung SPP channel present but no readable model:
-            // a renamed or future pair on the modern channel.
+            // SPP channel present but no readable model: a
+            // renamed or future pair. SPP_NEW/SPP_LEGACY are
+            // Samsung channels; SPP_STANDARD is the generic
+            // Serial Port UUID other brands also expose, so
+            // callers must let explicit other-brand evidence
+            // defeat this weak UNKNOWN (Round 637).
             if (SPP_NEW in uuids || SPP_STANDARD in uuids || SPP_LEGACY in uuids) {
                 return GalaxyBudsIdentity(UNKNOWN, null, null)
             }
             return null
+        }
+
+        /**
+         * Round 637: service UUIDs that prove Samsung on
+         * their own — a known device-ID UUID or Samsung's
+         * proprietary/legacy SPP channel. The generic
+         * Serial Port UUID (SPP_STANDARD, 0x1101) is
+         * deliberately absent: soundcore and most other
+         * headphone brands expose it for their own app.
+         */
+        fun hasProvenSamsungServiceUuid(
+            serviceUuids: Collection<String>
+        ): Boolean {
+            val uuids = serviceUuids.map {
+                it.lowercase(Locale.ROOT)
+            }
+            return fromDeviceIdUuid(uuids) != null ||
+                SPP_NEW in uuids || SPP_LEGACY in uuids
         }
 
         /** Round 595: BLE advertisement service UUIDs may

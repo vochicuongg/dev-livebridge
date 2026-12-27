@@ -196,6 +196,17 @@ internal data class ConnectedDeviceInfo(
     val capsuleKeyVariants: Set<String>
         get() {
             val variants = mutableSetOf(capsuleKey, "addr:$address")
+            // Round 637: a non-Galaxy pair that Round 636
+            // misread as Galaxy Buds UNKNOWN may already be
+            // enabled under the old UNKNOWN key. Carry that
+            // choice into Tai nghe khác instead of making
+            // the pill vanish on upgrade.
+            if (kind == ConnectedDeviceKind.HEADPHONES) {
+                normalizedName?.let { name ->
+                    variants += "buds:unknown:$name"
+                    variants += "buds:$name:UNKNOWN"
+                }
+            }
             val model = budsModel ?: return variants
             normalizedName?.let { name ->
                 variants += "buds:$name:${model.name}"
@@ -359,7 +370,10 @@ internal object ConnectedDeviceScanner {
      * L/R) before the profile proxies settle. Same construction
      * the scan uses, so both paths agree.
      */
-    fun infoFor(device: BluetoothDevice): ConnectedDeviceInfo {
+    fun infoFor(
+        device: BluetoothDevice,
+        audioProfileConnected: Boolean? = null
+    ): ConnectedDeviceInfo {
         val rawName = runCatching { device.name }
             .getOrNull()
             ?.trim()
@@ -383,30 +397,64 @@ internal object ConnectedDeviceScanner {
         // Samsung device-ID UUID or a Samsung SPP UUID
         // makes this a Buds entry; Pixel/Redmi Buds stay
         // generic headphones and get no Samsung session.
+        // Round 637: the standard Serial Port UUID
+        // (0x1101) is NOT Samsung proof — soundcore and
+        // most other brands expose it for their own app,
+        // and Round 636 therefore misread a soundcore
+        // R50i as Galaxy Buds UNKNOWN (L/R/case --, setup
+        // pill). Explicit other-brand/product evidence
+        // wins over that weak generic-SPP UNKNOWN and
+        // over a name-only model token ("Xiaomi Buds3"),
+        // while a proven Samsung device-ID / proprietary
+        // SPP channel and a Galaxy Buds name still win.
+        // A fully renamed Galaxy pair with no other-brand
+        // evidence keeps the UNKNOWN probe path.
         val serviceUuids = runCatching {
             device.uuids?.map { it.uuid.toString() }
         }.getOrNull().orEmpty()
-        val detected = GalaxyBudsModel.detectIdentity(
-            name = rawName,
-            serviceUuids = serviceUuids
+        val bluetoothClass = runCatching {
+            device.bluetoothClass
+        }.getOrNull()
+        val acceptedDetected = acceptedBudsIdentity(
+            rawName = rawName,
+            alias = alias,
+            serviceUuids = serviceUuids,
+            deviceClass = bluetoothClass?.deviceClass,
+            majorDeviceClass = bluetoothClass?.majorDeviceClass
         )
         // Round 595: renamed pair, cached SDP lacks device-ID
         // UUID -> UNKNOWN/no SPP. BLE advertisement identity
         // upgrades it; SDP fetch below refreshes the cache.
+        // That BLE identity is device-ID proven, so it is
+        // never suppressed by an other-brand alias.
         val identity = if (
-            detected == null ||
-            detected.model == GalaxyBudsModel.UNKNOWN
+            acceptedDetected == null ||
+            acceptedDetected.model == GalaxyBudsModel.UNKNOWN
         ) {
             GalaxyBudsBleScanner.budsIdentityFor(
-                device.address, alias ?: rawName
-            ) ?: detected
+                device.address, alias ?: rawName,
+                addressOnly = isExplicitOtherHeadphones(
+                    rawName = rawName,
+                    alias = alias,
+                    deviceClass = bluetoothClass?.deviceClass,
+                    majorDeviceClass =
+                        bluetoothClass?.majorDeviceClass
+                )
+            ) ?: acceptedDetected
         } else {
-            detected
+            acceptedDetected
         }
         val fitModel = GalaxyFitCatalog.detect(alias, rawName)
             ?: GalaxyWatchEasySetup
                 .deviceCodeFromServiceUuids(serviceUuids)
                 ?.let { GalaxyFitCatalog.fromDeviceCode(it) }
+        val audioConnected = audioProfileConnected
+            ?: runCatching {
+                headsetProxy?.connectedDevices
+                    ?.any { it.address == device.address } == true ||
+                    a2dpProxy?.connectedDevices
+                        ?.any { it.address == device.address } == true
+            }.getOrDefault(false)
         val kind = if (identity != null) {
             ConnectedDeviceKind.BUDS
         } else if (fitModel != null) {
@@ -414,9 +462,9 @@ internal object ConnectedDeviceScanner {
         } else {
             classify(
                 name = rawName,
-                bluetoothClass = runCatching {
-                    device.bluetoothClass
-                }.getOrNull()
+                bluetoothClass = bluetoothClass,
+                alias = alias,
+                audioProfileConnected = audioConnected
             )
         }
         return ConnectedDeviceInfo(
@@ -426,9 +474,17 @@ internal object ConnectedDeviceScanner {
             batteryLevel = DeviceBatteryReader.read(device),
             budsModel = identity?.model,
             budsColorName = identity?.colorName,
-            budsUnknownProbeChannel =
+            // Display-only headphones never carry a Buds
+            // probe channel, even when their SDP lists the
+            // generic Serial Port UUID.
+            budsUnknownProbeChannel = if (
+                kind == ConnectedDeviceKind.BUDS
+            ) {
                 GalaxyBudsUnknownProbePolicy
-                    .channelFor(serviceUuids),
+                    .channelFor(serviceUuids)
+            } else {
+                null
+            },
             watchThemeColorArgb =
                 if (kind == ConnectedDeviceKind.WATCH ||
                     fitModel != null
@@ -511,6 +567,20 @@ internal object ConnectedDeviceScanner {
         for (device in gattDevices + headsetDevices + a2dpDevices) {
             byAddress[device.address] = device
         }
+        // Round 637: a live Headset/A2DP profile is the
+        // brand-independent signal for every other
+        // headphone line, including models whose name and
+        // Bluetooth class are both generic. Watch/Fit,
+        // speaker, car, video and peripheral classes are
+        // still excluded in classify().
+        val audioProfileAddresses =
+            (headsetDevices + a2dpDevices)
+                .mapTo(mutableSetOf()) { it.address }
+        fun scannedInfo(device: BluetoothDevice) = infoFor(
+            device,
+            audioProfileConnected =
+                device.address in audioProfileAddresses
+        )
         // Round 550: a bonded watch may never emit the BLE
         // Easy Setup advertisement while connected, so read
         // its deviceCode off the SDP/GATT routes instead.
@@ -538,7 +608,7 @@ internal object ConnectedDeviceScanner {
             }
         } else {
             for (device in byAddress.values) {
-                val info = infoFor(device)
+                val info = scannedInfo(device)
                 if (info.kind == ConnectedDeviceKind.WATCH ||
                     info.fitModel?.hasEasySetupDeviceCode == true
                 ) {
@@ -552,8 +622,12 @@ internal object ConnectedDeviceScanner {
             }.getOrNull().orEmpty()
             for (device in bonded) {
                 if (device.address in byAddress) continue
-                val info = runCatching { infoFor(device) }
-                    .getOrNull() ?: continue
+                val info = runCatching {
+                    infoFor(
+                        device,
+                        audioProfileConnected = false
+                    )
+                }.getOrNull() ?: continue
                 if (info.kind == ConnectedDeviceKind.WATCH ||
                     info.fitModel?.hasEasySetupDeviceCode == true
                 ) {
@@ -564,7 +638,7 @@ internal object ConnectedDeviceScanner {
             }
         }
         for (device in byAddress.values) {
-            val info = infoFor(device)
+            val info = scannedInfo(device)
             when {
                 info.budsModel == GalaxyBudsModel.UNKNOWN ->
                     ensureBudsSdpFetch(context, device)
@@ -577,6 +651,26 @@ internal object ConnectedDeviceScanner {
                 // populated cache are never fetched.
                 info.kind == ConnectedDeviceKind.HEADPHONES &&
                     info.budsModel == null &&
+                    !isExplicitOtherHeadphones(
+                        rawName = runCatching { device.name }
+                            .getOrNull(),
+                        alias = if (
+                            Build.VERSION.SDK_INT >=
+                            Build.VERSION_CODES.R
+                        ) {
+                            runCatching { device.alias }
+                                .getOrNull()
+                        } else {
+                            null
+                        },
+                        deviceClass = runCatching {
+                            device.bluetoothClass?.deviceClass
+                        }.getOrNull(),
+                        majorDeviceClass = runCatching {
+                            device.bluetoothClass
+                                ?.majorDeviceClass
+                        }.getOrNull()
+                    ) &&
                     runCatching { device.uuids }
                         .getOrNull().isNullOrEmpty() ->
                     ensureBudsSdpFetch(
@@ -586,7 +680,7 @@ internal object ConnectedDeviceScanner {
             }
         }
         val result = byAddress.values
-            .map { device -> infoFor(device) }
+            .map { device -> scannedInfo(device) }
             .sortedWith(
                 compareBy<ConnectedDeviceInfo> { it.kind.ordinal }
                     .thenBy { it.name.orEmpty() }
@@ -624,67 +718,305 @@ internal object ConnectedDeviceScanner {
     }
 
     /**
-     * Round 636: non-Galaxy headphones/earbuds are display-only
-     * Now Bar devices. Their Bluetooth name is a useful signal
-     * when the stack reports a generic/wearable class (common
-     * for BLE earbuds); Galaxy Buds identity is resolved before
-     * classify() in infoFor(), so a name containing "buds" here
-     * is another brand and must never enter the Samsung SPP /
-     * Tùy chỉnh Galaxy Buds path.
+     * Round 636/637: non-Galaxy headphones/earbuds are
+     * display-only Now Bar devices, across every brand and
+     * form factor. No single signal covers all lines:
+     * factory names carry brand/product words, the
+     * Bluetooth class carries headphones/headset, and a
+     * live Headset/A2DP profile covers generic-name /
+     * generic-class models. Galaxy Buds identity is
+     * resolved in infoFor() first; explicit other-brand
+     * evidence there also defeats the weak generic-SPP
+     * UNKNOWN (see infoFor), so another brand must never
+     * enter the Samsung SPP / Tùy chỉnh Galaxy Buds path.
      */
-    internal fun isHeadphonesName(name: String?): Boolean {
-        val normalized = name?.lowercase(Locale.ROOT).orEmpty()
+    private fun normalizedDeviceName(name: String?): String =
+        name?.lowercase(Locale.ROOT)?.trim().orEmpty()
+
+    private fun isSpeakerName(name: String?): Boolean {
+        val normalized = normalizedDeviceName(name)
         if (normalized.isBlank()) return false
-        if (normalized.contains("speaker") ||
-            normalized.contains("loa ")
+        // Echo Buds are earbuds; Echo Dot/Show/Studio are
+        // speakers. The generic speaker words win first.
+        if (listOf(
+                "speaker", "soundbar", "boombox", "homepod",
+                "nest audio", "nest mini", "echo dot",
+                "echo show", "echo studio", "soundlink",
+                "partybox", "emberton", "stanmore",
+                "acton", "woburn", "motion+", "motion boom",
+                "srs-", "loa "
+            ).any { normalized.contains(it) } ||
+            normalized.startsWith("loa")
+        ) {
+            return true
+        }
+        // Well-known portable-speaker lines whose factory
+        // name carries no "speaker" word. A speaker
+        // Bluetooth class also excludes these in classify.
+        return Regex(
+            """\b(jbl\s+(flip|charge|pulse|xtreme|go|clip)|""" +
+                """ue\s+(boom|megaboom|wonderboom)|""" +
+                """soundcore\s+(motion|boom|flare|select))\b"""
+        ).containsMatchIn(normalized)
+    }
+
+    private fun hasHeadphonesProductWord(
+        name: String?,
+        genericWords: Boolean
+    ): Boolean {
+        val normalized = normalizedDeviceName(name)
+        if (normalized.isBlank() || isSpeakerName(name)) {
+            return false
+        }
+        val specific = listOf(
+            "airpods", "freebuds", "freeclip", "enco",
+            "pixel buds", "redmi buds", "echo buds",
+            "nothing ear", "powerbeats", "quietcomfort",
+            "level u", "tone free", "vervebuds"
+        ).any { normalized.contains(it) } ||
+            Regex(
+                """\b(wh|wf|mdr|qc|jbl\s+(tune|live|wave|quantum)|""" +
+                    """beats\s+(solo|studio|fit\s+pro))\b"""
+            ).containsMatchIn(normalized) ||
+            Regex("""\b(wh|wf|mdr)-[a-z0-9]""")
+                .containsMatchIn(normalized)
+        if (specific) return true
+        if (!genericWords) return false
+        return listOf(
+            "earbuds", "earbud", "headphones", "headphone",
+            "headset", "earphones", "earphone", "tai nghe",
+            "true wireless", "in-ear", "on-ear", "over-ear",
+            "buds"
+        ).any { normalized.contains(it) } ||
+            Regex("""\btws\b""").containsMatchIn(normalized)
+    }
+
+    private fun hasOtherHeadphonesBrand(name: String?): Boolean {
+        val normalized = normalizedDeviceName(name)
+        if (normalized.isBlank() || isSpeakerName(name)) {
+            return false
+        }
+        if (listOf(
+                "bang & olufsen", "bowers & wilkins",
+                "audio-technica", "house of marley",
+                "ultimate ears", "google pixel", "echo buds",
+                "nothing ear", "tin hifi", "campfire audio"
+            ).any { normalized.contains(it) }
+        ) {
+            return true
+        }
+        return Regex(
+            """\b(soundcore|anker|apple|sony|bose|beats|""" +
+                """sennheiser|jabra|jbl|akg|marshall|beoplay|""" +
+                """technics|panasonic|philips|xiaomi|redmi|""" +
+                """huawei|honor|oppo|oneplus|realme|vivo|iqoo|""" +
+                """nothing|skullcandy|jaybird|poly|plantronics|""" +
+                """logitech|razer|steelseries|hyperx|corsair|""" +
+                """lenovo|baseus|edifier|earfun|tozo|qcy|haylou|""" +
+                """creative|beyerdynamic|focal|denon|grado|koss|""" +
+                """shure|westone|fiio|moondrop|truthear|1more|""" +
+                """blon|jlab|mpow|avantree|taotronics|tranya|""" +
+                """aukey|ugreen|remax|hoco|borofone|joyroom|havit|""" +
+                """rapoo|monster|urbanears|adidas|motorola|nokia|""" +
+                """lg|asus|rog|kz|harman|samsung\s+level)\b"""
+        ).containsMatchIn(normalized)
+    }
+
+    internal fun isHeadphonesName(name: String?): Boolean =
+        hasHeadphonesProductWord(name, genericWords = true) ||
+            hasOtherHeadphonesBrand(name)
+
+    private fun isSpeakerClass(deviceClass: Int?): Boolean =
+        deviceClass in setOf(
+            BluetoothClass.Device.AUDIO_VIDEO_LOUDSPEAKER,
+            BluetoothClass.Device.AUDIO_VIDEO_HIFI_AUDIO,
+            BluetoothClass.Device.AUDIO_VIDEO_SET_TOP_BOX,
+            BluetoothClass.Device.AUDIO_VIDEO_CAR_AUDIO,
+            BluetoothClass.Device.AUDIO_VIDEO_VIDEO_DISPLAY_AND_LOUDSPEAKER
+        )
+
+    private fun isNonAudioClass(
+        deviceClass: Int?,
+        majorDeviceClass: Int?
+    ): Boolean {
+        if (isSpeakerClass(deviceClass)) return true
+        if (deviceClass in setOf(
+                BluetoothClass.Device.AUDIO_VIDEO_MICROPHONE,
+                BluetoothClass.Device.AUDIO_VIDEO_VCR,
+                BluetoothClass.Device.AUDIO_VIDEO_VIDEO_CAMERA,
+                BluetoothClass.Device.AUDIO_VIDEO_CAMCORDER,
+                BluetoothClass.Device.AUDIO_VIDEO_VIDEO_MONITOR,
+                BluetoothClass.Device.AUDIO_VIDEO_VIDEO_CONFERENCING,
+                BluetoothClass.Device.AUDIO_VIDEO_VIDEO_GAMING_TOY,
+                BluetoothClass.Device.WEARABLE_WRIST_WATCH,
+                BluetoothClass.Device.WEARABLE_GLASSES
+            )
+        ) {
+            return true
+        }
+        return majorDeviceClass in setOf(
+            BluetoothClass.Device.Major.COMPUTER,
+            BluetoothClass.Device.Major.PHONE,
+            BluetoothClass.Device.Major.NETWORKING,
+            BluetoothClass.Device.Major.IMAGING,
+            BluetoothClass.Device.Major.PERIPHERAL,
+            BluetoothClass.Device.Major.HEALTH,
+            BluetoothClass.Device.Major.TOY
+            // WEARABLE major alone does not block: BLE
+            // earbuds commonly report it. Wrist-watch and
+            // glasses minor classes above still block.
+        )
+    }
+
+    /**
+     * Round 637 identity gate, pure for tests: explicit
+     * other-brand evidence defeats a weak generic-SPP
+     * UNKNOWN and a name-only model token, never a proven
+     * Samsung channel/device-ID or a Galaxy Buds name.
+     * No other-brand evidence keeps renamed Galaxy Buds
+     * on the UNKNOWN probe path.
+     */
+    internal fun acceptedBudsIdentity(
+        rawName: String?,
+        alias: String?,
+        serviceUuids: Collection<String>,
+        deviceClass: Int? = null,
+        majorDeviceClass: Int? = null
+    ): GalaxyBudsIdentity? {
+        val detected = GalaxyBudsModel.detectIdentity(
+            name = rawName,
+            serviceUuids = serviceUuids
+        ) ?: return null
+        val provenSamsungChannel =
+            GalaxyBudsModel.hasProvenSamsungServiceUuid(
+                serviceUuids
+            )
+        val galaxyBudsName = rawName
+            ?.lowercase(Locale.ROOT)
+            ?.contains("galaxy buds") == true
+        if (provenSamsungChannel || galaxyBudsName) {
+            return detected
+        }
+        return if (
+            isExplicitOtherHeadphones(
+                rawName = rawName,
+                alias = alias,
+                deviceClass = deviceClass,
+                majorDeviceClass = majorDeviceClass
+            )
+        ) {
+            null
+        } else {
+            detected
+        }
+    }
+
+    /**
+     * Explicit evidence this is another brand's headphones,
+     * strong enough to defeat a weak Galaxy Buds guess.
+     * The factory/raw name may use generic product words;
+     * a user alias needs a brand or a specific product, so
+     * renaming Galaxy Buds to "Tai nghe của tôi" does not
+     * throw away its UNKNOWN probe path. Speaker and
+     * clearly non-audio classes never count.
+     */
+    internal fun isExplicitOtherHeadphones(
+        rawName: String?,
+        alias: String?,
+        deviceClass: Int? = null,
+        majorDeviceClass: Int? = null
+    ): Boolean {
+        if (isSpeakerName(rawName) || isSpeakerName(alias) ||
+            isSpeakerClass(deviceClass)
         ) {
             return false
         }
-        return listOf(
-            "airpods",
-            "earbuds",
-            "earbud",
-            "headphones",
-            "headphone",
-            "headset",
-            "soundcore",
-            "buds"
-        ).any { normalized.contains(it) } ||
-            Regex("""\b(wh|wf|mdr)-[a-z0-9]""")
-                .containsMatchIn(normalized)
+        val rawProduct = hasHeadphonesProductWord(
+            rawName, genericWords = true
+        )
+        val aliasProduct = hasHeadphonesProductWord(
+            alias, genericWords = false
+        )
+        if (rawProduct || aliasProduct) return true
+        val brand = hasOtherHeadphonesBrand(rawName) ||
+            hasOtherHeadphonesBrand(alias)
+        return brand &&
+            !isNonAudioClass(deviceClass, majorDeviceClass)
     }
 
     fun classify(
         name: String?,
-        bluetoothClass: BluetoothClass?
+        bluetoothClass: BluetoothClass?,
+        alias: String? = null,
+        audioProfileConnected: Boolean = false
+    ): ConnectedDeviceKind = classify(
+        name = name,
+        deviceClass = bluetoothClass?.deviceClass,
+        majorDeviceClass = bluetoothClass?.majorDeviceClass,
+        alias = alias,
+        audioProfileConnected = audioProfileConnected
+    )
+
+    internal fun classify(
+        name: String?,
+        deviceClass: Int?,
+        majorDeviceClass: Int?,
+        alias: String? = null,
+        audioProfileConnected: Boolean = false
     ): ConnectedDeviceKind {
-        val normalized = name?.lowercase(Locale.ROOT).orEmpty()
+        val normalized = normalizedDeviceName(name)
         when {
-            normalized.contains("ring") -> return ConnectedDeviceKind.RING
-            normalized.contains("glass") -> return ConnectedDeviceKind.GLASSES
+            normalized.contains("ring") ->
+                return ConnectedDeviceKind.RING
+            normalized.contains("glass") ->
+                return ConnectedDeviceKind.GLASSES
             GalaxyFitCatalog.detect(name) != null ->
                 return ConnectedDeviceKind.BAND
-            normalized.contains("watch") -> return ConnectedDeviceKind.WATCH
-            isHeadphonesName(name) ->
-                return ConnectedDeviceKind.HEADPHONES
+            normalized.contains("watch") ->
+                return ConnectedDeviceKind.WATCH
+            Regex("""\b(smart\s+band|fitness\s+tracker|band\s*\d)""")
+                .containsMatchIn(normalized) ->
+                return ConnectedDeviceKind.BAND
+            isSpeakerName(name) || isSpeakerClass(deviceClass) ->
+                return ConnectedDeviceKind.SPEAKER
+            isExplicitOtherHeadphones(
+                rawName = name,
+                alias = alias,
+                deviceClass = deviceClass,
+                majorDeviceClass = majorDeviceClass
+            ) -> return ConnectedDeviceKind.HEADPHONES
         }
-        val deviceClass = bluetoothClass?.deviceClass ?: return ConnectedDeviceKind.GENERIC
-        return when (deviceClass) {
+        when (deviceClass) {
             BluetoothClass.Device.AUDIO_VIDEO_HEADPHONES,
             BluetoothClass.Device.AUDIO_VIDEO_WEARABLE_HEADSET,
             BluetoothClass.Device.AUDIO_VIDEO_HANDSFREE,
-            BluetoothClass.Device.AUDIO_VIDEO_PORTABLE_AUDIO -> ConnectedDeviceKind.HEADPHONES
-            BluetoothClass.Device.AUDIO_VIDEO_LOUDSPEAKER,
-            BluetoothClass.Device.AUDIO_VIDEO_HIFI_AUDIO,
-            BluetoothClass.Device.AUDIO_VIDEO_SET_TOP_BOX,
-            BluetoothClass.Device.AUDIO_VIDEO_CAR_AUDIO -> ConnectedDeviceKind.SPEAKER
-            else -> when (bluetoothClass.majorDeviceClass) {
-                BluetoothClass.Device.Major.WEARABLE -> ConnectedDeviceKind.WATCH
-                BluetoothClass.Device.Major.HEALTH -> ConnectedDeviceKind.BAND
-                BluetoothClass.Device.Major.AUDIO_VIDEO -> ConnectedDeviceKind.HEADPHONES
-                BluetoothClass.Device.Major.PHONE -> ConnectedDeviceKind.PHONE
-                else -> ConnectedDeviceKind.GENERIC
-            }
+            BluetoothClass.Device.AUDIO_VIDEO_PORTABLE_AUDIO ->
+                return ConnectedDeviceKind.HEADPHONES
+        }
+        // Brand-independent route for every remaining
+        // line: it is connected on Headset/A2DP and no
+        // signal says watch/Fit/speaker/car/video/phone/
+        // peripheral, so it is display-only headphones
+        // even with a generic name and generic class.
+        if (audioProfileConnected &&
+            !isNonAudioClass(deviceClass, majorDeviceClass)
+        ) {
+            return ConnectedDeviceKind.HEADPHONES
+        }
+        if (majorDeviceClass ==
+                BluetoothClass.Device.Major.AUDIO_VIDEO &&
+            !isNonAudioClass(deviceClass, majorDeviceClass)
+        ) {
+            return ConnectedDeviceKind.HEADPHONES
+        }
+        return when (majorDeviceClass) {
+            BluetoothClass.Device.Major.WEARABLE ->
+                ConnectedDeviceKind.WATCH
+            BluetoothClass.Device.Major.HEALTH ->
+                ConnectedDeviceKind.BAND
+            BluetoothClass.Device.Major.PHONE ->
+                ConnectedDeviceKind.PHONE
+            else -> ConnectedDeviceKind.GENERIC
         }
     }
 }

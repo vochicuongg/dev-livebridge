@@ -5282,6 +5282,18 @@ internal object GalaxyBudsSppClient {
             if (GalaxyBudsSimulator.isSimulated(device.address)) {
                 return device
             }
+            // Round 637: display-only other headphones never
+            // inherit a Buds snapshot. A pair misread as
+            // Galaxy Buds UNKNOWN before this round may
+            // still have a cached snapshot/session at this
+            // address; folding it would resurrect L/R/case
+            // detail on a soundcore/JBL/Sony pill.
+            if (device.kind ==
+                    ConnectedDeviceKind.HEADPHONES &&
+                device.budsModel == null
+            ) {
+                return device
+            }
             val snapshot = if (device.budsModel != null) {
                 bestSnapshot(device.budsModel, device.address)
             } else {

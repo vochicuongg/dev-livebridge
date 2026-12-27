@@ -92,7 +92,8 @@ internal object GalaxyBudsBleScanner {
 
     fun budsIdentityFor(
         address: String,
-        name: String?
+        name: String?,
+        addressOnly: Boolean = false
     ): GalaxyBudsIdentity? {
         val nowMs = android.os.SystemClock.elapsedRealtime()
         val fresh = synchronized(budsIdentities) {
@@ -102,6 +103,10 @@ internal object GalaxyBudsBleScanner {
         }
         fresh.firstOrNull { it.address == address }
             ?.let { return it.identity }
+        // Round 637: an explicit other-brand pair may
+        // only be upgraded by its own address, never by a
+        // name match with a different Galaxy pair.
+        if (addressOnly) return null
         val normalized = name?.trim()?.lowercase()
         if (!normalized.isNullOrEmpty()) {
             fresh.firstOrNull {

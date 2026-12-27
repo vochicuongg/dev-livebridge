@@ -3,10 +3,13 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
+    <!-- Round 637 fallback only: the Now Bar normally uses
+         Cường's supplied PNG (other_headphones_icon.png.b64).
+         This vector answers if that asset fails to decode. -->
     <group
-        android:translateY="-2.35">
+        android:translateY="1">
         <path
             android:fillColor="#FFFFFFFF"
-            android:pathData="M5,18.5 v-4.2 a7,7 0 0 1 14,0 v4.2 h-2.7 v-4.4 a4.3,4.3 0 1 0 -8.6,0 v4.4 z M3.4,14.8 h3.4 v5.4 a1.2,1.2 0 0 1 -1.2,1.2 h-1 a1.2,1.2 0 0 1 -1.2,-1.2 z M17.2,14.8 h3.4 v5.4 a1.2,1.2 0 0 1 -1.2,1.2 h-1 a1.2,1.2 0 0 1 -1.2,-1.2 z" />
+            android:pathData="M7,7.5 a3.6,3.6 0 1 1 -0.02,0 z M8.4,7 h2.4 v9.8 a1.2,1.2 0 0 1 -2.4,0 z M17,7.5 a3.6,3.6 0 1 1 -0.02,0 z M13.2,7 h2.4 v9.8 a1.2,1.2 0 0 1 -2.4,0 z" />
     </group>
 </vector>

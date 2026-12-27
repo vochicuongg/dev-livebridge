@@ -313,7 +313,14 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                     if (state == BluetoothProfile.STATE_CONNECTED &&
                         device != null
                     ) {
-                        handleDeviceConnected(device)
+                        // Round 637: Headset/A2DP connect is
+                        // itself the brand-independent
+                        // headphones signal for the
+                        // provisional pill.
+                        handleDeviceConnected(
+                            device,
+                            audioProfileConnected = true
+                        )
                     }
                 }
                 BluetoothDevice.ACTION_BOND_STATE_CHANGED -> {
@@ -373,8 +380,14 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         }
     }
 
-    private fun handleDeviceConnected(device: BluetoothDevice) {
-        val info = ConnectedDeviceScanner.infoFor(device)
+    private fun handleDeviceConnected(
+        device: BluetoothDevice,
+        audioProfileConnected: Boolean = false
+    ) {
+        val info = ConnectedDeviceScanner.infoFor(
+            device,
+            audioProfileConnected = audioProfileConnected
+        )
         connectedDevicesSyncLock.withLock {
             aclDisconnectedAtElapsedMs.remove(device.address)
             if (info.kind == ConnectedDeviceKind.BUDS ||
@@ -2183,6 +2196,13 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             addAction("android.bluetooth.headset.profile.action.CONNECTION_STATE_CHANGED")
             addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
             addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+            // Round 637: stack battery percent for other
+            // headphones updates on this broadcast; the
+            // sync at the end of onReceive re-reads it.
+            addAction(
+                "android.bluetooth.device.action." +
+                    "BATTERY_LEVEL_CHANGED"
+            )
         }
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

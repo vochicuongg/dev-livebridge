@@ -17,6 +17,7 @@ import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
@@ -47,6 +48,7 @@ import android.os.PowerManager
 import android.net.TrafficStats
 import android.os.SystemClock
 import android.service.notification.StatusBarNotification
+import android.util.Base64
 import android.util.Log
 import android.util.TypedValue
 import android.content.res.ColorStateList
@@ -77,6 +79,11 @@ object LiveUpdateNotifier {
 
     private const val CHANNEL_NAME = "LiveBridge Updates"
     private const val TAG = "LiveUpdateNotifier"
+    // Round 637: Cường supplied the exact PNG used as the
+    // one shared Tai nghe khác icon. It ships base64-encoded
+    // (push-files transport cannot carry binary PNG) and is
+    // decoded once; the vector remains only a decode fallback.
+    private var otherHeadphonesIconBitmap: Bitmap? = null
     private const val MEDIA_ONGOING_ACTIVITY_MARKER = "mediaongoingactivity"
     private const val MAX_MIRRORED_ACTIONS = 3
     private const val OTP_REPEAT_SUPPRESS_MS = 60_000L
@@ -2952,7 +2959,13 @@ object LiveUpdateNotifier {
             // Round 636: separate display-only headphones
             // capsule/channel/ranking; the correction puts
             // them in Buds' top tier, so repost once more.
-            "headphonesStyle=636b|"
+            // Round 637: every other headphone line, one
+            // shared icon, and other brands no longer
+            // misread as Galaxy Buds UNKNOWN; repost once
+            // so a held setup pill is replaced. 637b swaps
+            // in Cường's supplied PNG icon; repost once so
+            // a held pill does not keep the old glyph.
+            "headphonesStyle=637b|"
         } else {
             ""
         }
@@ -3374,8 +3387,10 @@ object LiveUpdateNotifier {
         } else {
             connectedDevicesIconRes(first.kind)
         }
-        val samsungBitmap = if (budsCapsule) {
+        val deviceBitmap = if (budsCapsule) {
             SamsungDeviceIcons.budsIconBitmap(context, first.budsModel)
+        } else if (isHeadphones) {
+            otherHeadphonesIconBitmap(context)
         } else {
             SamsungDeviceIcons.iconBitmap(
                 context, first.kind, first.name,
@@ -3386,7 +3401,7 @@ object LiveUpdateNotifier {
                 }
             )
         }
-        val icon = samsungBitmap?.let { bitmap -> IconCompat.createWithBitmap(bitmap) }
+        val icon = deviceBitmap?.let { bitmap -> IconCompat.createWithBitmap(bitmap) }
             ?: IconCompat.createWithResource(context, iconRes)
         // Round 430: only the small-size pill (standby
         // chip) gets the enlarged Buds Live pair; the
@@ -3533,7 +3548,7 @@ object LiveUpdateNotifier {
             ).minOrNull() ?: first.batteryLevel ?: 0
         }.coerceIn(0, 100)
         builder.setProgress(100, capsuleProgress, false)
-        samsungBitmap?.let(builder::setLargeIcon)
+        deviceBitmap?.let(builder::setLargeIcon)
         // Round 289: Buds tap opens LiveBridge Galaxy Buds;
         // Watch/other devices keep their existing destination.
         val contentIntent = if (budsCapsule) {
@@ -3698,9 +3713,9 @@ object LiveUpdateNotifier {
         // extras and all — and its setSmallIcon(Icon) is public
         // API. The resulting icon type is logged so the swap is
         // verifiable (1 = bitmap, 2 = resource).
-        if (samsungBitmap != null) {
+        if (deviceBitmap != null) {
             val rebuilt = Notification.Builder.recoverBuilder(context, notification)
-                .setSmallIcon(Icon.createWithBitmap(samsungBitmap))
+                .setSmallIcon(Icon.createWithBitmap(deviceBitmap))
                 .build()
             Log.i(TAG, "Devices capsule: small icon type after swap: ${rebuilt.smallIcon?.type}")
             // Round 403: recoverBuilder does not carry Samsung's
@@ -5313,6 +5328,53 @@ object LiveUpdateNotifier {
             PendingIntent.FLAG_UPDATE_CURRENT or
                 PendingIntent.FLAG_IMMUTABLE
         )
+    }
+
+    private fun otherHeadphonesIconBitmap(
+        context: Context
+    ): Bitmap? {
+        otherHeadphonesIconBitmap?.let { return it }
+        return runCatching {
+            val encoded = context.assets
+                .open("other_headphones_icon.png.b64")
+                .bufferedReader()
+                .use { it.readText() }
+                .replace(Regex("\\s"), "")
+            val bytes = Base64.decode(encoded, Base64.DEFAULT)
+            val source = BitmapFactory.decodeByteArray(
+                bytes, 0, bytes.size
+            ) ?: return null
+            // The supplied PNG fills its square canvas edge
+            // to edge. Keep its exact shape/details and only
+            // scale it into the same 192px icon canvas the
+            // Samsung glyphs use, with a small safety margin
+            // so the host disc never clips the earbuds.
+            val canvasSize = 192
+            val glyphSize = 168
+            val offset = (canvasSize - glyphSize) / 2f
+            val bitmap = Bitmap.createBitmap(
+                canvasSize, canvasSize, Bitmap.Config.ARGB_8888
+            )
+            Canvas(bitmap).drawBitmap(
+                source,
+                null,
+                RectF(
+                    offset, offset,
+                    offset + glyphSize, offset + glyphSize
+                ),
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    isFilterBitmap = true
+                }
+            )
+            source.recycle()
+            bitmap.also { otherHeadphonesIconBitmap = it }
+        }.onFailure { error ->
+            Log.w(
+                TAG,
+                "Tai nghe khác PNG icon decode failed: " +
+                    error.message
+            )
+        }.getOrNull()
     }
 
     private fun connectedDevicesIconRes(kind: ConnectedDeviceKind): Int {

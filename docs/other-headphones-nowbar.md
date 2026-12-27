@@ -1,26 +1,40 @@
-# Other headphones on the Now Bar (Round 636)
+# Other headphones on the Now Bar (Rounds 636–637)
 
-Non-Galaxy headphones/earbuds connected to a Samsung phone get a
-display-only Now Bar pill in LiveBridge. There is no Galaxy Buds
-customisation, no Samsung SPP session and no ANC/EQ control for
-them.
+Every non-Galaxy Bluetooth headphone/earbud/headset line connected
+to a Samsung phone gets a display-only Now Bar pill in LiveBridge.
+There is no Galaxy Buds customisation, no Samsung SPP session and
+no ANC/EQ control for them.
 
-- Recognition: Bluetooth audio class (headphones / wearable
-  headset / handsfree / portable audio), or a headphone name
-  (AirPods, earbuds, headphones, headset, another brand's Buds,
-  Sony WH-/WF-/MDR- models) when the class is generic. Galaxy
-  Buds identity is resolved first, so Galaxy Buds keep their own
-  pill and Tùy chỉnh Galaxy Buds.
-- Display: one pill per pair (LE/classic twins merged), title is
-  the Bluetooth stack battery percent when the stack reports one,
-  subtitle is "<name> · Tai nghe". No percent, charging bolt or
-  ETA is invented when the stack reports nothing. Low battery
-  (≤15%) turns the pill red.
+- Recognition (Round 637): brand/product name across the major
+  headphone brands and form factors, Bluetooth audio class
+  (headphones / wearable headset / handsfree / portable audio),
+  or a live Headset/A2DP profile when name and class are both
+  generic. Watch/Fit, speaker, car, video, phone and peripheral
+  signals still win over the audio-profile route.
+- The generic Serial Port UUID (`0x1101`) is not Samsung proof:
+  soundcore and most other brands expose it for their own app.
+  Explicit other-brand evidence defeats the weak Galaxy Buds
+  UNKNOWN that UUID used to create (soundcore R50i feedback:
+  Galaxy Buds home, Trái/Phải/Hộp `--`, setup pill). A proven
+  Samsung device-ID/proprietary SPP channel and a Galaxy Buds
+  name still win, and a fully renamed Galaxy pair with no
+  other-brand evidence keeps its UNKNOWN battery-probe path.
+- Display: one pill per pair (LE/classic twins merged), one shared
+  icon for every line — the exact PNG Cường supplied on
+  2026-12-27 (white earbud pair, transparent details), shipped
+  base64-encoded for both the native Now Bar and the in-app
+  island — title is the Bluetooth stack
+  battery percent when the stack reports one, subtitle is
+  "<name> · Tai nghe". No percent, charging bolt or ETA is
+  invented when the stack reports nothing. Low battery (≤15%)
+  turns the pill red.
 - Order: Buds/Headphones -> Watch/Fit -> Charging. Other
   headphones share Buds' top tier (same sortKey and ranking-time
   behaviour), on a silent IMPORTANCE_MAX channel like the other
   device tiers.
 - Toggle: Thiết bị ngoài must be on and the pair enabled in its
   "Tai nghe khác" island (per-device toggles default off, as for
-  every connected device). Tap opens system Bluetooth settings.
+  every connected device). A pair enabled while misread as Galaxy
+  Buds UNKNOWN keeps its enabled choice. Tap opens system
+  Bluetooth settings.
 - Disconnect hides the pill after the same ACL grace as Watch/Fit.

@@ -16,6 +16,7 @@ import '../../widgets/redesign/lb_modal_bottom_sheet.dart';
 import '../../widgets/redesign/lb_selection_indicator.dart';
 import '../../widgets/redesign/lb_slider.dart';
 import '../../widgets/redesign/lb_toast.dart';
+import '../../widgets/redesign/other_headphones_icon.dart';
 import '../../widgets/watch_color_catalog_picker.dart';
 import 'buds_home_screen.dart';
 
@@ -876,7 +877,10 @@ class _RulesNetworkConnectionsScreenState
 
     IconData kindIcon(String kind) => switch (kind) {
       'WATCH' || 'BAND' => Icons.watch_outlined,
-      'BUDS' || 'HEADPHONES' => Icons.headphones_outlined,
+      'BUDS' => Icons.headphones_outlined,
+      // Round 637: fallback only; the island disc below
+      // renders Cường's supplied PNG for Tai nghe khác.
+      'HEADPHONES' => Icons.earbuds,
       'SPEAKER' => Icons.speaker_outlined,
       'PHONE' => Icons.smartphone_outlined,
       _ => Icons.bluetooth_outlined,
@@ -898,7 +902,14 @@ class _RulesNetworkConnectionsScreenState
           color: background,
           borderRadius: BorderRadius.circular(12),
         ),
-        child: Icon(kindIcon(device.kind), size: 21, color: foreground),
+        child: device.kind == 'HEADPHONES'
+            ? Center(
+                child: OtherHeadphonesIcon(
+                  size: 21,
+                  color: foreground,
+                ),
+              )
+            : Icon(kindIcon(device.kind), size: 21, color: foreground),
       );
     }
 

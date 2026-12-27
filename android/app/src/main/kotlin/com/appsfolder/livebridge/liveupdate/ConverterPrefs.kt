@@ -853,6 +853,18 @@ class ConverterPrefs(context: Context) {
                             key.contains(modelToken))
                     )
             }
+        } else if (capsuleKey.startsWith("headphones:")) {
+            // Round 637: toggling Tai nghe khác must also
+            // drop the old misread Galaxy Buds UNKNOWN key
+            // for this name, or the legacy buds:<name>:
+            // fallback would keep the pill enabled after
+            // the owner switches it off.
+            val name = capsuleKey.removePrefix("headphones:")
+            enabledKeys.removeAll { key ->
+                key == capsuleKey ||
+                    key == "buds:unknown:$name" ||
+                    key.startsWith("buds:$name:")
+            }
         } else if (capsuleKey.startsWith("buds:")) {
             val name = capsuleKey
                 .removePrefix("buds:unknown:")
