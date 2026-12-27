@@ -321,6 +321,26 @@ object LiveUpdateNotifier {
         shadeRankingWhenMs
     }
 
+    // Round 647: Samsung's shade host can keep an
+    // existing promoted card at its old row when only
+    // sortKey/when change on an in-place update, so
+    // the lock -> shade flip clean-reposts each tier
+    // once (cancel + notify) to force the shade to
+    // resort Buds/Headphones -> Watch/Fit -> Charging.
+    // The shade -> lock flip deliberately stays an
+    // in-place update: cancelling there would rebuild
+    // the lock pill as a new notification and move it
+    // from Samsung's default / user-chosen placement.
+    internal fun nowBarRankingTransitionCleanRepost(
+        locked: Boolean,
+        previousSignature: String?,
+        activeSortKey: String?
+    ): Boolean = !locked && (
+        previousSignature?.startsWith("ranking=lock|") ==
+            true ||
+            activeSortKey == NOWBAR_SORT_KEY_LOCK_NEUTRAL
+        )
+
     // Round 398 (owner request): Alerts must not pop up / auto-open
     // the Now Bar. IMPORTANCE_HIGH is what makes Samsung show the
     // heads-up pop-up; IMPORTANCE_DEFAULT still sounds, vibrates,
@@ -2047,15 +2067,35 @@ object LiveUpdateNotifier {
 
         ensureChannel(context)
         val notification = buildChargingInfoNotification(context, snapshot)
+        // Round 647: lock -> shade flip clean-reposts
+        // charging once, like the device tiers, so the
+        // shade host resorts it below Watch/Fit instead
+        // of keeping its neutral lock row. While locked
+        // this is always false: the lock pill updates
+        // in place and never moves by itself.
+        val rankingCleanRepost =
+            nowBarRankingTransitionCleanRepost(
+                locked = isDeviceShowingLockscreen(context),
+                previousSignature = null,
+                activeSortKey = activeNotificationSortKey(
+                    context, CHARGING_INFO_ID
+                )
+            )
         val posted = runCatching {
             // Round 403: first post per process cancels any
             // surviving charging notification and reposts, so
             // Samsung rebuilds a pill it stopped drawing.
-            if (!chargingInfoCleanReposted) {
+            if (!chargingInfoCleanReposted ||
+                rankingCleanRepost
+            ) {
                 NotificationManagerCompat.from(context)
                     .cancel(CHARGING_INFO_ID)
                 chargingInfoCleanReposted = true
-                Log.i(TAG, "Charging capsule clean repost")
+                Log.i(
+                    TAG,
+                    "Charging capsule clean repost " +
+                        "ranking=$rankingCleanRepost"
+                )
             }
             logCapsuleEligibility(
                 context, "charging", CHARGING_INFO_ID, notification
@@ -2472,11 +2512,18 @@ object LiveUpdateNotifier {
         // Rendered-content dedupe: Samsung re-animates the pill
         // on every notify, so identical content must not repost.
         // A swiped-away pill (id not active) still reposts.
-        val activeIds = runCatching {
+        val activeNotifications = runCatching {
             (context.getSystemService(Context.NOTIFICATION_SERVICE)
                 as? NotificationManager)?.activeNotifications
-                ?.map { it.id }?.toSet()
+                ?.toList()
         }.getOrNull().orEmpty()
+        val activeIds = activeNotifications
+            .map { it.id }.toSet()
+        // Round 647: surviving neutral lock ranking is
+        // visible here even after a process restart
+        // wiped the signature cache.
+        val activeSortKeys = activeNotifications
+            .associate { it.id to it.notification.sortKey }
         fun postIfChanged(
             id: Int,
             devices: List<ConnectedDeviceInfo>,
@@ -2485,17 +2532,19 @@ object LiveUpdateNotifier {
             val signature = capsuleSignature(
                 devices, locked = rankingLocked
             )
-            val signatureChanged = synchronized(stateLock) {
-                postedCapsuleSignatures[id] != signature ||
-                    id !in activeIds
+            val previousSignature = synchronized(stateLock) {
+                postedCapsuleSignatures[id]
             }
+            val signatureChanged =
+                previousSignature != signature ||
+                    id !in activeIds
             // Round 370: a surviving Buds notification whose
             // pill Samsung stopped drawing must be cancelled
             // and reposted once, even when the rendered
             // signature is unchanged. Deferred posts do not
             // consume the clean repost; the trailing refresh
             // retries it after the rate-limit window.
-            val cleanRepost = budsCapsule &&
+            val budsCleanRepost = budsCapsule &&
                 GalaxyBudsCapsuleCleanRepostPolicy.needsCleanRepost(
                     notificationActive = id in activeIds,
                     alreadyCleanedThisStart =
@@ -2505,8 +2554,22 @@ object LiveUpdateNotifier {
                     currentStyleVersion =
                         BUDS_CAPSULE_STYLE_VERSION
                 )
-            val force = budsCapsule &&
-                (forceBudsRepost || cleanRepost)
+            // Round 647: lock -> shade flip clean-reposts
+            // every tier once so the shade host resorts
+            // instead of keeping the neutral lock rows.
+            // Generic devices carry no ranking prefix and
+            // no neutral sortKey, so they never match.
+            val rankingCleanRepost =
+                nowBarRankingTransitionCleanRepost(
+                    locked = rankingLocked,
+                    previousSignature = previousSignature,
+                    activeSortKey = activeSortKeys[id]
+                )
+            val cleanRepost =
+                budsCleanRepost || rankingCleanRepost
+            val force = rankingCleanRepost ||
+                (budsCapsule &&
+                    (forceBudsRepost || budsCleanRepost))
             val nowElapsedMs = SystemClock.elapsedRealtime()
             // Round 380: pending noise animation frames post
             // at 50ms so the blue bar is actually visible on
@@ -2690,7 +2753,9 @@ object LiveUpdateNotifier {
                 if (cleanRepost) {
                     Log.i(
                         TAG,
-                        "Buds capsule clean repost id=$id " +
+                        "Capsule clean repost id=$id " +
+                            "buds=$budsCapsule " +
+                            "ranking=$rankingCleanRepost " +
                             "style=$BUDS_CAPSULE_STYLE_VERSION"
                     )
                     manager.cancel(id)
@@ -3258,6 +3323,20 @@ object LiveUpdateNotifier {
                 .firstOrNull { it.id == id }
                 ?.notification?.`when` ?: 0L
         }.getOrDefault(0L)
+    }
+
+    private fun activeNotificationSortKey(
+        context: Context,
+        id: Int
+    ): String? {
+        val manager = context.getSystemService(
+            Context.NOTIFICATION_SERVICE
+        ) as? NotificationManager ?: return null
+        return runCatching {
+            manager.activeNotifications
+                .firstOrNull { it.id == id }
+                ?.notification?.sortKey
+        }.getOrNull()
     }
 
     private fun activeBudsCapsuleIds(context: Context): Set<Int> {

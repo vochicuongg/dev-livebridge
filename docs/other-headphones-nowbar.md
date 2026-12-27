@@ -72,7 +72,16 @@ no ANC/EQ control for them.
   reposts the capsules so each surface gets its own ranking;
   a shade pulled down while still locked therefore shows the
   neutral order until unlock, because Android gives one
-  notification one ranking.
+  notification one ranking. Round 647: the lock/unlock
+  broadcast can arrive while KeyguardManager still reports
+  the previous state, so the settled state is rechecked
+  (350ms/1.2s/2.5s) and only a real flip reposts; the
+  lock -> shade flip also clean-reposts each tier once
+  (cancel + notify) so the Samsung shade host resorts
+  instead of keeping the neutral lock rows, with Buds on
+  the top sortKey and a fresh ranking time so it cannot
+  sink below Watch/Fit or Charging. The shade -> lock flip
+  stays an in-place update, preserving the lock pill.
 - Toggle: Thiết bị ngoài must be on. Per-device toggles still
   default off, so a new user enables the first headphones pair
   by hand during setup. Headphones setup is then general,

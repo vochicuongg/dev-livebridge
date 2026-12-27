@@ -121,6 +121,74 @@ class NowBarRankingOrderTest {
         )
     }
 
+    @Test fun lockToShadeFlipCleanRepostsOnce() {
+        // Round 647: unlocking clean-reposts each tier
+        // once so the Samsung shade host resorts
+        // Buds/Headphones -> Watch/Fit -> Charging
+        // instead of keeping the neutral lock rows.
+        // Buds keeps the top sortKey and a fresh when,
+        // so it cannot sink below the lower tiers.
+        assertTrue(
+            LiveUpdateNotifier
+                .nowBarRankingTransitionCleanRepost(
+                    locked = false,
+                    previousSignature =
+                        "ranking=lock|budsStyle=639",
+                    activeSortKey =
+                        LiveUpdateNotifier
+                            .NOWBAR_SORT_KEY_LOCK_NEUTRAL
+                )
+        )
+        // Process restart: signature cache is gone, but
+        // the surviving neutral sortKey still proves
+        // the lock -> shade flip.
+        assertTrue(
+            LiveUpdateNotifier
+                .nowBarRankingTransitionCleanRepost(
+                    locked = false,
+                    previousSignature = null,
+                    activeSortKey =
+                        LiveUpdateNotifier
+                            .NOWBAR_SORT_KEY_LOCK_NEUTRAL
+                )
+        )
+        // Already in shade ranking: no clean repost,
+        // no flicker on ordinary battery ticks.
+        assertTrue(
+            !LiveUpdateNotifier
+                .nowBarRankingTransitionCleanRepost(
+                    locked = false,
+                    previousSignature =
+                        "ranking=shade|budsStyle=639",
+                    activeSortKey =
+                        LiveUpdateNotifier
+                            .NOWBAR_SORT_KEY_BUDS
+                )
+        )
+        // Shade -> lock never clean-reposts: the lock
+        // pill updates in place at Samsung's default /
+        // user-chosen placement and does not move.
+        assertTrue(
+            !LiveUpdateNotifier
+                .nowBarRankingTransitionCleanRepost(
+                    locked = true,
+                    previousSignature =
+                        "ranking=shade|budsStyle=639",
+                    activeSortKey =
+                        LiveUpdateNotifier
+                            .NOWBAR_SORT_KEY_BUDS
+                )
+        )
+        assertTrue(
+            LiveUpdateNotifier.NOWBAR_SORT_KEY_BUDS <
+                LiveUpdateNotifier.NOWBAR_SORT_KEY_WATCH
+        )
+        assertTrue(
+            LiveUpdateNotifier.NOWBAR_SORT_KEY_BUDS <
+                LiveUpdateNotifier.NOWBAR_SORT_KEY_CHARGING
+        )
+    }
+
     @Test fun trioChannelImportanceOutranksOtherCapsules() {
         // Round 575/635/636: Buds/Headphones, Watch/Fit
         // and Charging share silent IMPORTANCE_MAX so

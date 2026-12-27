@@ -67,17 +67,39 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         requestImmediateSnapshotSync()
     }
 
-    // Round 646: lock/unlock flips charging between the
-    // neutral lock-pill ranking and the tiered shade
-    // ranking; repost it once the keyguard state settles
-    // (connected-device capsules repost through the
-    // surface-change path below, whose key includes the
-    // lock state and whose signature carries the mode).
-    private val chargingRankingRefreshRunnable = Runnable {
-        if (!destroyed) {
-            refreshChargingInfoFromActiveNotifications()
-        }
+    // Round 646/647: lock/unlock flips every tier
+    // between the neutral lock-pill ranking and the
+    // tiered shade ranking. The broadcast can arrive
+    // while KeyguardManager still reports the previous
+    // state (unlock animation), and the surface-key
+    // gate in scheduleBudsSurfaceRepost() then sees no
+    // change and never reposts — the shade kept the
+    // neutral lock order. Recheck the settled state a
+    // few times and repost only on a real flip, so a
+    // stale first reading cannot strand the shade in
+    // lock ranking and repeat checks post nothing.
+    private var lastRankingLocked: Boolean? = null
+    private val rankingSettleRunnable = Runnable {
+        if (destroyed) return@Runnable
+        val locked = isKeyguardLockedNow()
+        if (locked == lastRankingLocked) return@Runnable
+        lastRankingLocked = locked
+        Log.i(
+            TAG,
+            "Now Bar ranking settle locked=$locked"
+        )
+        scheduleBudsSurfaceRepost()
+        refreshChargingInfoFromActiveNotifications()
     }
+
+    private fun isKeyguardLockedNow(): Boolean =
+        runCatching {
+            val keyguard = getSystemService(
+                KeyguardManager::class.java
+            )
+            keyguard?.isKeyguardLocked == true ||
+                keyguard?.isDeviceLocked == true
+        }.getOrDefault(false)
 
     private val lockscreenStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -137,13 +159,7 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             LiveUpdateNotifier.budsSegmentSurface(
                 applicationContext
             )
-        val locked = runCatching {
-            val keyguard = getSystemService(
-                KeyguardManager::class.java
-            )
-            keyguard?.isKeyguardLocked == true ||
-                keyguard?.isDeviceLocked == true
-        }.getOrDefault(false)
+        val locked = isKeyguardLockedNow()
         val key = "$surface|locked=$locked"
         if (key == lastBudsSurfaceKey) return
         lastBudsSurfaceKey = key
@@ -2263,11 +2279,24 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
         // real state change, independent of the privacy
         // preference below.
         scheduleBudsSurfaceRepost()
+        // Round 647: KeyguardManager can still report
+        // the previous state at broadcast time; recheck
+        // after the unlock/lock animation settles. The
+        // runnable posts only when the settled state
+        // actually flipped, so the extra checks are
+        // free and the lock pill is never re-ranked by
+        // a repeat check.
         mainHandler.removeCallbacks(
-            chargingRankingRefreshRunnable
+            rankingSettleRunnable
         )
         mainHandler.postDelayed(
-            chargingRankingRefreshRunnable, 350L
+            rankingSettleRunnable, 350L
+        )
+        mainHandler.postDelayed(
+            rankingSettleRunnable, 1_200L
+        )
+        mainHandler.postDelayed(
+            rankingSettleRunnable, 2_500L
         )
         if (!prefs.getConverterEnabled() || !prefs.getHideLockscreenContentEnabled()) {
             return
