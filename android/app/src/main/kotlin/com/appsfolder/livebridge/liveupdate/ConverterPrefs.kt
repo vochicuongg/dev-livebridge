@@ -950,37 +950,6 @@ class ConverterPrefs(context: Context) {
             .apply()
     }
 
-    /**
-     * Round 639: user-chosen Galaxy Buds Now Bar colour,
-     * or null for the default blue. Custom colour is for
-     * the Buds line only; Tai nghe khác has none.
-     */
-    fun getBudsThemeColorArgb(capsuleKey: String): Int? =
-        GalaxyBudsTheme.decodeEntries(
-            prefs.getString(KEY_BUDS_THEME_COLORS, null)
-        )[capsuleKey]
-
-    /** Round 639: store (or clear with null) the choice. */
-    fun setBudsThemeColorArgb(
-        capsuleKey: String,
-        colorArgb: Int?
-    ) {
-        val colors = GalaxyBudsTheme.decodeEntries(
-            prefs.getString(KEY_BUDS_THEME_COLORS, null)
-        ).toMutableMap()
-        if (colorArgb == null) {
-            colors.remove(capsuleKey)
-        } else {
-            colors[capsuleKey] = colorArgb or 0xFF000000.toInt()
-        }
-        prefs.edit()
-            .putString(
-                KEY_BUDS_THEME_COLORS,
-                GalaxyBudsTheme.encodeEntries(colors)
-            )
-            .apply()
-    }
-
     /** Round 552: held Watch deviceCode by Bluetooth address. */
     fun getWatchDeviceCodes(): Map<String, Int> {
         val raw = prefs.getString(KEY_WATCH_DEVICE_CODES, null)
@@ -1926,11 +1895,9 @@ class ConverterPrefs(context: Context) {
         // (explicit colour word in name, else model theme).
         private const val KEY_WATCH_THEME_COLORS =
             "watch_theme_colors_v1"
-        // Round 639: per-pair Galaxy Buds custom Now Bar
-        // colour. Absent = default blue. Rides the
-        // whole-setup JSON backup with live_bridge_prefs.
-        private const val KEY_BUDS_THEME_COLORS =
-            "buds_theme_colors_v1"
+        // Round 652: Galaxy Buds custom colour removed;
+        // any legacy buds_theme_colors_v1 value is ignored
+        // and never read back (default blue only).
         // Round 552: Easy Setup deviceCode captured during a
         // disconnect/reconnect advertisement window, keyed by
         // Bluetooth address; survives process death/upgrade.

@@ -1743,17 +1743,10 @@ class MainActivity : FlutterActivity() {
                     // colour, so the picker preview for
                     // "Màu thiết bị" stays truthful while a
                     // custom colour is active.
-                    // Round 639: custom colour is for the
-                    // Galaxy Buds line only (plus the
-                    // existing Watch/Fit catalogues). Tai
-                    // nghe khác reports no user colour and
-                    // keeps the default blue.
+                    // Round 652: Galaxy Buds custom colour
+                    // removed (default blue only, like Tai
+                    // nghe khác). Watch/Fit catalogues stay.
                     val userThemeColorArgb = when {
-                        device.budsModel != null ->
-                            device.capsuleKeyVariants
-                                .firstNotNullOfOrNull { key ->
-                                    prefs.getBudsThemeColorArgb(key)
-                                }
                         device.kind ==
                             ConnectedDeviceKind.WATCH ||
                             device.fitModel != null ->
@@ -1848,22 +1841,18 @@ class MainActivity : FlutterActivity() {
                 res.success(true)
             }
             // Round 547: per-watch Now Bar theme colour.
-            // Round 639: a buds: key stores the Galaxy
-            // Buds custom colour; a headphones: key is
-            // ignored (Tai nghe khác: default blue, no
-            // custom colour). Null clears back to default.
+            // Round 652: Galaxy Buds custom colour removed;
+            // buds:/headphones: keys are ignored (default
+            // blue only). Null clears Watch/Fit to default.
             "setNowBarDeviceThemeColor" -> {
                 val key = call.argument<String>("key")
                 val color = call.argument<Number>("colorArgb")
                     ?.toInt()
                 if (key != null &&
-                    !key.startsWith("headphones:")
+                    !key.startsWith("headphones:") &&
+                    !key.startsWith("buds:")
                 ) {
-                    if (key.startsWith("buds:")) {
-                        prefs.setBudsThemeColorArgb(key, color)
-                    } else {
-                        prefs.setWatchThemeColorArgb(key, color)
-                    }
+                    prefs.setWatchThemeColorArgb(key, color)
                     LiveUpdateNotificationListenerService
                         .requestExternalDevicesRecovery(
                             applicationContext, "device-theme-color"

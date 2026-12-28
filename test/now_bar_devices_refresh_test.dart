@@ -179,7 +179,7 @@ void main() {
       lists.any(
         (titles) =>
             titles.contains('Buds3') &&
-            titles.contains('Màu Now Bar Galaxy Buds') &&
+            !titles.any((title) => title.contains('Màu Now Bar')) &&
             titles.contains('Tùy chỉnh Galaxy Buds') &&
             !titles.contains('Watch FE'),
       ),
@@ -232,7 +232,7 @@ void main() {
 
 
   testWidgets(
-    'custom colour is Buds only, Tai nghe khác has no colour row',
+    'Round 652: Buds and Tai nghe khác have no colour row',
     (tester) async {
       externalEnabled = true;
       permissionGranted = true;
@@ -255,19 +255,15 @@ void main() {
         isTrue,
       );
       expect(
-        item(tester, 'Màu Now Bar Galaxy Buds').subtitle,
-        contains('#FFFFFF'),
+        lists.any(
+          (titles) =>
+              titles.contains('Buds3') &&
+              titles.contains('Tùy chỉnh Galaxy Buds') &&
+              !titles.any((title) => title.contains('Màu Now Bar')),
+        ),
+        isTrue,
       );
-
-      item(tester, 'Màu Now Bar Galaxy Buds').onTap!();
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Save'));
-      await tester.pumpAndSettle();
-      expect(themeColorCalls, hasLength(1));
-      final Map<dynamic, dynamic> args =
-          themeColorCalls.single! as Map<dynamic, dynamic>;
-      expect(args['key'], 'buds:buds3:BUDS_3');
-      expect(args['colorArgb'], 0xFFFFFFFF);
+      expect(themeColorCalls, isEmpty);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

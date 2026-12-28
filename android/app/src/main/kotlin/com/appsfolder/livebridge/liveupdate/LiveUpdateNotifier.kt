@@ -229,7 +229,12 @@ object LiveUpdateNotifier {
     // Round 651: darker grey Light battery track on
     // standby/shade and secondary-grey Buds subtitle in
     // both themes. Repost once on overlay install.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 651
+    // Round 652: Galaxy Buds custom colour removed
+    // (default blue only) and the device trio drops from
+    // silent IMPORTANCE_MAX to DEFAULT so it no longer
+    // swallows/hides other Now Bars (messages etc.).
+    // Repost once on overlay install.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 652
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -394,13 +399,13 @@ object LiveUpdateNotifier {
     // IMPORTANCE_MAX channel (fresh id: an existing
     // channel's importance cannot be changed by the app).
     internal const val CHARGING_INFO_CHANNEL_ID =
-        "livebridge_charging_info_v5"
+        "livebridge_charging_info_v6"
     internal const val WATCH_CAPSULE_CHANNEL_ID =
-        "livebridge_watch_nowbar_v1"
+        "livebridge_watch_nowbar_v2"
     internal const val FIT_CAPSULE_CHANNEL_ID =
-        "livebridge_fit_nowbar_v1"
+        "livebridge_fit_nowbar_v2"
     internal const val HEADPHONES_CAPSULE_CHANNEL_ID =
-        "livebridge_headphones_nowbar_v1"
+        "livebridge_headphones_nowbar_v2"
     internal const val CONNECTED_DEVICES_CHANNEL_ID =
         "livebridge_connected_devices_v4"
     internal val LEGACY_HIGH_IMPORTANCE_CHANNEL_IDS = listOf(
@@ -417,6 +422,11 @@ object LiveUpdateNotifier {
         "livebridge_charging_info_v2",
         "livebridge_charging_info_v3",
         "livebridge_charging_info_v4",
+        "livebridge_charging_info_v5",
+        "livebridge_buds_nowbar_v1",
+        "livebridge_watch_nowbar_v1",
+        "livebridge_fit_nowbar_v1",
+        "livebridge_headphones_nowbar_v1",
         "livebridge_connected_devices",
         "livebridge_connected_devices_v2",
         "livebridge_connected_devices_v3",
@@ -431,26 +441,27 @@ object LiveUpdateNotifier {
     // first post cannot peek/auto-open the Now Bar; sortKey
     // still orders LiveBridge's own capsules below Buds.
     internal const val BUDS_CAPSULE_CHANNEL_ID =
-        "livebridge_buds_nowbar_v1"
+        "livebridge_buds_nowbar_v2"
     internal fun capsuleChannelImportance(): Int =
         NotificationManager.IMPORTANCE_DEFAULT
     internal fun budsCapsuleChannelImportance(): Int =
-        NotificationManager.IMPORTANCE_MAX
-    // Round 575 (owner request): no other Now Bar may sit
-    // between Buds -> Watch -> Charging. The trio therefore
-    // shares the top silent importance tier; sortKeys and
-    // ranking-time anchors order them inside the tier, and
-    // ordinary DEFAULT/HIGH capsules from other apps rank
-    // below all three instead of interleaving. Android/
-    // Samsung still own final cross-app rank: another
-    // IMPORTANCE_MAX, call, or system alert can interleave
-    // or sit above - no app API can forbid that.
-    // Round 635/636: Fit joins Watch in the middle tier
-    // and other headphones join Buds in the top tier, so
-    // Buds/Headphones -> Watch/Fit -> Charging all share
-    // this silent importance tier.
+        NotificationManager.IMPORTANCE_DEFAULT
+    // Round 575/635/636 put the trio on silent
+    // IMPORTANCE_MAX so nothing interleaved. Round 652
+    // supersedes that: owner reports other Now Bars
+    // (messages etc.) being swallowed/hidden behind the
+    // always-on trio. The trio therefore drops to silent
+    // IMPORTANCE_DEFAULT on fresh channel ids (an existing
+    // MAX channel cannot be lowered; legacy v1/v5 ids are
+    // deleted on ensure). SortKeys + ranking anchors still
+    // order Buds/Headphones -> Watch/Fit -> Charging among
+    // themselves in the unlocked shade, and the lock pill
+    // stays neutral/Samsung-default; a HIGH message Now
+    // Bar now ranks above the trio instead of being hidden
+    // under it. Android/Samsung still own final cross-app
+    // rank.
     internal fun trioCapsuleChannelImportance(): Int =
-        NotificationManager.IMPORTANCE_MAX
+        NotificationManager.IMPORTANCE_DEFAULT
 
     // Round 405: pill missing while shade card present is a
     // Samsung eligibility decision; log every input to it at
@@ -1650,7 +1661,17 @@ object LiveUpdateNotifier {
                 "livebridge_connected_devices",
                 "livebridge_connected_devices_v2",
                 "livebridge_charging_info",
-                "livebridge_charging_info_v2"
+                "livebridge_charging_info_v2",
+                // Round 652: every silent IMPORTANCE_MAX
+                // trio channel id, so an overlay install
+                // cannot keep ranking above message Now Bars.
+                "livebridge_charging_info_v3",
+                "livebridge_charging_info_v4",
+                "livebridge_charging_info_v5",
+                "livebridge_buds_nowbar_v1",
+                "livebridge_watch_nowbar_v1",
+                "livebridge_fit_nowbar_v1",
+                "livebridge_headphones_nowbar_v1"
             ).forEach { legacyId ->
                 runCatching { manager.deleteNotificationChannel(legacyId) }
             }
@@ -1690,9 +1711,9 @@ object LiveUpdateNotifier {
         // Round 398: but it must not pop up. IMPORTANCE_DEFAULT keeps
         // sound/vibration and shade/Now Bar presence without the
         // heads-up pop-up IMPORTANCE_HIGH triggers on Samsung.
-        // Round 575: trio channels stay silent even when the
-        // converted-notification sound/vibration prefs are on,
-        // so IMPORTANCE_MAX ranks without peeking/auto-open.
+        // Round 575/652: trio channels stay silent even when
+        // the converted-notification sound/vibration prefs
+        // are on, so DEFAULT ranks without peeking/auto-open.
         val trioChannel = channel == MirrorNotificationChannel.BUDS_CAPSULE ||
             channel == MirrorNotificationChannel.WATCH_CAPSULE ||
             channel == MirrorNotificationChannel.FIT_CAPSULE ||
@@ -2453,17 +2474,6 @@ object LiveUpdateNotifier {
         // earbuds are in the closed case (Round 191).
         var budsPairs = budsPairRepresentatives(visibleDevices)
             .filter { budsPillVisible(it) }
-            .map { buds ->
-                // Round 639: custom colour rides into
-                // signature/build so picking one reposts
-                // the Buds pill exactly once.
-                buds.capsuleKeyVariants
-                    .firstNotNullOfOrNull { key ->
-                        prefs.getBudsThemeColorArgb(key)
-                    }?.let { chosen ->
-                        buds.copy(budsThemeColorArgb = chosen)
-                    } ?: buds
-            }
         if (budsPairs.isNotEmpty()) {
             lastBudsPair = budsPairs.first()
         } else if (visibleDevices.any {
@@ -2479,15 +2489,7 @@ object LiveUpdateNotifier {
             // No event detail yet: keep the last pill only for
             // the brief gap before the first SPP status frame.
             lastBudsPair?.let { held ->
-                budsPairs = listOf(
-                    held.copy(
-                        budsThemeColorArgb = held
-                            .capsuleKeyVariants
-                            .firstNotNullOfOrNull { key ->
-                                prefs.getBudsThemeColorArgb(key)
-                            }
-                    )
-                )
+                budsPairs = listOf(held)
             }
         } else {
             lastBudsPair = null
@@ -3139,11 +3141,11 @@ object LiveUpdateNotifier {
             // Round 588: removal at 100% clears teal/bolt
             // (no recovery re-adoption, candidate confirm
             // is not starved by dedupe); repost once.
-            "watchStyle=588|"
+            "watchStyle=652|"
         } else if (devices.any { it.fitModel != null }) {
             // Round 635: separate Fit capsule/channel/
             // ranking/status colour; repost once.
-            "fitStyle=635|"
+            "fitStyle=652|"
         } else if (devices.any {
                 it.kind == ConnectedDeviceKind.HEADPHONES
             }
@@ -3170,7 +3172,7 @@ object LiveUpdateNotifier {
             // the Buds Now Bar charging bolt on real
             // evidence and low-battery red at ≤20%; repost
             // once to replace a Round 643/644 pill.
-            "headphonesStyle=645|"
+            "headphonesStyle=652|"
         } else {
             ""
         }
@@ -3178,7 +3180,7 @@ object LiveUpdateNotifier {
         listOf(
             d.name, d.kind, d.batteryLevel, d.watchEtaMinutes, d.watchCharging,
             d.headphonesCharging,
-            d.watchThemeColorArgb, d.budsThemeColorArgb,
+            d.watchThemeColorArgb,
             d.fitModel, d.budsModel,
             d.budsBatteryLeft, d.budsBatteryRight, d.budsBatteryCase,
             d.budsNoiseMode,
@@ -3533,17 +3535,9 @@ object LiveUpdateNotifier {
         } else {
             null
         }
-        // Round 639: custom colour is Galaxy Buds only;
-        // Tai nghe khác below always uses default blue
-        // (low-battery red aside).
-        val budsCustomColor = if (budsCapsule) {
-            first.budsThemeColorArgb
-        } else {
-            null
-        }
-        val budsBlackIcon = budsCustomColor?.let {
-            GalaxyBudsTheme.useBlackIcon(it)
-        } == true
+        // Round 652: Galaxy Buds custom colour removed;
+        // Buds always uses the default blue pill/disc with
+        // the white glyph, like Tai nghe khác.
         // Round 645: ≤20% turns the pill red (owner);
         // charging keeps the default blue with the bolt,
         // the same precedence as Watch/Fit.
@@ -3679,9 +3673,7 @@ object LiveUpdateNotifier {
         val watchBlackIcon = watchThemeColor?.let {
             GalaxyWatchTheme.useBlackIcon(it)
         } == true
-        val iconRes = if (budsBlackIcon) {
-            R.drawable.ic_device_buds_black
-        } else if (watchBlackIcon &&
+        val iconRes = if (watchBlackIcon &&
             first.fitModel != null
         ) {
             R.drawable.ic_device_band_black
@@ -3692,12 +3684,7 @@ object LiveUpdateNotifier {
         }
         val deviceBitmap = if (budsCapsule) {
             SamsungDeviceIcons.budsIconBitmap(
-                context, first.budsModel,
-                tintColor = if (budsBlackIcon) {
-                    0xFF000000.toInt()
-                } else {
-                    null
-                }
+                context, first.budsModel
             )
         } else if (isHeadphones) {
             otherHeadphonesIconBitmap(context)
@@ -3718,12 +3705,7 @@ object LiveUpdateNotifier {
         // standard Now Bar pill icon above is unchanged.
         val smallPillBitmap = if (budsCapsule) {
             SamsungDeviceIcons.budsIconBitmap(
-                context, first.budsModel, smallPill = true,
-                tintColor = if (budsBlackIcon) {
-                    0xFF000000.toInt()
-                } else {
-                    null
-                }
+                context, first.budsModel, smallPill = true
             )
         } else {
             null
@@ -3849,7 +3831,6 @@ object LiveUpdateNotifier {
             .setContentText(collapsedText)
             .setColor(
                 watchThemeColor ?: headphonesColor
-                    ?: budsCustomColor
                     ?: DEVICES_SHADE_BADGE_COLOR
             )
             .setOngoing(true)
@@ -3864,18 +3845,13 @@ object LiveUpdateNotifier {
             // make the capsule promotable for AOD; STATUS custom
             // view only reached the lockscreen card.
             .setCategory(Notification.CATEGORY_PROGRESS)
-            .setPriority(
-                if (budsCapsule || isHeadphones ||
-                    devices.any {
-                        it.kind == ConnectedDeviceKind.WATCH ||
-                            it.fitModel != null
-                    }
-                ) {
-                    NotificationCompat.PRIORITY_MAX
-                } else {
-                    NotificationCompat.PRIORITY_DEFAULT
-                }
-            )
+            // Round 652: DEFAULT priority (was MAX for the
+            // trio). MAX importance+priority made Samsung
+            // keep Buds/Watch/Fit/Charging on top and
+            // swallow/hide other Now Bars such as messages;
+            // sortKey + ranking anchors still order the
+            // trio among themselves in the shade.
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setSortKey(
                 if (tieredCapsule) {
                     nowBarSortKey(shadeSortKey, rankingLocked)
@@ -3975,7 +3951,6 @@ object LiveUpdateNotifier {
         @Suppress("DEPRECATION")
         val bridgeSource = Notification().apply {
             color = watchThemeColor ?: headphonesColor
-                ?: budsCustomColor
                 ?: DEVICES_CAPSULE_COLOR
             extras = Bundle()
             // Round 158: the bridge only stamps the Now Bar
@@ -6201,7 +6176,7 @@ object LiveUpdateNotifier {
             .setShowWhen(false)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setCategory(Notification.CATEGORY_PROGRESS)
-            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setSortKey(
                 nowBarSortKey(
                     NOWBAR_SORT_KEY_CHARGING, rankingLocked
@@ -15812,17 +15787,29 @@ object LiveUpdateNotifier {
             "livebridge_notification_capsule"
         ),
         CHARGING_INFO(
-            "livebridge_charging_info_v5",
-            "livebridge_charging_info_v4"
+            "livebridge_charging_info_v6",
+            "livebridge_charging_info_v5"
         ),
         CONNECTED_DEVICES(
             "livebridge_connected_devices_v4",
             "livebridge_connected_devices_v3"
         ),
-        BUDS_CAPSULE("livebridge_buds_nowbar_v1"),
-        WATCH_CAPSULE("livebridge_watch_nowbar_v1"),
-        FIT_CAPSULE("livebridge_fit_nowbar_v1"),
-        HEADPHONES_CAPSULE("livebridge_headphones_nowbar_v1"),
+        BUDS_CAPSULE(
+            "livebridge_buds_nowbar_v2",
+            "livebridge_buds_nowbar_v1"
+        ),
+        WATCH_CAPSULE(
+            "livebridge_watch_nowbar_v2",
+            "livebridge_watch_nowbar_v1"
+        ),
+        FIT_CAPSULE(
+            "livebridge_fit_nowbar_v2",
+            "livebridge_fit_nowbar_v1"
+        ),
+        HEADPHONES_CAPSULE(
+            "livebridge_headphones_nowbar_v2",
+            "livebridge_headphones_nowbar_v1"
+        ),
         ALERTS("livebridge_alerts_v4"),
         BYPASS(
             "livebridge_bypass_applications_v2",

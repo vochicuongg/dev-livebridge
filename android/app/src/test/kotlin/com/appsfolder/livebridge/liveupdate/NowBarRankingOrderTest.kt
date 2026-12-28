@@ -217,14 +217,14 @@ class NowBarRankingOrderTest {
         )
     }
 
-    @Test fun trioChannelImportanceOutranksOtherCapsules() {
-        // Round 575/635/636: Buds/Headphones, Watch/Fit
-        // and Charging share silent IMPORTANCE_MAX so
-        // ordinary capsules cannot sit between the tiers;
-        // sortKeys order the shared Buds/headphones tier,
-        // then the shared Watch/Fit tier, then Charging.
+    @Test fun trioChannelImportanceDoesNotSwallowOtherNowBars() {
+        // Round 652: trio drops silent IMPORTANCE_MAX to
+        // DEFAULT so HIGH message Now Bars rank above it
+        // instead of being hidden; sortKeys above still
+        // order Buds/Headphones -> Watch/Fit -> Charging
+        // among themselves in the unlocked shade.
         assertEquals(
-            NotificationManager.IMPORTANCE_MAX,
+            NotificationManager.IMPORTANCE_DEFAULT,
             LiveUpdateNotifier.budsCapsuleChannelImportance()
         )
         assertEquals(
@@ -232,12 +232,12 @@ class NowBarRankingOrderTest {
             LiveUpdateNotifier.capsuleChannelImportance()
         )
         assertEquals(
-            NotificationManager.IMPORTANCE_MAX,
+            NotificationManager.IMPORTANCE_DEFAULT,
             LiveUpdateNotifier.trioCapsuleChannelImportance()
         )
         assertTrue(
-            LiveUpdateNotifier.trioCapsuleChannelImportance() >
-                LiveUpdateNotifier.capsuleChannelImportance()
+            LiveUpdateNotifier.trioCapsuleChannelImportance() <
+                NotificationManager.IMPORTANCE_HIGH
         )
     }
 

@@ -455,35 +455,6 @@ class _RulesNetworkConnectionsScreenState
     await _refreshNowBarDevices();
   }
 
-  // Round 639: custom Now Bar colour is for the Galaxy
-  // Buds line only. Tai nghe khác keeps the default blue
-  // and has no colour row. Free HSV/hex picker; native
-  // flips the white Buds glyph to black on light discs.
-  Future<void> _openBudsThemeColorPicker(
-    NowBarDevice device,
-  ) async {
-    final int? selectedColor = await showLbModalBottomSheet<int>(
-      context: context,
-      builder: (BuildContext context) {
-        return NotificationColorPickerSheet(
-          title: 'Màu Now Bar Galaxy Buds',
-          doneLabel: AppStrings.of(context).save,
-          initialColorArgb:
-              device.themeColorArgb ?? watchDefaultBlueArgb,
-        );
-      },
-    );
-    if (selectedColor == null || !mounted) {
-      return;
-    }
-    unawaited(LiveBridgeHaptics.selection());
-    await LiveBridgePlatform.setNowBarDeviceThemeColor(
-      device.key,
-      _opaqueNotificationColor(selectedColor),
-    );
-    await _refreshNowBarDevices();
-  }
-
   // Round 590: automatic Watch colour capture. Native
   // side cycles only this Watch's classic profiles for a
   // few seconds so its Easy Setup frame can be captured,
@@ -1137,25 +1108,6 @@ class _RulesNetworkConnectionsScreenState
           for (final NowBarDevice device in budsDevices)
             <LbListItemData>[
               deviceToggleItem(device),
-              LbListItemData(
-                title: 'Màu Now Bar Galaxy Buds',
-                subtitle: device.themeColorIsUserChoice
-                    ? 'Đang dùng màu bạn chọn '
-                          '${_formatNotificationColorHex(device.themeColorArgb ?? watchDefaultBlueArgb)}'
-                          ' · bấm để đổi'
-                    : 'Đang dùng xanh mặc định · bấm để chọn màu',
-                showChevron: false,
-                enabled: _externalDevicesEnabled,
-                trailingWidget: NotificationColorSwatch(
-                  colorArgb:
-                      device.themeColorArgb ?? watchDefaultBlueArgb,
-                ),
-                onTap: _externalDevicesEnabled
-                    ? () => unawaited(
-                        _openBudsThemeColorPicker(device),
-                      )
-                    : null,
-              ),
               budsCustomizeItem(),
             ],
           for (final NowBarDevice device in fitDevices)

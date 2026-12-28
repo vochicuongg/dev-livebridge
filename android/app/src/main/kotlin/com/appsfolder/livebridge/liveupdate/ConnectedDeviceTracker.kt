@@ -131,11 +131,6 @@ internal data class ConnectedDeviceInfo(
     // word; no model guessing). Null keeps the neutral
     // capsule blue. User choice overrides in the notifier.
     val watchThemeColorArgb: Int? = null,
-    // Round 639: owner-chosen custom Now Bar colour,
-    // Galaxy Buds line only. Tai nghe khác always keeps
-    // the default blue and has no custom colour. Null
-    // keeps the Buds default blue.
-    val budsThemeColorArgb: Int? = null,
     // Round 639: Headset/A2DP profile is connected now.
     // A previously paired Galaxy Buds can remain visible
     // through GATT/SPP while another headphone owns the

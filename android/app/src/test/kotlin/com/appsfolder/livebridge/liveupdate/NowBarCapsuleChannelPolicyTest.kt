@@ -15,7 +15,7 @@ class NowBarCapsuleChannelPolicyTest {
         // the source app's route. Fresh ids are required because
         // Android will not lower an existing HIGH channel.
         assertEquals(
-            "livebridge_charging_info_v5",
+            "livebridge_charging_info_v6",
             LiveUpdateNotifier.CHARGING_INFO_CHANNEL_ID
         )
         assertEquals(
@@ -47,6 +47,11 @@ class NowBarCapsuleChannelPolicyTest {
             "livebridge_notification_capsule",
             "livebridge_charging_info_v3",
             "livebridge_charging_info_v4",
+            "livebridge_charging_info_v5",
+            "livebridge_buds_nowbar_v1",
+            "livebridge_watch_nowbar_v1",
+            "livebridge_fit_nowbar_v1",
+            "livebridge_headphones_nowbar_v1",
             "livebridge_connected_devices_v3",
             "livebridge_bypass_applications"
         ).forEach { assertTrue("missing $it", legacy.contains(it)) }
@@ -57,41 +62,45 @@ class NowBarCapsuleChannelPolicyTest {
     }
 
     @Test
-    fun trioSharesTopSilentTierSoNothingInterleaves() {
-        // Round 575/635/636:
-        // Buds/Headphones -> Watch/Fit -> Charging
-        // contiguous, with Buds/headphones and Watch/Fit
-        // each sharing a tier.
+    fun trioIsDefaultSoOtherNowBarsAreNotSwallowed() {
+        // Round 652: silent IMPORTANCE_MAX trio swallowed/
+        // hid other Now Bars (messages etc.). Fresh DEFAULT
+        // channel ids; sortKeys/anchors still order the trio
+        // among themselves in the unlocked shade.
         assertEquals(
-            "livebridge_headphones_nowbar_v1",
+            "livebridge_headphones_nowbar_v2",
             LiveUpdateNotifier.HEADPHONES_CAPSULE_CHANNEL_ID
         )
         assertEquals(
-            "livebridge_watch_nowbar_v1",
+            "livebridge_watch_nowbar_v2",
             LiveUpdateNotifier.WATCH_CAPSULE_CHANNEL_ID
         )
         assertEquals(
-            "livebridge_fit_nowbar_v1",
+            "livebridge_fit_nowbar_v2",
             LiveUpdateNotifier.FIT_CAPSULE_CHANNEL_ID
         )
         assertEquals(
-            NotificationManager.IMPORTANCE_MAX,
+            NotificationManager.IMPORTANCE_DEFAULT,
+            LiveUpdateNotifier.trioCapsuleChannelImportance()
+        )
+        assertEquals(
+            LiveUpdateNotifier.capsuleChannelImportance(),
             LiveUpdateNotifier.trioCapsuleChannelImportance()
         )
         assertTrue(
-            LiveUpdateNotifier.trioCapsuleChannelImportance() >
-                LiveUpdateNotifier.capsuleChannelImportance()
+            LiveUpdateNotifier.trioCapsuleChannelImportance() <
+                NotificationManager.IMPORTANCE_HIGH
         )
     }
 
     @Test
-    fun budsCapsuleChannelIsUntouched() {
+    fun budsCapsuleChannelIsDefaultBlueTier() {
         assertEquals(
-            "livebridge_buds_nowbar_v1",
+            "livebridge_buds_nowbar_v2",
             LiveUpdateNotifier.BUDS_CAPSULE_CHANNEL_ID
         )
         assertEquals(
-            NotificationManager.IMPORTANCE_MAX,
+            NotificationManager.IMPORTANCE_DEFAULT,
             LiveUpdateNotifier.budsCapsuleChannelImportance()
         )
     }
