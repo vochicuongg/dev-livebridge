@@ -22,15 +22,16 @@ import kotlin.math.round
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Feature F4: opt-in weather location for Now Brief.
+ * Feature F4/F26: opt-in weather location for Now Brief.
  *
- * Coarse location only, requested solely from the explicit
- * 'Vị trí thời tiết' settings row or a tap on the weather
- * card — never when Now Brief is toggled on, never in the
- * background. Coordinates are rounded to ~2 decimals before
- * storage and are sent nowhere except Open-Meteo (no API
- * key). Cached with a timestamp; refreshed at most every
- * 30 minutes while the Brief page loads.
+ * Fine location is requested only through 'Mở Now Brief'
+ * so the card can name the real ward (Cường in Tân Thới
+ * Hòa saw only 'Thành phố Hồ Chí Minh' from the old coarse
+ * fix rounded to 2 decimals before geocoding). Exact
+ * coordinates stay in memory for reverse geocoding; only
+ * 2-decimal coordinates go to Open-Meteo and storage, and
+ * the place-name cache key is rounded to 3 decimals.
+ * Approximate permission still works, with a coarser name.
  */
 internal object NowBriefWeather {
     private const val PREFS = "livebridge_now_brief_weather"
@@ -45,6 +46,10 @@ internal object NowBriefWeather {
     private const val KEY_UV = "uv_index"
     private const val KEY_AQI = "us_aqi"
     private const val KEY_PLACE = "place_name"
+    private const val KEY_PLACE_LAT = "place_lat_3dp"
+    private const val KEY_PLACE_LON = "place_lon_3dp"
+    private const val KEY_FINE_UPGRADE_ASKED =
+        "fine_upgrade_asked"
     private const val KEY_PERMANENT_DENIED = "permanent_denied"
     private const val KEY_IS_DAY = "is_day"
     private const val KEY_HOURLY = "hourly_json"
@@ -53,11 +58,39 @@ internal object NowBriefWeather {
     private const val KEY_TOMORROW_LOW = "tomorrow_low"
     private const val STALE_MS = 30L * 60L * 1000L
 
-    fun hasPermission(context: Context): Boolean =
+    fun hasFinePermission(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+
+    fun hasCoarsePermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.ACCESS_COARSE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
+
+    /** Either precision can fetch weather. */
+    fun hasPermission(context: Context): Boolean =
+        hasFinePermission(context) ||
+            hasCoarsePermission(context)
+
+    /**
+     * F26: existing coarse-only users get one fine upgrade
+     * prompt from 'Mở Now Brief'. If they keep approximate,
+     * the asked flag stops the prompt nagging every open.
+     */
+    fun needsFineUpgrade(context: Context): Boolean =
+        !hasFinePermission(context) &&
+            !prefs(context).getBoolean(
+                KEY_FINE_UPGRADE_ASKED, false
+            )
+
+    fun markFineUpgradeAsked(context: Context) {
+        prefs(context).edit()
+            .putBoolean(KEY_FINE_UPGRADE_ASKED, true)
+            .apply()
+    }
 
     fun markDenied(context: Context, permanent: Boolean = false) {
         prefs(context).edit()
@@ -77,6 +110,8 @@ internal object NowBriefWeather {
         val fetchedAt = prefs.getLong(KEY_FETCHED_AT, 0L)
         return mapOf(
             "permissionGranted" to hasPermission(context),
+            "finePermissionGranted" to
+                hasFinePermission(context),
             "denied" to prefs.getBoolean(KEY_DENIED, false),
             "temperature" to if (fetchedAt > 0L) {
                 prefs.getFloat(KEY_TEMP, Float.NaN).toDouble()
@@ -214,11 +249,13 @@ internal object NowBriefWeather {
                 finish(false)
                 return@currentLocation
             }
-            val lat = round(location.latitude * 100.0) / 100.0
-            val lon = round(location.longitude * 100.0) / 100.0
             Thread {
                 val ok = runCatching {
-                    fetchOpenMeteo(appContext, lat, lon)
+                    fetchOpenMeteo(
+                        appContext,
+                        location.latitude,
+                        location.longitude
+                    )
                 }.getOrDefault(false)
                 finish(ok)
             }.start()
@@ -236,27 +273,42 @@ internal object NowBriefWeather {
             done(null)
             return
         }
-        val lastKnown = runCatching {
+        val candidates = runCatching {
             listOf(
                 LocationManager.FUSED_PROVIDER,
-                LocationManager.NETWORK_PROVIDER,
                 LocationManager.GPS_PROVIDER,
+                LocationManager.NETWORK_PROVIDER,
                 LocationManager.PASSIVE_PROVIDER
             ).mapNotNull { provider ->
                 runCatching {
                     manager.getLastKnownLocation(provider)
                 }.getOrNull()
-            }.maxByOrNull { it.time }
-        }.getOrNull()
-        // F16: weather is coarse (coordinates rounded to
-        // 2 decimals), so a last-known fix under 30 minutes
-        // old is used at once instead of waiting on a fresh
-        // fix; before, getCurrentLocation had no timeout
-        // and could hold the whole Brief page for minutes.
-        if (lastKnown != null &&
-            System.currentTimeMillis() - lastKnown.time <
-                30L * 60L * 1000L
-        ) {
+            }
+        }.getOrDefault(emptyList())
+        val now = System.currentTimeMillis()
+        val recent = candidates.filter {
+            now - it.time < 30L * 60L * 1000L
+        }
+        // F26: newest is not best for naming a ward: a
+        // fresh network fix can be kilometres wide while a
+        // slightly older GPS/fused fix is metres wide.
+        // Prefer the most accurate recent fix; fall back to
+        // the newest overall only as a last resort.
+        val lastKnown = recent.minByOrNull {
+            if (it.hasAccuracy()) it.accuracy else Float.MAX_VALUE
+        } ?: candidates.maxByOrNull { it.time }
+        // F16 speed kept when the recent fix is already
+        // ward-grade (<=100 m) or only approximate
+        // permission is granted. With fine permission and
+        // a coarse recent fix, ask once for a fresh fix
+        // (5 s timeout below) instead of naming the city.
+        val wardGrade = lastKnown != null &&
+            lastKnown in recent &&
+            (!hasFinePermission(context) ||
+                (lastKnown.hasAccuracy() &&
+                    lastKnown.accuracy <= 100f))
+        if (wardGrade) {
+            logLocation(context, lastKnown, "lastKnown")
             done(lastKnown)
             return
         }
@@ -283,6 +335,7 @@ internal object NowBriefWeather {
         val timeout = Runnable {
             if (finished.compareAndSet(false, true)) {
                 signal.cancel()
+                logLocation(context, lastKnown, "timeout")
                 done(lastKnown)
             }
         }
@@ -295,22 +348,62 @@ internal object NowBriefWeather {
             ) { location ->
                 if (finished.compareAndSet(false, true)) {
                     handler.removeCallbacks(timeout)
-                    done(location ?: lastKnown)
+                    val chosen = location ?: lastKnown
+                    logLocation(context, chosen, "fresh")
+                    done(chosen)
                 }
             }
         }.onFailure {
             if (finished.compareAndSet(false, true)) {
                 handler.removeCallbacks(timeout)
+                logLocation(context, lastKnown, "failure")
                 done(lastKnown)
             }
         }
     }
 
+    /** F26 diagnostic: provider/accuracy/age only,
+     * never exact coordinates. */
+    private fun logLocation(
+        context: Context,
+        location: Location?,
+        source: String
+    ) {
+        if (location == null) {
+            Log.i(
+                "LiveUpdateListener",
+                "NowBrief location source=$source none " +
+                    "fine=" + hasFinePermission(context)
+            )
+            return
+        }
+        val ageSec =
+            (System.currentTimeMillis() - location.time) / 1000L
+        val accuracy = if (location.hasAccuracy()) {
+            location.accuracy.toInt().toString()
+        } else {
+            "?"
+        }
+        Log.i(
+            "LiveUpdateListener",
+            "NowBrief location source=$source " +
+                "provider=" + location.provider +
+                " accuracyM=" + accuracy +
+                " ageSec=" + ageSec +
+                " fine=" + hasFinePermission(context)
+        )
+    }
+
     private fun fetchOpenMeteo(
         context: Context,
-        lat: Double,
-        lon: Double
+        exactLat: Double,
+        exactLon: Double
     ): Boolean {
+        // F26: exact coordinates are for on-device reverse
+        // geocoding only. Open-Meteo and storage keep the
+        // old 2-decimal precision.
+        val lat = round(exactLat * 100.0) / 100.0
+        val lon = round(exactLon * 100.0) / 100.0
         val url = URL(
             "https://api.open-meteo.com/v1/forecast" +
                 "?latitude=" + String.format(Locale.US, "%.2f", lat) +
@@ -414,24 +507,36 @@ internal object NowBriefWeather {
             }
             // F6: blank place left a lone pin on the card;
             // store only a real name, clear stale blanks.
-            // F16: Geocoder is a blocking IPC; reuse the
-            // cached name while the rounded coordinates
-            // are unchanged.
+            // F26: cache key is 3 decimals (~110 m), not
+            // the 2-decimal weather key (~1.1 km) that kept
+            // reusing 'Thành phố Hồ Chí Minh' across wards.
+            // Old caches have no 3-decimal key, so the name
+            // is resolved once again after upgrade.
+            val placeLat =
+                (round(exactLat * 1000.0) / 1000.0).toFloat()
+            val placeLon =
+                (round(exactLon * 1000.0) / 1000.0).toFloat()
             val prefsNow = prefs(context)
-            val samePlace = prefsNow.getFloat(KEY_LAT, Float.NaN) ==
-                lat.toFloat() &&
-                prefsNow.getFloat(KEY_LON, Float.NaN) ==
-                lon.toFloat() &&
-                !prefsNow.getString(KEY_PLACE, null).isNullOrBlank()
+            val samePlace =
+                prefsNow.getFloat(KEY_PLACE_LAT, Float.NaN) ==
+                    placeLat &&
+                    prefsNow.getFloat(KEY_PLACE_LON, Float.NaN) ==
+                        placeLon &&
+                    !prefsNow.getString(KEY_PLACE, null)
+                        .isNullOrBlank()
             val place = if (samePlace) {
                 prefsNow.getString(KEY_PLACE, null)
             } else {
-                placeName(context, lat, lon)
+                placeName(context, exactLat, exactLon)
             }
             if (place.isNullOrBlank()) {
                 editor.remove(KEY_PLACE)
+                    .remove(KEY_PLACE_LAT)
+                    .remove(KEY_PLACE_LON)
             } else {
                 editor.putString(KEY_PLACE, place.trim())
+                    .putFloat(KEY_PLACE_LAT, placeLat)
+                    .putFloat(KEY_PLACE_LON, placeLon)
             }
             editor.apply()
             // F16: AQI is a second network call; it must
@@ -481,11 +586,14 @@ internal object NowBriefWeather {
 
     /**
      * Short real place name for the weather card, or null.
-     * F11: prefer the ward/district the user is actually in
-     * (subLocality, then subAdminArea — e.g. Tân Phú) over
-     * the long city locality that the card used to cut off
-     * ('Thành phố Hồ C…'). Only real Geocoder fields, in
-     * that order; blank fields are skipped.
+     * F11/F26: ward first (subLocality), then district
+     * (subAdminArea), then locality/adminArea. Several
+     * Geocoder results are checked field-by-field because
+     * the first result often carries only the city while a
+     * later one carries the ward. Only real fields; a
+     * missing ward is never invented. Fields are logged
+     * (no coordinates) so Cường's Flip5 can prove which
+     * level Android actually returned.
      */
     @Suppress("DEPRECATION")
     private fun placeName(
@@ -495,14 +603,32 @@ internal object NowBriefWeather {
     ): String? = runCatching {
         if (!Geocoder.isPresent()) return null
         val addresses = Geocoder(context, Locale.getDefault())
-            .getFromLocation(lat, lon, 1)
-        val address = addresses?.firstOrNull() ?: return null
-        listOf(
-            address.subLocality,
-            address.subAdminArea,
-            address.locality,
-            address.adminArea
-        ).firstOrNull { !it.isNullOrBlank() }?.trim()
+            .getFromLocation(lat, lon, 5)
+            .orEmpty()
+        addresses.forEachIndexed { index, address ->
+            Log.i(
+                "LiveUpdateListener",
+                "NowBrief geocoder[$index] " +
+                    "subLocality=" + address.subLocality +
+                    " subAdminArea=" + address.subAdminArea +
+                    " locality=" + address.locality +
+                    " adminArea=" + address.adminArea
+            )
+        }
+        val pickers: List<(android.location.Address) -> String?> =
+            listOf(
+                { it.subLocality },
+                { it.subAdminArea },
+                { it.locality },
+                { it.adminArea }
+            )
+        for (pick in pickers) {
+            val name = addresses.firstNotNullOfOrNull { address ->
+                pick(address)?.trim()?.takeIf { it.isNotEmpty() }
+            }
+            if (name != null) return name
+        }
+        null
     }.getOrNull()
 
     /** Hourly strip with a runtime Samsung icon per hour. */

@@ -951,6 +951,35 @@ class LiveBridgePlatform {
   // F19: Usage Access is granted in system settings; the
   // wellbeing card tap is the entry point, inside Open
   // Now Brief like every other Brief permission (F5).
+  // F27: Energy Score (Samsung Health Data SDK).
+  // Cached status paints first; refresh carries the
+  // consent request because opening Now Brief is the
+  // single permission entry (F5 rule). force=true is
+  // the card tap, bypassing the 24h re-ask guard.
+  static Future<Map<dynamic, dynamic>?> getNowBriefEnergy() =>
+      _channel.invokeMapMethod<dynamic, dynamic>(
+        'getNowBriefEnergy',
+      );
+  static Future<Map<dynamic, dynamic>?> refreshNowBriefEnergy({
+    bool requestPermission = false,
+    bool force = false,
+  }) =>
+      _channel.invokeMapMethod<dynamic, dynamic>(
+        'refreshNowBriefEnergy',
+        <String, bool>{
+          'requestPermission': requestPermission,
+          'force': force,
+        },
+      );
+  static Future<Uint8List?> getNowBriefEnergyIcon(
+    String level,
+  ) =>
+      _channel.invokeMethod<Uint8List>(
+        'getNowBriefEnergyIcon',
+        <String, String>{'level': level},
+      );
+  static Future<bool> openSamsungHealth() =>
+      _askBool('openSamsungHealth');
   static Future<bool> openNowBriefUsageAccess() =>
       _askBool('openNowBriefUsageAccess');
   static Future<bool> markNowBriefOpened() =>

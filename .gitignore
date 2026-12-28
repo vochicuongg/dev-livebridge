@@ -52,3 +52,6 @@ app.*.map.json
 *.jks
 *.keystore
 .aider*
+
+# Samsung Health Data SDK AAR: proprietary, never commit
+android/app/libs/*.aar

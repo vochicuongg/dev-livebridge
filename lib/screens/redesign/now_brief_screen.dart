@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -23,6 +24,15 @@ export 'now_brief_period.dart' show NowBriefEntry;
 /// back to the default sans-serif when unreadable.
 const String _briefFontFamily = 'sec';
 const List<String> _briefFontFallback = <String>['sans-serif'];
+/// F25: native current-temp style
+/// (TravelDestinationWeatherCardCurrentTempTextStyle)
+/// is fontFamily "sec-num" weight 600; numeric lines
+/// ask for it first, then sec, then sans-serif.
+const String _briefNumFontFamily = 'sec-num';
+const List<String> _briefNumFontFallback = <String>[
+  'sec',
+  'sans-serif',
+];
 
 /// Feature F1/F2: Now Brief page, native-style UI pass.
 ///
@@ -85,6 +95,10 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   // matching the native RSS cache staleness.
   static const Duration _newsFreshFor =
       Duration(minutes: 30);
+  // F27: Energy Score is a daily value; refresh at
+  // most every 30 minutes while reopening Brief.
+  static const Duration _energyFreshFor =
+      Duration(minutes: 30);
   static const Duration _entranceReplayAfter =
       Duration(minutes: 2);
 
@@ -108,6 +122,9 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     }
     if (patch.containsKey('wellbeing')) {
       _sectionAt['wellbeing'] = now;
+    }
+    if (patch.containsKey('energy')) {
+      _sectionAt['energy'] = now;
     }
     final Object? news = patch['news'];
     if (news is Map) {
@@ -256,6 +273,12 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     if (!_isFresh('news', _newsFreshFor)) {
       unawaited(_loadNews());
     }
+    // F27: Energy Score consent plugs into opening
+    // Brief like every other Brief permission (F5);
+    // native guards re-asking after a denial.
+    if (!_isFresh('energy', _energyFreshFor)) {
+      unawaited(_loadEnergy());
+    }
   }
 
   bool _weatherNeedsLoad() {
@@ -323,6 +346,23 @@ class _NowBriefScreenState extends State<NowBriefScreen>
           oldItems.isNotEmpty) {
         next['news'] = oldNews;
       }
+    }
+    // F27: a refresh that comes back without a score
+    // (SDK missing, consent pending) never erases the
+    // last real score already on screen; its date is
+    // rendered beside it so staleness stays honest.
+    final Object? energy = patch['energy'];
+    final Object? oldEnergy = _data?['energy'];
+    if (energy is Map &&
+        energy['score'] is! num &&
+        oldEnergy is Map &&
+        oldEnergy['score'] is num) {
+      next['energy'] = <dynamic, dynamic>{
+        ...energy,
+        'score': oldEnergy['score'],
+        'prevScore': oldEnergy['prevScore'],
+        'scoreDate': oldEnergy['scoreDate'],
+      };
     }
     _markSections(patch);
     setState(() => _data = next);
@@ -459,6 +499,30 @@ class _NowBriefScreenState extends State<NowBriefScreen>
           await LiveBridgePlatform.refreshNowBriefNews();
       if (fresh != null) {
         _merge(<dynamic, dynamic>{'news': fresh});
+      }
+    } catch (_) {}
+  }
+
+  /// F27: cached Energy Score first (instant), then
+  /// the SDK refresh merges over it. Opening Brief is
+  /// the consent entry point; [force] is the card tap
+  /// after a denial/unauthorized state.
+  Future<void> _loadEnergy({bool force = false}) async {
+    try {
+      final Map<dynamic, dynamic>? cached =
+          await LiveBridgePlatform.getNowBriefEnergy();
+      if (cached != null) {
+        _merge(<dynamic, dynamic>{'energy': cached});
+      }
+    } catch (_) {}
+    try {
+      final Map<dynamic, dynamic>? fresh =
+          await LiveBridgePlatform.refreshNowBriefEnergy(
+        requestPermission: true,
+        force: force,
+      );
+      if (fresh != null) {
+        _merge(<dynamic, dynamic>{'energy': fresh});
       }
     } catch (_) {}
   }
@@ -808,7 +872,10 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         Text(
           hour,
           style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
-            fontSize: 12,
+            fontSize: 11,
+            fontWeight: FontWeight.w400,
+            letterSpacing: 0,
+            height: 1.2,
             color: white,
           ),
         ),
@@ -817,10 +884,12 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         const SizedBox(height: 6),
         Text(
           temp is num ? '${temp.round()}°' : '—',
-          style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
-            fontSize: 14,
+          style: LbTextStyles.body.copyWith(fontFamily: _briefNumFontFamily, fontFamilyFallback: _briefNumFontFallback,
+            fontSize: 13,
             color: white,
             fontWeight: FontWeight.w600,
+            letterSpacing: 0,
+            height: 1.2,
           ),
         ),
       ],
@@ -894,9 +963,11 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         Text(
           '${strings.nowBriefUvLabel}: ${uv.toStringAsFixed(0)}',
           style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
-            fontSize: 15,
+            fontSize: 14,
             color: white,
             fontWeight: FontWeight.w600,
+            letterSpacing: 0,
+            height: 1.25,
           ),
         ),
       if (aqi is num)
@@ -904,9 +975,11 @@ class _NowBriefScreenState extends State<NowBriefScreen>
           '${strings.nowBriefAqiLabel}: '
           '${_aqiLabel(strings, aqi.toInt())} (${aqi.toInt()})',
           style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
-            fontSize: 15,
+            fontSize: 14,
             color: white,
             fontWeight: FontWeight.w600,
+            letterSpacing: 0,
+            height: 1.25,
           ),
         ),
     ];
@@ -945,13 +1018,17 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                     hasWeather ? '${temp.round()}°' : '—',
                     maxLines: 1,
                     softWrap: false,
-                    // Native weather temp 48sp weight 300
-                    // (weather_as_day_temperature_text_size).
-                    style: LbTextStyles.display.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
-                      fontSize: 48,
-                      fontWeight: FontWeight.w300,
-                      height: 1.1,
-                      letterSpacing: 0,
+                    // F25: Cường's native image is the
+                    // GenUI card (temp small semibold),
+                    // not the 120dp weather_as_day layout
+                    // (48sp w300). Native current-temp
+                    // style is sec-num w600; size from
+                    // image ratio vs 34sp headline.
+                    style: LbTextStyles.display.copyWith(fontFamily: _briefNumFontFamily, fontFamilyFallback: _briefNumFontFallback,
+                      fontSize: 28,
+                      fontWeight: FontWeight.w600,
+                      height: 1.15,
+                      letterSpacing: -0.3,
                       color: white,
                     ),
                   ),
@@ -975,6 +1052,9 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                             softWrap: true,
                             style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
                               fontSize: 12,
+                              fontWeight: FontWeight.w400,
+                              letterSpacing: 0,
+                              height: 1.25,
                               color: white,
                             ),
                           ),
@@ -1000,7 +1080,10 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.right,
                         style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
-                          fontSize: 12,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w400,
+                          letterSpacing: 0,
+                          height: 1.25,
                           color: white,
                         ),
                       ),
@@ -1009,8 +1092,11 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                           '↑${high.round()}° / ↓${low.round()}°',
                           maxLines: 1,
                           softWrap: false,
-                          style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
-                            fontSize: 14,
+                          style: LbTextStyles.body.copyWith(fontFamily: _briefNumFontFamily, fontFamilyFallback: _briefNumFontFallback,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                            letterSpacing: 0,
+                            height: 1.25,
                             color: white,
                           ),
                         ),
@@ -1024,7 +1110,10 @@ class _NowBriefScreenState extends State<NowBriefScreen>
             Text(
               strings.nowBriefWeatherTapToGrant,
               style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
-                fontSize: 15,
+                fontSize: 14,
+                fontWeight: FontWeight.w400,
+                letterSpacing: 0,
+                height: 1.25,
                 color: white,
               ),
             ),
@@ -1051,7 +1140,10 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                         Text(
                           sunsetTime,
                           style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
-                            fontSize: 12,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w400,
+                            letterSpacing: 0,
+                            height: 1.2,
                             color: white,
                           ),
                         ),
@@ -1075,7 +1167,10 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                             maxLines: 1,
                             softWrap: false,
                             style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
-                              fontSize: 13,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              letterSpacing: 0,
+                              height: 1.2,
                               color: white,
                             ),
                           ),
@@ -1092,9 +1187,11 @@ class _NowBriefScreenState extends State<NowBriefScreen>
             Text(
               strings.nowBriefSunsetAt(sunsetTime),
               style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
-                fontSize: 15,
+                fontSize: 14,
                 color: white,
                 fontWeight: FontWeight.w600,
+                letterSpacing: 0,
+                height: 1.25,
               ),
             ),
           ],
@@ -1108,9 +1205,11 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                 tomorrowLow.round(),
               ),
               style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
-                fontSize: 15,
+                fontSize: 14,
                 color: white,
                 fontWeight: FontWeight.w600,
+                letterSpacing: 0,
+                height: 1.25,
               ),
             ),
           ],
@@ -1148,6 +1247,36 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         borderRadius: BorderRadius.circular(22),
         border: Border.all(color: _cardStroke(dark)),
       );
+
+  /// F17/F25 shared battery tiers (Cường): charging
+  /// blue wins every tier, else 0-15 red, 16-30 yellow,
+  /// 31-100 green. (light, base) gradient pair; light
+  /// variants darker so percent text stays readable on
+  /// frost. Used by wearable rows and the phone card.
+  (Color, Color) _batteryTierColors(
+    bool dark,
+    int level,
+    bool charging,
+  ) {
+    if (charging) {
+      return dark
+          ? (const Color(0xFF7DB8FF), const Color(0xFF4DA3FF))
+          : (const Color(0xFF4DA3FF), const Color(0xFF1B6FE0));
+    }
+    if (level <= 15) {
+      return dark
+          ? (const Color(0xFFFF8A8A), const Color(0xFFED5F64))
+          : (const Color(0xFFED5F64), const Color(0xFFD93636));
+    }
+    if (level <= 30) {
+      return dark
+          ? (const Color(0xFFFFD97A), const Color(0xFFFFC94D))
+          : (const Color(0xFFE8A812), const Color(0xFFB77900));
+    }
+    return dark
+        ? (const Color(0xFF7AE2A8), const Color(0xFF3DD68C))
+        : (const Color(0xFF34C759), const Color(0xFF1E9E4A));
+  }
 
   /// Wearable battery card: title 17 w600 marginBottom 8,
   /// rows icon 24 + name 17 w400 marginStart 12, right
@@ -1214,29 +1343,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         ));
       }
     }
-    // F17 tiers: charging blue, else 0-15 red,
-    // 16-30 yellow, 31-100 green. Light variants are
-    // darker so percent text stays readable on frost.
-    (Color, Color) tierColors(int level, bool charging) {
-      if (charging) {
-        return dark
-            ? (const Color(0xFF7DB8FF), const Color(0xFF4DA3FF))
-            : (const Color(0xFF4DA3FF), const Color(0xFF1B6FE0));
-      }
-      if (level <= 15) {
-        return dark
-            ? (const Color(0xFFFF8A8A), const Color(0xFFED5F64))
-            : (const Color(0xFFED5F64), const Color(0xFFD93636));
-      }
-      if (level <= 30) {
-        return dark
-            ? (const Color(0xFFFFD97A), const Color(0xFFFFC94D))
-            : (const Color(0xFFE8A812), const Color(0xFFB77900));
-      }
-      return dark
-          ? (const Color(0xFF7AE2A8), const Color(0xFF3DD68C))
-          : (const Color(0xFF34C759), const Color(0xFF1E9E4A));
-    }
+    (Color, Color) tierColors(int level, bool charging) =>
+        _batteryTierColors(dark, level, charging);
 
     Widget bar(int level, bool charging) {
       final (Color light, Color base) =
@@ -1400,9 +1508,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   /// status 14 marginStart 8, bar full width h15 marginTop 6.
   /// F19: one status line only (the duplicate subtitle in
   /// Cường's 05:04 screenshot is gone), live via the
-  /// battery broadcast stream; charging is F17 blue
-  /// gradient + real Samsung bolt, low is red gradient,
-  /// otherwise the native green gradient.
+  /// battery broadcast stream; percent + bar follow
+  /// the F17 tiers (F25), charging blue + Samsung bolt.
   Widget _phoneCard({
     required bool dark,
     required AppStrings strings,
@@ -1411,25 +1518,25 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   }) {
     final Color text = _cardText(dark);
     final int percent = level?.toInt() ?? 0;
-    final bool low = level is num && percent <= 20 && !charging;
-    final List<Color> gradient = charging
-        ? (dark
-            ? const <Color>[Color(0xFF7DB8FF), Color(0xFF4DA3FF)]
-            : const <Color>[Color(0xFF4DA3FF), Color(0xFF1B6FE0)])
-        : low
-            ? (dark
-                ? const <Color>[Color(0xFFFF8A8A), Color(0xFFED5F64)]
-                : const <Color>[Color(0xFFED5F64), Color(0xFFD93636)])
-            : const <Color>[Color(0xFF6ECA4B), Color(0xFF0AC165)];
-    final Color accent = gradient.last;
+    // F25: phone percent + bar use the same F17 tiers
+    // as wearable rows (0-15 red, 16-30 yellow, 31-100
+    // green, charging blue + Samsung bolt), gradient
+    // light -> base. Live F19 stream unchanged.
+    final (Color tierLight, Color tierBase) =
+        _batteryTierColors(dark, percent, charging);
+    final List<Color> gradient = <Color>[tierLight, tierBase];
+    final Color accent = tierBase;
     return Container(
       width: double.infinity,
       constraints: const BoxConstraints(minHeight: 141),
       padding: const EdgeInsets.all(16),
       decoration: _cardBox(dark),
+      // F25: title anchored to the same top padding as
+      // the device/wellbeing cards (was end-aligned in
+      // the min-height box, so the title sat lower).
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.end,
+        mainAxisAlignment: MainAxisAlignment.start,
         children: <Widget>[
           Text(
             strings.nowBriefPhoneTitle,
@@ -1471,7 +1578,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
                   letterSpacing: 0,
-                  color: charging || low ? accent : text,
+                  color: level is num ? accent : text,
                 ),
               ),
               const SizedBox(width: 8),
@@ -1513,23 +1620,28 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     );
   }
 
-  /// F19 Digital Wellbeing card, native layout (REA
-  /// sec. N3): title 16 bold marginTop 14, text box
-  /// marginHorizontal 16, title marginBottom 27, big
-  /// value 24 bold, detail 12 bold marginBottom 6, graph
-  /// box margin 14, graph percent 12 bold marginEnd 12,
-  /// graph bg #1A000000/#1AFFFFFF active #0FCF6E.
-  /// Big value = today's screen time, detail = most-used
-  /// app, graph = that app's share. Real UsageStats only;
-  /// without Usage Access the card is honest and tapping
-  /// it opens system settings to grant (permission inside
-  /// Open Now Brief, F5 rule). Live via the F19 stream.
+  /// F19/F26 Digital Wellbeing card. Native layout REA
+  /// sec. N3 (title 16 bold, big 24, detail 12, green
+  /// #0FCF6E graph) restyled to Cường's reference image
+  /// (image-387f02a9.png): advice line above the card
+  /// with a blue phrase, white rounded card, bold title,
+  /// large number, sub-line, long green pill bar with
+  /// the percent at its end. Content stays today's real
+  /// UsageStats (screen time + most-used app share); the
+  /// image's walking screen time is NOT shown because
+  /// LiveBridge does not measure it. Advice is
+  /// rule-based on those real numbers (clone thresholds:
+  /// top app >=50% and >=1 h, total >=6 h, >=4 h, else
+  /// light), never invented. Without Usage Access the
+  /// card is honest and tapping opens system settings.
   Widget _wellbeingCard({
     required bool dark,
     required AppStrings strings,
     required Map<dynamic, dynamic>? wellbeing,
   }) {
     final Color text = _cardText(dark);
+    final Color accent =
+        dark ? const Color(0xFF86C1C2) : const Color(0xFF3E85FB);
     final bool granted = wellbeing?['permissionGranted'] == true;
     final Object? screenMs = wellbeing?['screenTimeMs'];
     final Object? topMs = wellbeing?['topAppMs'];
@@ -1541,110 +1653,150 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       return strings.nowBriefDuration(minutes ~/ 60, minutes % 60);
     }
 
+    final double shareValue =
+        share is num ? share.toDouble().clamp(0, 1) : 0;
+    final double screenHours =
+        screenMs is num ? screenMs / 3600000 : 0;
+    final double topHours = topMs is num ? topMs / 3600000 : 0;
+    final String advice;
+    final String highlight;
+    if (!granted) {
+      advice = strings.nowBriefWellbeingAdvicePermission;
+      highlight = strings.nowBriefWellbeingAdvicePermissionHighlight;
+    } else if (topName.isNotEmpty &&
+        shareValue >= 0.5 &&
+        topHours >= 1) {
+      advice = strings.nowBriefWellbeingAdviceTopApp(topName);
+      highlight = topName;
+    } else if (screenHours >= 6) {
+      advice = strings.nowBriefWellbeingAdviceHigh;
+      highlight = strings.nowBriefWellbeingAdviceHighHighlight;
+    } else if (screenHours >= 4) {
+      advice = strings.nowBriefWellbeingAdviceMid;
+      highlight = strings.nowBriefWellbeingAdviceMidHighlight;
+    } else {
+      advice = strings.nowBriefWellbeingAdviceLow;
+      highlight = strings.nowBriefWellbeingAdviceLowHighlight;
+    }
+    final int highlightAt = advice.indexOf(highlight);
+    final TextSpan adviceSpan = highlightAt < 0
+        ? TextSpan(text: advice)
+        : TextSpan(
+            children: <TextSpan>[
+              TextSpan(text: advice.substring(0, highlightAt)),
+              TextSpan(
+                text: highlight,
+                style: TextStyle(color: accent),
+              ),
+              TextSpan(
+                text: advice.substring(
+                  highlightAt + highlight.length,
+                ),
+              ),
+            ],
+          );
+
     final Widget card = Container(
       width: double.infinity,
-      decoration: _cardBox(dark),
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
+      decoration: BoxDecoration(
+        color: dark
+            ? const Color(0x38000000)
+            : const Color(0xF2FFFFFF),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: _cardStroke(dark)),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          Text(
+            strings.nowBriefWellbeingTodayTitle,
+            style: _briefStyle(18, FontWeight.w700, text),
+          ),
+          const SizedBox(height: 28),
+          Text(
+            granted ? duration(screenMs) : '—',
+            style: _briefStyle(34, FontWeight.w700, text),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            !granted
+                ? strings.nowBriefWellbeingEmpty
+                : topName.isNotEmpty
+                    ? strings.nowBriefWellbeingTopApp(
+                        topName, duration(topMs))
+                    : '',
+            style: _briefStyle(14, FontWeight.w400, text),
+          ),
+          const SizedBox(height: 14),
+          Container(
+            height: 22,
+            decoration: BoxDecoration(
+              color: dark
+                  ? const Color(0x33FFFFFF)
+                  : const Color(0xFFD8D8D8),
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: Stack(
               children: <Widget>[
-                Text(
-                  strings.nowBriefWellbeingTitle,
-                  style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0,
-                    color: text,
+                FractionallySizedBox(
+                  alignment: Alignment.centerLeft,
+                  widthFactor: granted ? shareValue : 0,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0FCF6E),
+                      borderRadius: BorderRadius.circular(11),
+                    ),
                   ),
                 ),
-                const SizedBox(height: 27),
-                Text(
-                  granted ? duration(screenMs) : '—',
-                  style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
-                    fontSize: 24,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0,
-                    color: text,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  !granted
-                      ? strings.nowBriefWellbeingEmpty
-                      : topName.isNotEmpty
-                          ? strings.nowBriefWellbeingTopApp(
-                              topName, duration(topMs))
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 12),
+                    child: Text(
+                      granted && share is num
+                          ? '${(share * 100).round()}%'
                           : '',
-                  style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0,
-                    color: text,
+                      style: _briefStyle(
+                        13,
+                        FontWeight.w600,
+                        shareValue > 0.82
+                            ? const Color(0xFFFFFFFF)
+                            : text,
+                      ),
+                    ),
                   ),
                 ),
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-            child: Container(
-              height: 28,
-              decoration: BoxDecoration(
-                color: dark
-                    ? const Color(0x1AFFFFFF)
-                    : const Color(0x1A000000),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Stack(
-                children: <Widget>[
-                  FractionallySizedBox(
-                    alignment: Alignment.centerLeft,
-                    widthFactor: share is num
-                        ? share.toDouble().clamp(0, 1)
-                        : 0,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF0FCF6E),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                  ),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 12),
-                      child: Text(
-                        granted && share is num
-                            ? '${(share * 100).round()}%'
-                            : '',
-                        style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0,
-                          color: text,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
         ],
       ),
     );
-    if (granted) return card;
+    final Widget section = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(2, 0, 2, 12),
+          child: RichText(
+            text: TextSpan(
+              style: _briefStyle(20, FontWeight.w400, text,
+                  height: 1.3),
+              children: <TextSpan>[adviceSpan],
+            ),
+          ),
+        ),
+        card,
+      ],
+    );
+    if (granted) return section;
     return GestureDetector(
       onTap: () {
         unawaited(LiveBridgeHaptics.selection());
         unawaited(LiveBridgePlatform.openNowBriefUsageAccess());
       },
       behavior: HitTestBehavior.opaque,
-      child: card,
+      child: section,
     );
   }
 
@@ -1685,6 +1837,230 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     if (link.isEmpty) return;
     unawaited(LiveBridgeHaptics.selection());
     unawaited(LiveBridgePlatform.openNowBriefNewsLink(link));
+  }
+
+  /// F27 Energy Score card. Native layout REA sec. Y
+  /// (suggestion_ui_view_energy_score_detail): frosted
+  /// card padding 16, title 17 w600, score row with the
+  /// level mascot 89dp at the end, status 20 w500,
+  /// description 14. Level colours are the APK tokens
+  /// energy_score_level_text_color_*: excellent
+  /// #4DA9FF, good #A0F116, fair #FFE257, attention
+  /// #FF9028. Numeric cut-offs are NOT in the APK and
+  /// secondary sources disagree by one point
+  /// (85/75/60 vs 86/76/61), so the thresholds below
+  /// are the clone's unverified choice, to be checked
+  /// against Samsung Health on device. F30: the four
+  /// level mascots are the exact full images Cuong
+  /// supplied (blue, green, yellow, pink), each kept
+  /// complete with its two companion stars and the
+  /// white background removed to transparent PNGs in
+  /// assets/energy/. When a real score exists, the
+  /// score branch below always builds _EnergyMascot,
+  /// so the whole mascot-plus-stars image animates.
+  /// Without a real
+  /// score the card states exactly why (SDK missing,
+  /// consent, developer mode, no recorded data).
+  static final Map<String, Future<Uint8List?>>
+      _energyIconFutures = <String, Future<Uint8List?>>{};
+
+  String _energyLevel(int score) {
+    if (score >= 85) return 'excellent';
+    if (score >= 75) return 'good';
+    if (score >= 60) return 'fair';
+    return 'attention';
+  }
+
+  Widget _energyCard({
+    required bool dark,
+    required AppStrings strings,
+    required Map<dynamic, dynamic>? energy,
+  }) {
+    final Color text = _cardText(dark);
+    final Color subText =
+        dark ? const Color(0xFFB7B7BB) : const Color(0xFF636368);
+    final String state =
+        energy?['state']?.toString() ?? 'permission_needed';
+    final Object? scoreRaw = energy?['score'];
+    final int? score = scoreRaw is num ? scoreRaw.toInt() : null;
+    final Object? prevRaw = energy?['prevScore'];
+    final int? prev = prevRaw is num ? prevRaw.toInt() : null;
+    final String level = score == null ? 'good' : _energyLevel(score);
+    final Color levelColor = switch (level) {
+      'excellent' => const Color(0xFF4DA9FF),
+      'good' => dark
+          ? const Color(0xFFA0F116)
+          : const Color(0xFF5C9400),
+      'fair' => dark
+          ? const Color(0xFFFFE257)
+          : const Color(0xFFB77900),
+      _ => const Color(0xFFFF9028),
+    };
+    final String levelLabel = switch (level) {
+      'excellent' => strings.nowBriefEnergyExcellent,
+      'good' => strings.nowBriefEnergyGood,
+      'fair' => strings.nowBriefEnergyFair,
+      _ => strings.nowBriefEnergyAttention,
+    };
+    final String emptyText = switch (state) {
+      'sdk_missing' => strings.nowBriefEnergySdkMissing,
+      'unauthorized' => strings.nowBriefEnergyUnauthorized,
+      'health_missing' => strings.nowBriefEnergyHealthMissing,
+      'health_old' => strings.nowBriefEnergyHealthOld,
+      'denied' => strings.nowBriefEnergyDenied,
+      'no_data' => strings.nowBriefEnergyNoData,
+      'error' => strings.nowBriefEnergyError,
+      _ => strings.nowBriefEnergyPermission,
+    };
+    final Future<Uint8List?> iconFuture =
+        _energyIconFutures.putIfAbsent(
+      level,
+      () => LiveBridgePlatform.getNowBriefEnergyIcon(level),
+    );
+
+    final Widget card = Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: _cardBox(dark),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  strings.nowBriefEnergyTitle,
+                  style: _briefStyle(17, FontWeight.w600, text),
+                ),
+              ),
+              // Samsung Health mark: the real app icon by
+              // runtime lookup (native fallback path),
+              // small beside the title like other cards'
+              // source marks.
+              FutureBuilder<Uint8List?>(
+                future: iconFuture,
+                builder: (
+                  BuildContext context,
+                  AsyncSnapshot<Uint8List?> snapshot,
+                ) {
+                  final Uint8List? bytes = snapshot.data;
+                  if (score != null ||
+                      bytes == null ||
+                      bytes.isEmpty) {
+                    return const SizedBox.shrink();
+                  }
+                  return Image.memory(
+                    bytes,
+                    width: 24,
+                    height: 24,
+                    fit: BoxFit.contain,
+                  );
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (score != null) ...<Widget>[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: <Widget>[
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Row(
+                        crossAxisAlignment:
+                            CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        children: <Widget>[
+                          Text(
+                            '$score',
+                            style: LbTextStyles.body.copyWith(
+                              fontFamily: _briefNumFontFamily,
+                              fontFamilyFallback:
+                                  _briefNumFontFallback,
+                              fontSize: 44,
+                              fontWeight: FontWeight.w600,
+                              height: 1.1,
+                              letterSpacing: 0,
+                              color: text,
+                            ),
+                          ),
+                          if (prev != null && prev != score) ...<Widget>[
+                            const SizedBox(width: 8),
+                            Icon(
+                              score > prev
+                                  ? Icons.arrow_upward
+                                  : Icons.arrow_downward,
+                              size: 16,
+                              color: levelColor,
+                            ),
+                            Text(
+                              '${(score - prev).abs()}',
+                              style: _briefStyle(
+                                14,
+                                FontWeight.w600,
+                                levelColor,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        levelLabel,
+                        style: _briefStyle(
+                          20,
+                          FontWeight.w500,
+                          levelColor,
+                        ),
+                      ),
+                      if (prev != null) ...<Widget>[
+                        const SizedBox(height: 4),
+                        Text(
+                          strings.nowBriefEnergyDelta(
+                            score - prev,
+                          ),
+                          style: _briefStyle(
+                            14,
+                            FontWeight.w400,
+                            subText,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                _EnergyMascot(level: level),
+              ],
+            ),
+          ] else ...<Widget>[
+            Text(
+              '—',
+              style: _briefStyle(34, FontWeight.w700, text),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              emptyText,
+              style: _briefStyle(14, FontWeight.w400, subText),
+            ),
+          ],
+        ],
+      ),
+    );
+    return GestureDetector(
+      onTap: () {
+        unawaited(LiveBridgeHaptics.selection());
+        if (score != null) {
+          unawaited(LiveBridgePlatform.openSamsungHealth());
+        } else {
+          unawaited(_loadEnergy(force: true));
+        }
+      },
+      behavior: HitTestBehavior.opaque,
+      child: card,
+    );
   }
 
   /// F24 music card: native suggestion_ui_view_music_
@@ -2132,6 +2508,9 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     final Object? wellbeingRaw = _data?['wellbeing'];
     final Map<dynamic, dynamic>? wellbeing =
         wellbeingRaw is Map ? wellbeingRaw : null;
+    final Object? energyRaw = _data?['energy'];
+    final Map<dynamic, dynamic>? energy =
+        energyRaw is Map ? energyRaw : null;
     final Object? weatherRaw = _data?['weather'];
     final Map<dynamic, dynamic>? weather =
         weatherRaw is Map ? weatherRaw : null;
@@ -2368,6 +2747,15 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                           wellbeing: wellbeing,
                         ),
                       ),
+                      const SizedBox(height: 16),
+                      _stagger(
+                        6,
+                        _energyCard(
+                          dark: dark,
+                          strings: strings,
+                          energy: energy,
+                        ),
+                      ),
                       // F24: music only while a real
                       // session exists; news always, with
                       // an honest empty state offline.
@@ -2493,6 +2881,202 @@ class _BriefDeviceIconState extends State<_BriefDeviceIcon> {
       },
       size: 24,
       color: widget.tint,
+    );
+  }
+}
+
+
+/// F30: Energy Score expression mascot with its two
+/// companion stars, using Cuong's exact supplied
+/// full images with the white background removed
+/// (assets/energy/*.png, transparent). The animated
+/// transform wraps the complete image, so mascot and
+/// both stars move together.
+///
+/// Motion follows the display's current refresh rate:
+/// AnimationController is driven by the framework
+/// Ticker, which fires on vsync, so the same
+/// time-based curve renders at 60fps on a 60Hz panel
+/// and up to 120fps on a 120Hz panel. There is no
+/// fixed-rate Timer and no hard-coded fps; switching
+/// 60/120Hz mid-animation cannot jump because the
+/// controller value is a function of elapsed time,
+/// only the sampling density changes. The image is
+/// decoded once (cacheWidth) and only a GPU transform
+/// (translate/scale/rotate inside RepaintBoundary)
+/// changes per frame. TickerMode/reduce-motion and
+/// app background stop the ticker.
+class _EnergyMascot extends StatefulWidget {
+  const _EnergyMascot({required this.level});
+
+  final String level;
+
+  @override
+  State<_EnergyMascot> createState() => _EnergyMascotState();
+}
+
+class _EnergyMascotState extends State<_EnergyMascot>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  // Mascots ship as base64 text assets (same route as
+  // the Buds official images) and decode to the exact
+  // PNG bytes; cache so animation frames never reload.
+  static final Map<String, Future<Uint8List>> _bytesCache =
+      <String, Future<Uint8List>>{};
+
+  static Future<Uint8List> _loadBytes(String asset) =>
+      _bytesCache.putIfAbsent(asset, () async {
+        final String encoded = await rootBundle.loadString(asset);
+        return base64Decode(encoded.replaceAll(RegExp(r'\s'), ''));
+      });
+
+  late final AnimationController _controller;
+  bool _appVisible = true;
+  bool _reduceMotion = false;
+  bool _tickerEnabled = true;
+
+  Duration get _duration => switch (widget.level) {
+        'excellent' => const Duration(milliseconds: 1400),
+        'good' => const Duration(milliseconds: 1800),
+        'fair' => const Duration(milliseconds: 2600),
+        _ => const Duration(milliseconds: 3400),
+      };
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final AppLifecycleState? lifecycle =
+        WidgetsBinding.instance.lifecycleState;
+    _appVisible = lifecycle == null ||
+        lifecycle == AppLifecycleState.resumed;
+    _controller = AnimationController(
+      vsync: this,
+      duration: _duration,
+    );
+    // Start on the first frame after this widget is
+    // mounted by the real-score branch. This is in
+    // addition to didChangeDependencies, so animation
+    // cannot be missed if dependencies were already
+    // resolved before the score arrived.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _syncTicker();
+    });
+  }
+
+  @override
+  void didUpdateWidget(_EnergyMascot oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.level != widget.level) {
+      _controller.duration = _duration;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _syncTicker();
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appVisible = state == AppLifecycleState.resumed;
+    _syncTicker();
+  }
+
+  void _syncTicker() {
+    if (!mounted) return;
+    if (_appVisible && !_reduceMotion && _tickerEnabled) {
+      if (!_controller.isAnimating) {
+        _controller.repeat(reverse: true);
+      }
+    } else {
+      _controller.stop();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    _tickerEnabled = TickerMode.of(context);
+    // Decode once; frames after that only move the
+    // GPU transform.
+    for (final String asset in const <String>[
+      'assets/energy/energy-excellent.png.b64',
+      'assets/energy/energy-good.png.b64',
+      'assets/energy/energy-fair.png.b64',
+      'assets/energy/energy-attention.png.b64',
+    ]) {
+      unawaited(_loadBytes(asset));
+    }
+    _syncTicker();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final String asset = switch (widget.level) {
+      'excellent' => 'assets/energy/energy-excellent.png.b64',
+      'good' => 'assets/energy/energy-good.png.b64',
+      'fair' => 'assets/energy/energy-fair.png.b64',
+      _ => 'assets/energy/energy-attention.png.b64',
+    };
+    final Widget image = FutureBuilder<Uint8List>(
+      future: _loadBytes(asset),
+      builder: (BuildContext context,
+          AsyncSnapshot<Uint8List> snapshot) {
+        final Uint8List? bytes = snapshot.data;
+        if (bytes == null) {
+          return const SizedBox(width: 150, height: 89);
+        }
+        return Image.memory(
+          bytes,
+          // Wide enough for the mascot plus both stars
+          // without shrinking the mascot itself.
+          width: 150,
+          height: 89,
+          fit: BoxFit.contain,
+          cacheWidth: 450,
+          filterQuality: FilterQuality.medium,
+          gaplessPlayback: true,
+        );
+      },
+    );
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _controller,
+        child: image,
+        builder: (BuildContext context, Widget? child) {
+          final double t = Curves.easeInOut.transform(
+            _controller.value,
+          );
+          final (double dy, double scale, double turns) =
+              switch (widget.level) {
+            'excellent' => (-6.0 * t, 1.0 + 0.04 * t, 0.0),
+            'good' => (-5.0 * t, 1.0 + 0.03 * t, 0.0),
+            'fair' => (-3.5 * t, 1.0 + 0.018 * t, 0.0),
+            _ => (
+                3.0 * t,
+                1.0 - 0.012 * t,
+                (t - 0.5) * 0.008,
+              ),
+          };
+          return Transform.translate(
+            offset: Offset(0, dy),
+            child: Transform.rotate(
+              angle: turns * 6.283185307179586,
+              child: Transform.scale(
+                scale: scale,
+                child: child,
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 }

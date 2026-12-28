@@ -7,7 +7,12 @@
     <uses-permission android:name="com.samsung.permission.ACCESS_SOUND_ALIVE_PROVIDER" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Feature F4: Now Brief weather, opt-in coarse only -->
+    <!-- Feature F4/F26: Now Brief weather, opt-in only.
+         Fine is requested from 'Mở Now Brief' so reverse
+         geocoding can resolve the real ward; approximate
+         remains a valid user choice. -->
+    <uses-permission
+        android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission
         android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- Feature F19: Digital Wellbeing card, Usage Access
@@ -201,6 +206,9 @@
              icons looked up at runtime for the Brief
              weather card (no copied assets). -->
         <package android:name="com.sec.android.daemonapp" />
+        <!-- Feature F27: Samsung Health app icon lookup
+             for the Energy Score card fallback. -->
+        <package android:name="com.sec.android.app.shealth" />
         <intent>
             <action android:name="android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS" />
         </intent>

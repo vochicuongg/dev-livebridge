@@ -2841,6 +2841,61 @@ class AppStrings {
     ru: 'Чаще всего: $app · $duration',
     vi: 'Dùng nhiều nhất: $app · $duration',
   );
+  // F26: advice above the wellbeing card, rule-based on
+  // today's real UsageStats (clone thresholds, not
+  // Samsung's); the highlight getter must be a substring
+  // of its advice so Dart can colour that phrase blue
+  // like Cường's reference image.
+  String get nowBriefWellbeingTodayTitle => tr(
+    en: 'Screen time today',
+    ru: 'Экранное время сегодня',
+    vi: 'Thời gian màn hình hôm nay',
+  );
+  String get nowBriefWellbeingAdvicePermission => tr(
+    en: 'Allow usage access to see screen time and advice based on real numbers.',
+    ru: 'Разрешите доступ к статистике, чтобы видеть экранное время и советы по реальным данным.',
+    vi: 'Cấp quyền truy cập dữ liệu sử dụng để xem thời gian màn hình và lời khuyên theo số thật.',
+  );
+  String get nowBriefWellbeingAdvicePermissionHighlight => tr(
+    en: 'real numbers',
+    ru: 'реальным данным',
+    vi: 'số thật',
+  );
+  String nowBriefWellbeingAdviceTopApp(String app) => tr(
+    en: '$app takes most of your screen time today, consider taking a break from it.',
+    ru: '$app занимает большую часть экранного времени сегодня, стоит сделать перерыв.',
+    vi: '$app đang chiếm phần lớn thời gian màn hình hôm nay, hãy cân nhắc tạm nghỉ ứng dụng này.',
+  );
+  String get nowBriefWellbeingAdviceHigh => tr(
+    en: 'Your screen has been on a long time today, give your eyes a rest.',
+    ru: 'Экран сегодня включён долго, дайте глазам отдохнуть.',
+    vi: 'Hôm nay màn hình đã mở khá lâu, hãy cho mắt nghỉ một lúc.',
+  );
+  String get nowBriefWellbeingAdviceHighHighlight => tr(
+    en: 'give your eyes a rest',
+    ru: 'дайте глазам отдохнуть',
+    vi: 'cho mắt nghỉ',
+  );
+  String get nowBriefWellbeingAdviceMid => tr(
+    en: 'Do not let the phone take the whole day, stand up and move a little.',
+    ru: 'Не дайте телефону занять весь день, встаньте и немного подвигайтесь.',
+    vi: 'Đừng để điện thoại chiếm hết ngày, hãy đứng dậy vận động một chút.',
+  );
+  String get nowBriefWellbeingAdviceMidHighlight => tr(
+    en: 'stand up and move',
+    ru: 'встаньте и немного подвигайтесь',
+    vi: 'đứng dậy vận động',
+  );
+  String get nowBriefWellbeingAdviceLow => tr(
+    en: 'Phone use looks light today, keep this balance.',
+    ru: 'Сегодня телефон используется умеренно, сохраняйте этот баланс.',
+    vi: 'Nhịp dùng điện thoại hôm nay đang khá nhẹ, cứ giữ cân bằng như vậy.',
+  );
+  String get nowBriefWellbeingAdviceLowHighlight => tr(
+    en: 'keep this balance',
+    ru: 'сохраняйте этот баланс',
+    vi: 'giữ cân bằng',
+  );
   String nowBriefDuration(int hours, int minutes) => tr(
     en: hours > 0 ? '$hours h $minutes min' : '$minutes min',
     ru: hours > 0 ? '$hours ч $minutes мин' : '$minutes мин',
@@ -3055,6 +3110,90 @@ class AppStrings {
     vi: artist.isEmpty
         ? 'Đang phát $title.'
         : 'Đang phát $title của $artist.',
+  );
+
+  // F27 Energy Score. Title/no-data are the native APK
+  // strings verbatim (custom_card_chip_health_energy_
+  // score / ..._no_information, vi+en; ru ours). Level
+  // names follow the APK level keys excellent/good/
+  // fair/attention; numeric cut-offs are NOT in the APK
+  // (FEATURE-REA sec. Y), so the clone thresholds in
+  // now_brief_screen.dart are labelled unverified.
+  String get nowBriefEnergyTitle => tr(
+    en: 'Energy score',
+    ru: 'Показатель энергии',
+    vi: 'Điểm năng lượng',
+  );
+  String get nowBriefEnergyNoData => tr(
+    en: 'No recorded data',
+    ru: 'Нет записанных данных',
+    vi: 'Không có dữ liệu đã ghi',
+  );
+  String get nowBriefEnergyExcellent => tr(
+    en: 'Excellent',
+    ru: 'Отлично',
+    vi: 'Xuất sắc',
+  );
+  String get nowBriefEnergyGood => tr(
+    en: 'Good',
+    ru: 'Хорошо',
+    vi: 'Tốt',
+  );
+  String get nowBriefEnergyFair => tr(
+    en: 'Fair',
+    ru: 'Средне',
+    vi: 'Khá',
+  );
+  String get nowBriefEnergyAttention => tr(
+    en: 'Need attention',
+    ru: 'Требует внимания',
+    vi: 'Cần chú ý',
+  );
+  String nowBriefEnergyDelta(int delta) => tr(
+    en: delta >= 0
+        ? '$delta vs previous day'
+        : '${-delta} vs previous day',
+    ru: delta >= 0
+        ? '$delta к предыдущему дню'
+        : '${-delta} к предыдущему дню',
+    vi: delta >= 0
+        ? 'tăng $delta so với hôm trước'
+        : 'giảm ${-delta} so với hôm trước',
+  );
+  String get nowBriefEnergyPermission => tr(
+    en: 'Tap to allow Samsung Health to share your Energy Score with Now Brief.',
+    ru: 'Нажмите, чтобы разрешить Samsung Health делиться показателем энергии.',
+    vi: 'Chạm để cho phép Samsung Health chia sẻ điểm năng lượng với Now Brief.',
+  );
+  String get nowBriefEnergyDenied => tr(
+    en: 'Energy Score access was not allowed. Tap to ask again.',
+    ru: 'Доступ к показателю энергии не разрешён. Нажмите, чтобы спросить снова.',
+    vi: 'Chưa được cấp quyền đọc điểm năng lượng. Chạm để hỏi lại.',
+  );
+  String get nowBriefEnergySdkMissing => tr(
+    en: 'Samsung Health Data SDK is not bundled in this build yet.',
+    ru: 'Samsung Health Data SDK пока не включён в эту сборку.',
+    vi: 'Bản dựng này chưa kèm Samsung Health Data SDK.',
+  );
+  String get nowBriefEnergyUnauthorized => tr(
+    en: 'Samsung Health refused this app. On your own phone, turn on Developer Mode for Data Read in Samsung Health, then tap to retry.',
+    ru: 'Samsung Health отклонил это приложение. Включите Developer Mode for Data Read и нажмите ещё раз.',
+    vi: 'Samsung Health chưa cho ứng dụng này đọc. Trên máy của bạn, bật Developer Mode for Data Read trong Samsung Health rồi chạm để thử lại.',
+  );
+  String get nowBriefEnergyHealthMissing => tr(
+    en: 'Samsung Health is not installed on this phone.',
+    ru: 'Samsung Health не установлен на этом телефоне.',
+    vi: 'Máy này chưa cài Samsung Health.',
+  );
+  String get nowBriefEnergyHealthOld => tr(
+    en: 'Update Samsung Health to 6.30.2 or later to read Energy Score.',
+    ru: 'Обновите Samsung Health до 6.30.2 или новее.',
+    vi: 'Cập nhật Samsung Health lên 6.30.2 trở lên để đọc điểm năng lượng.',
+  );
+  String get nowBriefEnergyError => tr(
+    en: 'Could not read Energy Score from Samsung Health. Tap to retry.',
+    ru: 'Не удалось прочитать показатель энергии. Нажмите ещё раз.',
+    vi: 'Chưa đọc được điểm năng lượng từ Samsung Health. Chạm để thử lại.',
   );
 
   String get aospCuttingTitle => tr(

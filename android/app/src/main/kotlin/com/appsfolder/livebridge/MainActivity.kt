@@ -68,6 +68,7 @@ import com.kakao.taxi.liveupdate.LiveUpdateNotifier
 import com.kakao.taxi.liveupdate.LiveUpdateNotificationListenerService
 import com.kakao.taxi.liveupdate.NetworkSpeedForegroundService
 import com.kakao.taxi.liveupdate.NowBriefCapsule
+import com.kakao.taxi.liveupdate.NowBriefEnergy
 import com.kakao.taxi.liveupdate.NowBriefMusic
 import com.kakao.taxi.liveupdate.NowBriefNews
 import com.kakao.taxi.liveupdate.NowBriefWeather
@@ -1071,8 +1072,24 @@ class MainActivity : FlutterActivity() {
             notificationPermissionResult = null
         }
         if (requestCode == REQUEST_WEATHER_LOCATION) {
-            val granted = grantResults.isNotEmpty() &&
-                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            // F26: fine + coarse are requested together;
+            // Android may grant approximate only.
+            val byPermission = permissions.zip(
+                grantResults.toTypedArray()
+            ).toMap()
+            val fineGranted = byPermission[
+                Manifest.permission.ACCESS_FINE_LOCATION
+            ] == PackageManager.PERMISSION_GRANTED
+            val granted = fineGranted || byPermission[
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            ] == PackageManager.PERMISSION_GRANTED
+            if (!fineGranted) {
+                // Approximate kept (or denied): do not nag
+                // for the fine upgrade on every Brief open.
+                NowBriefWeather.markFineUpgradeAsked(
+                    applicationContext
+                )
+            }
             val result = weatherLocationResult
             weatherLocationResult = null
             if (granted) {
@@ -1087,6 +1104,10 @@ class MainActivity : FlutterActivity() {
                 // blocks it): mark permanent so opening Brief
                 // never nags (Feature F5).
                 val permanent = !ActivityCompat
+                    .shouldShowRequestPermissionRationale(
+                        this,
+                        Manifest.permission.ACCESS_FINE_LOCATION
+                    ) && !ActivityCompat
                     .shouldShowRequestPermissionRationale(
                         this,
                         Manifest.permission.ACCESS_COARSE_LOCATION
@@ -2904,6 +2925,44 @@ class MainActivity : FlutterActivity() {
                     )
                 )
             }
+            // F27: Energy Score via the official Samsung
+            // Health Data SDK (optional AAR, reflection
+            // bridge in NowBriefEnergy). Cached status
+            // paints first; refresh asks consent only
+            // through this Open-Now-Brief path.
+            "getNowBriefEnergy" -> {
+                res.success(
+                    NowBriefEnergy.statusMap(applicationContext)
+                )
+            }
+            "refreshNowBriefEnergy" -> {
+                NowBriefEnergy.refresh(
+                    this,
+                    requestPermission = call.argument<Boolean>(
+                        "requestPermission"
+                    ) ?: false,
+                    force = call.argument<Boolean>("force")
+                        ?: false
+                ) { data ->
+                    runOnUiThread { res.success(data) }
+                }
+            }
+            "getNowBriefEnergyIcon" -> {
+                Thread {
+                    val bytes = NowBriefEnergy.iconPng(
+                        applicationContext,
+                        call.argument<String>("level") ?: "good"
+                    )
+                    runOnUiThread { res.success(bytes) }
+                }.start()
+            }
+            "openSamsungHealth" -> {
+                res.success(
+                    NowBriefEnergy.openSamsungHealth(
+                        applicationContext
+                    )
+                )
+            }
             "openNowBriefUsageAccess" -> {
                 // F19: Usage Access lives in system settings;
                 // the wellbeing card tap lands here. Returning
@@ -3312,16 +3371,23 @@ class MainActivity : FlutterActivity() {
      * are added to this flow, not new settings rows.
      */
     private fun requestNowBriefPermissions(res: MethodChannel.Result) {
-        if (NowBriefWeather.hasPermission(applicationContext)) {
+        if (NowBriefWeather.hasFinePermission(applicationContext) ||
+            (NowBriefWeather.hasPermission(applicationContext) &&
+                !NowBriefWeather.needsFineUpgrade(applicationContext))
+        ) {
             // F16: cached weather at once; the page then
             // refreshes on refreshNowBriefWeather without
             // blocking render or the other cards.
+            // F26: coarse-only users fall through once for
+            // the fine upgrade so the ward can resolve.
             res.success(
                 NowBriefWeather.statusMap(applicationContext)
             )
             return
         }
-        if (NowBriefWeather.isPermanentlyDenied(applicationContext)) {
+        if (!NowBriefWeather.hasPermission(applicationContext) &&
+            NowBriefWeather.isPermanentlyDenied(applicationContext)
+        ) {
             res.success(
                 NowBriefWeather.statusMap(applicationContext)
             )
@@ -3338,7 +3404,10 @@ class MainActivity : FlutterActivity() {
         weatherLocationResult = res
         ActivityCompat.requestPermissions(
             this,
-            arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION),
+            arrayOf(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            ),
             REQUEST_WEATHER_LOCATION
         )
     }

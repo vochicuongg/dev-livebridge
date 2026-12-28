@@ -1,0 +1,525 @@
+package com.kakao.taxi.liveupdate
+
+import android.app.Activity
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.util.Log
+import java.io.ByteArrayOutputStream
+import java.lang.reflect.InvocationTargetException
+import java.time.Instant
+import java.time.LocalDate
+import java.util.concurrent.TimeUnit
+
+/**
+ * Feature F27: Samsung Health Energy Score card.
+ *
+ * REA (FEATURE-REA.md sec. X/Y): the native Now Brief
+ * energy card reads the real score through the official
+ * Samsung Health Data SDK (EnergyScoreType, read-only);
+ * Health Connect has no Energy Score record type, so no
+ * self-computed number is ever labelled Energy Score.
+ *
+ * The SDK ships only as a proprietary AAR from the
+ * Samsung Developer portal (not on Maven, licence bars
+ * redistribution), so it is an OPTIONAL local dependency:
+ * android/app/libs/samsung-health-data-api-*.aar, picked
+ * up by the fileTree in build.gradle.kts when present.
+ * This bridge therefore talks to the SDK by reflection
+ * only: the app compiles and runs without the AAR (the
+ * card then honestly reports sdk_missing), and dropping
+ * the official AAR in and rebuilding lights the real
+ * read up with no code change. Signatures below are
+ * evidenced from the SDK classes bundled in Smart
+ * Suggestions 7.3.31.4 (dex method/field tables) plus
+ * Samsung's public API reference, not guessed:
+ * HealthDataService.getStore(Context),
+ * Permission.of(DataTypes.ENERGY_SCORE, AccessType.READ),
+ * HealthDataStore.getGrantedPermissionsAsync /
+ * requestPermissionsAsync(Set, Activity) /
+ * readDataAsync(ReadDataRequest) returning
+ * AsyncSingleFuture (Future.get), the builder
+ * DataTypes.ENERGY_SCORE.readDataRequestBuilder
+ * .setLocalDateFilter(LocalDateFilter.of(start, end))
+ * .setOrdering(Ordering.DESC).build(), and each
+ * HealthDataPoint answering getStartTime() plus
+ * getValue(DataType.EnergyScoreType.ENERGY_SCORE).
+ *
+ * Distribution gate (sec. X): reading on the owner's own
+ * phone works with Samsung Health Developer Mode for
+ * Data Read; other users need Samsung partnership
+ * approval, otherwise the SDK throws
+ * AuthorizationException, surfaced here as the honest
+ * "unauthorized" state instead of a fake score.
+ */
+object NowBriefEnergy {
+    private const val TAG = "LiveUpdateListener"
+    private const val SHEALTH_PACKAGE =
+        "com.sec.android.app.shealth"
+    private const val SMART_SUGGESTIONS_PACKAGE =
+        "com.samsung.android.smartsuggestions"
+    private const val PREFS = "now_brief_energy"
+    private const val KEY_SCORE = "score"
+    private const val KEY_PREV_SCORE = "prev_score"
+    private const val KEY_SCORE_DATE = "score_date"
+    private const val KEY_STATE = "state"
+    private const val KEY_FETCHED_AT = "fetched_at"
+    private const val KEY_PERMISSION_ASKED_AT =
+        "permission_asked_at"
+    // Samsung Health >= 6.30.2 is the SDK floor (sec. X).
+    private const val MIN_HEALTH_VERSION = "6.30.2"
+    private const val PERMISSION_REASK_MS =
+        24L * 60 * 60 * 1000
+
+    @Volatile
+    private var refreshing = false
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun sdkPresent(): Boolean = try {
+        Class.forName(
+            "com.samsung.android.sdk.health.data" +
+                ".HealthDataService"
+        )
+        true
+    } catch (_: Throwable) {
+        false
+    }
+
+    private fun healthVersion(context: Context): String? =
+        try {
+            context.packageManager
+                .getPackageInfo(SHEALTH_PACKAGE, 0).versionName
+        } catch (_: PackageManager.NameNotFoundException) {
+            null
+        }
+
+    private fun versionAtLeast(
+        version: String,
+        minimum: String
+    ): Boolean {
+        fun parts(v: String) = v.split('.')
+            .map { it.takeWhile { c -> c.isDigit() }
+                .toIntOrNull() ?: 0 }
+        val a = parts(version)
+        val b = parts(minimum)
+        for (i in 0 until maxOf(a.size, b.size)) {
+            val x = a.getOrElse(i) { 0 }
+            val y = b.getOrElse(i) { 0 }
+            if (x != y) return x > y
+        }
+        return true
+    }
+
+    /**
+     * Instant cached status for first paint; the refresh
+     * merges over it. A cached score is only shown with
+     * its real date so a stale number never poses as
+     * today's.
+     */
+    fun statusMap(context: Context): Map<String, Any?> {
+        val p = prefs(context)
+        val version = healthVersion(context)
+        val state = when {
+            version == null -> "health_missing"
+            !versionAtLeast(version, MIN_HEALTH_VERSION) ->
+                "health_old"
+            !sdkPresent() -> "sdk_missing"
+            else -> p.getString(KEY_STATE, null)
+                ?: "permission_needed"
+        }
+        val score = p.getInt(KEY_SCORE, -1)
+        val prev = p.getInt(KEY_PREV_SCORE, -1)
+        return mapOf(
+            "state" to state,
+            "score" to if (score in 0..100) score else null,
+            "prevScore" to if (prev in 0..100) prev else null,
+            "scoreDate" to p.getString(KEY_SCORE_DATE, null),
+            "fetchedAt" to p.getLong(KEY_FETCHED_AT, 0L),
+            "healthVersion" to version
+        )
+    }
+
+    /**
+     * Refresh on a background thread. [requestPermission]
+     * is the Open-Now-Brief entry (F5 rule: every Brief
+     * permission plugs into opening Brief, no settings
+     * row); a denied consent is not re-asked for 24h
+     * unless [force] (card tap) so opening Brief never
+     * nags. Callback runs on the refresh thread.
+     */
+    fun refresh(
+        activity: Activity,
+        requestPermission: Boolean,
+        force: Boolean,
+        callback: (Map<String, Any?>) -> Unit
+    ) {
+        if (refreshing) {
+            callback(statusMap(activity))
+            return
+        }
+        refreshing = true
+        Thread {
+            try {
+                callback(refreshBlocking(
+                    activity, requestPermission, force
+                ))
+            } catch (t: Throwable) {
+                Log.w(TAG, "NowBrief energy refresh failed", t)
+                callback(statusMap(activity))
+            } finally {
+                refreshing = false
+            }
+        }.start()
+    }
+
+    private fun saveState(context: Context, state: String) {
+        prefs(context).edit()
+            .putString(KEY_STATE, state)
+            .putLong(KEY_FETCHED_AT, System.currentTimeMillis())
+            .apply()
+    }
+
+    private fun refreshBlocking(
+        activity: Activity,
+        requestPermission: Boolean,
+        force: Boolean
+    ): Map<String, Any?> {
+        val context = activity.applicationContext
+        val version = healthVersion(context)
+        if (version == null) return statusMap(context)
+        if (!versionAtLeast(version, MIN_HEALTH_VERSION)) {
+            return statusMap(context)
+        }
+        if (!sdkPresent()) return statusMap(context)
+        return try {
+            readScore(activity, requestPermission, force)
+            statusMap(context)
+        } catch (t: Throwable) {
+            val cause =
+                (t as? InvocationTargetException)?.targetException
+                    ?: t
+            val name = cause.javaClass.simpleName
+            Log.w(
+                TAG,
+                "NowBrief energy read failed: $name " +
+                    (cause.message ?: "")
+            )
+            saveState(
+                context,
+                when {
+                    name.contains("Authorization") ->
+                        "unauthorized"
+                    name.contains("Permission") -> "denied"
+                    else -> "error"
+                }
+            )
+            statusMap(context)
+        }
+    }
+
+    private fun call(
+        target: Any,
+        method: String,
+        vararg args: Any?
+    ): Any? {
+        val m = target.javaClass.methods.firstOrNull {
+            it.name == method &&
+                it.parameterCount == args.size
+        } ?: throw NoSuchMethodException(
+            "${target.javaClass.name}.$method/${args.size}"
+        )
+        return m.invoke(target, *args)
+    }
+
+    private fun futureGet(future: Any?): Any? {
+        if (future == null) return null
+        val get = future.javaClass.methods.firstOrNull {
+            it.name == "get" && it.parameterCount == 2
+        } ?: future.javaClass.methods.first {
+            it.name == "get" && it.parameterCount == 0
+        }
+        return if (get.parameterCount == 2) {
+            get.invoke(future, 30L, TimeUnit.SECONDS)
+        } else {
+            get.invoke(future)
+        }
+    }
+
+    private fun staticField(
+        className: String,
+        field: String
+    ): Any? =
+        Class.forName(className).getField(field).get(null)
+
+    private fun readScore(
+        activity: Activity,
+        requestPermission: Boolean,
+        force: Boolean
+    ) {
+        val context = activity.applicationContext
+        val service = Class.forName(
+            "com.samsung.android.sdk.health.data" +
+                ".HealthDataService"
+        )
+        // HealthDataService is a Kotlin object: INSTANCE
+        // holds the singleton, getStore is its method.
+        val instance = try {
+            service.getField("INSTANCE").get(null)
+        } catch (_: Throwable) {
+            null
+        }
+        val store = if (instance != null) {
+            call(instance, "getStore", context)
+        } else {
+            service.methods.first {
+                it.name == "getStore" &&
+                    it.parameterCount == 1
+            }.invoke(null, context)
+        } ?: throw IllegalStateException("no store")
+
+        val energyType = staticField(
+            "com.samsung.android.sdk.health.data.request" +
+                ".DataTypes",
+            "ENERGY_SCORE"
+        )
+        val readAccess = staticField(
+            "com.samsung.android.sdk.health.data" +
+                ".permission.AccessType",
+            "READ"
+        )
+        val permissionClass = Class.forName(
+            "com.samsung.android.sdk.health.data" +
+                ".permission.Permission"
+        )
+        val permission = permissionClass.methods.first {
+            it.name == "of" && it.parameterCount == 2
+        }.invoke(null, energyType, readAccess)
+        val wanted = setOf(permission)
+
+        var granted = futureGet(
+            call(store, "getGrantedPermissionsAsync", wanted)
+        ) as? Set<*> ?: emptySet<Any>()
+        if (!granted.contains(permission)) {
+            val lastAsk = prefs(context)
+                .getLong(KEY_PERMISSION_ASKED_AT, 0L)
+            val mayAsk = requestPermission && (force ||
+                System.currentTimeMillis() - lastAsk >=
+                    PERMISSION_REASK_MS)
+            if (!mayAsk) {
+                saveState(context, "permission_needed")
+                return
+            }
+            prefs(context).edit().putLong(
+                KEY_PERMISSION_ASKED_AT,
+                System.currentTimeMillis()
+            ).apply()
+            granted = futureGet(
+                call(
+                    store,
+                    "requestPermissionsAsync",
+                    wanted,
+                    activity
+                )
+            ) as? Set<*> ?: emptySet<Any>()
+            if (!granted.contains(permission)) {
+                saveState(context, "denied")
+                return
+            }
+        }
+
+        // Last 7 days, newest first: today's score plus
+        // the previous recorded day for the detail card's
+        // delta row (native health_score_container).
+        val builder = call(
+            energyType!!, "getReadDataRequestBuilder"
+        ) ?: throw IllegalStateException("no builder")
+        val today = LocalDate.now()
+        val filterClass = Class.forName(
+            "com.samsung.android.sdk.health.data.request" +
+                ".LocalDateFilter"
+        )
+        val filter = filterClass.methods.first {
+            it.name == "of" && it.parameterCount == 2
+        }.invoke(null, today.minusDays(6), today)
+        call(builder, "setLocalDateFilter", filter)
+        val desc = staticField(
+            "com.samsung.android.sdk.health.data.request" +
+                ".Ordering",
+            "DESC"
+        )
+        runCatching { call(builder, "setOrdering", desc) }
+        val request = call(builder, "build")
+        val response = futureGet(
+            call(store, "readDataAsync", request)
+        )
+        val points = extractPoints(response)
+        if (points.isEmpty()) {
+            saveState(context, "no_data")
+            return
+        }
+        val field = staticField(
+            "com.samsung.android.sdk.health.data.request" +
+                ".DataType\$EnergyScoreType",
+            "ENERGY_SCORE"
+        )
+        val scored = points.mapNotNull { point ->
+            val value = runCatching {
+                call(point, "getValue", field)
+            }.getOrNull() as? Number ?: return@mapNotNull null
+            val start = runCatching {
+                call(point, "getStartTime")
+            }.getOrNull() as? Instant
+            Triple(
+                value.toInt(),
+                start?.toEpochMilli() ?: 0L,
+                start
+            )
+        }.sortedByDescending { it.second }
+        if (scored.isEmpty()) {
+            saveState(context, "no_data")
+            return
+        }
+        val latest = scored.first()
+        val prev = scored.getOrNull(1)
+        val date = latest.third
+            ?.atZone(java.time.ZoneId.systemDefault())
+            ?.toLocalDate()?.toString()
+        prefs(context).edit()
+            .putInt(KEY_SCORE, latest.first)
+            .putInt(KEY_PREV_SCORE, prev?.first ?: -1)
+            .putString(KEY_SCORE_DATE, date)
+            .putString(KEY_STATE, "ok")
+            .putLong(KEY_FETCHED_AT, System.currentTimeMillis())
+            .apply()
+        Log.i(
+            TAG,
+            "NowBrief energy score read ok date=$date"
+        )
+    }
+
+    private fun extractPoints(response: Any?): List<Any> {
+        if (response == null) return emptyList()
+        if (response is List<*>) {
+            return response.filterNotNull()
+        }
+        for (name in listOf(
+            "getDataList", "getData", "getList"
+        )) {
+            val value = runCatching {
+                call(response, name)
+            }.getOrNull()
+            if (value is List<*>) {
+                return value.filterNotNull()
+            }
+        }
+        Log.w(
+            TAG,
+            "NowBrief energy response shape unknown: " +
+                response.javaClass.name + " methods=" +
+                response.javaClass.methods
+                    .map { it.name }.distinct()
+                    .filter { it.startsWith("get") }
+                    .joinToString(",")
+        )
+        return emptyList()
+    }
+
+    /**
+     * Expression mascot for a level, runtime lookup from
+     * Smart Suggestions (custom_card_health_energy_score_
+     * excellent/good/fair/attention, 195px PNGs in
+     * 7.3.31.4; REA sec. Y). His installed 7.3.22.4 may
+     * lack them: then the Samsung Health app icon itself
+     * is rendered, never a self-drawn mascot/logo.
+     */
+    fun iconPng(context: Context, level: String): ByteArray? {
+        val mascot = drawablePng(
+            context,
+            SMART_SUGGESTIONS_PACKAGE,
+            "custom_card_health_energy_score_$level"
+        )
+        if (mascot != null) return mascot
+        val appIcon = try {
+            context.packageManager
+                .getApplicationIcon(SHEALTH_PACKAGE)
+        } catch (_: Throwable) {
+            null
+        }
+        return appIcon?.let { drawableToPng(it) }
+    }
+
+    private fun drawablePng(
+        context: Context,
+        pkg: String,
+        name: String
+    ): ByteArray? = try {
+        val pkgContext = context.createPackageContext(
+            pkg, Context.CONTEXT_IGNORE_SECURITY
+        )
+        val res = pkgContext.resources
+        val id = res.getIdentifier(name, "drawable", pkg)
+        Log.i(
+            TAG,
+            "NowBrief energy icon $name id=$id pkg=$pkg"
+        )
+        if (id == 0) {
+            null
+        } else {
+            res.getDrawable(id, null)?.let { drawableToPng(it) }
+        }
+    } catch (t: Throwable) {
+        Log.w(TAG, "NowBrief energy icon lookup failed", t)
+        null
+    }
+
+    private fun drawableToPng(drawable: Drawable): ByteArray? {
+        val bitmap = if (drawable is BitmapDrawable &&
+            drawable.bitmap != null
+        ) {
+            drawable.bitmap
+        } else {
+            val w = drawable.intrinsicWidth
+                .takeIf { it > 0 } ?: 192
+            val h = drawable.intrinsicHeight
+                .takeIf { it > 0 } ?: 192
+            Bitmap.createBitmap(
+                w, h, Bitmap.Config.ARGB_8888
+            ).also { bmp ->
+                val canvas = Canvas(bmp)
+                drawable.setBounds(0, 0, w, h)
+                drawable.draw(canvas)
+            }
+        }
+        val out = ByteArrayOutputStream()
+        return if (bitmap.compress(
+                Bitmap.CompressFormat.PNG, 100, out
+            )
+        ) {
+            out.toByteArray()
+        } else {
+            null
+        }
+    }
+
+    fun openSamsungHealth(context: Context): Boolean =
+        try {
+            val intent = context.packageManager
+                .getLaunchIntentForPackage(SHEALTH_PACKAGE)
+            if (intent == null) {
+                false
+            } else {
+                intent.addFlags(
+                    android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+                )
+                context.startActivity(intent)
+                true
+            }
+        } catch (_: Throwable) {
+            false
+        }
+}

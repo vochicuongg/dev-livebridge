@@ -4,6 +4,7 @@ import java.util.Properties
 plugins {
     id("com.android.application")
     id("kotlin-android")
+    id("org.jetbrains.kotlin.plugin.parcelize")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
@@ -27,12 +28,12 @@ android {
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
 
     kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_11.toString()
+        jvmTarget = JavaVersion.VERSION_17.toString()
     }
 
     defaultConfig {
@@ -121,6 +122,22 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("io.github.d4viddf:hyperisland_kit:0.4.3")
+    // Feature F27: Samsung Health Data SDK is a
+    // proprietary AAR from the Samsung Developer portal
+    // (not on Maven, licence bars redistribution), so it
+    // stays an optional local file: drop
+    // samsung-health-data-api-*.aar into android/app/libs/
+    // and rebuild to light up the Energy Score card.
+    // Without it the app still builds and the card
+    // honestly reports the SDK missing; the bridge code
+    // (NowBriefEnergy) reaches the SDK by reflection.
+    implementation(fileTree(mapOf(
+        "dir" to "libs",
+        "include" to listOf("*.aar")
+    )))
+    // Required by the Samsung Health Data SDK sample
+    // setup alongside kotlin-parcelize (above).
+    implementation("com.google.code.gson:gson:2.11.0")
 }
 
 flutter {
