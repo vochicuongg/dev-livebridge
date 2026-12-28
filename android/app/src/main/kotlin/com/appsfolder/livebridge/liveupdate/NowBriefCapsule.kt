@@ -85,7 +85,7 @@ internal object NowBriefCapsule {
      * cancel() never fires deleteIntent, and the consumed
      * key is untouched, so the period is not consumed.
      */
-    private const val CAPSULE_STYLE_VERSION = 10
+    private const val CAPSULE_STYLE_VERSION = 14
 
     /** Post, refresh or cancel the capsule to match prefs + policy. */
     fun sync(context: Context) {
@@ -394,11 +394,35 @@ internal object NowBriefCapsule {
                 )
             )
         }
-        return if (SamsungLiveUpdateReparser.isSamsungDevice()) {
-            SamsungOneUi7NowBarCompat.markEligible(notification)
-        } else {
-            notification
+        if (!SamsungLiveUpdateReparser.isSamsungDevice()) {
+            return notification
         }
+        val eligible =
+            SamsungOneUi7NowBarCompat.markEligible(notification)
+        // Feature F14 (device evidence 29/12 04:35): the
+        // expanded-card head renders the SMALL icon, never
+        // firstIcon/largeIcon (SystemUI REA: firstIcon is
+        // stored, not bound). showSmallIcon=false made
+        // Samsung fall back to the LiveBridge app icon;
+        // =true drew the sunrise glyph squircle. The route
+        // Buds/Watch prove on this device (Rounds 81-82,
+        // LiveUpdateNotifier): swap the small icon after
+        // build() through Notification.Builder
+        // .recoverBuilder(...).setSmallIcon(Icon) with the
+        // disc bitmap, then re-mark eligibility (Round 403:
+        // recoverBuilder drops Samsung semFlags). Chip/
+        // nowbar extras already carry the same disc, so
+        // pill/chip rendering is unchanged.
+        val rebuilt = Notification.Builder
+            .recoverBuilder(context, eligible)
+            .setSmallIcon(Icon.createWithBitmap(chipIcon.bitmap))
+            .build()
+        Log.i(
+            TAG,
+            "NowBrief small icon type after swap: " +
+                rebuilt.smallIcon?.type
+        )
+        return SamsungOneUi7NowBarCompat.markEligible(rebuilt)
     }
 
     private fun buildSamsungExtras(
@@ -417,16 +441,14 @@ internal object NowBriefCapsule {
             putCharSequence(KEY_NOWBAR_PRIMARY_INFO, title)
             putCharSequence(KEY_NOWBAR_SECONDARY_INFO, subtitle)
             putInt(KEY_CHIP_BG_COLOR, chipBackgroundColor)
-            // F10 device evidence (29/12 04:20): with
-            // showSmallIcon=true Samsung drew the sunrise
-            // small-icon glyph on a solid blue squircle at
-            // the expanded-card head, even though chip/
-            // nowbar/first/large all carried the disc.
-            // Hiding the small icon in the card head lets
-            // firstIcon/largeIcon (the disc) show; the
-            // status-bar small icon stays the monochrome
-            // glyph per platform convention.
-            putBoolean(KEY_SHOW_SMALL_ICON, false)
+            // F14 device evidence (29/12 04:35): with
+            // showSmallIcon=false Samsung fell back to the
+            // LiveBridge app icon at the expanded-card head
+            // (firstIcon/largeIcon are not bound there).
+            // Keep it true and swap the small icon itself
+            // to the disc bitmap after build() (see above),
+            // exactly as Buds/Watch do.
+            putBoolean(KEY_SHOW_SMALL_ICON, true)
             // F7/F8 icon slot audit: ONE native resource
             // icon (brief_activity_icon_<period> via
             // Icon.createWithResource, no tint) feeds every
@@ -435,9 +457,9 @@ internal object NowBriefCapsule {
             // head) — and a Bitmap decoded from that same
             // drawable is setLargeIcon (shade card).
             // secondaryInfoIcon stays absent (native has
-            // none; F2's small bulb came from it). The only masked
-            // slot is setSmallIcon (status-bar alpha mask,
-            // platform convention; own sunrise glyph).
+            // none; F2's small bulb came from it). F14 also
+            // swaps setSmallIcon to the disc bitmap, since
+            // the expanded-card head renders that slot.
             putParcelable(KEY_CHIP_ICON, icon)
             putParcelable(KEY_NOWBAR_ICON, icon)
             putParcelable(KEY_FIRST_ICON, icon)

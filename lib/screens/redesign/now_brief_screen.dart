@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -272,62 +273,78 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     return strings.nowBriefAqiUnhealthy;
   }
 
-  /// Weather card, structure from Cường's native reference
-  /// image: condition glyph, big temp, place name, right
-  /// condition/AQI label + high/low, then UV/AQI lines only
-  /// when Open-Meteo returned real values.
-  ///
-  /// F11: card colour follows the time of day instead of
-  /// solid blue at all hours. Anchors are REA tokens —
-  /// morning disc stops #5DCFB2/#1EDAF2
-  /// (nowbar_icon_background_morning_light), afternoon_dark
-  /// #597EAF->#3865A1, evening disc peach->pink->purple
-  /// (measured F9), evening_dark solid #16273B — darkened
-  /// where needed so white text stays readable; those
-  /// darkenings are derived, not APK values.
-  ({Color a, Color b}) _weatherCardGradient(
-    NowBriefPeriod period,
-    bool dark,
-  ) {
-    switch (period) {
-      case NowBriefPeriod.morning:
-        return dark
-            ? (a: const Color(0xFF146B8C), b: const Color(0xFF147A66))
-            : (a: const Color(0xFF1B8FBF), b: const Color(0xFF1FA98F));
-      case NowBriefPeriod.day:
-        return dark
-            ? (a: const Color(0xFF1D5FA8), b: const Color(0xFF2456A6))
-            : (a: const Color(0xFF1E8FE0), b: const Color(0xFF2E7FD6));
-      case NowBriefPeriod.evening:
-        return dark
-            ? (a: const Color(0xFF9C4A5E), b: const Color(0xFF5E3A8C))
-            : (a: const Color(0xFFD96C57), b: const Color(0xFF8E5BC0));
-      case NowBriefPeriod.night:
-        return (
-          a: const Color(0xFF16273B),
-          b: const Color(0xFF2A3A6B),
-        );
+  /// Weather card (F15): Samsung Weather widget REA
+  /// (com.sec.android.daemonapp 1.7.30.61, FEATURE-REA
+  /// sec. P) + Cường's native Brief reference images.
+  /// Gradient stops are the widget_bg_gradient_* vector
+  /// colours (bottom offset 0 to top offset 1 in the APK;
+  /// listed here top to bottom): sunny #3B7FDB->#68A5DB,
+  /// clear night #172B62->#294B79->#17458E, cloudy
+  /// #3662A4->#838CB7, rain #528E8C->#4AB6C1, rain night
+  /// #313B6A->#5F6A9F, thunderstorm
+  /// #2B4766->#536498->#576C8F, cold/snow
+  /// #547F9C->#8AC2D6 (widget_card_bg_cold over the cold
+  /// gradient end, white text stays readable). Partly
+  /// cloudy day reuses the sunny gradient (its solid token
+  /// partly_cloudy_day_bg #5397E2 sits between the stops);
+  /// partly night reuses clear-night (card token
+  /// #323D73). Fog uses cloudy.
+  List<Color> _weatherCardGradient(int code, bool isDay) {
+    if (code >= 95) {
+      return const <Color>[
+        Color(0xFF2B4766),
+        Color(0xFF536498),
+        Color(0xFF576C8F),
+      ];
     }
+    if (code >= 71 && code <= 77 || code == 85 || code == 86) {
+      return const <Color>[Color(0xFF547F9C), Color(0xFF8AC2D6)];
+    }
+    if (code >= 51 && code <= 67 || code >= 80 && code <= 82) {
+      return isDay
+          ? const <Color>[Color(0xFF528E8C), Color(0xFF4AB6C1)]
+          : const <Color>[Color(0xFF313B6A), Color(0xFF5F6A9F)];
+    }
+    if (code == 3 || code == 45 || code == 48) {
+      return const <Color>[Color(0xFF3662A4), Color(0xFF838CB7)];
+    }
+    if (!isDay) {
+      return const <Color>[
+        Color(0xFF172B62),
+        Color(0xFF294B79),
+        Color(0xFF17458E),
+      ];
+    }
+    return const <Color>[Color(0xFF3B7FDB), Color(0xFF68A5DB)];
   }
 
-  /// Condition glyph from the real WMO code + period:
-  /// sun by day, moon/stars at night, cloud/rain/snow/
-  /// thunder/fog from the code. Unknown code falls back to
-  /// the period sun/moon, never an invented condition.
-  Widget _weatherGlyph(int code, NowBriefPeriod period) {
-    const Color white = Color(0xFFFCFCFF);
-    final bool night = period == NowBriefPeriod.night ||
-        period == NowBriefPeriod.evening;
-    final Widget orb = night
-        ? const Icon(
-            Icons.nightlight_round,
-            size: 34,
-            color: Color(0xFFFFE9A8),
+  /// Fallback glyph drawn only when the Samsung Weather
+  /// package icon cannot be read at runtime. Shapes and
+  /// colours measured from weather_ic_* vectors (REA):
+  /// sun disc #FFCF50 with #D5BB75 rim, moon crescent
+  /// #BFD6DE, cloud #FFFFFF/#F1F1F1, thunder bolt
+  /// #FFEE57 over grey cloud #959595/#858383, snow
+  /// #D3F2FF, rain streaks white. Unknown code falls back
+  /// to the period sun/moon, never an invented condition.
+  Widget _weatherGlyph(int code, bool isDay, {double size = 46}) {
+    const Color white = Color(0xFFFFFFFF);
+    const Color cloudShade = Color(0xFFF1F1F1);
+    final Widget orb = isDay
+        ? Container(
+            width: size * 0.72,
+            height: size * 0.72,
+            decoration: const BoxDecoration(
+              shape: BoxShape.circle,
+              color: Color(0xFFFFCF50),
+              border: Border.fromBorderSide(
+                BorderSide(color: Color(0xFFD5BB75), width: 3),
+              ),
+            ),
           )
-        : const Icon(
-            Icons.circle,
-            size: 36,
-            color: Color(0xFFFFC94D),
+        : Icon(
+            Icons.nightlight_round,
+            size: size * 0.78,
+            color: const Color(0xFFBFD6DE),
           );
     final bool fog = code == 45 || code == 48;
     final bool drizzle = code >= 51 && code <= 57;
@@ -337,29 +354,11 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         code == 85 ||
         code == 86;
     final bool thunder = code >= 95;
-    final bool cloudy = code >= 1;
-    if (!cloudy && !fog && !drizzle && !rain && !snow && !thunder) {
-      // Clear (or unknown): orb alone, stars at night.
+    if (code <= 0 && !fog && !drizzle && !rain && !snow && !thunder) {
       return SizedBox(
-        width: 46,
-        height: 46,
-        child: Stack(
-          children: <Widget>[
-            Positioned(left: 2, top: 4, child: orb),
-            if (night) ...<Widget>[
-              const Positioned(
-                right: 2,
-                top: 2,
-                child: Icon(Icons.star, size: 10, color: white),
-              ),
-              const Positioned(
-                right: 10,
-                top: 14,
-                child: Icon(Icons.star, size: 7, color: white),
-              ),
-            ],
-          ],
-        ),
+        width: size,
+        height: size,
+        child: Center(child: orb),
       );
     }
     final IconData? under = thunder
@@ -372,30 +371,107 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                     ? Icons.foggy
                     : null;
     return SizedBox(
-      width: 46,
-      height: 46,
+      width: size,
+      height: size,
       child: Stack(
         children: <Widget>[
-          if (code <= 2) Positioned(left: 0, top: 0, child: orb),
+          if (code <= 2)
+            Positioned(left: 0, top: 0, child: orb),
           Positioned(
-            left: code <= 2 ? 14 : 6,
-            top: code <= 2 ? 14 : 2,
-            child: const Icon(Icons.cloud, size: 34, color: white),
+            left: code <= 2 ? size * 0.3 : size * 0.08,
+            top: code <= 2 ? size * 0.34 : size * 0.05,
+            child: Icon(
+              Icons.cloud,
+              size: size * 0.72,
+              color: thunder
+                  ? const Color(0xFF959595)
+                  : white,
+            ),
           ),
+          if (code > 2 && !thunder)
+            Positioned(
+              left: size * 0.02,
+              top: size * 0.22,
+              child: Icon(
+                Icons.cloud,
+                size: size * 0.5,
+                color: cloudShade,
+              ),
+            ),
           if (under != null)
             Positioned(
-              left: 12,
+              left: size * 0.3,
               bottom: 0,
               child: Icon(
                 under,
-                size: 16,
+                size: size * 0.36,
                 color: thunder
-                    ? const Color(0xFFFFC94D)
-                    : const Color(0xFFBFE3FF),
+                    ? const Color(0xFFFFEE57)
+                    : snow
+                        ? const Color(0xFFD3F2FF)
+                        : white,
               ),
             ),
         ],
       ),
+    );
+  }
+
+  /// Samsung Weather runtime icon when readable, else the
+  /// measured fallback glyph.
+  Widget _weatherIcon(
+    Object? png,
+    int code,
+    bool isDay, {
+    double size = 46,
+  }) {
+    if (png is Uint8List && png.isNotEmpty) {
+      return Image.memory(
+        png,
+        width: size,
+        height: size,
+        fit: BoxFit.contain,
+      );
+    }
+    return _weatherGlyph(code, isDay, size: size);
+  }
+
+  Widget _hourlyColumn(
+    AppStrings strings,
+    Map<dynamic, dynamic> item,
+  ) {
+    const Color white = Color(0xFFFCFCFF);
+    final String time = item['time']?.toString() ?? '';
+    final String hour =
+        time.length >= 16 ? time.substring(11, 16) : '';
+    final Object? temp = item['temperature'];
+    final int code = item['weatherCode'] is num
+        ? (item['weatherCode'] as num).toInt()
+        : -1;
+    final bool isDay = item['isDay'] is bool
+        ? item['isDay'] as bool
+        : true;
+    return Column(
+      children: <Widget>[
+        Text(
+          hour,
+          style: LbTextStyles.body.copyWith(
+            fontSize: 12,
+            color: white,
+          ),
+        ),
+        const SizedBox(height: 6),
+        _weatherIcon(item['iconPng'], code, isDay, size: 26),
+        const SizedBox(height: 6),
+        Text(
+          temp is num ? '${temp.round()}°' : '—',
+          style: LbTextStyles.body.copyWith(
+            fontSize: 14,
+            color: white,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
     );
   }
 
@@ -419,10 +495,29 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         weather?['weatherCode'] is num
             ? (weather!['weatherCode'] as num).toInt()
             : -1;
-    final ({Color a, Color b}) gradient =
-        _weatherCardGradient(period, dark);
+    // F15: real is_day from Open-Meteo; period is only
+    // the fallback for caches written before F15.
+    final bool isDay = weather?['isDay'] is bool
+        ? weather!['isDay'] as bool
+        : period == NowBriefPeriod.morning ||
+            period == NowBriefPeriod.day;
+    final List<Color> gradient = _weatherCardGradient(code, isDay);
     const Color white = Color(0xFFFCFCFF);
-    final Widget glyph = _weatherGlyph(code, period);
+    final Widget glyph =
+        _weatherIcon(weather?['iconPng'], code, isDay);
+    final List<dynamic> hourly = weather?['hourly'] is List
+        ? weather!['hourly'] as List<dynamic>
+        : const <dynamic>[];
+    final String sunset =
+        (weather?['sunset']?.toString() ?? '').trim();
+    final DateTime? sunsetAt = DateTime.tryParse(sunset);
+    final String sunsetTime = sunsetAt != null &&
+            sunsetAt.isAfter(DateTime.now()) &&
+            sunset.length >= 16
+        ? sunset.substring(11, 16)
+        : '';
+    final Object? tomorrowHigh = weather?['tomorrowHigh'];
+    final Object? tomorrowLow = weather?['tomorrowLow'];
     final List<Widget> advice = <Widget>[
       if (uv is num)
         Text(
@@ -449,9 +544,9 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: <Color>[gradient.a, gradient.b],
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: gradient,
         ),
         borderRadius: BorderRadius.circular(22),
       ),
@@ -526,12 +621,10 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: <Widget>[
                       Text(
-                      aqi is num
-                          ? _aqiLabel(strings, aqi.toInt())
-                          : _weatherDescription(
-                              strings,
-                              weather?['weatherCode'],
-                            ),
+                        _weatherDescription(
+                          strings,
+                          weather?['weatherCode'],
+                        ),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.right,
@@ -562,6 +655,83 @@ class _NowBriefScreenState extends State<NowBriefScreen>
               style: LbTextStyles.body.copyWith(
                 fontSize: 15,
                 color: white,
+              ),
+            ),
+          ],
+          // F15 reference layout: divider, hourly strip
+          // (hour, small icon, temp) with sunset as the
+          // last column; sunset/tomorrow lines when there
+          // is no strip. Real Open-Meteo values only.
+          if (hasWeather && hourly.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 14),
+            const Divider(color: Color(0x59FFFFFF), height: 1),
+            const SizedBox(height: 12),
+            Row(
+              children: <Widget>[
+                for (final dynamic item in hourly)
+                  if (item is Map)
+                    Expanded(
+                      child: _hourlyColumn(strings, item),
+                    ),
+                if (sunsetTime.isNotEmpty)
+                  Expanded(
+                    child: Column(
+                      children: <Widget>[
+                        Text(
+                          sunsetTime,
+                          style: LbTextStyles.body.copyWith(
+                            fontSize: 12,
+                            color: white,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        _weatherIcon(
+                          weather?['sunsetIconPng'],
+                          -1,
+                          true,
+                          size: 26,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          strings.nowBriefSunsetLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: LbTextStyles.body.copyWith(
+                            fontSize: 13,
+                            color: white,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ] else if (hasWeather && sunsetTime.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 14),
+            const Divider(color: Color(0x59FFFFFF), height: 1),
+            const SizedBox(height: 12),
+            Text(
+              strings.nowBriefSunsetAt(sunsetTime),
+              style: LbTextStyles.body.copyWith(
+                fontSize: 15,
+                color: white,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+          if (hasWeather &&
+              tomorrowHigh is num &&
+              tomorrowLow is num) ...<Widget>[
+            const SizedBox(height: 10),
+            Text(
+              strings.nowBriefTomorrowRange(
+                tomorrowHigh.round(),
+                tomorrowLow.round(),
+              ),
+              style: LbTextStyles.body.copyWith(
+                fontSize: 15,
+                color: white,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ],

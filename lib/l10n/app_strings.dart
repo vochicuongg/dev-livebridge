@@ -2958,6 +2958,25 @@ class AppStrings {
     vi: 'Không tốt cho sức khỏe',
   );
 
+  // Feature F15: hourly strip / sunset / tomorrow lines
+  // from Cường's native Brief reference images; shown
+  // only with real Open-Meteo values.
+  String get nowBriefSunsetLabel => tr(
+    en: 'Sunset',
+    ru: 'Закат',
+    vi: 'Hoàng hôn',
+  );
+  String nowBriefSunsetAt(String time) => tr(
+    en: 'Sunset at $time',
+    ru: 'Закат в $time',
+    vi: 'Hoàng hôn lúc $time',
+  );
+  String nowBriefTomorrowRange(int high, int low) => tr(
+    en: 'Tomorrow ↑$high° / ↓$low°',
+    ru: 'Завтра ↑$high° / ↓$low°',
+    vi: 'Ngày mai ↑$high° / ↓$low°',
+  );
+
   String get nowBriefCaseLabel => tr(
     en: 'Case',
     ru: 'Футляр',
