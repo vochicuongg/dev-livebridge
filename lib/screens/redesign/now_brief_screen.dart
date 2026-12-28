@@ -1001,6 +1001,11 @@ class _NowBriefScreenState extends State<NowBriefScreen>
 
     final Object? phoneLevel = _data?['phoneBatteryLevel'];
     final bool phoneCharging = _data?['phoneCharging'] == true;
+    // Real daily usage from NowBriefCapsule.dataMap
+    // (wifiBytesToday / mobileBytesToday), null when the
+    // tracker has nothing to report.
+    final Object? wifi = _data?['wifiBytesToday'];
+    final Object? mobile = _data?['mobileBytesToday'];
     final Object? weatherRaw = _data?['weather'];
     final Map<dynamic, dynamic>? weather =
         weatherRaw is Map ? weatherRaw : null;
