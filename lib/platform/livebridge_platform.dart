@@ -893,6 +893,16 @@ class LiveBridgePlatform {
     'offset': offset,
     'limit': limit,
   });
+  // Feature F1: Now Brief.
+  static Future<bool> getNowBriefEnabled() =>
+      _askBool('getNowBriefEnabled');
+  static Future<bool> setNowBriefEnabled(bool value) =>
+      _askBool('setNowBriefEnabled', {'value': value});
+  static Future<Map<dynamic, dynamic>?> getNowBriefData() =>
+      _channel.invokeMapMethod<dynamic, dynamic>('getNowBriefData');
+  static Future<bool> markNowBriefOpened() =>
+      _askBool('markNowBriefOpened');
+
   static Future<bool> getNetworkSpeedEnabled() =>
       _askBool('getNetworkSpeedEnabled');
   static Future<bool> setNetworkSpeedEnabled(bool value) =>

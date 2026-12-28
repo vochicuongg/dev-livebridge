@@ -62,6 +62,7 @@ import com.kakao.taxi.liveupdate.LiveParserDictionaryLoader
 import com.kakao.taxi.liveupdate.LiveUpdateNotifier
 import com.kakao.taxi.liveupdate.LiveUpdateNotificationListenerService
 import com.kakao.taxi.liveupdate.NetworkSpeedForegroundService
+import com.kakao.taxi.liveupdate.NowBriefCapsule
 import com.kakao.taxi.liveupdate.WearOsLiveUpdatesPolicy
 import com.kakao.taxi.liveupdate.PromotedAccessPolicy
 import com.kakao.taxi.liveupdate.NativeAppStrings
@@ -686,6 +687,7 @@ class MainActivity : FlutterActivity() {
     override fun onResume() {
         super.onResume()
         syncRecentsVisibility()
+        NowBriefCapsule.sync(applicationContext)
         val prefs = ConverterPrefs(applicationContext)
         if (prefs.getConverterEnabled() && !LiveUpdateNotificationListenerService.isConnected()) {
             LiveUpdateNotificationListenerService.requestRebindIfEnabled(applicationContext, "app_resumed")
@@ -782,6 +784,7 @@ class MainActivity : FlutterActivity() {
         syncKeepAliveForegroundService(prefs)
         syncNetworkSpeedService(prefs)
         syncFlashlightService(prefs)
+        NowBriefCapsule.sync(applicationContext)
         syncNotificationCapsule(prefs)
         syncChargingInfo(prefs)
         clearDynamicLauncherShortcuts()
@@ -2460,6 +2463,22 @@ class MainActivity : FlutterActivity() {
             "getFlashlightCapability" -> {
                 res.success(FlashlightController(applicationContext).getCapability().toMap())
             }
+            // Feature F1: Now Brief.
+            "getNowBriefEnabled" -> res.success(prefs.getNowBriefEnabled())
+            "setNowBriefEnabled" -> {
+                prefs.setNowBriefEnabled(
+                    call.argument<Boolean>("value") ?: false
+                )
+                NowBriefCapsule.sync(applicationContext)
+                res.success(true)
+            }
+            "getNowBriefData" -> {
+                res.success(NowBriefCapsule.dataMap(applicationContext))
+            }
+            "markNowBriefOpened" -> {
+                NowBriefCapsule.markOpened(applicationContext)
+                res.success(true)
+            }
 
             "getOtpDetectionEnabled" -> res.success(prefs.getOtpDetectionEnabled())
             "setOtpDetectionEnabled" -> {
@@ -3117,6 +3136,7 @@ class MainActivity : FlutterActivity() {
             "com.kakao.taxi.action.OPEN_GALAXY_BUDS"
         const val EXTRA_DESTINATION = "livebridge_destination"
         const val DESTINATION_GALAXY_BUDS = "galaxy_buds"
+        const val DESTINATION_NOW_BRIEF = "now_brief"
         private const val METHOD_CHANNEL = "livebridge/platform"
         private const val REQUEST_POST_NOTIFICATIONS = 2406
         private const val REQUEST_BLUETOOTH_CONNECT = 2407

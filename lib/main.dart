@@ -8,6 +8,7 @@ import 'l10n/app_locale_controller.dart';
 import 'platform/livebridge_platform.dart';
 import 'screens/redesign/buds_home_screen.dart';
 import 'screens/redesign/home_redesign_screen.dart';
+import 'screens/redesign/now_brief_screen.dart';
 import 'theme/livebridge_tokens.dart';
 
 Future<void> main() async {
@@ -93,9 +94,24 @@ class _LiveBridgeAppState extends State<LiveBridgeApp> {
   }
 
   Future<void> _openDestination(String destination) async {
-    if (destination != 'galaxy_buds') return;
     final NavigatorState? navigator = _navigatorKey.currentState;
     if (navigator == null) return;
+    if (destination == 'now_brief') {
+      if (_routeTracker.contains('/now-brief')) {
+        navigator.popUntil(
+          (Route<dynamic> route) => route.settings.name == '/now-brief',
+        );
+        return;
+      }
+      await navigator.push<void>(
+        MaterialPageRoute<void>(
+          settings: const RouteSettings(name: '/now-brief'),
+          builder: (BuildContext context) => const NowBriefScreen(),
+        ),
+      );
+      return;
+    }
+    if (destination != 'galaxy_buds') return;
     if (_routeTracker.contains('/galaxy-buds')) {
       navigator.popUntil(
         (Route<dynamic> route) => route.settings.name == '/galaxy-buds',

@@ -2683,6 +2683,113 @@ class AppStrings {
     vi: 'Thử nghiệm',
   );
 
+  // Feature F1: Now Brief.
+  String get nowBriefTitle => tr(
+    en: 'Now Brief',
+    ru: 'Now Brief',
+    vi: 'Now Brief',
+  );
+  String get nowBriefDescription => tr(
+    en: 'A per-period brief on the Now Bar: greeting capsule plus cards for devices, battery and data usage.',
+    ru: 'Сводка по периодам дня на Now Bar: капсула-приветствие и карточки устройств, батареи и трафика.',
+    vi: 'Bản tin theo buổi trên Now Bar: viên nang chào và thẻ thiết bị, pin, dữ liệu đã dùng.',
+  );
+  String get nowBriefOpenTitle => tr(
+    en: 'Open Now Brief',
+    ru: 'Открыть Now Brief',
+    vi: 'Mở Now Brief',
+  );
+  String get nowBriefOpenDescription => tr(
+    en: 'Preview the current brief cards.',
+    ru: 'Предпросмотр карточек текущей сводки.',
+    vi: 'Xem trước thẻ bản tin hiện tại.',
+  );
+  String get nowBriefMorning => tr(
+    en: 'Morning brief',
+    ru: 'Утренняя сводка',
+    vi: 'Bản tin buổi sáng',
+  );
+  String get nowBriefDay => tr(
+    en: 'Midday brief',
+    ru: 'Дневная сводка',
+    vi: 'Bản tin giữa ngày',
+  );
+  String get nowBriefEvening => tr(
+    en: 'Evening brief',
+    ru: 'Вечерняя сводка',
+    vi: 'Bản tin buổi tối',
+  );
+  String get nowBriefNight => tr(
+    en: 'Night brief',
+    ru: 'Ночная сводка',
+    vi: 'Bản tin buổi đêm',
+  );
+  String get nowBriefGreetingMorning => tr(
+    en: 'Good morning',
+    ru: 'Доброе утро',
+    vi: 'Chào buổi sáng',
+  );
+  String get nowBriefGreetingDay => tr(
+    en: 'Good afternoon',
+    ru: 'Добрый день',
+    vi: 'Chào buổi trưa',
+  );
+  String get nowBriefGreetingEvening => tr(
+    en: 'Good evening',
+    ru: 'Добрый вечер',
+    vi: 'Chào buổi tối',
+  );
+  String get nowBriefGreetingNight => tr(
+    en: 'Good night',
+    ru: 'Доброй ночи',
+    vi: 'Chúc ngủ ngon',
+  );
+  String get nowBriefWeatherTitle => tr(
+    en: 'Weather',
+    ru: 'Погода',
+    vi: 'Thời tiết',
+  );
+  String get nowBriefWeatherEmpty => tr(
+    en: 'Location is not set up yet, so there is no weather to show.',
+    ru: 'Местоположение ещё не настроено, погода недоступна.',
+    vi: 'Chưa thiết lập vị trí nên chưa có thời tiết để hiển thị.',
+  );
+  String get nowBriefDevicesTitle => tr(
+    en: 'Devices',
+    ru: 'Устройства',
+    vi: 'Thiết bị',
+  );
+  String get nowBriefDevicesEmpty => tr(
+    en: 'No connected device battery to show right now.',
+    ru: 'Сейчас нет данных о батарее подключённых устройств.',
+    vi: 'Hiện chưa có pin thiết bị kết nối nào để hiển thị.',
+  );
+  String get nowBriefPhoneTitle => tr(
+    en: 'Phone battery',
+    ru: 'Батарея телефона',
+    vi: 'Pin điện thoại',
+  );
+  String get nowBriefCharging => tr(
+    en: 'Charging',
+    ru: 'Заряжается',
+    vi: 'Đang sạc',
+  );
+  String get nowBriefDataTitle => tr(
+    en: 'Data used today',
+    ru: 'Трафик за сегодня',
+    vi: 'Dữ liệu đã dùng hôm nay',
+  );
+  String get nowBriefDataEmpty => tr(
+    en: 'Turn on the network speed capsule with daily usage to fill this card.',
+    ru: 'Включите капсулу скорости сети с дневным трафиком, чтобы заполнить карточку.',
+    vi: 'Bật viên nang tốc độ mạng kèm dữ liệu theo ngày để thẻ này có số liệu.',
+  );
+  String get nowBriefCaseLabel => tr(
+    en: 'Case',
+    ru: 'Футляр',
+    vi: 'Hộp',
+  );
+
   String get aospCuttingTitle => tr(
     en: 'AOSP cutting',
     es: 'Recortar texto en AOSP',

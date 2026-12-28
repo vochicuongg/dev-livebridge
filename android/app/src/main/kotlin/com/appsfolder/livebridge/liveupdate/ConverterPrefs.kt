@@ -90,6 +90,29 @@ class ConverterPrefs(context: Context) {
         prefs.edit().putBoolean("hide_from_recents_enabled", value).apply()
     }
 
+    // Feature F1: Now Brief. Default OFF like every other
+    // opt-in capsule; the user enables it themselves.
+    fun getNowBriefEnabled(): Boolean =
+        prefs.getBoolean("now_brief_enabled", false)
+
+    fun setNowBriefEnabled(value: Boolean) {
+        prefs.edit().putBoolean("now_brief_enabled", value).apply()
+    }
+
+    fun getNowBriefPostedKey(): String? =
+        prefs.getString("now_brief_posted_key", null)
+
+    fun setNowBriefPostedKey(value: String?) {
+        prefs.edit().putString("now_brief_posted_key", value).apply()
+    }
+
+    fun getNowBriefConsumedKey(): String? =
+        prefs.getString("now_brief_consumed_key", null)
+
+    fun setNowBriefConsumedKey(value: String?) {
+        prefs.edit().putString("now_brief_consumed_key", value).apply()
+    }
+
     fun getBlockedSourceChannelsRaw(): String = prefs.getString("blocked_source_channels", "{}") ?: "{}"
 
     fun setBlockedSourceChannelsRaw(value: String) {

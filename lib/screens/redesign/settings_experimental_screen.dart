@@ -12,6 +12,7 @@ import '../../widgets/redesign/lb_info_title.dart';
 import '../../widgets/redesign/lb_list_component.dart';
 import '../../widgets/redesign/lb_slider.dart';
 import '../../widgets/redesign/lb_toggle.dart';
+import 'now_brief_screen.dart';
 
 class SettingsExperimentalScreen extends StatefulWidget {
   const SettingsExperimentalScreen({super.key});
@@ -27,6 +28,7 @@ class _SettingsExperimentalScreenState
   static const int _updateFrequencyMaxMs = 3000;
   static const int _updateFrequencyStepMs = 10;
 
+  bool _nowBriefEnabled = false;
   bool _otpDedupEnabled = false;
   bool _smartDedupEnabled = false;
   bool _animatedIslandEnabled = false;
@@ -43,6 +45,8 @@ class _SettingsExperimentalScreenState
 
   Future<void> _loadState() async {
     try {
+      final Future<bool> nowBriefFuture =
+          LiveBridgePlatform.getNowBriefEnabled();
       final Future<bool> otpDedupFuture =
           LiveBridgePlatform.getOtpRemoveOriginalMessageEnabled();
       final Future<bool> smartDedupFuture =
@@ -52,6 +56,7 @@ class _SettingsExperimentalScreenState
       final Future<int> animatedIslandUpdateFrequencyFuture =
           LiveBridgePlatform.getAnimatedIslandUpdateFrequencyMs();
 
+      final bool nowBriefEnabled = await nowBriefFuture;
       final bool otpDedupEnabled = await otpDedupFuture;
       final bool smartDedupEnabled = await smartDedupFuture;
       final bool animatedIslandEnabled = await animatedIslandEnabledFuture;
@@ -68,6 +73,7 @@ class _SettingsExperimentalScreenState
       );
 
       setState(() {
+        _nowBriefEnabled = nowBriefEnabled;
         _otpDedupEnabled = otpDedupEnabled;
         _smartDedupEnabled = smartDedupEnabled;
         _animatedIslandEnabled = animatedIslandEnabled;
@@ -77,6 +83,14 @@ class _SettingsExperimentalScreenState
         );
       });
     } catch (_) {}
+  }
+
+  Future<void> _setNowBriefEnabled(bool value) async {
+    if (value == _nowBriefEnabled) {
+      return;
+    }
+    setState(() => _nowBriefEnabled = value);
+    await LiveBridgePlatform.setNowBriefEnabled(value);
   }
 
   Future<void> _setOtpDedupEnabled(bool value) async {
@@ -144,6 +158,35 @@ class _SettingsExperimentalScreenState
         _updateFrequencyStepMs;
 
     final List<LbListItemData> primaryItems = <LbListItemData>[
+      LbListItemData(
+        title: strings.nowBriefTitle,
+        description: strings.nowBriefDescription,
+        showChevron: false,
+        toggleValue: _nowBriefEnabled,
+        onToggle: (bool value) {
+          unawaited(_setNowBriefEnabled(value));
+        },
+        onTap: () {
+          final bool nextValue = !_nowBriefEnabled;
+          unawaited(LiveBridgeHaptics.toggle(nextValue));
+          unawaited(_setNowBriefEnabled(nextValue));
+        },
+      ),
+      LbListItemData(
+        title: strings.nowBriefOpenTitle,
+        description: strings.nowBriefOpenDescription,
+        onTap: () {
+          unawaited(LiveBridgeHaptics.selection());
+          unawaited(
+            Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(
+                settings: const RouteSettings(name: '/now-brief'),
+                builder: (BuildContext context) => const NowBriefScreen(),
+              ),
+            ),
+          );
+        },
+      ),
       LbListItemData(
         title: strings.otpDedupTitle,
         description: strings.otpDedupDescription,

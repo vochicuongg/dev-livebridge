@@ -166,6 +166,11 @@
             android:name=".liveupdate.ProgressActionReceiver"
             android:exported="false"
         />
+        <!-- Feature F1: Now Brief period rollover alarm -->
+        <receiver
+            android:name=".liveupdate.NowBriefReceiver"
+            android:exported="false"
+        />
 
         <meta-data android:name="flutterEmbedding" android:value="2" />
     </application>

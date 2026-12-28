@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="#FFFFFF">
+    <!-- Feature F1 fallback Now Brief icon, drawn for LiveBridge:
+         sun rising over two horizon lines. Used only when the
+         Smart Suggestions app icon cannot be read at runtime. -->
+    <path
+        android:fillColor="@android:color/white"
+        android:pathData="M12,7a4.5,4.5 0,1 0,0.01 0zM12,2.5a1,1 0,0 1,1 1v1.2a1,1 0,0 1,-2 0V3.5a1,1 0,0 1,1 -1zM4.2,5.2a1,1 0,0 1,1.4 0l0.9,0.9a1,1 0,1 1,-1.4 1.4L4.2,6.6a1,1 0,0 1,0 -1.4zM19.8,5.2a1,1 0,0 1,0 1.4l-0.9,0.9a1,1 0,1 1,-1.4 -1.4l0.9,-0.9a1,1 0,0 1,1.4 0zM3,15.5h18a1,1 0,0 1,0 2H3a1,1 0,0 1,0 -2zM5.5,19.5h13a1,1 0,0 1,0 2h-13a1,1 0,0 1,0 -2z" />
+</vector>
