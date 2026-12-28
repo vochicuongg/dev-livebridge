@@ -11,6 +11,10 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.Icon
@@ -53,6 +57,8 @@ internal object NowBriefCapsule {
     private const val KEY_STYLE = "${ONGOING_PREFIX}style"
     private const val KEY_PRIMARY_INFO = "${ONGOING_PREFIX}primaryInfo"
     private const val KEY_SECONDARY_INFO = "${ONGOING_PREFIX}secondaryInfo"
+    private const val KEY_CHIP_BG_COLOR =
+        "${ONGOING_PREFIX}chipBgColor"
     private const val KEY_CHIP_ICON = "${ONGOING_PREFIX}chipIcon"
     private const val KEY_CHIP_EXPANDED_TEXT =
         "${ONGOING_PREFIX}chipExpandedText"
@@ -79,7 +85,7 @@ internal object NowBriefCapsule {
      * cancel() never fires deleteIntent, and the consumed
      * key is untouched, so the period is not consumed.
      */
-    private const val CAPSULE_STYLE_VERSION = 7
+    private const val CAPSULE_STYLE_VERSION = 9
 
     /** Post, refresh or cancel the capsule to match prefs + policy. */
     fun sync(context: Context) {
@@ -305,13 +311,13 @@ internal object NowBriefCapsule {
 
     private fun build(context: Context, now: LocalDateTime): Notification {
         val period = NowBriefPolicy.periodAt(now)
-        // Feature F5 (FEATURE-REA.md): pill line is the APK
-        // greeting string per period (Morning brief / Good
-        // Afternoon / Evening brief / Late night recap); the
-        // expanded card head is 'Now Brief' + greeting_sub_title
-        // ('Tin nổi bật hôm nay'), exactly Cường's reference.
-        val pillText = pillText(context, period)
-        val subtitle = highlightSubtitle(context)
+        // Feature F9: Cường asked for the F4 (6673531) Now
+        // Bar back — period greeting title, period subtitle,
+        // per-period chip colour. F5-F8 system-colour pill
+        // read plainer on his Flip5. Dismiss-consume,
+        // clean repost and the F7 page stay as they are.
+        val title = greeting(context, period)
+        val subtitle = subtitle(context, period)
         val contentIntent = PendingIntent.getActivity(
             context,
             REQUEST_CODE_OPEN,
@@ -328,7 +334,8 @@ internal object NowBriefCapsule {
         val chipIcon = capsuleIcon(context, period)
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_now_brief_sunrise)
-            .setContentTitle("Now Brief")
+            .setContentTitle(title)
+            .setColor(chipColor(period))
             .setContentText(subtitle)
             .setContentIntent(contentIntent)
             // Feature F5b: swipe-dismiss consumes this
@@ -357,13 +364,10 @@ internal object NowBriefCapsule {
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setSortKey(SORT_KEY)
-            .setShortCriticalText(pillText)
+            .setShortCriticalText("Now Brief")
             .setRequestPromotedOngoing(true)
-            // Feature F6: Samsung draws pill and shade card
-            // itself (system Now Bar colour, Cường 29/12);
-            // the F5 custom gradient views double-rendered
-            // over the default head on device, so they are
-            // gone. No setColor/chipBgColor forcing either.
+            // No custom RemoteView: the F5 gradient pill
+            // double-rendered on device and stays removed.
         // Feature F8: core-ktx 1.17 NotificationCompat has
         // no setLargeIcon(IconCompat) and IconCompat has no
         // createWithIcon, so IconCompat is gone entirely.
@@ -379,9 +383,10 @@ internal object NowBriefCapsule {
             // build() with the framework Icon.
             notification.extras.putAll(
                 buildSamsungExtras(
-                    pillText = pillText,
+                    title = title,
                     subtitle = subtitle,
-                    icon = chipIcon.icon
+                    icon = chipIcon.icon,
+                    chipBackgroundColor = chipColor(period)
                 )
             )
         }
@@ -393,22 +398,21 @@ internal object NowBriefCapsule {
     }
 
     private fun buildSamsungExtras(
-        pillText: String,
+        title: String,
         subtitle: String,
-        icon: Icon
+        icon: Icon,
+        chipBackgroundColor: Int
     ): Bundle {
         return Bundle().apply {
             putInt(KEY_STYLE, STYLE_DEFAULT)
-            // Shade/lock card head: 'Now Brief' + highlight
-            // subtitle, per the reference image.
-            putCharSequence(KEY_PRIMARY_INFO, "Now Brief")
+            // F4 head restored: greeting + period subtitle,
+            // per-period chip background colour.
+            putCharSequence(KEY_PRIMARY_INFO, title)
             putCharSequence(KEY_SECONDARY_INFO, subtitle)
-            // Standby chip: short text, never truncated.
             putCharSequence(KEY_CHIP_EXPANDED_TEXT, "Now Brief")
-            // Lock pill: period greeting + highlight line,
-            // drawn by Samsung in system Now Bar colour.
-            putCharSequence(KEY_NOWBAR_PRIMARY_INFO, pillText)
+            putCharSequence(KEY_NOWBAR_PRIMARY_INFO, title)
             putCharSequence(KEY_NOWBAR_SECONDARY_INFO, subtitle)
+            putInt(KEY_CHIP_BG_COLOR, chipBackgroundColor)
             putBoolean(KEY_SHOW_SMALL_ICON, true)
             // F7/F8 icon slot audit: ONE native resource
             // icon (brief_activity_icon_<period> via
@@ -418,9 +422,7 @@ internal object NowBriefCapsule {
             // head) — and a Bitmap decoded from that same
             // drawable is setLargeIcon (shade card).
             // secondaryInfoIcon stays absent (native has
-            // none; F2's small bulb came from it). No
-            // setColor/chipBgColor, so nothing tints or
-            // masks the gradient disc. The only masked
+            // none; F2's small bulb came from it). The only masked
             // slot is setSmallIcon (status-bar alpha mask,
             // platform convention; own sunrise glyph).
             putParcelable(KEY_CHIP_ICON, icon)
@@ -456,71 +458,189 @@ internal object NowBriefCapsule {
         context: Context,
         period: NowBriefPeriod
     ): CapsuleIcon {
+        // F9 REA (resources.arsc parsed directly): the icon
+        // is drawable/brief_activity_icon_<period>, a single
+        // 114x114 PNG at default density (morning res/bi1.png,
+        // afternoon res/uZz.png, evening res/21N.png in
+        // 7.3.31.4) — so "drawable" was never the wrong type.
+        // Cường's F8 screenshot still showed the fallback,
+        // meaning the installed package/resource could not be
+        // read on his Flip5 (absent/disabled package, or a
+        // build whose resource names differ). Try every
+        // evidenced route and log each attempt so the next
+        // device test proves which one hits.
         val names = when (period) {
             NowBriefPeriod.MORNING -> listOf(
                 "brief_activity_icon_morning",
                 "brief_activity_icon_afternoon",
-                "brief_activity_icon_evening"
+                "brief_activity_icon_evening",
+                "brief_activity_icon_onboarding"
             )
             NowBriefPeriod.DAY -> listOf(
                 "brief_activity_icon_afternoon",
                 "brief_activity_icon_morning",
-                "brief_activity_icon_evening"
+                "brief_activity_icon_evening",
+                "brief_activity_icon_onboarding"
             )
             NowBriefPeriod.EVENING,
             NowBriefPeriod.NIGHT -> listOf(
                 "brief_activity_icon_evening",
                 "brief_activity_icon_afternoon",
-                "brief_activity_icon_morning"
+                "brief_activity_icon_morning",
+                "brief_activity_icon_onboarding"
             )
         }
-        val resources = runCatching {
-            context.createPackageContext(
-                SMART_SUGGESTIONS_PACKAGE,
-                Context.CONTEXT_IGNORE_SECURITY
-            ).resources
+        runCatching {
+            val info = context.packageManager.getPackageInfo(
+                SMART_SUGGESTIONS_PACKAGE, 0
+            )
+            Log.i(
+                TAG,
+                "NowBrief icon package present " +
+                    "version=${info.versionName} " +
+                    "code=${info.longVersionCode} " +
+                    "enabled=${info.applicationInfo?.enabled}"
+            )
         }.onFailure {
-            Log.i(TAG, "NowBrief icon: package context failed: $it")
-        }.getOrNull()
-        if (resources != null) {
-            for (name in names) {
-                val id = resources.getIdentifier(
-                    name, "drawable", SMART_SUGGESTIONS_PACKAGE
+            Log.i(TAG, "NowBrief icon package absent: $it")
+        }
+        val resourceSets = listOf(
+            "packageContext" to runCatching {
+                context.createPackageContext(
+                    SMART_SUGGESTIONS_PACKAGE,
+                    Context.CONTEXT_IGNORE_SECURITY
+                ).resources
+            }.onFailure {
+                Log.i(TAG, "NowBrief icon packageContext failed: $it")
+            }.getOrNull(),
+            "resourcesForApplication" to runCatching {
+                context.packageManager.getResourcesForApplication(
+                    SMART_SUGGESTIONS_PACKAGE
                 )
+            }.onFailure {
                 Log.i(
                     TAG,
-                    "NowBrief icon lookup period=$period " +
-                        "$name id=$id slots=chip/nowbar/" +
-                        "first/large"
-                )
-                if (id != 0) {
-                    return CapsuleIcon(
-                        icon = Icon.createWithResource(
-                            SMART_SUGGESTIONS_PACKAGE, id
-                        ),
-                        bitmap = runCatching {
-                            drawableToBitmap(
-                                resources.getDrawable(id, null)
-                            )
-                        }.getOrNull()
-                    )
-                }
-            }
-        }
-        Log.i(TAG, "NowBrief icon: native absent, glyph fallback")
-        return CapsuleIcon(
-            icon = Icon.createWithResource(
-                context.packageName,
-                R.drawable.ic_now_brief_sunrise
-            ),
-            bitmap = runCatching {
-                drawableToBitmap(
-                    context.getDrawable(
-                        R.drawable.ic_now_brief_sunrise
-                    )
+                    "NowBrief icon resourcesForApplication " +
+                        "failed: $it"
                 )
             }.getOrNull()
         )
+        for ((route, resources) in resourceSets) {
+            if (resources == null) continue
+            for (name in names) {
+                for (type in listOf("drawable", "mipmap")) {
+                    val id = resources.getIdentifier(
+                        name, type, SMART_SUGGESTIONS_PACKAGE
+                    )
+                    Log.i(
+                        TAG,
+                        "NowBrief icon lookup route=$route " +
+                            "period=$period $type/$name id=$id"
+                    )
+                    if (id != 0) {
+                        return CapsuleIcon(
+                            icon = Icon.createWithResource(
+                                SMART_SUGGESTIONS_PACKAGE, id
+                            ),
+                            bitmap = runCatching {
+                                drawableToBitmap(
+                                    resources.getDrawable(id, null)
+                                )
+                            }.getOrNull()
+                        )
+                    }
+                }
+            }
+        }
+        // Fallback measured from the native PNG itself
+        // (FEATURE-REA.md section K): gradient disc + white
+        // dome/bars, drawn by LiveBridge — no Samsung asset
+        // in the repo, and no more solid blue squircle.
+        Log.i(TAG, "NowBrief icon: native absent, disc fallback")
+        val bitmap = fallbackDiscBitmap(period)
+        return CapsuleIcon(
+            icon = Icon.createWithBitmap(bitmap),
+            bitmap = bitmap
+        )
+    }
+
+    /**
+     * Gradient-disc fallback from REA measurements of the
+     * native 114x114 icon: vertical gradient stops sampled
+     * from the PNG, white dome (x 27..86, top y 24, base
+     * y 60), horizon bar (x 19..94, y 54..60), mid bar
+     * (x 32..81, y 69..74), short bar (x 48..65, y 83..88),
+     * lower bars at reduced white alpha as in the original.
+     */
+    private fun fallbackDiscBitmap(
+        period: NowBriefPeriod
+    ): Bitmap {
+        val size = 228
+        val scale = size / 114f
+        val bitmap = Bitmap.createBitmap(
+            size, size, Bitmap.Config.ARGB_8888
+        )
+        val canvas = Canvas(bitmap)
+        val stops = when (period) {
+            NowBriefPeriod.MORNING -> intArrayOf(
+                0xFF38C7DE.toInt(), 0xFF32B1FC.toInt(),
+                0xFF458CFF.toInt()
+            )
+            NowBriefPeriod.DAY -> intArrayOf(
+                0xFFEBD175.toInt(), 0xFF7DD0A4.toInt(),
+                0xFF2FD4D9.toInt()
+            )
+            NowBriefPeriod.EVENING,
+            NowBriefPeriod.NIGHT -> intArrayOf(
+                0xFFF5CC99.toInt(), 0xFFED69DD.toInt(),
+                0xFF9554F4.toInt()
+            )
+        }
+        val disc = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, 0f, size.toFloat(), stops, null,
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawCircle(size / 2f, size / 2f, size / 2f, disc)
+        val white = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFFFFFF.toInt()
+        }
+        // Dome: half-disc centred x=56.5, base y=60, r=29.5.
+        canvas.drawArc(
+            RectF(
+                27f * scale, 30.5f * scale,
+                86f * scale, 89.5f * scale
+            ),
+            180f, 180f, true, white
+        )
+        fun bar(
+            x0: Float, x1: Float, y0: Float, y1: Float,
+            alpha: Int
+        ) {
+            white.alpha = alpha
+            val r = (y1 - y0) / 2f * scale
+            canvas.drawRoundRect(
+                RectF(
+                    x0 * scale, y0 * scale,
+                    x1 * scale, y1 * scale
+                ),
+                r, r, white
+            )
+            white.alpha = 255
+        }
+        bar(19f, 94f, 54f, 60f, 235)
+        bar(32f, 81f, 69f, 74f, 200)
+        bar(48f, 65f, 83f, 88f, 200)
+        return bitmap
+    }
+
+    /** F4 per-period chip colour, restored in F9. */
+    private fun chipColor(period: NowBriefPeriod): Int = when (period) {
+        NowBriefPeriod.MORNING -> 0xFF38B6F6.toInt()
+        NowBriefPeriod.DAY -> 0xFF3EC6B8.toInt()
+        NowBriefPeriod.EVENING -> 0xFFB07FE8.toInt()
+        NowBriefPeriod.NIGHT -> 0xFF8B6FE8.toInt()
     }
 
     /**
@@ -556,59 +676,38 @@ internal object NowBriefCapsule {
             ?.startsWith("vi") == true
     }
 
-    /**
-     * APK greeting strings verbatim (FEATURE-REA.md):
-     * greeting_morning_1, greeting_early_afternoon_1,
-     * greeting_evening_2, greeting_night_1.
-     */
-    private fun pillText(
-        context: Context,
-        period: NowBriefPeriod
-    ): String {
+    /** F4 greeting title, restored in F9. */
+    private fun greeting(context: Context, period: NowBriefPeriod): String {
         val vi = isVietnamese(context)
-        val ru = isRussian(context)
         return when (period) {
-            NowBriefPeriod.MORNING -> when {
-                vi -> "Tóm tắt buổi sáng"
-                ru -> "Утренняя сводка"
-                else -> "Morning brief"
-            }
-            NowBriefPeriod.DAY -> when {
-                vi -> "Chiều vui vẻ"
-                ru -> "Добрый день"
-                else -> "Good Afternoon"
-            }
-            NowBriefPeriod.EVENING -> when {
-                vi -> "Tóm tắt buổi tối"
-                ru -> "Вечерняя сводка"
-                else -> "Evening brief"
-            }
-            NowBriefPeriod.NIGHT -> when {
-                vi -> "Tổng kết đêm muộn"
-                ru -> "Ночной итог"
-                else -> "Late night recap"
-            }
+            NowBriefPeriod.MORNING ->
+                if (vi) "Chào buổi sáng" else "Good morning"
+            NowBriefPeriod.DAY ->
+                if (vi) "Chào buổi trưa" else "Good afternoon"
+            NowBriefPeriod.EVENING ->
+                if (vi) "Bản tin buổi tối" else "Evening brief"
+            NowBriefPeriod.NIGHT ->
+                if (vi) "Chúc ngủ ngon" else "Good night"
         }
     }
 
-    /** APK greeting_sub_title verbatim. */
-    private fun highlightSubtitle(context: Context): String = when {
-        isVietnamese(context) -> "Tin nổi bật hôm nay"
-        isRussian(context) -> "Главное на сегодня"
-        else -> "Get today's highlight"
-    }
-
-    private fun isRussian(context: Context): Boolean {
-        val tag = ConverterPrefs(context).getAppLanguageTag()
-            ?.trim()
-            ?.lowercase(Locale.ROOT)
-            .orEmpty()
-        if (tag.isNotBlank() && tag != "system") {
-            return tag.startsWith("ru")
+    /** F4 period subtitle, restored in F9. */
+    private fun subtitle(context: Context, period: NowBriefPeriod): String {
+        val vi = isVietnamese(context)
+        return when (period) {
+            NowBriefPeriod.MORNING ->
+                if (vi) {
+                    "Điểm nổi bật hôm nay"
+                } else {
+                    "Get today's highlights"
+                }
+            NowBriefPeriod.DAY ->
+                if (vi) "Cập nhật giữa ngày" else "Midday update"
+            NowBriefPeriod.EVENING ->
+                if (vi) "Tổng kết ngày của bạn" else "Here's your day recap"
+            NowBriefPeriod.NIGHT ->
+                if (vi) "Hẹn gặp bạn sáng mai" else "See you tomorrow"
         }
-        val device = context.resources.configuration.locales.get(0)
-        return device?.language?.lowercase(Locale.ROOT)
-            ?.startsWith("ru") == true
     }
 
     private fun ensureChannel(context: Context) {
