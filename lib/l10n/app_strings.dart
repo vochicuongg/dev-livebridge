@@ -2824,15 +2824,27 @@ class AppStrings {
     ru: 'Заряжается',
     vi: 'Đang sạc',
   );
-  String get nowBriefDataTitle => tr(
-    en: 'Data used today',
-    ru: 'Трафик за сегодня',
-    vi: 'Dữ liệu đã dùng hôm nay',
+  // F19: Digital Wellbeing card replaces the data card
+  // (no native data card exists; Cường ordered it out).
+  String get nowBriefWellbeingTitle => tr(
+    en: 'Digital Wellbeing',
+    ru: 'Цифровое благополучие',
+    vi: 'Digital Wellbeing',
   );
-  String get nowBriefDataEmpty => tr(
-    en: 'Turn on the network speed capsule with daily usage to fill this card.',
-    ru: 'Включите капсулу скорости сети с дневным трафиком, чтобы заполнить карточку.',
-    vi: 'Bật viên nang tốc độ mạng kèm dữ liệu theo ngày để thẻ này có số liệu.',
+  String get nowBriefWellbeingEmpty => tr(
+    en: 'Tap to allow usage access and see today\'s screen time.',
+    ru: 'Нажмите, чтобы разрешить доступ к статистике использования.',
+    vi: 'Chạm để cấp quyền truy cập dữ liệu sử dụng và xem thời gian màn hình hôm nay.',
+  );
+  String nowBriefWellbeingTopApp(String app, String duration) => tr(
+    en: 'Most used: $app · $duration',
+    ru: 'Чаще всего: $app · $duration',
+    vi: 'Dùng nhiều nhất: $app · $duration',
+  );
+  String nowBriefDuration(int hours, int minutes) => tr(
+    en: hours > 0 ? '$hours h $minutes min' : '$minutes min',
+    ru: hours > 0 ? '$hours ч $minutes мин' : '$minutes мин',
+    vi: hours > 0 ? '$hours giờ $minutes phút' : '$minutes phút',
   );
   String get nowBriefNotCharging => tr(
     en: 'Not charging',

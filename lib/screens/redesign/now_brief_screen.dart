@@ -14,6 +14,16 @@ import 'now_brief_period.dart';
 
 export 'now_brief_period.dart' show NowBriefEntry;
 
+/// F18 font REA (FEATURE-REA sec. Q): native Brief text
+/// styles set android:fontFamily "sec" (weight 400/600),
+/// the Samsung system family; SESL strings map regular/
+/// medium to sec-roboto-light, bold to sans-serif, light
+/// to sans-serif-light. No Samsung font file is copied or
+/// bundled: the page asks the system for "sec" and falls
+/// back to the default sans-serif when unreadable.
+const String _briefFontFamily = 'sec';
+const List<String> _briefFontFallback = <String>['sans-serif'];
+
 /// Feature F1/F2: Now Brief page, native-style UI pass.
 ///
 /// Design tokens evidenced from Smart Suggestions 7.3.31.4
@@ -50,9 +60,76 @@ class NowBriefScreen extends StatefulWidget {
 }
 
 class _NowBriefScreenState extends State<NowBriefScreen>
-    with SingleTickerProviderStateMixin {
-  Map<dynamic, dynamic>? _data;
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  // F16: last data this process rendered, shown instantly
+  // on reopen while fresh sections load in parallel.
+  // F21: section timestamps + last visit end live beside
+  // it, so leaving and returning seconds later replays
+  // nothing: no entrance, no scan, no network. Only a
+  // section older than its threshold refreshes (in the
+  // background, over the numbers already on screen):
+  // snapshot/devices/wellbeing 60s, weather 30min by its
+  // native fetchedAt, entrance replay after 2min away.
+  static Map<dynamic, dynamic>? _lastData;
+  static final Map<String, DateTime> _sectionAt =
+      <String, DateTime>{};
+  static DateTime? _lastVisitEndedAt;
+  static DateTime? _lastWeatherAttemptAt;
+  static const Duration _snapshotFreshFor =
+      Duration(seconds: 60);
+  static const Duration _devicesFreshFor =
+      Duration(seconds: 60);
+  static const Duration _weatherFreshFor =
+      Duration(minutes: 30);
+  static const Duration _entranceReplayAfter =
+      Duration(minutes: 2);
+
+  Map<dynamic, dynamic>? _data = _lastData;
   late final AnimationController _entrance;
+  bool _replayEntrance = true;
+
+  bool _isFresh(String section, Duration threshold) {
+    final DateTime? at = _sectionAt[section];
+    return at != null &&
+        DateTime.now().difference(at) < threshold;
+  }
+
+  void _markSections(Map<dynamic, dynamic> patch) {
+    final DateTime now = DateTime.now();
+    if (patch.containsKey('phoneBatteryLevel')) {
+      _sectionAt['phone'] = now;
+    }
+    if (patch.containsKey('devices')) {
+      _sectionAt['devices'] = now;
+    }
+    if (patch.containsKey('wellbeing')) {
+      _sectionAt['wellbeing'] = now;
+    }
+    final Object? weather = patch['weather'];
+    if (weather is Map) {
+      final Object? fetchedAt = weather['fetchedAt'];
+      if (fetchedAt is num && fetchedAt > 0) {
+        _sectionAt['weather'] =
+            DateTime.fromMillisecondsSinceEpoch(
+          fetchedAt.toInt(),
+        );
+      } else if (weather['temperature'] is num) {
+        _sectionAt['weather'] = now;
+      }
+    }
+  }
+
+  // F19: live phone/device/wellbeing updates while the
+  // page is open; cancelled on dispose and in background
+  // so native listeners never outlive the page.
+  StreamSubscription<Map<dynamic, dynamic>>? _liveSub;
+
+  // F18: hourly weather refresh while the page is open.
+  Timer? _weatherHourTimer;
+  DateTime? _nextWeatherBoundary;
+  bool _weatherRefreshRunning = false;
+  bool _weatherRefreshPending = false;
+  DateTime? _weatherRefreshStartedAt;
 
   @override
   void initState() {
@@ -61,18 +138,86 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       vsync: this,
       duration: const Duration(milliseconds: 800),
     );
+    // F21: returning within 2 minutes shows the page as
+    // it was left, cards already settled.
+    final DateTime? ended = _lastVisitEndedAt;
+    _replayEntrance = _lastData == null ||
+        ended == null ||
+        DateTime.now().difference(ended) >=
+            _entranceReplayAfter;
+    if (!_replayEntrance) _entrance.value = 1;
+    WidgetsBinding.instance.addObserver(this);
+    _startLive();
+    _scheduleWeatherHour();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_load());
-      unawaited(_entrance.forward());
+      if (_replayEntrance) unawaited(_entrance.forward());
     });
   }
 
   @override
   void dispose() {
+    _lastVisitEndedAt = DateTime.now();
+    unawaited(_liveSub?.cancel());
+    _liveSub = null;
+    _weatherHourTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _entrance.dispose();
     super.dispose();
   }
 
+  /// F18: backgrounding pauses the timer (no network for a
+  /// page nobody sees); returning after the boundary
+  /// refreshes once, then the next hour is scheduled.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _lastVisitEndedAt = DateTime.now();
+      _weatherHourTimer?.cancel();
+      _weatherHourTimer = null;
+      unawaited(_liveSub?.cancel());
+      _liveSub = null;
+      return;
+    }
+    if (state != AppLifecycleState.resumed || !mounted) return;
+    // F19: re-listening re-emits phone/devices/wellbeing
+    // at once, so returning from Usage Access settings or
+    // the background shows current numbers immediately.
+    _startLive();
+    final DateTime? boundary = _nextWeatherBoundary;
+    if (boundary != null && !DateTime.now().isBefore(boundary)) {
+      unawaited(_refreshWeatherOnly(hourly: true));
+    }
+    _scheduleWeatherHour();
+  }
+
+  /// F18: one timer to the next whole hour (+5s so the
+  /// weather source has rolled into the new hour), then
+  /// reschedule. The card keeps showing its cache while
+  /// the refresh merges over it.
+  void _scheduleWeatherHour() {
+    _weatherHourTimer?.cancel();
+    final DateTime now = DateTime.now();
+    final DateTime boundary = nowBriefNextHourBoundary(now);
+    _nextWeatherBoundary = boundary;
+    _weatherHourTimer = Timer(
+      boundary.difference(now) + const Duration(seconds: 5),
+      () {
+        if (!mounted) return;
+        unawaited(_refreshWeatherOnly(hourly: true));
+        _scheduleWeatherHour();
+      },
+    );
+  }
+
+  /// F16: sections load in parallel and merge as each
+  /// lands. Before, _load awaited the permission flow —
+  /// which fetched location + weather over the network —
+  /// before even asking for phone/device/usage data, so
+  /// every card sat empty until weather finished (device
+  /// evidence 29/12 04:50 vs 04:53).
   Future<void> _load() async {
     // Only a capsule tap consumes this period's capsule,
     // like the Samsung original. The settings preview is a
@@ -80,24 +225,190 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     if (nowBriefShouldConsume(widget.entry)) {
       unawaited(LiveBridgePlatform.markNowBriefOpened());
     }
-    // Feature F5: permissions are embedded in opening Brief
-    // (single entry point; future permissions plug in there).
-    // The page proceeds regardless of the answer; a permanent
-    // denial returns at once and never nags.
-    try {
-      await LiveBridgePlatform.requestNowBriefPermissions();
-    } catch (_) {}
+    // F21: each section refreshes only past its
+    // threshold; a seconds-later reopen loads nothing
+    // and the cached numbers simply stay on screen.
+    if (!_isFresh('wellbeing', _snapshotFreshFor)) {
+      unawaited(_loadSnapshot());
+    }
+    if (!_isFresh('devices', _devicesFreshFor)) {
+      unawaited(_loadDevices());
+    }
+    if (_weatherNeedsLoad()) {
+      unawaited(_loadWeather());
+    }
+  }
+
+  bool _weatherNeedsLoad() {
+    final Object? weather = _data?['weather'];
+    if (weather is! Map) return true;
+    if (_isFresh('weather', _weatherFreshFor)) return false;
+    // No permission yet: the open-embedded request runs
+    // once per visit, but not again seconds later.
+    final DateTime? attempt = _lastWeatherAttemptAt;
+    if (weather['permissionGranted'] != true &&
+        attempt != null &&
+        DateTime.now().difference(attempt) <
+            _snapshotFreshFor) {
+      return false;
+    }
+    return true;
+  }
+
+  void _merge(Map<dynamic, dynamic> patch) {
+    if (!mounted || patch.isEmpty) return;
+    final Map<dynamic, dynamic> next =
+        <dynamic, dynamic>{...?_data, ...patch};
+    // A section that comes back empty never erases real
+    // data already on screen (cached devices/weather).
+    final Object? devices = patch['devices'];
+    final Object? oldDevices = _data?['devices'];
+    if (devices is List &&
+        devices.isEmpty &&
+        oldDevices is List &&
+        oldDevices.isNotEmpty) {
+      next['devices'] = oldDevices;
+    }
+    final Object? weather = patch['weather'];
+    final Object? oldWeather = _data?['weather'];
+    if (weather is Map &&
+        weather['temperature'] is! num &&
+        oldWeather is Map &&
+        oldWeather['temperature'] is num) {
+      next['weather'] = oldWeather;
+    } else if (weather is Map && oldWeather is Map) {
+      // F18: an hourly refresh whose strip failed to parse
+      // keeps the strip already on screen instead of
+      // blanking it; the render filters it to this hour.
+      final Object? hourly = weather['hourly'];
+      final Object? oldHourly = oldWeather['hourly'];
+      if ((hourly is! List || hourly.isEmpty) &&
+          oldHourly is List &&
+          oldHourly.isNotEmpty) {
+        next['weather'] = <dynamic, dynamic>{
+          ...weather,
+          'hourly': oldHourly,
+        };
+      }
+    }
+    _markSections(patch);
+    setState(() => _data = next);
+    _lastData = next;
+  }
+
+  void _startLive() {
+    if (_liveSub != null) return;
+    // F21: the stream always listens for real events
+    // (plug/unplug, Buds connect), but its initial
+    // device scan / wellbeing query only run when those
+    // sections are stale. Wellbeing without Usage
+    // Access always re-checks, so granting it in system
+    // settings and returning fills the card at once.
+    final Object? wellbeing = _data?['wellbeing'];
+    final bool wellbeingGranted =
+        wellbeing is Map &&
+            wellbeing['permissionGranted'] == true;
+    _liveSub = LiveBridgePlatform.nowBriefLiveEvents(
+      initialDevices:
+          !_isFresh('devices', _devicesFreshFor),
+      initialWellbeing: !wellbeingGranted ||
+          !_isFresh('wellbeing', _snapshotFreshFor),
+    ).listen(
+      (Map<dynamic, dynamic> patch) {
+        if (!mounted || patch.isEmpty) return;
+        // Live device lists replace wholesale: an empty
+        // list is a real disconnect, unlike the F16
+        // snapshot merge which protects cached rows.
+        final Map<dynamic, dynamic> next =
+            <dynamic, dynamic>{...?_data, ...patch};
+        _markSections(patch);
+        setState(() => _data = next);
+        _lastData = next;
+      },
+      onError: (Object _) {},
+    );
+  }
+
+  /// Instant snapshot: phone battery, wellbeing and the cached
+  /// weather, no scan and no network on this path.
+  Future<void> _loadSnapshot() async {
     try {
       final Map<dynamic, dynamic>? data =
           await LiveBridgePlatform.getNowBriefData();
-      if (!mounted) return;
-      setState(() => _data = data);
+      if (data != null) _merge(data);
     } catch (_) {}
   }
 
+  /// Bluetooth scan on its own thread/channel; the device
+  /// card updates when it lands, nothing waits for it.
+  Future<void> _loadDevices() async {
+    try {
+      final List<dynamic>? devices =
+          await LiveBridgePlatform.getNowBriefDevices();
+      if (devices != null) {
+        _merge(<dynamic, dynamic>{'devices': devices});
+      }
+    } catch (_) {}
+  }
 
+  /// Permission flow returns the cached weather at once
+  /// (F16); the network refresh then completes on its own
+  /// and merges over the cache. Render never blocks on
+  /// either step, and a permanent denial never nags.
+  Future<void> _loadWeather() async {
+    _lastWeatherAttemptAt = DateTime.now();
+    try {
+      final Map<dynamic, dynamic>? cached =
+          await LiveBridgePlatform.requestNowBriefPermissions();
+      if (cached != null) {
+        _merge(<dynamic, dynamic>{'weather': cached});
+      }
+    } catch (_) {}
+    await _refreshWeatherOnly();
+  }
 
-
+  /// F18: weather-only refresh, no permission request (the
+  /// hourly timer must never nag; native returns the cache
+  /// when permission is absent). One fetch at a time: an
+  /// hourly tick landing mid-fetch that started before the
+  /// boundary queues exactly one follow-up so the new
+  /// hour's numbers still arrive.
+  Future<void> _refreshWeatherOnly({bool hourly = false}) async {
+    final Object? weather = _data?['weather'];
+    if (hourly &&
+        weather is Map &&
+        weather['permissionGranted'] == false) {
+      return;
+    }
+    if (_weatherRefreshRunning) {
+      final DateTime? started = _weatherRefreshStartedAt;
+      final DateTime? boundary = _nextWeatherBoundary;
+      if (hourly &&
+          started != null &&
+          boundary != null &&
+          started.isBefore(boundary)) {
+        _weatherRefreshPending = true;
+      }
+      return;
+    }
+    _weatherRefreshRunning = true;
+    _weatherRefreshStartedAt = DateTime.now();
+    try {
+      final Map<dynamic, dynamic>? fresh =
+          await LiveBridgePlatform.refreshNowBriefWeather();
+      if (fresh != null) {
+        _merge(<dynamic, dynamic>{'weather': fresh});
+      }
+    } catch (_) {
+    } finally {
+      _weatherRefreshRunning = false;
+      _weatherRefreshStartedAt = null;
+      if (_weatherRefreshPending && mounted) {
+        _weatherRefreshPending = false;
+        unawaited(_refreshWeatherOnly(hourly: true));
+      }
+    }
+  }
 
   /// Evidenced per-period page gradient (a -> b) plus the
   /// topping glow colour, light and dark configs.
@@ -144,19 +455,6 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                 topping: const Color(0xFFFFEDCD),
               );
     }
-  }
-
-  String _formatBytes(Object? value) {
-    if (value is! num) return '';
-    final double bytes = value.toDouble();
-    if (bytes < 1024) return '${bytes.toInt()} B';
-    if (bytes < 1024 * 1024) {
-      return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    }
-    if (bytes < 1024 * 1024 * 1024) {
-      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-    }
-    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
   }
 
   /// Staggered fade + rise, the native card entrance feel.
@@ -208,10 +506,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   }
 
   Future<void> _requestWeather() async {
-    try {
-      await LiveBridgePlatform.requestNowBriefPermissions();
-    } catch (_) {}
-    await _load();
+    // F16: weather only; other cards keep their data.
+    await _loadWeather();
   }
 
   /// Headline from APK greeting_<condition>_<period> strings
@@ -382,7 +678,10 @@ class _NowBriefScreenState extends State<NowBriefScreen>
             top: code <= 2 ? size * 0.34 : size * 0.05,
             child: Icon(
               Icons.cloud,
-              size: size * 0.72,
+              // F23: WMO 1 mainly clear keeps a small
+              // cloud under a dominant sun/moon, WMO 2
+              // partly cloudy the larger cloud.
+              size: size * (code == 1 ? 0.52 : 0.72),
               color: thunder
                   ? const Color(0xFF959595)
                   : white,
@@ -455,7 +754,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       children: <Widget>[
         Text(
           hour,
-          style: LbTextStyles.body.copyWith(
+          style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
             fontSize: 12,
             color: white,
           ),
@@ -465,7 +764,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         const SizedBox(height: 6),
         Text(
           temp is num ? '${temp.round()}°' : '—',
-          style: LbTextStyles.body.copyWith(
+          style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
             fontSize: 14,
             color: white,
             fontWeight: FontWeight.w600,
@@ -505,8 +804,27 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     const Color white = Color(0xFFFCFCFF);
     final Widget glyph =
         _weatherIcon(weather?['iconPng'], code, isDay);
+    // F18: the strip slides with the clock — entries from
+    // earlier hours drop off and the next five show, even
+    // before the hourly refresh lands (native now caches
+    // 12 hours). Unparseable times are kept as-is.
+    final DateTime nowForStrip = DateTime.now();
+    final DateTime hourStart = DateTime(
+      nowForStrip.year,
+      nowForStrip.month,
+      nowForStrip.day,
+      nowForStrip.hour,
+    );
     final List<dynamic> hourly = weather?['hourly'] is List
-        ? weather!['hourly'] as List<dynamic>
+        ? (weather!['hourly'] as List<dynamic>)
+            .where((dynamic item) {
+              if (item is! Map) return false;
+              final DateTime? at =
+                  DateTime.tryParse(item['time']?.toString() ?? '');
+              return at == null || !at.isBefore(hourStart);
+            })
+            .take(5)
+            .toList()
         : const <dynamic>[];
     final String sunset =
         (weather?['sunset']?.toString() ?? '').trim();
@@ -522,7 +840,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       if (uv is num)
         Text(
           '${strings.nowBriefUvLabel}: ${uv.toStringAsFixed(0)}',
-          style: LbTextStyles.body.copyWith(
+          style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
             fontSize: 15,
             color: white,
             fontWeight: FontWeight.w600,
@@ -532,7 +850,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         Text(
           '${strings.nowBriefAqiLabel}: '
           '${_aqiLabel(strings, aqi.toInt())} (${aqi.toInt()})',
-          style: LbTextStyles.body.copyWith(
+          style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
             fontSize: 15,
             color: white,
             fontWeight: FontWeight.w600,
@@ -576,7 +894,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                     softWrap: false,
                     // Native weather temp 48sp weight 300
                     // (weather_as_day_temperature_text_size).
-                    style: LbTextStyles.display.copyWith(
+                    style: LbTextStyles.display.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
                       fontSize: 48,
                       fontWeight: FontWeight.w300,
                       height: 1.1,
@@ -602,7 +920,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                             place,
                             maxLines: 2,
                             softWrap: true,
-                            style: LbTextStyles.body.copyWith(
+                            style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
                               fontSize: 12,
                               color: white,
                             ),
@@ -628,7 +946,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.right,
-                        style: LbTextStyles.body.copyWith(
+                        style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
                           fontSize: 12,
                           color: white,
                         ),
@@ -638,7 +956,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                           '↑${high.round()}° / ↓${low.round()}°',
                           maxLines: 1,
                           softWrap: false,
-                          style: LbTextStyles.body.copyWith(
+                          style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
                             fontSize: 14,
                             color: white,
                           ),
@@ -652,7 +970,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
             const SizedBox(height: 12),
             Text(
               strings.nowBriefWeatherTapToGrant,
-              style: LbTextStyles.body.copyWith(
+              style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
                 fontSize: 15,
                 color: white,
               ),
@@ -679,7 +997,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                       children: <Widget>[
                         Text(
                           sunsetTime,
-                          style: LbTextStyles.body.copyWith(
+                          style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
                             fontSize: 12,
                             color: white,
                           ),
@@ -692,13 +1010,21 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                           size: 26,
                         ),
                         const SizedBox(height: 6),
-                        Text(
-                          strings.nowBriefSunsetLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: LbTextStyles.body.copyWith(
-                            fontSize: 13,
-                            color: white,
+                        // F18: 'Hoàng hôn' was cut to
+                        // 'Hoàng …' in the equal-width
+                        // column (device 29/12 05:04); the
+                        // full label scales down to fit
+                        // instead of ellipsising.
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            strings.nowBriefSunsetLabel,
+                            maxLines: 1,
+                            softWrap: false,
+                            style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
+                              fontSize: 13,
+                              color: white,
+                            ),
                           ),
                         ),
                       ],
@@ -712,7 +1038,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
             const SizedBox(height: 12),
             Text(
               strings.nowBriefSunsetAt(sunsetTime),
-              style: LbTextStyles.body.copyWith(
+              style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
                 fontSize: 15,
                 color: white,
                 fontWeight: FontWeight.w600,
@@ -728,7 +1054,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                 tomorrowHigh.round(),
                 tomorrowLow.round(),
               ),
-              style: LbTextStyles.body.copyWith(
+              style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
                 fontSize: 15,
                 color: white,
                 fontWeight: FontWeight.w600,
@@ -772,8 +1098,14 @@ class _NowBriefScreenState extends State<NowBriefScreen>
 
   /// Wearable battery card: title 17 w600 marginBottom 8,
   /// rows icon 24 + name 17 w400 marginStart 12, right
-  /// percent 12 w600 #ED5F64 + bar 30x9 gradient
-  /// #FF9160 -> #FFAE71 radius 4.5, row padV 18.
+  /// percent 12 w600 + bar 30x9 radius 4.5, row padV 18.
+  /// F17 colour tiers (Cường): 0-15 red, 16-30 yellow,
+  /// 31-100 green; charging blue wins every tier, with
+  /// the real Samsung SystemUI charging bolt before the
+  /// percent (runtime lookup, never redrawn; unreadable
+  /// keeps blue percent/bar only).
+  static Future<Uint8List?>? _chargingBoltFuture;
+
   Widget _devicesCard({
     required bool dark,
     required AppStrings strings,
@@ -781,72 +1113,108 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     final Color text = _cardText(dark);
     final Color tint =
         dark ? const Color(0xFFE4E4E7) : const Color(0xFF252528);
-    final List<({String name, IconData icon, List<({String label, int level})> parts})>
-        rows = <({String name, IconData icon, List<({String label, int level})> parts})>[];
+    final List<({String name, String kind, String? model, List<({String label, int level, bool charging})> parts})>
+        rows = <({String name, String kind, String? model, List<({String label, int level, bool charging})> parts})>[];
     final Object? raw = _data?['devices'];
     if (raw is List) {
       for (final Object? entry in raw) {
         if (entry is! Map) continue;
-        final List<({String label, int level})> parts =
-            <({String label, int level})>[];
+        final List<({String label, int level, bool charging})> parts =
+            <({String label, int level, bool charging})>[];
         final Object? left = entry['budsBatteryLeft'];
         final Object? right = entry['budsBatteryRight'];
         final Object? caseLevel = entry['budsBatteryCase'];
-        if (left is num) parts.add((label: 'L', level: left.toInt()));
+        if (left is num) {
+          parts.add((
+            label: 'L',
+            level: left.toInt(),
+            charging: entry['budsChargingLeft'] == true,
+          ));
+        }
         if (right is num) {
-          parts.add((label: 'R', level: right.toInt()));
+          parts.add((
+            label: 'R',
+            level: right.toInt(),
+            charging: entry['budsChargingRight'] == true,
+          ));
         }
         if (caseLevel is num) {
           parts.add((
             label: strings.nowBriefCaseLabel,
             level: caseLevel.toInt(),
+            charging: entry['budsChargingCase'] == true,
           ));
         }
         if (parts.isEmpty && entry['batteryLevel'] is num) {
           parts.add((
             label: '',
             level: (entry['batteryLevel'] as num).toInt(),
+            charging: entry['charging'] == true,
           ));
         }
         if (parts.isEmpty) continue;
-        final Object? kind = entry['kind'];
         rows.add((
           name: entry['name']?.toString() ?? '',
-          icon: kind == 'WATCH'
-              ? Icons.watch_outlined
-              : kind == 'BAND'
-                  ? Icons.watch_outlined
-                  : Icons.headphones_outlined,
+          kind: entry['kind']?.toString() ?? '',
+          model: entry['budsModel']?.toString(),
           parts: parts,
         ));
       }
     }
-    Widget bar(int level) => Container(
-          width: 30,
-          height: 9,
-          decoration: BoxDecoration(
-            color: dark
-                ? const Color(0x1AFFFFFF)
-                : const Color(0x1A000000),
-            borderRadius: BorderRadius.circular(4.5),
-          ),
-          child: FractionallySizedBox(
-            alignment: Alignment.centerLeft,
-            widthFactor: (level.clamp(0, 100)) / 100,
-            child: Container(
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: <Color>[
-                    Color(0xFFFF9160),
-                    Color(0xFFFFAE71),
-                  ],
-                ),
-                borderRadius: BorderRadius.circular(4.5),
+    // F17 tiers: charging blue, else 0-15 red,
+    // 16-30 yellow, 31-100 green. Light variants are
+    // darker so percent text stays readable on frost.
+    (Color, Color) tierColors(int level, bool charging) {
+      if (charging) {
+        return dark
+            ? (const Color(0xFF7DB8FF), const Color(0xFF4DA3FF))
+            : (const Color(0xFF4DA3FF), const Color(0xFF1B6FE0));
+      }
+      if (level <= 15) {
+        return dark
+            ? (const Color(0xFFFF8A8A), const Color(0xFFED5F64))
+            : (const Color(0xFFED5F64), const Color(0xFFD93636));
+      }
+      if (level <= 30) {
+        return dark
+            ? (const Color(0xFFFFD97A), const Color(0xFFFFC94D))
+            : (const Color(0xFFE8A812), const Color(0xFFB77900));
+      }
+      return dark
+          ? (const Color(0xFF7AE2A8), const Color(0xFF3DD68C))
+          : (const Color(0xFF34C759), const Color(0xFF1E9E4A));
+    }
+
+    Widget bar(int level, bool charging) {
+      final (Color light, Color base) =
+          tierColors(level, charging);
+      return Container(
+        width: 30,
+        height: 9,
+        decoration: BoxDecoration(
+          color: dark
+              ? const Color(0x1AFFFFFF)
+              : const Color(0x1A000000),
+          borderRadius: BorderRadius.circular(4.5),
+        ),
+        child: FractionallySizedBox(
+          alignment: Alignment.centerLeft,
+          widthFactor: (level.clamp(0, 100)) / 100,
+          child: Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: <Color>[light, base],
               ),
+              borderRadius: BorderRadius.circular(4.5),
             ),
           ),
-        );
-    Widget partRow(({String label, int level}) part) => Row(
+        ),
+      );
+    }
+
+    Widget partRow(
+            ({String label, int level, bool charging}) part) =>
+        Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             if (part.label.isNotEmpty) ...<Widget>[
@@ -855,7 +1223,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                 child: Text(
                   part.label,
                   textAlign: TextAlign.center,
-                  style: LbTextStyles.body.copyWith(
+                  style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
                     fontSize: 12,
                     fontWeight: FontWeight.w400,
                     letterSpacing: 0,
@@ -865,17 +1233,42 @@ class _NowBriefScreenState extends State<NowBriefScreen>
               ),
               const SizedBox(width: 4),
             ],
+            if (part.charging) ...<Widget>[
+              FutureBuilder<Uint8List?>(
+                future: _chargingBoltFuture ??=
+                    LiveBridgePlatform
+                        .getBudsChargingBoltIcon(),
+                builder: (BuildContext context,
+                    AsyncSnapshot<Uint8List?> snapshot) {
+                  final Uint8List? bytes = snapshot.data;
+                  if (bytes == null || bytes.isEmpty) {
+                    return const SizedBox.shrink();
+                  }
+                  return Image.memory(
+                    bytes,
+                    width: 8,
+                    height: 11,
+                    fit: BoxFit.contain,
+                    color:
+                        tierColors(part.level, true).$2,
+                    colorBlendMode: BlendMode.srcIn,
+                  );
+                },
+              ),
+              const SizedBox(width: 2),
+            ],
             Text(
               '${part.level}%',
-              style: LbTextStyles.body.copyWith(
+              style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
                 letterSpacing: 0,
-                color: const Color(0xFFED5F64),
+                color:
+                    tierColors(part.level, part.charging).$2,
               ),
             ),
             const SizedBox(width: 4),
-            bar(part.level),
+            bar(part.level, part.charging),
           ],
         );
     return Container(
@@ -887,7 +1280,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         children: <Widget>[
           Text(
             strings.nowBriefDevicesTitle,
-            style: LbTextStyles.body.copyWith(
+            style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
               fontSize: 17,
               fontWeight: FontWeight.w600,
               letterSpacing: 0,
@@ -898,7 +1291,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
           if (rows.isEmpty)
             Text(
               strings.nowBriefDevicesEmpty,
-              style: LbTextStyles.body.copyWith(
+              style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
                 fontSize: 14,
                 fontWeight: FontWeight.w400,
                 letterSpacing: 0,
@@ -911,14 +1304,20 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                 padding: const EdgeInsets.symmetric(vertical: 18),
                 child: Row(
                   children: <Widget>[
-                    Icon(row.icon, size: 24, color: tint),
+                    _BriefDeviceIcon(
+                      kind: row.kind,
+                      model: row.model,
+                      name: row.name,
+                      dark: dark,
+                      tint: tint,
+                    ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
                         row.name,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: LbTextStyles.body.copyWith(
+                        style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
                           fontSize: 17,
                           fontWeight: FontWeight.w400,
                           letterSpacing: 0,
@@ -944,10 +1343,13 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   }
 
   /// Phone battery card (travel battery layout): minH 141,
-  /// pad 16, title 17 w600, subtitle 14 marginTop 8,
-  /// spacer 16, percent 14 w600 + status 14 marginStart 8,
-  /// bar full width h15 marginTop 6, gradient
-  /// #6ECA4B -> #0AC165 on #33C9C9CC (night #4DC9C9CC).
+  /// pad 16, title 17 w600, spacer 16, percent 14 w600 +
+  /// status 14 marginStart 8, bar full width h15 marginTop 6.
+  /// F19: one status line only (the duplicate subtitle in
+  /// Cường's 05:04 screenshot is gone), live via the
+  /// battery broadcast stream; charging is F17 blue
+  /// gradient + real Samsung bolt, low is red gradient,
+  /// otherwise the native green gradient.
   Widget _phoneCard({
     required bool dark,
     required AppStrings strings,
@@ -957,6 +1359,16 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     final Color text = _cardText(dark);
     final int percent = level?.toInt() ?? 0;
     final bool low = level is num && percent <= 20 && !charging;
+    final List<Color> gradient = charging
+        ? (dark
+            ? const <Color>[Color(0xFF7DB8FF), Color(0xFF4DA3FF)]
+            : const <Color>[Color(0xFF4DA3FF), Color(0xFF1B6FE0)])
+        : low
+            ? (dark
+                ? const <Color>[Color(0xFFFF8A8A), Color(0xFFED5F64)]
+                : const <Color>[Color(0xFFED5F64), Color(0xFFD93636)])
+            : const <Color>[Color(0xFF6ECA4B), Color(0xFF0AC165)];
+    final Color accent = gradient.last;
     return Container(
       width: double.infinity,
       constraints: const BoxConstraints(minHeight: 141),
@@ -968,35 +1380,45 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         children: <Widget>[
           Text(
             strings.nowBriefPhoneTitle,
-            style: LbTextStyles.body.copyWith(
+            style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
               fontSize: 17,
               fontWeight: FontWeight.w600,
               letterSpacing: 0,
               color: text,
             ),
           ),
-          const SizedBox(height: 8),
-          Text(
-            charging
-                ? strings.nowBriefCharging
-                : strings.nowBriefNotCharging,
-            style: LbTextStyles.body.copyWith(
-              fontSize: 14,
-              fontWeight: FontWeight.w400,
-              letterSpacing: 0,
-              color: text,
-            ),
-          ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 24),
           Row(
             children: <Widget>[
+              if (charging) ...<Widget>[
+                FutureBuilder<Uint8List?>(
+                  future: _chargingBoltFuture ??=
+                      LiveBridgePlatform.getBudsChargingBoltIcon(),
+                  builder: (BuildContext context,
+                      AsyncSnapshot<Uint8List?> snapshot) {
+                    final Uint8List? bytes = snapshot.data;
+                    if (bytes == null || bytes.isEmpty) {
+                      return const SizedBox.shrink();
+                    }
+                    return Image.memory(
+                      bytes,
+                      width: 10,
+                      height: 14,
+                      fit: BoxFit.contain,
+                      color: accent,
+                      colorBlendMode: BlendMode.srcIn,
+                    );
+                  },
+                ),
+                const SizedBox(width: 4),
+              ],
               Text(
                 level is num ? '$percent%' : '—',
-                style: LbTextStyles.body.copyWith(
+                style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
                   letterSpacing: 0,
-                  color: text,
+                  color: charging || low ? accent : text,
                 ),
               ),
               const SizedBox(width: 8),
@@ -1004,7 +1426,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                 charging
                     ? strings.nowBriefCharging
                     : strings.nowBriefNotCharging,
-                style: LbTextStyles.body.copyWith(
+                style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
                   fontSize: 14,
                   fontWeight: FontWeight.w400,
                   letterSpacing: 0,
@@ -1027,17 +1449,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
               widthFactor: (percent.clamp(0, 100)) / 100,
               child: Container(
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: low
-                        ? const <Color>[
-                            Color(0xFFE15F4F),
-                            Color(0xFFE15F4F),
-                          ]
-                        : const <Color>[
-                            Color(0xFF6ECA4B),
-                            Color(0xFF0AC165),
-                          ],
-                  ),
+                  gradient: LinearGradient(colors: gradient),
                   borderRadius: BorderRadius.circular(7.5),
                 ),
               ),
@@ -1048,23 +1460,35 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     );
   }
 
-  /// Data card: no native data-usage card exists, so the
-  /// Digital Wellbeing layout is the evidenced template:
-  /// title 16 bold marginTop 14, big value 24 bold,
-  /// detail 12, graph box margin 14, percent 12,
+  /// F19 Digital Wellbeing card, native layout (REA
+  /// sec. N3): title 16 bold marginTop 14, text box
+  /// marginHorizontal 16, title marginBottom 27, big
+  /// value 24 bold, detail 12 bold marginBottom 6, graph
+  /// box margin 14, graph percent 12 bold marginEnd 12,
   /// graph bg #1A000000/#1AFFFFFF active #0FCF6E.
-  Widget _dataCard({
+  /// Big value = today's screen time, detail = most-used
+  /// app, graph = that app's share. Real UsageStats only;
+  /// without Usage Access the card is honest and tapping
+  /// it opens system settings to grant (permission inside
+  /// Open Now Brief, F5 rule). Live via the F19 stream.
+  Widget _wellbeingCard({
     required bool dark,
     required AppStrings strings,
-    required num? wifi,
-    required num? mobile,
+    required Map<dynamic, dynamic>? wellbeing,
   }) {
     final Color text = _cardText(dark);
-    final num total = (wifi ?? 0) + (mobile ?? 0);
-    final bool hasData = wifi is num || mobile is num;
-    final double wifiShare =
-        total > 0 ? (wifi ?? 0) / total : 0;
-    return Container(
+    final bool granted = wellbeing?['permissionGranted'] == true;
+    final Object? screenMs = wellbeing?['screenTimeMs'];
+    final Object? topMs = wellbeing?['topAppMs'];
+    final Object? share = wellbeing?['topAppShare'];
+    final String topName = wellbeing?['topAppName']?.toString() ?? '';
+    String duration(Object? ms) {
+      if (ms is! num) return '—';
+      final int minutes = (ms / 60000).round();
+      return strings.nowBriefDuration(minutes ~/ 60, minutes % 60);
+    }
+
+    final Widget card = Container(
       width: double.infinity,
       decoration: _cardBox(dark),
       child: Column(
@@ -1076,8 +1500,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Text(
-                  strings.nowBriefDataTitle,
-                  style: LbTextStyles.body.copyWith(
+                  strings.nowBriefWellbeingTitle,
+                  style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0,
@@ -1086,8 +1510,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                 ),
                 const SizedBox(height: 27),
                 Text(
-                  hasData ? _formatBytes(total) : '—',
-                  style: LbTextStyles.body.copyWith(
+                  granted ? duration(screenMs) : '—',
+                  style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
                     fontSize: 24,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0,
@@ -1096,11 +1520,13 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  hasData
-                      ? 'Wi-Fi ${_formatBytes(wifi ?? 0)} · '
-                            'Mobile ${_formatBytes(mobile ?? 0)}'
-                      : strings.nowBriefDataEmpty,
-                  style: LbTextStyles.body.copyWith(
+                  !granted
+                      ? strings.nowBriefWellbeingEmpty
+                      : topName.isNotEmpty
+                          ? strings.nowBriefWellbeingTopApp(
+                              topName, duration(topMs))
+                          : '',
+                  style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0,
@@ -1124,7 +1550,9 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                 children: <Widget>[
                   FractionallySizedBox(
                     alignment: Alignment.centerLeft,
-                    widthFactor: wifiShare.clamp(0, 1),
+                    widthFactor: share is num
+                        ? share.toDouble().clamp(0, 1)
+                        : 0,
                     child: Container(
                       decoration: BoxDecoration(
                         color: const Color(0xFF0FCF6E),
@@ -1137,10 +1565,10 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                     child: Padding(
                       padding: const EdgeInsets.only(right: 12),
                       child: Text(
-                        hasData
-                            ? 'Wi-Fi ${(wifiShare * 100).round()}%'
+                        granted && share is num
+                            ? '${(share * 100).round()}%'
                             : '',
-                        style: LbTextStyles.body.copyWith(
+                        style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
                           letterSpacing: 0,
@@ -1155,6 +1583,15 @@ class _NowBriefScreenState extends State<NowBriefScreen>
           ),
         ],
       ),
+    );
+    if (granted) return card;
+    return GestureDetector(
+      onTap: () {
+        unawaited(LiveBridgeHaptics.selection());
+        unawaited(LiveBridgePlatform.openNowBriefUsageAccess());
+      },
+      behavior: HitTestBehavior.opaque,
+      child: card,
     );
   }
 
@@ -1171,11 +1608,9 @@ class _NowBriefScreenState extends State<NowBriefScreen>
 
     final Object? phoneLevel = _data?['phoneBatteryLevel'];
     final bool phoneCharging = _data?['phoneCharging'] == true;
-    // Real daily usage from NowBriefCapsule.dataMap
-    // (wifiBytesToday / mobileBytesToday), null when the
-    // tracker has nothing to report.
-    final Object? wifi = _data?['wifiBytesToday'];
-    final Object? mobile = _data?['mobileBytesToday'];
+    final Object? wellbeingRaw = _data?['wellbeing'];
+    final Map<dynamic, dynamic>? wellbeing =
+        wellbeingRaw is Map ? wellbeingRaw : null;
     final Object? weatherRaw = _data?['weather'];
     final Map<dynamic, dynamic>? weather =
         weatherRaw is Map ? weatherRaw : null;
@@ -1279,7 +1714,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                                 period,
                                 weather?['weatherCode'],
                               ),
-                              style: LbTextStyles.display.copyWith(
+                              style: LbTextStyles.display.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
                                 fontSize: 34,
                                 fontWeight: FontWeight.w600,
                                 height: 1.18,
@@ -1292,7 +1727,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                             const SizedBox(height: 4),
                             Text(
                               _subHeadline(strings, period),
-                              style: LbTextStyles.body.copyWith(
+                              style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
                                 fontSize: 18,
                                 fontWeight: FontWeight.w400,
                                 height: 1.25,
@@ -1307,7 +1742,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                                 // TextAppearance.Description:
                                 // 15sp w400, lineSpacingExtra
                                 // 3dp, description colour.
-                                style: LbTextStyles.body.copyWith(
+                                style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
                                   fontSize: 15,
                                   fontWeight: FontWeight.w400,
                                   height: 1.2,
@@ -1334,7 +1769,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                         2,
                         RichText(
                           text: TextSpan(
-                            style: LbTextStyles.body.copyWith(
+                            style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
                               fontSize: 18,
                               fontWeight: FontWeight.w400,
                               height: 1.25,
@@ -1378,11 +1813,10 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                       const SizedBox(height: 16),
                       _stagger(
                         5,
-                        _dataCard(
+                        _wellbeingCard(
                           dark: dark,
                           strings: strings,
-                          wifi: wifi is num ? wifi : null,
-                          mobile: mobile is num ? mobile : null,
+                          wellbeing: wellbeing,
                         ),
                       ),
                     ],
@@ -1393,6 +1827,100 @@ class _NowBriefScreenState extends State<NowBriefScreen>
           ),
         ),
       ),
+    );
+  }
+}
+
+/// F20 per-model device glyph for the Brief device card,
+/// native layout size 24. Buds use the exact Samsung pair
+/// icon for their model (SystemUI runtime lookup, the
+/// same route as the Now Bar: bean pair for Buds/+/
+/// Live/Pro/2/2 Pro/FE/Core, stem pair solid from Buds3
+/// on, Buds4 solid pair), Watch/Fit/Ring use Samsung's
+/// runtime glyphs, all tinted to the card text colour
+/// for light/dark. UNKNOWN Buds and other headphones
+/// keep a neutral Material fallback: no model icon is
+/// guessed, no Samsung asset is copied or redrawn.
+class _BriefDeviceIcon extends StatefulWidget {
+  const _BriefDeviceIcon({
+    required this.kind,
+    required this.model,
+    required this.name,
+    required this.dark,
+    required this.tint,
+  });
+
+  final String kind;
+  final String? model;
+  final String name;
+  final bool dark;
+  final Color tint;
+
+  @override
+  State<_BriefDeviceIcon> createState() => _BriefDeviceIconState();
+}
+
+class _BriefDeviceIconState extends State<_BriefDeviceIcon> {
+  static final Map<String, Uint8List> _cache = <String, Uint8List>{};
+  Uint8List? _bytes;
+
+  String get _key =>
+      '${widget.kind}|${widget.model}|${widget.name}|${widget.dark}';
+
+  @override
+  void initState() {
+    super.initState();
+    _bytes = _cache[_key];
+    if (_bytes == null) _load();
+  }
+
+  @override
+  void didUpdateWidget(_BriefDeviceIcon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.kind != widget.kind ||
+        oldWidget.model != widget.model ||
+        oldWidget.name != widget.name ||
+        oldWidget.dark != widget.dark) {
+      _bytes = _cache[_key];
+      if (_bytes == null) _load();
+    }
+  }
+
+  Future<void> _load() async {
+    final String key = _key;
+    final Uint8List? bytes =
+        await LiveBridgePlatform.getNowBriefDeviceIcon(
+      kind: widget.kind,
+      model: widget.model,
+      name: widget.name,
+      dark: widget.dark,
+    );
+    if (bytes != null && bytes.isNotEmpty) _cache[key] = bytes;
+    if (mounted && bytes != null && _key == key) {
+      setState(() => _bytes = bytes);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Uint8List? bytes = _bytes;
+    if (bytes != null && bytes.isNotEmpty) {
+      return Image.memory(
+        bytes,
+        width: 24,
+        height: 24,
+        fit: BoxFit.contain,
+        gaplessPlayback: true,
+      );
+    }
+    return Icon(
+      switch (widget.kind) {
+        'WATCH' || 'BAND' => Icons.watch_outlined,
+        'BUDS' => Icons.earbuds_outlined,
+        _ => Icons.headphones_outlined,
+      },
+      size: 24,
+      color: widget.tint,
     );
   }
 }

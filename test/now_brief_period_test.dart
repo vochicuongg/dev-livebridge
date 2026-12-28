@@ -16,6 +16,22 @@ void main() {
     expect(nowBriefPeriodAt(at(22)), NowBriefPeriod.night);
   });
 
+  test('next hour boundary for the hourly weather refresh', () {
+    expect(
+      nowBriefNextHourBoundary(DateTime(2026, 12, 29, 5, 4, 30)),
+      DateTime(2026, 12, 29, 6),
+    );
+    // Exactly on the hour waits for the following hour.
+    expect(
+      nowBriefNextHourBoundary(DateTime(2026, 12, 29, 6)),
+      DateTime(2026, 12, 29, 7),
+    );
+    expect(
+      nowBriefNextHourBoundary(DateTime(2026, 12, 29, 23, 59)),
+      DateTime(2026, 12, 30),
+    );
+  });
+
   test('only a capsule tap consumes the period', () {
     expect(nowBriefShouldConsume(NowBriefEntry.capsule), isTrue);
     expect(nowBriefShouldConsume(NowBriefEntry.preview), isFalse);

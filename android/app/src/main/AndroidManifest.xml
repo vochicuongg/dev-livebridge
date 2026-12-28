@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Round 613: SoundAlive spatial/Dolby state,
@@ -9,6 +10,12 @@
     <!-- Feature F4: Now Brief weather, opt-in coarse only -->
     <uses-permission
         android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Feature F19: Digital Wellbeing card, Usage Access
+         granted by the user in system settings from the
+         Brief card tap; no data leaves the device. -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />

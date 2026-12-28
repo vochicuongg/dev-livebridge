@@ -7,15 +7,20 @@ import android.app.PendingIntent
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.ContentValues
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.os.Environment
@@ -781,6 +786,229 @@ class MainActivity : FlutterActivity() {
                 }
             })
 
+        // Feature F19: live Brief page updates while (and
+        // only while) Dart listens. Phone battery rides the
+        // system battery/power broadcasts — plug/unplug and
+        // every percent step land at once, no polling.
+        // Devices refresh on real events (Buds SPP home
+        // events, Bluetooth ACL/adapter changes) plus one
+        // light connected-list rescan every 15s, which is
+        // the only route that sees Samsung Battery widget
+        // Watch/Fit values and stack battery for other
+        // headphones (neither pushes an event to us).
+        // Scan+merge runs on a background thread, coalesced
+        // like buds_events; unchanged device lists are not
+        // re-emitted. onCancel unregisters everything.
+        EventChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "livebridge/now_brief_live"
+        ).setStreamHandler(object : EventChannel.StreamHandler {
+            private val mainHandler = Handler(Looper.getMainLooper())
+            private val deviceExecutor =
+                Executors.newSingleThreadExecutor { r ->
+                    Thread(r, "now-brief-live").apply {
+                        isDaemon = true
+                    }
+                }
+            private val deviceRunning = AtomicBoolean(false)
+            private val deviceDirty = AtomicBoolean(false)
+            @Volatile private var activeSink:
+                EventChannel.EventSink? = null
+            @Volatile private var lastPhoneSignature: String? = null
+            @Volatile private var lastDevicesSignature: String? = null
+            @Volatile private var lastWellbeingSignature: String? = null
+            private var budsListener:
+                ((com.kakao.taxi.liveupdate.GalaxyBudsSnapshot?) -> Unit)? =
+                null
+            private var receiver: BroadcastReceiver? = null
+            private var periodic: Runnable? = null
+
+            private fun emit(map: Map<String, Any?>) {
+                val sink = activeSink ?: return
+                mainHandler.post {
+                    if (activeSink === sink) sink.success(map)
+                }
+            }
+
+            private fun emitPhone(
+                intent: Intent? = null,
+                chargingOverride: Boolean? = null
+            ) {
+                val map = NowBriefCapsule.phoneBatteryMap(
+                    applicationContext, intent, chargingOverride
+                ) ?: return
+                val signature = map.toString()
+                if (signature == lastPhoneSignature) return
+                lastPhoneSignature = signature
+                emit(map)
+            }
+
+            private fun refreshDevices() {
+                deviceDirty.set(true)
+                if (!deviceRunning.compareAndSet(false, true)) {
+                    return
+                }
+                deviceExecutor.execute {
+                    try {
+                        while (deviceDirty.getAndSet(false)) {
+                            if (activeSink == null) break
+                            val devices =
+                                NowBriefCapsule.devicesMap(
+                                    applicationContext
+                                )
+                            val signature = devices.toString()
+                            if (signature !=
+                                lastDevicesSignature
+                            ) {
+                                lastDevicesSignature = signature
+                                emit(
+                                    mapOf(
+                                        "devices" to devices
+                                    )
+                                )
+                            }
+                        }
+                    } finally {
+                        deviceRunning.set(false)
+                        if (deviceDirty.get() &&
+                            activeSink != null
+                        ) {
+                            refreshDevices()
+                        }
+                    }
+                }
+            }
+
+            private fun refreshWellbeing() {
+                deviceExecutor.execute {
+                    if (activeSink == null) return@execute
+                    val wellbeing =
+                        NowBriefCapsule.wellbeingMap(
+                            applicationContext
+                        )
+                    val signature = wellbeing.toString()
+                    if (signature == lastWellbeingSignature) {
+                        return@execute
+                    }
+                    lastWellbeingSignature = signature
+                    emit(mapOf("wellbeing" to wellbeing))
+                }
+            }
+
+            override fun onListen(
+                arguments: Any?,
+                events: EventChannel.EventSink?
+            ) {
+                activeSink = events
+                lastPhoneSignature = null
+                lastDevicesSignature = null
+                lastWellbeingSignature = null
+                val rx = object : BroadcastReceiver() {
+                    override fun onReceive(
+                        receiverContext: Context,
+                        intent: Intent
+                    ) {
+                        when (intent.action) {
+                            Intent.ACTION_BATTERY_CHANGED ->
+                                emitPhone(intent)
+                            Intent.ACTION_POWER_CONNECTED ->
+                                emitPhone(
+                                    chargingOverride = true
+                                )
+                            Intent.ACTION_POWER_DISCONNECTED ->
+                                emitPhone(
+                                    chargingOverride = false
+                                )
+                            BluetoothDevice.ACTION_ACL_CONNECTED,
+                            BluetoothDevice.ACTION_ACL_DISCONNECTED,
+                            BluetoothAdapter.ACTION_STATE_CHANGED -> {
+                                refreshDevices()
+                                // Profile proxies lag the ACL
+                                // broadcast; one follow-up
+                                // catches the settled state.
+                                mainHandler.postDelayed(
+                                    { refreshDevices() }, 2_000L
+                                )
+                            }
+                        }
+                    }
+                }
+                receiver = rx
+                runCatching {
+                    registerReceiver(
+                        rx,
+                        IntentFilter().apply {
+                            addAction(
+                                Intent.ACTION_BATTERY_CHANGED
+                            )
+                            addAction(
+                                Intent.ACTION_POWER_CONNECTED
+                            )
+                            addAction(
+                                Intent.ACTION_POWER_DISCONNECTED
+                            )
+                            addAction(
+                                BluetoothDevice
+                                    .ACTION_ACL_CONNECTED
+                            )
+                            addAction(
+                                BluetoothDevice
+                                    .ACTION_ACL_DISCONNECTED
+                            )
+                            addAction(
+                                BluetoothAdapter
+                                    .ACTION_STATE_CHANGED
+                            )
+                        }
+                    )
+                }
+                val cb: (com.kakao.taxi.liveupdate.GalaxyBudsSnapshot?) -> Unit =
+                    { refreshDevices() }
+                budsListener = cb
+                GalaxyBudsSppClient.addHomeEventListener(cb)
+                val tick = object : Runnable {
+                    override fun run() {
+                        if (activeSink == null) return
+                        refreshDevices()
+                        refreshWellbeing()
+                        mainHandler.postDelayed(this, 15_000L)
+                    }
+                }
+                periodic = tick
+                mainHandler.postDelayed(tick, 15_000L)
+                emitPhone()
+                // F21: a reopen seconds later keeps the
+                // listeners but skips the initial scan /
+                // wellbeing query; events and the 15s
+                // tick still refresh while viewing.
+                val args = arguments as? Map<*, *>
+                if (args?.get("initialDevices") != false) {
+                    refreshDevices()
+                }
+                if (args?.get("initialWellbeing") != false) {
+                    refreshWellbeing()
+                }
+            }
+
+            override fun onCancel(arguments: Any?) {
+                activeSink = null
+                periodic?.let {
+                    mainHandler.removeCallbacks(it)
+                }
+                periodic = null
+                receiver?.let {
+                    runCatching { unregisterReceiver(it) }
+                }
+                receiver = null
+                budsListener?.let {
+                    GalaxyBudsSppClient
+                        .removeHomeEventListener(it)
+                }
+                budsListener = null
+                deviceDirty.set(false)
+            }
+        })
+
         val prefs = ConverterPrefs(applicationContext)
         initializeKeepAliveDefaultIfNeeded(prefs)
         syncKeepAliveForegroundService(prefs)
@@ -810,15 +1038,11 @@ class MainActivity : FlutterActivity() {
             val result = weatherLocationResult
             weatherLocationResult = null
             if (granted) {
-                NowBriefWeather.fetch(applicationContext) {
-                    runOnUiThread {
-                        result?.success(
-                            NowBriefWeather.statusMap(
-                                applicationContext
-                            )
-                        )
-                    }
-                }
+                // F16: return cache at once; Dart refreshes
+                // weather independently after this.
+                result?.success(
+                    NowBriefWeather.statusMap(applicationContext)
+                )
             } else {
                 // No rationale left after a denial means the
                 // user chose 'don't ask again' (or policy
@@ -1942,6 +2166,56 @@ class MainActivity : FlutterActivity() {
                     stream.toByteArray()
                 })
             }
+            // F20: exact Samsung device glyph for the Now
+            // Brief device card, same runtime routes as the
+            // Now Bar: Buds pair per model from SystemUI
+            // (bean pair / stem pair / Buds4 solid pair,
+            // solid white from Buds3 on), Watch/Fit/Ring
+            // Samsung glyphs. UNKNOWN Buds returns null so
+            // Dart keeps a neutral fallback instead of a
+            // guessed model icon. Nothing is copied.
+            "getNowBriefDeviceIcon" -> {
+                val kind = ConnectedDeviceKind.entries.firstOrNull {
+                    it.name == call.argument<String>("kind")
+                }
+                val model = GalaxyBudsModel.entries.firstOrNull {
+                    it.name == call.argument<String>("model")
+                }
+                val tint = if (call.argument<Boolean>("dark") == true) {
+                    0xFFE4E4E7.toInt()
+                } else {
+                    0xFF252528.toInt()
+                }
+                val bitmap = when (kind) {
+                    ConnectedDeviceKind.BUDS ->
+                        if (model == null ||
+                            model == GalaxyBudsModel.UNKNOWN
+                        ) {
+                            null
+                        } else {
+                            SamsungDeviceIcons.budsIconBitmap(
+                                applicationContext, model,
+                                tintColor = tint
+                            )
+                        }
+                    ConnectedDeviceKind.WATCH,
+                    ConnectedDeviceKind.BAND,
+                    ConnectedDeviceKind.RING ->
+                        SamsungDeviceIcons.iconBitmap(
+                            applicationContext, kind,
+                            call.argument<String>("name"),
+                            tintColor = tint
+                        )
+                    else -> null
+                }
+                res.success(bitmap?.let {
+                    val stream = java.io.ByteArrayOutputStream()
+                    it.compress(
+                        android.graphics.Bitmap.CompressFormat.PNG, 100, stream
+                    )
+                    stream.toByteArray()
+                })
+            }
             // Round 336: exact Samsung noise-mode icon
             // (SystemUI / jellymgr / budsunitemgr runtime
             // lookup) as PNG bytes for the Galaxy Buds home
@@ -2507,8 +2781,60 @@ class MainActivity : FlutterActivity() {
                 NowBriefCapsule.sync(applicationContext)
                 res.success(true)
             }
+            // F16: instant snapshot (phone/usage/cached
+            // weather/last devices) off the UI thread;
+            // the device scan and weather refresh complete
+            // on their own channels and merge in Dart.
             "getNowBriefData" -> {
-                res.success(NowBriefCapsule.dataMap(applicationContext))
+                Thread {
+                    val data = NowBriefCapsule.dataMap(
+                        applicationContext
+                    )
+                    runOnUiThread { res.success(data) }
+                }.start()
+            }
+            "getNowBriefDevices" -> {
+                Thread {
+                    val devices = NowBriefCapsule.devicesMap(
+                        applicationContext
+                    )
+                    runOnUiThread { res.success(devices) }
+                }.start()
+            }
+            "refreshNowBriefWeather" -> {
+                if (!NowBriefWeather.hasPermission(
+                        applicationContext
+                    )
+                ) {
+                    res.success(
+                        NowBriefWeather.statusMap(applicationContext)
+                    )
+                } else {
+                    NowBriefWeather.fetch(applicationContext) {
+                        runOnUiThread {
+                            res.success(
+                                NowBriefWeather.statusMap(
+                                    applicationContext
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+            "openNowBriefUsageAccess" -> {
+                // F19: Usage Access lives in system settings;
+                // the wellbeing card tap lands here. Returning
+                // to the Brief page refreshes via the live
+                // stream, so the card fills in by itself.
+                val opened = runCatching {
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_USAGE_ACCESS_SETTINGS
+                        )
+                    )
+                    true
+                }.getOrDefault(false)
+                res.success(opened)
             }
             "markNowBriefOpened" -> {
                 NowBriefCapsule.markOpened(applicationContext)
@@ -2904,13 +3230,12 @@ class MainActivity : FlutterActivity() {
      */
     private fun requestNowBriefPermissions(res: MethodChannel.Result) {
         if (NowBriefWeather.hasPermission(applicationContext)) {
-            NowBriefWeather.fetch(applicationContext) {
-                runOnUiThread {
-                    res.success(
-                        NowBriefWeather.statusMap(applicationContext)
-                    )
-                }
-            }
+            // F16: cached weather at once; the page then
+            // refreshes on refreshNowBriefWeather without
+            // blocking render or the other cards.
+            res.success(
+                NowBriefWeather.statusMap(applicationContext)
+            )
             return
         }
         if (NowBriefWeather.isPermanentlyDenied(applicationContext)) {

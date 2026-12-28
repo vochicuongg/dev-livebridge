@@ -900,6 +900,43 @@ class LiveBridgePlatform {
       _askBool('setNowBriefEnabled', {'value': value});
   static Future<Map<dynamic, dynamic>?> getNowBriefData() =>
       _channel.invokeMapMethod<dynamic, dynamic>('getNowBriefData');
+  // F16: device scan runs on its own channel/thread so the
+  // Brief page renders phone/weather/usage first and merges
+  // devices when the scan lands.
+  static Future<List<dynamic>?> getNowBriefDevices() =>
+      _channel.invokeListMethod<dynamic>('getNowBriefDevices');
+  // F16: weather refresh completes independently; the page
+  // shows the cached weather while this is in flight.
+  static Future<Map<dynamic, dynamic>?> refreshNowBriefWeather() =>
+      _channel.invokeMapMethod<dynamic, dynamic>(
+        'refreshNowBriefWeather',
+      );
+  // F19: live Brief page stream (phone battery broadcasts,
+  // device events + light rescan, wellbeing). One shared
+  // broadcast stream like budsHomeEvents; cancelling the
+  // last subscription unregisters native listeners.
+  // F21: initial flags let a seconds-later reopen keep
+  // listening for real events without re-running the
+  // device scan / wellbeing query it just did.
+  static Stream<Map<dynamic, dynamic>> nowBriefLiveEvents({
+    bool initialDevices = true,
+    bool initialWellbeing = true,
+  }) {
+    return const EventChannel('livebridge/now_brief_live')
+        .receiveBroadcastStream(<String, bool>{
+          'initialDevices': initialDevices,
+          'initialWellbeing': initialWellbeing,
+        })
+        .map((Object? e) =>
+            e is Map ? e.cast<dynamic, dynamic>() : <dynamic, dynamic>{})
+        .asBroadcastStream();
+  }
+
+  // F19: Usage Access is granted in system settings; the
+  // wellbeing card tap is the entry point, inside Open
+  // Now Brief like every other Brief permission (F5).
+  static Future<bool> openNowBriefUsageAccess() =>
+      _askBool('openNowBriefUsageAccess');
   static Future<bool> markNowBriefOpened() =>
       _askBool('markNowBriefOpened');
   static Future<bool> reshowNowBriefPill() =>
@@ -1195,6 +1232,29 @@ class LiveBridgePlatform {
         'part': part,
         'model': model,
       });
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// F20: exact Samsung device glyph PNG bytes for the
+  /// Now Brief device card. Buds resolve per model through
+  /// the same SystemUI runtime lookup as the Now Bar pair
+  /// icon; Watch/Fit/Ring use Samsung's runtime glyphs.
+  /// Null (UNKNOWN Buds, other headphones, unreadable
+  /// package) keeps the neutral Material fallback; no
+  /// model icon is guessed and no asset is copied.
+  static Future<Uint8List?> getNowBriefDeviceIcon({
+    required String kind,
+    String? model,
+    String? name,
+    required bool dark,
+  }) async {
+    try {
+      return await _channel.invokeMethod<Uint8List>(
+        'getNowBriefDeviceIcon',
+        {'kind': kind, 'model': model, 'name': name, 'dark': dark},
+      );
     } catch (_) {
       return null;
     }

@@ -9,6 +9,13 @@ enum NowBriefEntry { preview, capsule }
 bool nowBriefShouldConsume(NowBriefEntry entry) =>
     entry == NowBriefEntry.capsule;
 
+/// Feature F18: next whole-hour boundary after [now], the
+/// moment the open Brief page refreshes its weather card.
+/// Exactly on the hour still returns the following hour, so
+/// the timer never fires in a tight loop.
+DateTime nowBriefNextHourBoundary(DateTime now) =>
+    DateTime(now.year, now.month, now.day, now.hour + 1);
+
 NowBriefPeriod nowBriefPeriodAt(DateTime now) {
   final int hour = now.hour;
   if (hour >= 5 && hour < 11) return NowBriefPeriod.morning;

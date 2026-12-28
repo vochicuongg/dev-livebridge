@@ -1,6 +1,8 @@
 package com.kakao.taxi.liveupdate
 
 import android.app.AlarmManager
+import android.app.AppOpsManager
+import android.app.usage.UsageStatsManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -85,7 +87,7 @@ internal object NowBriefCapsule {
      * cancel() never fires deleteIntent, and the consumed
      * key is untouched, so the period is not consumed.
      */
-    private const val CAPSULE_STYLE_VERSION = 14
+    private const val CAPSULE_STYLE_VERSION = 16
 
     /** Post, refresh or cancel the capsule to match prefs + policy. */
     fun sync(context: Context) {
@@ -202,13 +204,38 @@ internal object NowBriefCapsule {
     }
 
     /**
-     * Real data for the Brief page. Every value is read live;
-     * unavailable sources come back null/empty so the UI can
-     * show an honest empty state instead of invented numbers.
+     * F16 instant snapshot for the Brief page: phone
+     * battery, daily usage and the cached weather, plus
+     * the last scanned device list (or the fresh Samsung
+     * Battery widget Watch/Fit entry before any scan).
+     * No Bluetooth scan and no network here, so the page
+     * renders at once; devicesMap() refreshes the device
+     * card in parallel. Unavailable sources come back
+     * null/empty — honest empty states, never invented.
      */
+    @Volatile
+    private var cachedDeviceMaps: List<Map<String, Any?>>? = null
+
     fun dataMap(context: Context): Map<String, Any?> {
         val appContext = context.applicationContext
         val battery = phoneBattery(appContext)
+        return mapOf(
+            "phoneBatteryLevel" to battery?.first,
+            "phoneCharging" to (battery?.second ?: false),
+            "devices" to (cachedDeviceMaps
+                ?: widgetFallbackMaps(appContext, emptySet())),
+            "wellbeing" to wellbeingMap(appContext),
+            "weather" to NowBriefWeather.statusMap(appContext)
+        )
+    }
+
+    /**
+     * F16 device scan, called on a background thread from
+     * its own channel so it never blocks the page. Result
+     * is cached for the next instant snapshot.
+     */
+    fun devicesMap(context: Context): List<Map<String, Any?>> {
+        val appContext = context.applicationContext
         val devices = runCatching {
             GalaxyBudsSppClient.mergeInto(
                 ConnectedDeviceScanner.scan(appContext)
@@ -228,6 +255,9 @@ internal object NowBriefCapsule {
             mapOf<String, Any?>(
                 "name" to device.name,
                 "kind" to device.kind.name,
+                // F20: exact per-model Buds icon route;
+                // UNKNOWN stays UNKNOWN, never guessed.
+                "budsModel" to device.budsModel?.name,
                 "batteryLevel" to (device.batteryLevel
                     ?: widgetKind?.let {
                         SamsungBatteryWidgetHost.level(appContext, it)
@@ -243,21 +273,35 @@ internal object NowBriefCapsule {
                 "budsChargingCase" to device.budsChargingCase
             )
         }.toMutableList()
+        deviceMaps += widgetFallbackMaps(
+            appContext, devices.map { it.kind }.toSet()
+        )
+        cachedDeviceMaps = deviceMaps
+        return deviceMaps
+    }
+
+    /** Fresh widget Watch/Fit entries for kinds not scanned. */
+    private fun widgetFallbackMaps(
+        context: Context,
+        presentKinds: Set<ConnectedDeviceKind>
+    ): List<Map<String, Any?>> {
+        val result = mutableListOf<Map<String, Any?>>()
         for ((kind, genericName) in listOf(
             ConnectedDeviceKind.WATCH to "Galaxy Watch",
             ConnectedDeviceKind.BAND to "Galaxy Fit"
         )) {
-            if (devices.any { it.kind == kind }) continue
+            if (kind in presentKinds) continue
             val level = SamsungBatteryWidgetHost.level(
-                appContext, kind
+                context, kind
             ) ?: continue
-            deviceMaps.add(
+            result.add(
                 mapOf<String, Any?>(
                     "name" to genericName,
                     "kind" to kind.name,
+                    "budsModel" to null,
                     "batteryLevel" to level,
                     "charging" to SamsungBatteryWidgetHost.charging(
-                        appContext, kind
+                        context, kind
                     ),
                     "budsBatteryLeft" to null,
                     "budsBatteryRight" to null,
@@ -268,16 +312,7 @@ internal object NowBriefCapsule {
                 )
             )
         }
-        val usage = dailyUsage(appContext)
-        return mapOf(
-            "phoneBatteryLevel" to battery?.first,
-            "phoneCharging" to (battery?.second ?: false),
-            "devices" to deviceMaps,
-            "wifiBytesToday" to usage?.first,
-            "mobileBytesToday" to usage?.second,
-            "weather" to NowBriefWeather.statusMap(appContext)
-                .also { NowBriefWeather.refreshIfStale(appContext) }
-        )
+        return result
     }
 
     private fun phoneBattery(context: Context): Pair<Int, Boolean>? {
@@ -287,26 +322,120 @@ internal object NowBriefCapsule {
                 IntentFilter(Intent.ACTION_BATTERY_CHANGED)
             )
         }.getOrNull() ?: return null
+        return phoneBattery(intent)
+    }
+
+    private fun phoneBattery(intent: Intent): Pair<Int, Boolean>? {
         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
         if (level < 0 || scale <= 0) return null
         val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
         val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
-            status == BatteryManager.BATTERY_STATUS_FULL
+            status == BatteryManager.BATTERY_STATUS_FULL ||
+            plugged != 0
         return (level * 100 / scale) to charging
     }
 
-    private fun dailyUsage(context: Context): Pair<Long, Long>? {
-        // Read-only peek at the network speed tracker's own
-        // store; only meaningful for today, null otherwise.
-        val prefs = context.getSharedPreferences(
-            "live_bridge_network_daily_usage",
-            Context.MODE_PRIVATE
+    /**
+     * F19 live phone battery for the open Brief page.
+     * [intent] is the ACTION_BATTERY_CHANGED broadcast when
+     * the caller has one; null reads the sticky intent.
+     * POWER_CONNECTED/DISCONNECTED can land before the
+     * sticky status flips, so the caller may force the
+     * charging flag from the power event itself.
+     */
+    fun phoneBatteryMap(
+        context: Context,
+        intent: Intent? = null,
+        chargingOverride: Boolean? = null
+    ): Map<String, Any?>? {
+        val battery = if (intent != null) {
+            phoneBattery(intent)
+        } else {
+            phoneBattery(context.applicationContext)
+        } ?: return null
+        return mapOf(
+            "phoneBatteryLevel" to battery.first,
+            "phoneCharging" to (chargingOverride ?: battery.second)
         )
-        val today = java.time.LocalDate.now().toString()
-        if (prefs.getString("day", null) != today) return null
-        return prefs.getLong("wifi_bytes", 0L) to
-            prefs.getLong("mobile_bytes", 0L)
+    }
+
+    /**
+     * F19 Digital Wellbeing card (native category; the
+     * data-usage card had no native counterpart and Cường
+     * ordered it out). Real UsageStats only: today's
+     * foreground time summed per package since midnight,
+     * plus the most-used app. Without Usage Access the
+     * map says so honestly and carries no numbers; the
+     * card tap opens system settings to grant it.
+     */
+    fun wellbeingMap(context: Context): Map<String, Any?> {
+        val appContext = context.applicationContext
+        if (!hasUsageAccess(appContext)) {
+            return mapOf("permissionGranted" to false)
+        }
+        val manager = appContext.getSystemService(
+            Context.USAGE_STATS_SERVICE
+        ) as? UsageStatsManager
+            ?: return mapOf("permissionGranted" to false)
+        val now = System.currentTimeMillis()
+        val midnight = java.time.LocalDate.now()
+            .atStartOfDay(ZoneId.systemDefault())
+            .toInstant().toEpochMilli()
+        val stats = runCatching {
+            manager.queryUsageStats(
+                UsageStatsManager.INTERVAL_DAILY, midnight, now
+            )
+        }.getOrNull().orEmpty()
+        val byPackage = mutableMapOf<String, Long>()
+        for (stat in stats) {
+            val foreground = stat.totalTimeInForeground
+            if (foreground <= 0L) continue
+            // Daily buckets can start before midnight; only
+            // count buckets overlapping today. The bucket
+            // total is the system's own figure, not ours.
+            if (stat.lastTimeUsed < midnight) continue
+            byPackage[stat.packageName] =
+                (byPackage[stat.packageName] ?: 0L) + foreground
+        }
+        val total = byPackage.values.sum()
+        val top = byPackage.maxByOrNull { it.value }
+        val topName = top?.let { (pkg, _) ->
+            runCatching {
+                val pm = appContext.packageManager
+                pm.getApplicationLabel(
+                    pm.getApplicationInfo(pkg, 0)
+                ).toString()
+            }.getOrNull() ?: pkg
+        }
+        return mapOf(
+            "permissionGranted" to true,
+            "screenTimeMs" to total,
+            "topAppName" to topName,
+            "topAppMs" to top?.value,
+            "topAppShare" to if (total > 0 && top != null) {
+                top.value.toDouble() / total.toDouble()
+            } else {
+                null
+            }
+        )
+    }
+
+    fun hasUsageAccess(context: Context): Boolean {
+        val appContext = context.applicationContext
+        val ops = appContext.getSystemService(
+            Context.APP_OPS_SERVICE
+        ) as? AppOpsManager ?: return false
+        val mode = runCatching {
+            @Suppress("DEPRECATION")
+            ops.checkOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS,
+                android.os.Process.myUid(),
+                appContext.packageName
+            )
+        }.getOrDefault(AppOpsManager.MODE_ERRORED)
+        return mode == AppOpsManager.MODE_ALLOWED
     }
 
     private fun build(context: Context, now: LocalDateTime): Notification {
@@ -413,9 +542,23 @@ internal object NowBriefCapsule {
         // recoverBuilder drops Samsung semFlags). Chip/
         // nowbar extras already carry the same disc, so
         // pill/chip rendering is unchanged.
+        // F16 (device evidence 29/12 04:53): the disc
+        // bitmap's transparent corners let Samsung draw it
+        // inside a white squircle frame at the card head.
+        // An adaptive bitmap of the full-bleed gradient
+        // (same measured stops/dome/bars, square instead
+        // of disc) is masked by the system to the frame
+        // shape, so the gradient fills the frame with no
+        // white showing — the Watch adaptive-icon route.
+        // Chip/nowbar extras keep the plain disc, so the
+        // pill and chip render exactly as before.
         val rebuilt = Notification.Builder
             .recoverBuilder(context, eligible)
-            .setSmallIcon(Icon.createWithBitmap(chipIcon.bitmap))
+            .setSmallIcon(
+                Icon.createWithAdaptiveBitmap(
+                    fallbackDiscBitmap(period, fullBleed = true)
+                )
+            )
             .build()
         Log.i(
             TAG,
@@ -609,7 +752,8 @@ internal object NowBriefCapsule {
      * lower bars at reduced white alpha as in the original.
      */
     private fun fallbackDiscBitmap(
-        period: NowBriefPeriod
+        period: NowBriefPeriod,
+        fullBleed: Boolean = false
     ): Bitmap {
         val size = 228
         val scale = size / 114f
@@ -638,7 +782,18 @@ internal object NowBriefCapsule {
                 Shader.TileMode.CLAMP
             )
         }
-        canvas.drawCircle(size / 2f, size / 2f, size / 2f, disc)
+        if (fullBleed) {
+            // Square gradient: the adaptive-icon mask crops
+            // it to the card-head squircle, no transparent
+            // corners for a white frame to show through.
+            canvas.drawRect(0f, 0f, size.toFloat(), size.toFloat(), disc)
+            // Keep dome/bars inside the adaptive safe zone.
+            canvas.translate(size / 2f, size / 2f)
+            canvas.scale(0.82f, 0.82f)
+            canvas.translate(-size / 2f, -size / 2f)
+        } else {
+            canvas.drawCircle(size / 2f, size / 2f, size / 2f, disc)
+        }
         val white = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFFFFFFFF.toInt()
         }

@@ -8,6 +8,7 @@ import android.location.Geocoder
 import android.location.LocationManager
 import android.os.Build
 import android.os.CancellationSignal
+import android.util.Log
 import androidx.core.content.ContextCompat
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -18,6 +19,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
 import kotlin.math.round
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Feature F4: opt-in weather location for Now Brief.
@@ -173,11 +175,35 @@ internal object NowBriefWeather {
      * One-shot location + Open-Meteo fetch. Callback runs on
      * a background thread; callers hop to UI as needed.
      */
+    // F16: one fetch at a time; concurrent callers (page
+    // open, stale refresh) share it instead of stacking
+    // location + network round trips.
+    private val fetchLock = Any()
+    private var fetching = false
+    private val fetchWaiters = mutableListOf<(Boolean) -> Unit>()
+
     fun fetch(context: Context, done: (Boolean) -> Unit) {
         val appContext = context.applicationContext
         if (!hasPermission(appContext)) {
             done(false)
             return
+        }
+        synchronized(fetchLock) {
+            if (fetching) {
+                fetchWaiters.add(done)
+                return
+            }
+            fetching = true
+        }
+        val finish: (Boolean) -> Unit = { ok ->
+            val waiters: List<(Boolean) -> Unit>
+            synchronized(fetchLock) {
+                fetching = false
+                waiters = fetchWaiters.toList()
+                fetchWaiters.clear()
+            }
+            done(ok)
+            waiters.forEach { it(ok) }
         }
         prefs(appContext).edit()
             .putBoolean(KEY_DENIED, false)
@@ -185,7 +211,7 @@ internal object NowBriefWeather {
             .apply()
         currentLocation(appContext) { location ->
             if (location == null) {
-                done(false)
+                finish(false)
                 return@currentLocation
             }
             val lat = round(location.latitude * 100.0) / 100.0
@@ -194,7 +220,7 @@ internal object NowBriefWeather {
                 val ok = runCatching {
                     fetchOpenMeteo(appContext, lat, lon)
                 }.getOrDefault(false)
-                done(ok)
+                finish(ok)
             }.start()
         }
     }
@@ -222,6 +248,18 @@ internal object NowBriefWeather {
                 }.getOrNull()
             }.maxByOrNull { it.time }
         }.getOrNull()
+        // F16: weather is coarse (coordinates rounded to
+        // 2 decimals), so a last-known fix under 30 minutes
+        // old is used at once instead of waiting on a fresh
+        // fix; before, getCurrentLocation had no timeout
+        // and could hold the whole Brief page for minutes.
+        if (lastKnown != null &&
+            System.currentTimeMillis() - lastKnown.time <
+                30L * 60L * 1000L
+        ) {
+            done(lastKnown)
+            return
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             done(lastKnown)
             return
@@ -237,13 +275,35 @@ internal object NowBriefWeather {
             done(lastKnown)
             return
         }
+        val signal = CancellationSignal()
+        val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+        val handler = android.os.Handler(
+            android.os.Looper.getMainLooper()
+        )
+        val timeout = Runnable {
+            if (finished.compareAndSet(false, true)) {
+                signal.cancel()
+                done(lastKnown)
+            }
+        }
+        handler.postDelayed(timeout, 5_000L)
         runCatching {
             manager.getCurrentLocation(
                 provider,
-                CancellationSignal(),
+                signal,
                 context.mainExecutor
-            ) { location -> done(location ?: lastKnown) }
-        }.onFailure { done(lastKnown) }
+            ) { location ->
+                if (finished.compareAndSet(false, true)) {
+                    handler.removeCallbacks(timeout)
+                    done(location ?: lastKnown)
+                }
+            }
+        }.onFailure {
+            if (finished.compareAndSet(false, true)) {
+                handler.removeCallbacks(timeout)
+                done(lastKnown)
+            }
+        }
     }
 
     private fun fetchOpenMeteo(
@@ -307,9 +367,13 @@ internal object NowBriefWeather {
                 val days = hourly.getJSONArray("is_day")
                 val nowHour = current.getString("time")
                     .substring(0, 13)
+                // F18: cache 12 hours; the page shows the
+                // next five from the current hour, so the
+                // strip slides on the hour even while the
+                // hourly refresh is still in flight.
                 val strip = JSONArray()
                 for (i in 0 until times.length()) {
-                    if (strip.length() >= 5) break
+                    if (strip.length() >= 12) break
                     val t = times.getString(i)
                     if (t.substring(0, 13) < nowHour) continue
                     strip.put(
@@ -350,14 +414,30 @@ internal object NowBriefWeather {
             }
             // F6: blank place left a lone pin on the card;
             // store only a real name, clear stale blanks.
-            val place = placeName(context, lat, lon)
+            // F16: Geocoder is a blocking IPC; reuse the
+            // cached name while the rounded coordinates
+            // are unchanged.
+            val prefsNow = prefs(context)
+            val samePlace = prefsNow.getFloat(KEY_LAT, Float.NaN) ==
+                lat.toFloat() &&
+                prefsNow.getFloat(KEY_LON, Float.NaN) ==
+                lon.toFloat() &&
+                !prefsNow.getString(KEY_PLACE, null).isNullOrBlank()
+            val place = if (samePlace) {
+                prefsNow.getString(KEY_PLACE, null)
+            } else {
+                placeName(context, lat, lon)
+            }
             if (place.isNullOrBlank()) {
                 editor.remove(KEY_PLACE)
             } else {
                 editor.putString(KEY_PLACE, place.trim())
             }
             editor.apply()
-            fetchAirQuality(context, lat, lon)
+            // F16: AQI is a second network call; it must
+            // not hold the weather card. It lands in prefs
+            // for the next read.
+            Thread { fetchAirQuality(context, lat, lon) }.start()
             return true
         } finally {
             connection.disconnect()
@@ -454,19 +534,43 @@ internal object NowBriefWeather {
      * codes map to the clear icon of the period, matching
      * the Dart fallback rule.
      */
+    // F23 REA (FEATURE-REA.md sec. S): every name below
+    // is a real drawable in daemonapp 1.7.30.61
+    // resources.arsc. WMO 1 = mainly clear, 2 = partly
+    // cloudy, 3 = overcast; Samsung splits those into
+    // mostly_clear / partly_cloud / cloudy (day) and
+    // clear / partly_cloud_night / mostly_cloudy_night
+    // (night), so day/night and cloud amount both pick
+    // the glyph, like the widget.
     private fun weatherIconName(code: Int, isDay: Boolean): String =
         when {
+            code == 96 || code == 99 -> "weather_ic_hail"
             code >= 95 -> "weather_ic_thunderstorm"
-            code in 71..77 || code == 85 || code == 86 ->
-                "weather_ic_snow"
-            code in 61..67 || code in 80..82 -> "weather_ic_rain"
-            code in 51..57 -> "weather_ic_shower"
+            code == 75 || code == 86 -> "weather_ic_heavy_snow"
+            code == 71 || code == 85 -> "weather_ic_light_snow"
+            code in 72..77 -> "weather_ic_snow"
+            code == 65 || code == 67 || code == 82 ->
+                "weather_ic_heavy_rain"
+            code == 66 || code == 56 || code == 57 ->
+                "weather_ic_rain_and_sleet"
+            code in 61..64 || code == 80 || code == 81 ->
+                "weather_ic_rain"
+            code in 51..55 -> "weather_ic_shower"
             code == 45 || code == 48 -> "weather_ic_fog"
-            code == 3 -> "weather_ic_cloudy"
-            code == 1 || code == 2 -> if (isDay) {
+            code == 3 -> if (isDay) {
+                "weather_ic_cloudy"
+            } else {
+                "weather_ic_mostly_cloudy_night"
+            }
+            code == 2 -> if (isDay) {
                 "weather_ic_partly_cloud"
             } else {
                 "weather_ic_partly_cloud_night"
+            }
+            code == 1 -> if (isDay) {
+                "weather_ic_mostly_clear"
+            } else {
+                "weather_ic_clear"
             }
             isDay -> "weather_ic_sunny"
             else -> "weather_ic_clear"
@@ -484,18 +588,61 @@ internal object NowBriefWeather {
      * asset stays in Samsung's package, nothing is copied
      * into LiveBridge. Null when unreadable.
      */
+    // F16: statusMap renders up to 7 Samsung icons; cache
+    // the PNG bytes per drawable name instead of
+    // re-rendering on every Brief open.
+    private val iconPngCache =
+        ConcurrentHashMap<String, ByteArray>()
+
     private fun weatherIconByNamePng(
+        context: Context,
+        name: String
+    ): ByteArray? {
+        iconPngCache[name]?.let { return it }
+        val rendered = renderWeatherIconPng(context, name)
+        if (rendered != null) iconPngCache[name] = rendered
+        return rendered
+    }
+
+    // F23: the proven Samsung-glyph route (Rounds
+    // 78/335, SamsungDeviceIcons) is
+    // CONTEXT_IGNORE_SECURITY + resources.getDrawable;
+    // flag 0 + context.getDrawable silently failed on
+    // Cường's Flip5, so the Brief card showed the Dart
+    // fallback cloud instead of the widget glyph.
+    // Every outcome logs once per name under
+    // LiveUpdateListener so the route is provable.
+    private val iconLogSeen =
+        ConcurrentHashMap.newKeySet<String>()
+
+    private fun renderWeatherIconPng(
         context: Context,
         name: String
     ): ByteArray? = runCatching {
         val pkgContext = context.createPackageContext(
-            "com.sec.android.daemonapp", 0
+            "com.sec.android.daemonapp",
+            Context.CONTEXT_IGNORE_SECURITY
         )
-        val resId = pkgContext.resources.getIdentifier(
+        val resources = pkgContext.resources
+        val resId = resources.getIdentifier(
             name, "drawable", "com.sec.android.daemonapp"
         )
+        if (iconLogSeen.add(name)) {
+            val version = runCatching {
+                context.packageManager.getPackageInfo(
+                    "com.sec.android.daemonapp", 0
+                ).versionName
+            }.getOrNull()
+            Log.i(
+                "LiveUpdateListener",
+                "NowBrief weather icon $name id=$resId " +
+                    "daemonapp=$version"
+            )
+        }
         if (resId == 0) return null
-        val drawable = pkgContext.getDrawable(resId) ?: return null
+        @Suppress("DEPRECATION")
+        val drawable = resources.getDrawable(resId, null)
+            ?: return null
         val size = 140
         val bitmap = Bitmap.createBitmap(
             size, size, Bitmap.Config.ARGB_8888
