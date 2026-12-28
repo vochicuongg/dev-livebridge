@@ -9,13 +9,16 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.Icon
 import android.util.Log
 import android.os.BatteryManager
 import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.graphics.drawable.IconCompat
 import com.kakao.taxi.MainActivity
 import com.kakao.taxi.R
 import java.time.LocalDateTime
@@ -361,19 +364,27 @@ internal object NowBriefCapsule {
             // the F5 custom gradient views double-rendered
             // over the default head on device, so they are
             // gone. No setColor/chipBgColor forcing either.
-            .setLargeIcon(chipIcon)
-
+        // Feature F8: core-ktx 1.17 NotificationCompat has
+        // no setLargeIcon(IconCompat) and IconCompat has no
+        // createWithIcon, so IconCompat is gone entirely.
+        // The shade-card large icon is a Bitmap decoded
+        // from the native drawable itself (untinted,
+        // gradient disc intact); setLargeIcon(Bitmap) is
+        // the overload this core version provides.
+        chipIcon.bitmap?.let { builder.setLargeIcon(it) }
+        val notification = builder.build()
         if (SamsungLiveUpdateReparser.isSamsungDevice()) {
-            builder.addExtras(
+            // Samsung reads the ongoing-activity slots from
+            // notification.extras; write them directly after
+            // build() with the framework Icon.
+            notification.extras.putAll(
                 buildSamsungExtras(
-                    context = context,
                     pillText = pillText,
                     subtitle = subtitle,
-                    chipIcon = chipIcon
+                    icon = chipIcon.icon
                 )
             )
         }
-        val notification = builder.build()
         return if (SamsungLiveUpdateReparser.isSamsungDevice()) {
             SamsungOneUi7NowBarCompat.markEligible(notification)
         } else {
@@ -382,12 +393,10 @@ internal object NowBriefCapsule {
     }
 
     private fun buildSamsungExtras(
-        context: Context,
         pillText: String,
         subtitle: String,
-        chipIcon: IconCompat
+        icon: Icon
     ): Bundle {
-        val icon = runCatching { chipIcon.toIcon(context) }.getOrNull()
         return Bundle().apply {
             putInt(KEY_STYLE, STYLE_DEFAULT)
             // Shade/lock card head: 'Now Brief' + highlight
@@ -401,23 +410,22 @@ internal object NowBriefCapsule {
             putCharSequence(KEY_NOWBAR_PRIMARY_INFO, pillText)
             putCharSequence(KEY_NOWBAR_SECONDARY_INFO, subtitle)
             putBoolean(KEY_SHOW_SMALL_ICON, true)
-            // F7 icon slot audit: ONE native resource icon
-            // (brief_activity_icon_<period>, no tint, no
-            // bitmap) feeds every Samsung slot — chipIcon
-            // (standby chip), nowbarIcon (lock pill),
-            // firstIcon (shade card head) — and the same
-            // IconCompat is setLargeIcon (shade card).
+            // F7/F8 icon slot audit: ONE native resource
+            // icon (brief_activity_icon_<period> via
+            // Icon.createWithResource, no tint) feeds every
+            // Samsung slot — chipIcon (standby chip),
+            // nowbarIcon (lock pill), firstIcon (shade card
+            // head) — and a Bitmap decoded from that same
+            // drawable is setLargeIcon (shade card).
             // secondaryInfoIcon stays absent (native has
             // none; F2's small bulb came from it). No
             // setColor/chipBgColor, so nothing tints or
             // masks the gradient disc. The only masked
             // slot is setSmallIcon (status-bar alpha mask,
             // platform convention; own sunrise glyph).
-            icon?.let {
-                putParcelable(KEY_CHIP_ICON, it)
-                putParcelable(KEY_NOWBAR_ICON, it)
-                putParcelable(KEY_FIRST_ICON, it)
-            }
+            putParcelable(KEY_CHIP_ICON, icon)
+            putParcelable(KEY_NOWBAR_ICON, icon)
+            putParcelable(KEY_FIRST_ICON, icon)
         }
     }
 
@@ -438,10 +446,16 @@ internal object NowBriefCapsule {
      * when package/resource is truly absent. Lookup result
      * is logged (LiveUpdateListener) to prove the route.
      */
+    /** Framework icon for Samsung slots + large-icon bitmap. */
+    private class CapsuleIcon(
+        val icon: Icon,
+        val bitmap: Bitmap?
+    )
+
     private fun capsuleIcon(
         context: Context,
         period: NowBriefPeriod
-    ): IconCompat {
+    ): CapsuleIcon {
         val names = when (period) {
             NowBriefPeriod.MORNING -> listOf(
                 "brief_activity_icon_morning",
@@ -480,19 +494,53 @@ internal object NowBriefCapsule {
                         "first/large"
                 )
                 if (id != 0) {
-                    return IconCompat.createWithIcon(
-                        Icon.createWithResource(
+                    return CapsuleIcon(
+                        icon = Icon.createWithResource(
                             SMART_SUGGESTIONS_PACKAGE, id
-                        )
+                        ),
+                        bitmap = runCatching {
+                            drawableToBitmap(
+                                resources.getDrawable(id, null)
+                            )
+                        }.getOrNull()
                     )
                 }
             }
         }
         Log.i(TAG, "NowBrief icon: native absent, glyph fallback")
-        return IconCompat.createWithResource(
-            context,
-            R.drawable.ic_now_brief_sunrise
+        return CapsuleIcon(
+            icon = Icon.createWithResource(
+                context.packageName,
+                R.drawable.ic_now_brief_sunrise
+            ),
+            bitmap = runCatching {
+                drawableToBitmap(
+                    context.getDrawable(
+                        R.drawable.ic_now_brief_sunrise
+                    )
+                )
+            }.getOrNull()
         )
+    }
+
+    /**
+     * Untinted bitmap of [drawable] for setLargeIcon: the
+     * native PNG's own bitmap when it is one, otherwise a
+     * straight render at intrinsic size (fallback glyph).
+     */
+    private fun drawableToBitmap(drawable: Drawable?): Bitmap? {
+        if (drawable == null) return null
+        if (drawable is BitmapDrawable) {
+            drawable.bitmap?.let { return it }
+        }
+        val width = drawable.intrinsicWidth.coerceAtLeast(1)
+        val height = drawable.intrinsicHeight.coerceAtLeast(1)
+        val bitmap = Bitmap.createBitmap(
+            width, height, Bitmap.Config.ARGB_8888
+        )
+        drawable.setBounds(0, 0, width, height)
+        drawable.draw(Canvas(bitmap))
+        return bitmap
     }
 
     private fun isVietnamese(context: Context): Boolean {
