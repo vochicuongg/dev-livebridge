@@ -10,7 +10,10 @@ committed here.
 To enable on your own phone:
 
 1. Download Samsung Health Data SDK v1.1.0 from the
-   Samsung Developer portal (Samsung account needed).
+   Samsung Developer portal:
+   https://developer.samsung.com/health/data/process.html
+   (Samsung account sign-in required; the AAR cannot be
+   redistributed or committed).
 2. Copy `samsung-health-data-api-1.1.0.aar` from the
    zip's `libs/` folder into this folder
    (`android/app/libs/`).

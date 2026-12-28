@@ -26,10 +26,10 @@ flutter:
   assets:
     - assets/icons/icon-master.png
     - assets/icons/other-headphones.png.b64
-    - assets/energy/energy-excellent.png.b64
-    - assets/energy/energy-good.png.b64
-    - assets/energy/energy-fair.png.b64
-    - assets/energy/energy-attention.png.b64
+    - assets/energy/energy-excellent.webm.b64
+    - assets/energy/energy-good.webm.b64
+    - assets/energy/energy-fair.webm.b64
+    - assets/energy/energy-attention.webm.b64
     - assets/support/buy-me-a-coffee-qr.png.b64
     - assets/buds/galaxy-buds-black.webp.b64
     - assets/buds/galaxy-buds-core-black.webp.b64

@@ -69,6 +69,7 @@ import com.kakao.taxi.liveupdate.LiveUpdateNotificationListenerService
 import com.kakao.taxi.liveupdate.NetworkSpeedForegroundService
 import com.kakao.taxi.liveupdate.NowBriefCapsule
 import com.kakao.taxi.liveupdate.NowBriefEnergy
+import com.kakao.taxi.liveupdate.EnergyVideoViewFactory
 import com.kakao.taxi.liveupdate.NowBriefMusic
 import com.kakao.taxi.liveupdate.NowBriefNews
 import com.kakao.taxi.liveupdate.NowBriefWeather
@@ -720,6 +721,10 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        flutterEngine.platformViewsController.registry.registerViewFactory(
+            "livebridge/energy_video",
+            EnergyVideoViewFactory(applicationContext)
+        )
 
         platformChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,

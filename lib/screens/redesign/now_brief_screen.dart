@@ -290,6 +290,11 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   bool _weatherNeedsLoad() {
     final Object? weather = _data?['weather'];
     if (weather is! Map) return true;
+    // F36: a city-level place name (placeLevel 2) is not
+    // fresh: re-resolve the ward on open instead of
+    // keeping 'Thành phố Hồ Chí Minh' for 30 minutes.
+    final Object? placeLevel = weather['placeLevel'];
+    if (placeLevel is num && placeLevel >= 2) return true;
     if (_isFresh('weather', _weatherFreshFor)) return false;
     // No permission yet: the open-embedded request runs
     // once per visit, but not again seconds later.
@@ -1786,8 +1791,11 @@ class _NowBriefScreenState extends State<NowBriefScreen>
           padding: const EdgeInsets.fromLTRB(2, 0, 2, 12),
           child: RichText(
             text: TextSpan(
-              style: _briefStyle(20, FontWeight.w400, text,
-                  height: 1.3),
+              // Same size/weight/line height as the
+              // "Đây là tổng kết về thiết bị của bạn"
+              // section intro (18 / w400 / 1.25).
+              style: _briefStyle(18, FontWeight.w400, text,
+                  height: 1.25),
               children: <TextSpan>[adviceSpan],
             ),
           ),
@@ -1856,14 +1864,12 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   /// secondary sources disagree by one point
   /// (85/75/60 vs 86/76/61), so the thresholds below
   /// are the clone's unverified choice, to be checked
-  /// against Samsung Health on device. F30: the four
-  /// level mascots are the exact full images Cuong
-  /// supplied (blue, green, yellow, pink), each kept
-  /// complete with its two companion stars and the
-  /// white background removed to transparent PNGs in
-  /// assets/energy/. When a real score exists, the
-  /// score branch below always builds _EnergyMascot,
-  /// so the whole mascot-plus-stars image animates.
+  /// against Samsung Health on device. F35: the four
+  /// level mascots are real looping alpha videos
+  /// extracted from Cuong's source video (mascot only,
+  /// no stars) in assets/energy/*.webm.b64. When a
+  /// real score exists, the score branch below always
+  /// builds _EnergyMascot, which plays the video.
   /// Without a real
   /// score the card states exactly why (SDK missing,
   /// consent, developer mode, no recorded data).
@@ -1940,9 +1946,17 @@ class _NowBriefScreenState extends State<NowBriefScreen>
           Row(
             children: <Widget>[
               Expanded(
-                child: Text(
-                  strings.nowBriefEnergyTitle,
-                  style: _briefStyle(17, FontWeight.w600, text),
+                // F36: hidden simulation entry, like Buds
+                // home (Round 413): long-press the title.
+                // The card itself stays clean like native.
+                child: GestureDetector(
+                  onLongPress: () =>
+                      _showEnergySimSheet(strings, dark),
+                  behavior: HitTestBehavior.opaque,
+                  child: Text(
+                    strings.nowBriefEnergyTitle,
+                    style: _briefStyle(17, FontWeight.w600, text),
+                  ),
                 ),
               ),
               if (_energySimOn) ...<Widget>[
@@ -2080,63 +2094,6 @@ class _NowBriefScreenState extends State<NowBriefScreen>
               style: _briefStyle(14, FontWeight.w400, subText),
             ),
           ],
-          const SizedBox(height: 12),
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: Text(
-                  strings.nowBriefEnergySimulated,
-                  style: _briefStyle(14, FontWeight.w600, text),
-                ),
-              ),
-              Switch(
-                value: _energySimOn,
-                onChanged: (bool value) {
-                  setState(() => _energySimOn = value);
-                },
-              ),
-            ],
-          ),
-          if (_energySimOn) ...<Widget>[
-            Slider(
-              value: _energySimScore,
-              min: 0,
-              max: 100,
-              divisions: 100,
-              label: '${_energySimScore.round()}',
-              onChanged: (double value) {
-                setState(() => _energySimScore = value);
-              },
-            ),
-            Wrap(
-              spacing: 8,
-              children: <Widget>[
-                for (final (int, String) preset
-                    in <(int, String)>[
-                  (92, strings.nowBriefEnergyExcellent),
-                  (80, strings.nowBriefEnergyGood),
-                  (68, strings.nowBriefEnergyFair),
-                  (45, strings.nowBriefEnergyAttention),
-                ])
-                  ChoiceChip(
-                    label: Text('${preset.$1} ${preset.$2}'),
-                    selected:
-                        _energySimScore.round() == preset.$1,
-                    onSelected: (_) {
-                      setState(
-                        () => _energySimScore =
-                            preset.$1.toDouble(),
-                      );
-                    },
-                  ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              strings.nowBriefEnergySimNote,
-              style: _briefStyle(12, FontWeight.w400, subText),
-            ),
-          ],
         ],
       ),
     );
@@ -2152,6 +2109,102 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       },
       behavior: HitTestBehavior.opaque,
       child: card,
+    );
+  }
+
+  /// F36: Energy simulation panel (long-press title,
+  /// Buds-style). Switch, slider and the four levels
+  /// live here only; the card shows no simulation UI.
+  void _showEnergySimSheet(AppStrings strings, bool dark) {
+    unawaited(LiveBridgeHaptics.selection());
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (BuildContext sheetContext) {
+        return StatefulBuilder(
+          builder: (BuildContext context, StateSetter setSheet) {
+            void update(void Function() change) {
+              setState(change);
+              setSheet(() {});
+            }
+
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: Text(
+                            strings.nowBriefEnergySimulated,
+                            style: _briefStyle(
+                              17,
+                              FontWeight.w600,
+                              _cardText(dark),
+                            ),
+                          ),
+                        ),
+                        Switch(
+                          value: _energySimOn,
+                          onChanged: (bool value) =>
+                              update(() => _energySimOn = value),
+                        ),
+                      ],
+                    ),
+                    if (_energySimOn) ...<Widget>[
+                      Slider(
+                        value: _energySimScore,
+                        min: 0,
+                        max: 100,
+                        divisions: 100,
+                        label: '${_energySimScore.round()}',
+                        onChanged: (double value) => update(
+                          () => _energySimScore = value,
+                        ),
+                      ),
+                      Wrap(
+                        spacing: 8,
+                        children: <Widget>[
+                          for (final (int, String) preset
+                              in <(int, String)>[
+                            (92, strings.nowBriefEnergyExcellent),
+                            (80, strings.nowBriefEnergyGood),
+                            (68, strings.nowBriefEnergyFair),
+                            (45, strings.nowBriefEnergyAttention),
+                          ])
+                            ChoiceChip(
+                              label:
+                                  Text('${preset.$1} ${preset.$2}'),
+                              selected: _energySimScore.round() ==
+                                  preset.$1,
+                              onSelected: (_) => update(
+                                () => _energySimScore =
+                                    preset.$1.toDouble(),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        strings.nowBriefEnergySimNote,
+                        style: _briefStyle(
+                          12,
+                          FontWeight.w400,
+                          dark
+                              ? const Color(0xFFB7B7BB)
+                              : const Color(0xFF636368),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 
@@ -2784,6 +2837,20 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                           weather: weather,
                         ),
                       ),
+                      // F36: native order is ranker-driven,
+                      // not fixed (FEATURE-REA sec. M); the
+                      // reference page puts weather first,
+                      // then the health section (sleep /
+                      // Energy Score), so Energy sits here.
+                      const SizedBox(height: 16),
+                      _stagger(
+                        2,
+                        _energyCard(
+                          dark: dark,
+                          strings: strings,
+                          energy: energy,
+                        ),
+                      ),
                       const SizedBox(height: 28),
                       _stagger(
                         2,
@@ -2837,15 +2904,6 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                           dark: dark,
                           strings: strings,
                           wellbeing: wellbeing,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      _stagger(
-                        6,
-                        _energyCard(
-                          dark: dark,
-                          strings: strings,
-                          energy: energy,
                         ),
                       ),
                       // F24: music only while a real
@@ -2978,196 +3036,34 @@ class _BriefDeviceIconState extends State<_BriefDeviceIcon> {
 }
 
 
-/// F30: Energy Score expression mascot with its two
-/// companion stars, using Cuong's exact supplied
-/// full images with the white background removed
-/// (assets/energy/*.png, transparent). The animated
-/// transform wraps the complete image, so mascot and
-/// both stars move together.
-///
-/// Motion follows the display's current refresh rate:
-/// AnimationController is driven by the framework
-/// Ticker, which fires on vsync, so the same
-/// time-based curve renders at 60fps on a 60Hz panel
-/// and up to 120fps on a 120Hz panel. There is no
-/// fixed-rate Timer and no hard-coded fps; switching
-/// 60/120Hz mid-animation cannot jump because the
-/// controller value is a function of elapsed time,
-/// only the sampling density changes. The image is
-/// decoded once (cacheWidth) and only a GPU transform
-/// (translate/scale/rotate inside RepaintBoundary)
-/// changes per frame. TickerMode/reduce-motion and
-/// app background stop the ticker.
-class _EnergyMascot extends StatefulWidget {
+/// F35: real mascot animation extracted frame-for-frame
+/// from Cuong's video: 12s VP9 WebM with alpha, mascot
+/// only (no companion stars), looped by the native
+/// transparent WebView below. Android's native decoders
+/// (MediaPlayer/ExoPlayer, hence Flutter video_player)
+/// drop VP9 alpha, while Chromium WebView keeps it, so
+/// playback goes through a platform view. No static
+/// image and no synthetic transform animation.
+class _EnergyMascot extends StatelessWidget {
   const _EnergyMascot({required this.level});
 
   final String level;
 
   @override
-  State<_EnergyMascot> createState() => _EnergyMascotState();
-}
-
-class _EnergyMascotState extends State<_EnergyMascot>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  // Mascots ship as base64 text assets (same route as
-  // the Buds official images) and decode to the exact
-  // PNG bytes; cache so animation frames never reload.
-  static final Map<String, Future<Uint8List>> _bytesCache =
-      <String, Future<Uint8List>>{};
-
-  static Future<Uint8List> _loadBytes(String asset) =>
-      _bytesCache.putIfAbsent(asset, () async {
-        final String encoded = await rootBundle.loadString(asset);
-        return base64Decode(encoded.replaceAll(RegExp(r'\s'), ''));
-      });
-
-  late final AnimationController _controller;
-  bool _appVisible = true;
-  bool _reduceMotion = false;
-  bool _tickerEnabled = true;
-
-  Duration get _duration => switch (widget.level) {
-        'excellent' => const Duration(milliseconds: 1400),
-        'good' => const Duration(milliseconds: 1800),
-        'fair' => const Duration(milliseconds: 2600),
-        _ => const Duration(milliseconds: 3400),
-      };
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    final AppLifecycleState? lifecycle =
-        WidgetsBinding.instance.lifecycleState;
-    _appVisible = lifecycle == null ||
-        lifecycle == AppLifecycleState.resumed;
-    _controller = AnimationController(
-      vsync: this,
-      duration: _duration,
-    );
-    // Start on the first frame after this widget is
-    // mounted by the real-score branch. This is in
-    // addition to didChangeDependencies, so animation
-    // cannot be missed if dependencies were already
-    // resolved before the score arrived.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _syncTicker();
-    });
-  }
-
-  @override
-  void didUpdateWidget(_EnergyMascot oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.level != widget.level) {
-      _controller.duration = _duration;
-    }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _syncTicker();
-    });
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    _appVisible = state == AppLifecycleState.resumed;
-    _syncTicker();
-  }
-
-  void _syncTicker() {
-    if (!mounted) return;
-    if (_appVisible && !_reduceMotion && _tickerEnabled) {
-      if (!_controller.isAnimating) {
-        _controller.repeat(reverse: true);
-      }
-    } else {
-      _controller.stop();
-    }
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _reduceMotion =
-        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
-    _tickerEnabled = TickerMode.of(context);
-    // Decode once; frames after that only move the
-    // GPU transform.
-    for (final String asset in const <String>[
-      'assets/energy/energy-excellent.png.b64',
-      'assets/energy/energy-good.png.b64',
-      'assets/energy/energy-fair.png.b64',
-      'assets/energy/energy-attention.png.b64',
-    ]) {
-      unawaited(_loadBytes(asset));
-    }
-    _syncTicker();
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final String asset = switch (widget.level) {
-      'excellent' => 'assets/energy/energy-excellent.png.b64',
-      'good' => 'assets/energy/energy-good.png.b64',
-      'fair' => 'assets/energy/energy-fair.png.b64',
-      _ => 'assets/energy/energy-attention.png.b64',
-    };
-    final Widget image = FutureBuilder<Uint8List>(
-      future: _loadBytes(asset),
-      builder: (BuildContext context,
-          AsyncSnapshot<Uint8List> snapshot) {
-        final Uint8List? bytes = snapshot.data;
-        if (bytes == null) {
-          return const SizedBox(width: 150, height: 89);
-        }
-        return Image.memory(
-          bytes,
-          // Wide enough for the mascot plus both stars
-          // without shrinking the mascot itself.
-          width: 150,
-          height: 89,
-          fit: BoxFit.contain,
-          cacheWidth: 450,
-          filterQuality: FilterQuality.medium,
-          gaplessPlayback: true,
-        );
-      },
-    );
-    return RepaintBoundary(
-      child: AnimatedBuilder(
-        animation: _controller,
-        child: image,
-        builder: (BuildContext context, Widget? child) {
-          final double t = Curves.easeInOut.transform(
-            _controller.value,
-          );
-          final (double dy, double scale, double turns) =
-              switch (widget.level) {
-            'excellent' => (-6.0 * t, 1.0 + 0.04 * t, 0.0),
-            'good' => (-5.0 * t, 1.0 + 0.03 * t, 0.0),
-            'fair' => (-3.5 * t, 1.0 + 0.018 * t, 0.0),
-            _ => (
-                3.0 * t,
-                1.0 - 0.012 * t,
-                (t - 0.5) * 0.008,
-              ),
-          };
-          return Transform.translate(
-            offset: Offset(0, dy),
-            child: Transform.rotate(
-              angle: turns * 6.283185307179586,
-              child: Transform.scale(
-                scale: scale,
-                child: child,
-              ),
-            ),
-          );
+    final bool reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    return SizedBox(
+      width: 110,
+      height: 110,
+      child: AndroidView(
+        key: ValueKey<String>('energy-video-$level'),
+        viewType: 'livebridge/energy_video',
+        creationParams: <String, Object?>{
+          'level': level,
+          'paused': reduceMotion,
         },
+        creationParamsCodec: const StandardMessageCodec(),
       ),
     );
   }

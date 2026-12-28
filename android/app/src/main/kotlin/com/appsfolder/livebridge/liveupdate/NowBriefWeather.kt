@@ -48,6 +48,7 @@ internal object NowBriefWeather {
     private const val KEY_PLACE = "place_name"
     private const val KEY_PLACE_LAT = "place_lat_3dp"
     private const val KEY_PLACE_LON = "place_lon_3dp"
+    private const val KEY_PLACE_LEVEL = "place_level"
     private const val KEY_FINE_UPGRADE_ASKED =
         "fine_upgrade_asked"
     private const val KEY_PERMANENT_DENIED = "permanent_denied"
@@ -147,6 +148,7 @@ internal object NowBriefWeather {
                 null
             },
             "placeName" to prefs.getString(KEY_PLACE, null),
+            "placeLevel" to prefs.getInt(KEY_PLACE_LEVEL, 2),
             "isDay" to if (fetchedAt > 0L &&
                 prefs.contains(KEY_IS_DAY)
             ) {
@@ -523,20 +525,28 @@ internal object NowBriefWeather {
                     prefsNow.getFloat(KEY_PLACE_LON, Float.NaN) ==
                         placeLon &&
                     !prefsNow.getString(KEY_PLACE, null)
-                        .isNullOrBlank()
-            val place = if (samePlace) {
-                prefsNow.getString(KEY_PLACE, null)
+                        .isNullOrBlank() &&
+                    // F36: a cached city-level name must
+                    // not stick forever at the same 3dp
+                    // key; re-resolve until ward/district.
+                    prefsNow.getInt(KEY_PLACE_LEVEL, 2) <= 1
+            val resolved = if (samePlace) {
+                prefsNow.getString(KEY_PLACE, null)?.let {
+                    it to prefsNow.getInt(KEY_PLACE_LEVEL, 2)
+                }
             } else {
                 placeName(context, exactLat, exactLon)
             }
-            if (place.isNullOrBlank()) {
+            if (resolved == null || resolved.first.isBlank()) {
                 editor.remove(KEY_PLACE)
                     .remove(KEY_PLACE_LAT)
                     .remove(KEY_PLACE_LON)
+                    .remove(KEY_PLACE_LEVEL)
             } else {
-                editor.putString(KEY_PLACE, place.trim())
+                editor.putString(KEY_PLACE, resolved.first.trim())
                     .putFloat(KEY_PLACE_LAT, placeLat)
                     .putFloat(KEY_PLACE_LON, placeLon)
+                    .putInt(KEY_PLACE_LEVEL, resolved.second)
             }
             editor.apply()
             // F16: AQI is a second network call; it must
@@ -600,33 +610,63 @@ internal object NowBriefWeather {
         context: Context,
         lat: Double,
         lon: Double
-    ): String? = runCatching {
+    ): Pair<String, Int>? = runCatching {
         if (!Geocoder.isPresent()) return null
         val addresses = Geocoder(context, Locale.getDefault())
             .getFromLocation(lat, lon, 5)
             .orEmpty()
         addresses.forEachIndexed { index, address ->
+            // F36: log every name-bearing field (never
+            // coordinates) so the Flip5 proves where the
+            // ward actually lives in Android's result.
             Log.i(
                 "LiveUpdateListener",
                 "NowBrief geocoder[$index] " +
                     "subLocality=" + address.subLocality +
                     " subAdminArea=" + address.subAdminArea +
                     " locality=" + address.locality +
-                    " adminArea=" + address.adminArea
+                    " adminArea=" + address.adminArea +
+                    " featureName=" + address.featureName +
+                    " thoroughfare=" + address.thoroughfare +
+                    " addressLine=" +
+                    address.getAddressLine(0)
             )
         }
-        val pickers: List<(android.location.Address) -> String?> =
-            listOf(
-                { it.subLocality },
-                { it.subAdminArea },
-                { it.locality },
-                { it.adminArea }
-            )
-        for (pick in pickers) {
-            val name = addresses.firstNotNullOfOrNull { address ->
-                pick(address)?.trim()?.takeIf { it.isNotEmpty() }
+        // Ward: subLocality, else a real "Phường/Xã/Thị
+        // trấn X" segment of the address line (Android
+        // often puts the ward only there in Vietnam).
+        for (address in addresses) {
+            address.subLocality?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { return it to 0 }
+            val line = address.getAddressLine(0) ?: continue
+            for (segment in line.split(",")) {
+                val part = segment.trim()
+                for (prefix in listOf(
+                    "Phường ", "Xã ", "Thị trấn "
+                )) {
+                    if (part.startsWith(prefix)) {
+                        val ward = part.removePrefix(prefix)
+                            .trim()
+                        if (ward.isNotEmpty()) return ward to 0
+                    }
+                }
             }
-            if (name != null) return name
+        }
+        // District, then city/province (level 2 is
+        // re-resolved on the next open, never cached
+        // as final).
+        for (address in addresses) {
+            address.subAdminArea?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { return it to 1 }
+        }
+        for (address in addresses) {
+            val city = address.locality?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: address.adminArea?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+            if (city != null) return city to 2
         }
         null
     }.getOrNull()
