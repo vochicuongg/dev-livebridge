@@ -10,7 +10,11 @@ package com.kakao.taxi.liveupdate
  * not-charging fill vanished on the pale card, so light
  * cards use the primary dark fill over a pale track. Dark
  * cards keep the established white fill and Round 356
- * neutral-grey track exactly.
+ * neutral-grey track exactly. Round 651 darkens only the
+ * unlocked Light standby/shade track: the Round 648 track
+ * was so pale that the remaining battery frame nearly
+ * vanished into the translucent card. Locked cards use
+ * the dark-card palette, so the lock pill is unchanged.
  */
 internal object GalaxyBudsBatteryBarColors {
     const val CHARGING_FILL = 0xFF2E7CF6.toInt()
@@ -23,9 +27,11 @@ internal object GalaxyBudsBatteryBarColors {
     // card but still darker than the white fill.
     const val DARK_TRACK = 0xFF7A828F.toInt()
 
-    // Light card: pale track behind the dark fill, so the
-    // filled and remaining portions both read at a glance.
-    const val LIGHT_TRACK = 0xFFD7DCE3.toInt()
+    // Light card: mid-light grey track behind the dark
+    // fill. Round 651: darker than Round 648's #D7DCE3 so
+    // the unfilled frame stays visible on the translucent
+    // standby/shade card without looking like filled level.
+    const val LIGHT_TRACK = 0xFFA9B4C1.toInt()
 
     fun fillColor(
         charging: Boolean,

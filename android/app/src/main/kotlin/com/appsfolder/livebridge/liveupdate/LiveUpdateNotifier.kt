@@ -226,7 +226,10 @@ object LiveUpdateNotifier {
     // icons) and portrait segment capped at the round
     // shade width so wide phones cannot squash buttons
     // into ovals. Repost once on overlay install.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 650
+    // Round 651: darker grey Light battery track on
+    // standby/shade and secondary-grey Buds subtitle in
+    // both themes. Repost once on overlay install.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 651
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -4446,18 +4449,16 @@ object LiveUpdateNotifier {
         } else {
             0xFF5A6472.toInt()
         }
-        // Round 648: the translucent Samsung card can turn
-        // pale over a bright wallpaper even in Dark Mode,
-        // where the old #B8C0CC device-name subtitle sank
-        // into it. The subtitle alone brightens and the
-        // layout adds a thin dark shadow in values-night;
-        // ETA suffixes keep secondaryText and Light Mode
-        // keeps its established dark subtitle.
-        val subtitleText = if (cardNight) {
-            0xFFE3EAF3.toInt()
-        } else {
-            secondaryText
-        }
+        // Round 651: device-name subtitle returns to the
+        // restrained secondary-grey hierarchy of the other
+        // Now Bars in both themes. Dark/lock cards use a
+        // light grey below the near-white title; unlocked
+        // Light standby/shade use neutral mid-grey below
+        // the near-black title. ETA suffixes keep their
+        // established secondaryText, and the values-night
+        // shadow remains for pale translucent cards.
+        val subtitleText =
+            GalaxyBudsNowBarTextColors.subtitleColor(cardNight)
         return RemoteViews(context.packageName, R.layout.notification_buds_expanded).apply {
             val titleSegments =
                 budsBatteryTitleSegments(context, device)

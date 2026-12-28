@@ -74,14 +74,17 @@ class GalaxyBudsBatteryBarColorsTest {
     }
 
     @Test fun trackContrastsFillInBothThemes() {
-        // Round 356 dark track unchanged; Round 648 light
-        // track is pale behind the dark light fill.
+        // Round 356 dark track unchanged. Round 651 makes
+        // the Light standby/shade track a darker grey than
+        // Round 648's #D7DCE3 so its frame remains visible
+        // on the translucent card; locked cards still take
+        // the dark track through cardNight.
         assertEquals(
             0xFF7A828F.toInt(),
             GalaxyBudsBatteryBarColors.trackColor(nightMode = true)
         )
         assertEquals(
-            0xFFD7DCE3.toInt(),
+            0xFFA9B4C1.toInt(),
             GalaxyBudsBatteryBarColors.trackColor(nightMode = false)
         )
         assertNotEquals(
