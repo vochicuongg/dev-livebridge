@@ -68,6 +68,8 @@ import com.kakao.taxi.liveupdate.LiveUpdateNotifier
 import com.kakao.taxi.liveupdate.LiveUpdateNotificationListenerService
 import com.kakao.taxi.liveupdate.NetworkSpeedForegroundService
 import com.kakao.taxi.liveupdate.NowBriefCapsule
+import com.kakao.taxi.liveupdate.NowBriefMusic
+import com.kakao.taxi.liveupdate.NowBriefNews
 import com.kakao.taxi.liveupdate.NowBriefWeather
 import com.kakao.taxi.liveupdate.WearOsLiveUpdatesPolicy
 import com.kakao.taxi.liveupdate.PromotedAccessPolicy
@@ -817,6 +819,7 @@ class MainActivity : FlutterActivity() {
             @Volatile private var lastPhoneSignature: String? = null
             @Volatile private var lastDevicesSignature: String? = null
             @Volatile private var lastWellbeingSignature: String? = null
+            @Volatile private var lastMusicSignature: String? = null
             private var budsListener:
                 ((com.kakao.taxi.liveupdate.GalaxyBudsSnapshot?) -> Unit)? =
                 null
@@ -895,6 +898,38 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
+            // F24: now-playing music rides the same
+            // stream. MediaSession has no push to us
+            // without registering a callback per session,
+            // so the existing 15s tick re-reads it; the
+            // signature excludes the cover bytes, so an
+            // unchanged track is never re-emitted. A null
+            // map is a real state (nothing playing) and
+            // hides the card.
+            private fun refreshMusic() {
+                deviceExecutor.execute {
+                    if (activeSink == null) return@execute
+                    val music = NowBriefMusic.statusMap(
+                        applicationContext
+                    )
+                    val signature = if (music == null) {
+                        "none"
+                    } else {
+                        listOf(
+                            music["packageName"],
+                            music["title"],
+                            music["artist"],
+                            music["isPlaying"]
+                        ).joinToString("|")
+                    }
+                    if (signature == lastMusicSignature) {
+                        return@execute
+                    }
+                    lastMusicSignature = signature
+                    emit(mapOf("music" to music))
+                }
+            }
+
             override fun onListen(
                 arguments: Any?,
                 events: EventChannel.EventSink?
@@ -903,6 +938,7 @@ class MainActivity : FlutterActivity() {
                 lastPhoneSignature = null
                 lastDevicesSignature = null
                 lastWellbeingSignature = null
+                lastMusicSignature = null
                 val rx = object : BroadcastReceiver() {
                     override fun onReceive(
                         receiverContext: Context,
@@ -971,12 +1007,14 @@ class MainActivity : FlutterActivity() {
                         if (activeSink == null) return
                         refreshDevices()
                         refreshWellbeing()
+                        refreshMusic()
                         mainHandler.postDelayed(this, 15_000L)
                     }
                 }
                 periodic = tick
                 mainHandler.postDelayed(tick, 15_000L)
                 emitPhone()
+                refreshMusic()
                 // F21: a reopen seconds later keeps the
                 // listeners but skips the initial scan /
                 // wellbeing query; events and the 15s
@@ -2820,6 +2858,51 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                 }
+            }
+            // F24: news cache returns at once; the RSS
+            // refresh runs in parallel with the other
+            // sections and merges over it. A failed fetch
+            // returns the same cache, never an empty card.
+            "getNowBriefNews" -> {
+                Thread {
+                    val data = NowBriefNews.statusMap(
+                        applicationContext
+                    )
+                    runOnUiThread { res.success(data) }
+                }.start()
+            }
+            "refreshNowBriefNews" -> {
+                if (!NowBriefNews.isStale(applicationContext)) {
+                    res.success(
+                        NowBriefNews.statusMap(applicationContext)
+                    )
+                } else {
+                    NowBriefNews.fetch(applicationContext) {
+                        runOnUiThread {
+                            res.success(
+                                NowBriefNews.statusMap(
+                                    applicationContext
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+            "openNowBriefNewsLink" -> {
+                res.success(
+                    NowBriefNews.openLink(
+                        applicationContext,
+                        call.argument<String>("url") ?: ""
+                    )
+                )
+            }
+            "openNowBriefMusicApp" -> {
+                res.success(
+                    NowBriefMusic.openApp(
+                        applicationContext,
+                        call.argument<String>("packageName") ?: ""
+                    )
+                )
             }
             "openNowBriefUsageAccess" -> {
                 // F19: Usage Access lives in system settings;

@@ -81,6 +81,10 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       Duration(seconds: 60);
   static const Duration _weatherFreshFor =
       Duration(minutes: 30);
+  // F24: news refreshes at most every 30 minutes,
+  // matching the native RSS cache staleness.
+  static const Duration _newsFreshFor =
+      Duration(minutes: 30);
   static const Duration _entranceReplayAfter =
       Duration(minutes: 2);
 
@@ -104,6 +108,16 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     }
     if (patch.containsKey('wellbeing')) {
       _sectionAt['wellbeing'] = now;
+    }
+    final Object? news = patch['news'];
+    if (news is Map) {
+      final Object? fetchedAt = news['fetchedAt'];
+      if (fetchedAt is num && fetchedAt > 0) {
+        _sectionAt['news'] =
+            DateTime.fromMillisecondsSinceEpoch(
+          fetchedAt.toInt(),
+        );
+      }
     }
     final Object? weather = patch['weather'];
     if (weather is Map) {
@@ -237,6 +251,11 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     if (_weatherNeedsLoad()) {
       unawaited(_loadWeather());
     }
+    // F24: news loads in parallel too; cached stories
+    // render first, the RSS refresh merges over them.
+    if (!_isFresh('news', _newsFreshFor)) {
+      unawaited(_loadNews());
+    }
   }
 
   bool _weatherNeedsLoad() {
@@ -289,6 +308,20 @@ class _NowBriefScreenState extends State<NowBriefScreen>
           ...weather,
           'hourly': oldHourly,
         };
+      }
+    }
+    // F24: an empty news refresh (offline, no cache
+    // yet on the native side) never erases stories
+    // already on screen.
+    final Object? news = patch['news'];
+    final Object? oldNews = _data?['news'];
+    if (news is Map && oldNews is Map) {
+      final Object? items = news['items'];
+      final Object? oldItems = oldNews['items'];
+      if ((items is! List || items.isEmpty) &&
+          oldItems is List &&
+          oldItems.isNotEmpty) {
+        next['news'] = oldNews;
       }
     }
     _markSections(patch);
@@ -408,6 +441,26 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         unawaited(_refreshWeatherOnly(hourly: true));
       }
     }
+  }
+
+  /// F24: cached stories first (instant), then the RSS
+  /// refresh merges over them; neither step blocks the
+  /// other cards, and a failed refresh keeps the cache.
+  Future<void> _loadNews() async {
+    try {
+      final Map<dynamic, dynamic>? cached =
+          await LiveBridgePlatform.getNowBriefNews();
+      if (cached != null) {
+        _merge(<dynamic, dynamic>{'news': cached});
+      }
+    } catch (_) {}
+    try {
+      final Map<dynamic, dynamic>? fresh =
+          await LiveBridgePlatform.refreshNowBriefNews();
+      if (fresh != null) {
+        _merge(<dynamic, dynamic>{'news': fresh});
+      }
+    } catch (_) {}
   }
 
   /// Evidenced per-period page gradient (a -> b) plus the
@@ -1595,6 +1648,474 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     );
   }
 
+  TextStyle _briefStyle(
+    double size,
+    FontWeight weight,
+    Color color, {
+    double? height,
+  }) =>
+      LbTextStyles.body.copyWith(
+        fontFamily: _briefFontFamily,
+        fontFamilyFallback: _briefFontFallback,
+        fontSize: size,
+        fontWeight: weight,
+        height: height,
+        letterSpacing: 0,
+        color: color,
+      );
+
+  String _newsTime(AppStrings strings, Object? publishedAt) {
+    if (publishedAt is! num || publishedAt <= 0) return '';
+    final DateTime at =
+        DateTime.fromMillisecondsSinceEpoch(publishedAt.toInt());
+    final Duration age = DateTime.now().difference(at);
+    if (age.inMinutes < 1) return strings.nowBriefNewsJustNow;
+    if (age.inMinutes < 60) {
+      return strings.nowBriefNewsMinutesAgo(age.inMinutes);
+    }
+    if (age.inHours < 24) {
+      return strings.nowBriefNewsHoursAgo(age.inHours);
+    }
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${two(at.hour)}:${two(at.minute)} '
+        '${two(at.day)}/${two(at.month)}';
+  }
+
+  void _openNewsLink(String link) {
+    if (link.isEmpty) return;
+    unawaited(LiveBridgeHaptics.selection());
+    unawaited(LiveBridgePlatform.openNowBriefNewsLink(link));
+  }
+
+  /// F24 music card: native suggestion_ui_view_music_
+  /// single geometry (FEATURE-REA sec. T2) — header app
+  /// name 17 w600 + 20dp logo slot, cover 110, title 14
+  /// w600 max2, subtitle 12 subtext #636368/#B7B7BB,
+  /// button minHeight 31 text 13 w600 "Open <app>".
+  /// Content is the real now-playing session; the card
+  /// only builds when native reports one.
+  Widget _musicCard({
+    required bool dark,
+    required AppStrings strings,
+    required Map<dynamic, dynamic> music,
+  }) {
+    final Color text = _cardText(dark);
+    final Color subText = dark
+        ? const Color(0xFFB7B7BB)
+        : const Color(0xFF636368);
+    final String title = music['title']?.toString() ?? '';
+    final String artist = music['artist']?.toString() ?? '';
+    final String appName = music['appName']?.toString() ?? '';
+    final String packageName =
+        music['packageName']?.toString() ?? '';
+    final bool isPlaying = music['isPlaying'] == true;
+    final Object? artRaw = music['artPng'];
+    final Uint8List? art = artRaw is Uint8List ? artRaw : null;
+    final String subtitle = <String>[
+      if (artist.isNotEmpty) artist,
+      if (!isPlaying) strings.nowBriefMusicPaused,
+    ].join(' · ');
+    void open() {
+      if (packageName.isEmpty) return;
+      unawaited(LiveBridgeHaptics.selection());
+      unawaited(
+        LiveBridgePlatform.openNowBriefMusicApp(packageName),
+      );
+    }
+
+    return GestureDetector(
+      onTap: open,
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        width: double.infinity,
+        decoration: _cardBox(dark),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      appName.isNotEmpty
+                          ? appName
+                          : strings.nowBriefMusicTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: _briefStyle(17, FontWeight.w600, text),
+                    ),
+                  ),
+                  Icon(
+                    Icons.music_note,
+                    size: 20,
+                    color: text,
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: art != null
+                        ? Image.memory(
+                            art,
+                            width: 110,
+                            height: 110,
+                            fit: BoxFit.cover,
+                            errorBuilder: (
+                              BuildContext context,
+                              Object error,
+                              StackTrace? stack,
+                            ) =>
+                                _musicArtPlaceholder(dark, text),
+                          )
+                        : _musicArtPlaceholder(dark, text),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: SizedBox(
+                      height: 110,
+                      child: Column(
+                        crossAxisAlignment:
+                            CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment:
+                                  CrossAxisAlignment.start,
+                              mainAxisAlignment:
+                                  MainAxisAlignment.center,
+                              children: <Widget>[
+                                Text(
+                                  title,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: _briefStyle(
+                                    14,
+                                    FontWeight.w600,
+                                    text,
+                                  ),
+                                ),
+                                if (subtitle.isNotEmpty) ...<Widget>[
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    subtitle,
+                                    maxLines: 1,
+                                    overflow:
+                                        TextOverflow.ellipsis,
+                                    style: _briefStyle(
+                                      12,
+                                      FontWeight.w400,
+                                      subText,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          GestureDetector(
+                            onTap: open,
+                            behavior: HitTestBehavior.opaque,
+                            child: Container(
+                              width: double.infinity,
+                              constraints: const BoxConstraints(
+                                minHeight: 31,
+                              ),
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: text,
+                                borderRadius:
+                                    BorderRadius.circular(16),
+                              ),
+                              child: Text(
+                                strings.nowBriefMusicOpenApp(
+                                  appName,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: _briefStyle(
+                                  13,
+                                  FontWeight.w600,
+                                  dark
+                                      ? const Color(0xFF010102)
+                                      : const Color(0xFFFAFAFF),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _musicArtPlaceholder(bool dark, Color text) {
+    return Container(
+      width: 110,
+      height: 110,
+      color: dark
+          ? const Color(0x1AFFFFFF)
+          : const Color(0x1A000000),
+      child: Icon(Icons.music_note, size: 40, color: text),
+    );
+  }
+
+  /// F24 news card: native top-story hero + for-you
+  /// rows (FEATURE-REA sec. T1) inside the frosted
+  /// card. Hero image 16:9 with bottom gradient,
+  /// publisher 12 w600, title 16 w600 max2, time 12;
+  /// rows marginH 18, title 15 w600 max2, thumb 76
+  /// radius 12, bottom margin 14. The 13dp opening
+  /// line under row titles is a clone addition
+  /// (native item has none); tap opens the original
+  /// article. No stories at all = honest empty state.
+  Widget _newsCard({
+    required bool dark,
+    required AppStrings strings,
+    required List<dynamic> items,
+  }) {
+    final Color text = _cardText(dark);
+    final Color subText = dark
+        ? const Color(0xFFB7B7BB)
+        : const Color(0xFF636368);
+    if (items.isEmpty) {
+      return Container(
+        width: double.infinity,
+        decoration: _cardBox(dark),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              strings.nowBriefNewsTitle,
+              style: _briefStyle(17, FontWeight.w600, text),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              strings.nowBriefNewsEmpty,
+              style: _briefStyle(14, FontWeight.w400, subText),
+            ),
+          ],
+        ),
+      );
+    }
+    final Map<dynamic, dynamic> hero =
+        items.first as Map<dynamic, dynamic>;
+    final List<dynamic> rows = items.skip(1).take(4).toList();
+    return Container(
+      width: double.infinity,
+      decoration: _cardBox(dark),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          _newsHero(strings, hero),
+          if (rows.isNotEmpty) const SizedBox(height: 14),
+          for (final dynamic raw in rows)
+            _newsRow(
+              strings,
+              raw as Map<dynamic, dynamic>,
+              text,
+              subText,
+              dark,
+            ),
+          if (rows.isEmpty) const SizedBox(height: 4),
+        ],
+      ),
+    );
+  }
+
+  Widget _newsHero(
+    AppStrings strings,
+    Map<dynamic, dynamic> item,
+  ) {
+    final String imageUrl = item['imageUrl']?.toString() ?? '';
+    final String source = item['source']?.toString() ?? '';
+    final String time = _newsTime(strings, item['publishedAt']);
+    final String meta = <String>[
+      if (source.isNotEmpty) source,
+      if (time.isNotEmpty) time,
+    ].join(' · ');
+    const Color white = Color(0xFFFAFAFF);
+    final Widget content = Padding(
+      padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: <Widget>[
+          if (meta.isNotEmpty) ...<Widget>[
+            Text(
+              meta,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: _briefStyle(12, FontWeight.w600, white),
+            ),
+            const SizedBox(height: 8),
+          ],
+          Text(
+            item['title']?.toString() ?? '',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: _briefStyle(16, FontWeight.w600, white),
+          ),
+        ],
+      ),
+    );
+    return GestureDetector(
+      onTap: () =>
+          _openNewsLink(item['link']?.toString() ?? ''),
+      behavior: HitTestBehavior.opaque,
+      child: AspectRatio(
+        aspectRatio: 16 / 9,
+        child: Stack(
+          fit: StackFit.expand,
+          children: <Widget>[
+            if (imageUrl.isNotEmpty)
+              Image.network(
+                imageUrl,
+                fit: BoxFit.cover,
+                errorBuilder: (
+                  BuildContext context,
+                  Object error,
+                  StackTrace? stack,
+                ) =>
+                    const ColoredBox(color: Color(0xFF3662A4)),
+              )
+            else
+              const ColoredBox(color: Color(0xFF3662A4)),
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: <Color>[
+                    Color(0x00000000),
+                    Color(0xB3000000),
+                  ],
+                  stops: <double>[0.35, 1],
+                ),
+              ),
+            ),
+            content,
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _newsRow(
+    AppStrings strings,
+    Map<dynamic, dynamic> item,
+    Color text,
+    Color subText,
+    bool dark,
+  ) {
+    final String imageUrl = item['imageUrl']?.toString() ?? '';
+    final String summary = item['summary']?.toString() ?? '';
+    final String source = item['source']?.toString() ?? '';
+    final String time = _newsTime(strings, item['publishedAt']);
+    final String meta = <String>[
+      if (source.isNotEmpty) source,
+      if (time.isNotEmpty) time,
+    ].join(' · ');
+    return GestureDetector(
+      onTap: () =>
+          _openNewsLink(item['link']?.toString() ?? ''),
+      behavior: HitTestBehavior.opaque,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(right: 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      item['title']?.toString() ?? '',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style:
+                          _briefStyle(15, FontWeight.w600, text),
+                    ),
+                    if (summary.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: 2),
+                      Text(
+                        summary,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: _briefStyle(
+                          13,
+                          FontWeight.w400,
+                          subText,
+                        ),
+                      ),
+                    ],
+                    if (meta.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: 4),
+                      Text(
+                        meta,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: _briefStyle(
+                          12,
+                          FontWeight.w400,
+                          subText,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: imageUrl.isNotEmpty
+                  ? Image.network(
+                      imageUrl,
+                      width: 76,
+                      height: 76,
+                      fit: BoxFit.cover,
+                      errorBuilder: (
+                        BuildContext context,
+                        Object error,
+                        StackTrace? stack,
+                      ) =>
+                          _newsThumbPlaceholder(dark, text),
+                    )
+                  : _newsThumbPlaceholder(dark, text),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _newsThumbPlaceholder(bool dark, Color text) {
+    return Container(
+      width: 76,
+      height: 76,
+      color: dark
+          ? const Color(0x1AFFFFFF)
+          : const Color(0x1A000000),
+      child: Icon(Icons.newspaper_outlined, size: 28, color: text),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final AppStrings strings = AppStrings.of(context);
@@ -1618,14 +2139,42 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     final bool hasWeather = weatherTemp is num;
     final Object? weatherHigh = weather?['high'];
     final Object? weatherLow = weather?['low'];
+    final Object? newsRaw = _data?['news'];
+    final Map<dynamic, dynamic>? news =
+        newsRaw is Map ? newsRaw : null;
+    final Object? newsItemsRaw = news?['items'];
+    final List<dynamic> newsItems =
+        newsItemsRaw is List ? newsItemsRaw : const <dynamic>[];
+    final Object? musicRaw = _data?['music'];
+    final Map<dynamic, dynamic>? music =
+        musicRaw is Map ? musicRaw : null;
     // Summary under the sub-headline: condition + high/low
     // in the APK listen-brief pattern, real values only.
-    final String summary = hasWeather &&
-            weatherHigh is num &&
-            weatherLow is num
-        ? '${_weatherDescription(strings, weather?['weatherCode'])}. '
-              '${strings.nowBriefSummaryHighLow(weatherHigh.round(), weatherLow.round())}'
-        : '';
+    // F24 rule summary (on-device, no AI): the top story
+    // title and the now-playing track join the same line,
+    // each only when that data is really present.
+    final List<String> summaryParts = <String>[
+      if (hasWeather && weatherHigh is num && weatherLow is num)
+        '${_weatherDescription(strings, weather?['weatherCode'])}. '
+            '${strings.nowBriefSummaryHighLow(weatherHigh.round(), weatherLow.round())}',
+      if (newsItems.isNotEmpty &&
+          newsItems.first is Map &&
+          (newsItems.first as Map)['title']
+                  ?.toString()
+                  .isNotEmpty ==
+              true)
+        strings.nowBriefSummaryNews(
+          (newsItems.first as Map)['title'].toString(),
+        ),
+      if (music != null &&
+          music['isPlaying'] == true &&
+          (music['title']?.toString().isNotEmpty ?? false))
+        strings.nowBriefSummaryMusic(
+          music['title'].toString(),
+          music['artist']?.toString() ?? '',
+        ),
+    ];
+    final String summary = summaryParts.join(' ');
 
     final double topInset = MediaQuery.paddingOf(context).top;
     final double bottomInset = MediaQuery.paddingOf(context).bottom;
@@ -1817,6 +2366,29 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                           dark: dark,
                           strings: strings,
                           wellbeing: wellbeing,
+                        ),
+                      ),
+                      // F24: music only while a real
+                      // session exists; news always, with
+                      // an honest empty state offline.
+                      if (music != null) ...<Widget>[
+                        const SizedBox(height: 16),
+                        _stagger(
+                          6,
+                          _musicCard(
+                            dark: dark,
+                            strings: strings,
+                            music: music,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 16),
+                      _stagger(
+                        7,
+                        _newsCard(
+                          dark: dark,
+                          strings: strings,
+                          items: newsItems,
                         ),
                       ),
                     ],

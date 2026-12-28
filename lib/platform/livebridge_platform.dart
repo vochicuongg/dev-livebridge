@@ -932,6 +932,22 @@ class LiveBridgePlatform {
         .asBroadcastStream();
   }
 
+  // F24: news cache first, RSS refresh merges over it;
+  // a failed fetch returns the same cache. Music rides
+  // the F19 live stream as a 'music' patch (null hides
+  // the card); these two only open the original article
+  // / the playing app.
+  static Future<Map<dynamic, dynamic>?> getNowBriefNews() =>
+      _channel.invokeMapMethod<dynamic, dynamic>('getNowBriefNews');
+  static Future<Map<dynamic, dynamic>?> refreshNowBriefNews() =>
+      _channel.invokeMapMethod<dynamic, dynamic>(
+        'refreshNowBriefNews',
+      );
+  static Future<bool> openNowBriefNewsLink(String url) =>
+      _askBool('openNowBriefNewsLink', {'url': url});
+  static Future<bool> openNowBriefMusicApp(String packageName) =>
+      _askBool('openNowBriefMusicApp', {'packageName': packageName});
+
   // F19: Usage Access is granted in system settings; the
   // wellbeing card tap is the entry point, inside Open
   // Now Brief like every other Brief permission (F5).

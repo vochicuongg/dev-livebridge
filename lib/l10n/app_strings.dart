@@ -2995,6 +2995,68 @@ class AppStrings {
     vi: 'Hộp',
   );
 
+  // Feature F24: news + music cards (FEATURE-REA sec. T).
+  // Native strings evidenced: news_for_you "News for
+  // you", open_music_app_button_text "Open %s",
+  // brief_settings_contents_music_and_podcasts "Music
+  // and podcasts". Empty/relative-time wording is ours.
+  String get nowBriefNewsTitle => tr(
+    en: 'News for you',
+    ru: 'Новости для вас',
+    vi: 'Tin tức dành cho bạn',
+  );
+  String get nowBriefNewsEmpty => tr(
+    en: 'No stories yet. Check your connection and reopen Now Brief.',
+    ru: 'Пока нет новостей. Проверьте соединение и откройте Now Brief снова.',
+    vi: 'Chưa có tin. Kiểm tra kết nối rồi mở lại Now Brief.',
+  );
+  String nowBriefNewsMinutesAgo(int minutes) => tr(
+    en: '$minutes min ago',
+    ru: '$minutes мин назад',
+    vi: '$minutes phút trước',
+  );
+  String nowBriefNewsHoursAgo(int hours) => tr(
+    en: '$hours h ago',
+    ru: '$hours ч назад',
+    vi: '$hours giờ trước',
+  );
+  String get nowBriefNewsJustNow => tr(
+    en: 'Just now',
+    ru: 'Только что',
+    vi: 'Vừa xong',
+  );
+  String nowBriefSummaryNews(String title) => tr(
+    en: 'Top story: $title.',
+    ru: 'Главная новость: $title.',
+    vi: 'Tin nổi bật: $title.',
+  );
+  String get nowBriefMusicTitle => tr(
+    en: 'Music and podcasts',
+    ru: 'Музыка и подкасты',
+    vi: 'Âm nhạc và podcast',
+  );
+  String nowBriefMusicOpenApp(String app) => tr(
+    en: 'Open $app',
+    ru: 'Открыть $app',
+    vi: 'Mở $app',
+  );
+  String get nowBriefMusicPaused => tr(
+    en: 'Paused',
+    ru: 'Пауза',
+    vi: 'Đang tạm dừng',
+  );
+  String nowBriefSummaryMusic(String title, String artist) => tr(
+    en: artist.isEmpty
+        ? 'Now playing $title.'
+        : 'Now playing $title by $artist.',
+    ru: artist.isEmpty
+        ? 'Сейчас играет $title.'
+        : 'Сейчас играет $title — $artist.',
+    vi: artist.isEmpty
+        ? 'Đang phát $title.'
+        : 'Đang phát $title của $artist.',
+  );
+
   String get aospCuttingTitle => tr(
     en: 'AOSP cutting',
     es: 'Recortar texto en AOSP',
