@@ -226,7 +226,7 @@ object LiveUpdateNotifier {
     // icons) and portrait segment capped at the round
     // shade width so wide phones cannot squash buttons
     // into ovals. Repost once on overlay install.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 648
+    private const val BUDS_CAPSULE_STYLE_VERSION = 649
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -4415,12 +4415,23 @@ object LiveUpdateNotifier {
     ): RemoteViews {
         val nightMode = context.resources.configuration.uiMode and
             Configuration.UI_MODE_NIGHT_MASK
-        val primaryText = if (nightMode == Configuration.UI_MODE_NIGHT_YES) {
+        // Round 649: only the lock card is broken. The
+        // unlocked Light shade is confirmed good and keeps
+        // the Round 648 palette exactly; the translucent
+        // Light lock card turned deep blue over a dark
+        // wallpaper, sinking dark title/subtitle/icons and
+        // battery tubes. Locked therefore uses the proven
+        // dark-card foreground for head and rows, while
+        // the slider keeps its pale inactive circles.
+        val locked = isDeviceShowingLockscreen(context)
+        val cardNight = nightMode ==
+            Configuration.UI_MODE_NIGHT_YES || locked
+        val primaryText = if (cardNight) {
             0xFFF5F7FA.toInt()
         } else {
             0xFF1A1C20.toInt()
         }
-        val secondaryText = if (nightMode == Configuration.UI_MODE_NIGHT_YES) {
+        val secondaryText = if (cardNight) {
             0xFFB8C0CC.toInt()
         } else {
             0xFF5A6472.toInt()
@@ -4432,9 +4443,7 @@ object LiveUpdateNotifier {
         // layout adds a thin dark shadow in values-night;
         // ETA suffixes keep secondaryText and Light Mode
         // keeps its established dark subtitle.
-        val subtitleText = if (
-            nightMode == Configuration.UI_MODE_NIGHT_YES
-        ) {
+        val subtitleText = if (cardNight) {
             0xFFE3EAF3.toInt()
         } else {
             secondaryText
@@ -4535,8 +4544,7 @@ object LiveUpdateNotifier {
                     ColorStateList.valueOf(
                         GalaxyBudsBatteryBarColors.fillColor(
                             charging, level,
-                            nightMode ==
-                                Configuration.UI_MODE_NIGHT_YES
+                            cardNight
                         )
                     )
                 )
@@ -4544,7 +4552,7 @@ object LiveUpdateNotifier {
                     barId, "setProgressBackgroundTintList",
                     ColorStateList.valueOf(
                         GalaxyBudsBatteryBarColors.trackColor(
-                            nightMode == Configuration.UI_MODE_NIGHT_YES
+                            cardNight
                         )
                     )
                 )
@@ -4614,7 +4622,7 @@ object LiveUpdateNotifier {
             row(
                 R.id.buds_row_left, R.id.buds_icon_left,
                 SamsungDeviceIcons.BudsPart.LEFT,
-                if (nightMode == Configuration.UI_MODE_NIGHT_YES) R.drawable.ic_buds_left
+                if (cardNight) R.drawable.ic_buds_left
                 else R.drawable.ic_buds_left_dark,
                 R.id.buds_label_left,
                 R.id.buds_bar_left, R.id.buds_bolt_left,
@@ -4625,7 +4633,7 @@ object LiveUpdateNotifier {
             row(
                 R.id.buds_row_right, R.id.buds_icon_right,
                 SamsungDeviceIcons.BudsPart.RIGHT,
-                if (nightMode == Configuration.UI_MODE_NIGHT_YES) R.drawable.ic_buds_right
+                if (cardNight) R.drawable.ic_buds_right
                 else R.drawable.ic_buds_right_dark,
                 R.id.buds_label_right,
                 R.id.buds_bar_right, R.id.buds_bolt_right,
@@ -4636,7 +4644,7 @@ object LiveUpdateNotifier {
             row(
                 R.id.buds_row_case, R.id.buds_icon_case,
                 SamsungDeviceIcons.BudsPart.CASE,
-                if (nightMode == Configuration.UI_MODE_NIGHT_YES) R.drawable.ic_buds_case
+                if (cardNight) R.drawable.ic_buds_case
                 else R.drawable.ic_buds_case_dark,
                 R.id.buds_label_case,
                 R.id.buds_bar_case, R.id.buds_bolt_case,
@@ -4676,15 +4684,22 @@ object LiveUpdateNotifier {
                 // buttons squashed into wide ovals; the cap
                 // keeps every surface at or below the round
                 // shade height, centred, with all layers in
-                // the same bounds.
+                // the same bounds. Round 649: locked portrait
+                // alone caps at 248dp because the narrower
+                // lock body clipped both outer circles at
+                // 264dp; unlocked shade stays 264dp.
                 val (segmentSurface, segmentDisplays) =
                     budsSegmentSurface(context)
                 val segmentScreenWidthDp = context.resources
                     .configuration.screenWidthDp
                 val segmentWidthDp = BudsNowBarSegmentScalePolicy
-                    .widthDp(segmentSurface, segmentScreenWidthDp)
+                    .widthDp(
+                        segmentSurface, segmentScreenWidthDp, locked
+                    )
                 val segmentHeightDp = BudsNowBarSegmentScalePolicy
-                    .heightDp(segmentSurface, segmentScreenWidthDp)
+                    .heightDp(
+                        segmentSurface, segmentScreenWidthDp, locked
+                    )
                 setViewLayoutWidth(
                     R.id.buds_mode_segment,
                     segmentWidthDp,
@@ -4822,6 +4837,7 @@ object LiveUpdateNotifier {
                         modes,
                         hostThumbPosition,
                         nightMode == Configuration.UI_MODE_NIGHT_YES,
+                        locked = locked,
                         trainFromIndex = if (sliding && !hostTrain) fromIndex else -1,
                         trainTargetIndex = if (sliding && !hostTrain) targetIndex else -1,
                         // Round 386: host-train bitmap carries
@@ -5124,6 +5140,7 @@ object LiveUpdateNotifier {
         modes: List<GalaxyBudsNoiseMode>,
         thumbPosition: Float,
         night: Boolean,
+        locked: Boolean = false,
         trainFromIndex: Int = -1,
         trainTargetIndex: Int = -1,
         trainProgress: Float = 0f,
@@ -5156,6 +5173,7 @@ object LiveUpdateNotifier {
             modes.joinToString("-") { it.name },
             (thumbPosition * 1000f).toInt(),
             night,
+            locked,
             trainFromIndex,
             trainTargetIndex,
             (trainProgress * 1000f).toInt(),
@@ -5196,7 +5214,10 @@ object LiveUpdateNotifier {
         val blue = GalaxyBudsNoiseSliderColors.SELECTED
         val trackColor = GalaxyBudsNoiseSliderColors.inactive(night)
         val circleColor = GalaxyBudsNoiseSliderColors.inactive(night)
-        val labelColor = GalaxyBudsNoiseSliderColors.label(night)
+        val labelColor = GalaxyBudsNoiseSliderColors
+            .label(night, locked)
+        val selectedLabelColor = GalaxyBudsNoiseSliderColors
+            .selectedLabel(night, locked)
 
         // Material Icons.person at 28dp, same proportions as
         // home: head circle r=4/24 of the icon box centred
@@ -5438,9 +5459,9 @@ object LiveUpdateNotifier {
                     .coerceAtLeast(7f * scale)
             }
             val fillColor = GalaxyBudsNoiseSliderColors
-                .lerpColor(labelColor, blue, weight)
+                .lerpColor(labelColor, selectedLabelColor, weight)
             val haloColor = GalaxyBudsNoiseSliderColors
-                .labelHalo(night, weight)
+                .labelHalo(night, weight, locked)
             lines.forEachIndexed { lineIndex, line ->
                 val textWidth = paint.measureText(line)
                 val x = (centers[index] - textWidth / 2f)
@@ -5453,12 +5474,11 @@ object LiveUpdateNotifier {
                 // bitmap on lock and shade alike
                 // (Rounds 633-634 trim from 64/78.4dp).
                 val baseline = (59f + lineIndex * 14.4f) * scale
-                // Round 648: thin dark halo behind the
-                // near-white Dark Mode label, because the
-                // translucent card can be pale over a
-                // bright wallpaper. Same centre, baseline
-                // and fill colour; Light Mode and the
-                // selected blue label draw no halo.
+                // Round 648/649: thin dark halo behind a
+                // near-white label (Dark Mode, or locked
+                // Light on the deep-blue lock card). Same
+                // centre and baseline; unlocked Light
+                // labels draw no halo, as Round 648.
                 if (haloColor != 0) {
                     paint.style = Paint.Style.STROKE
                     paint.strokeWidth = 1.6f * scale

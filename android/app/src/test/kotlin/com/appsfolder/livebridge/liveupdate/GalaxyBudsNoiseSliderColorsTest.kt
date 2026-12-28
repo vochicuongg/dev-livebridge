@@ -62,6 +62,49 @@ class GalaxyBudsNoiseSliderColorsTest {
         )
     }
 
+    @Test fun lockedLightLabelsTurnNearWhiteOnlyWhenLocked() {
+        // Round 649: unlocked Light shade stays Round 648
+        // dark labels/no halo; the deep-blue Light lock
+        // card gets near-white labels, light-blue selected
+        // label and the dark halo. Inactive circles/icons
+        // keep the confirmed Light palette either way.
+        assertEquals(
+            0xFF343A42.toInt(),
+            GalaxyBudsNoiseSliderColors.label(
+                nightMode = false, locked = false
+            )
+        )
+        assertEquals(
+            0xFFFAFAFF.toInt(),
+            GalaxyBudsNoiseSliderColors.label(
+                nightMode = false, locked = true
+            )
+        )
+        assertEquals(
+            GalaxyBudsNoiseSliderColors.SELECTED,
+            GalaxyBudsNoiseSliderColors.selectedLabel(
+                nightMode = false, locked = false
+            )
+        )
+        assertEquals(
+            0xFF9CC2FF.toInt(),
+            GalaxyBudsNoiseSliderColors.selectedLabel(
+                nightMode = false, locked = true
+            )
+        )
+        assertEquals(
+            GalaxyBudsNoiseSliderColors.DARK_LABEL_HALO,
+            GalaxyBudsNoiseSliderColors.labelHalo(
+                nightMode = false, selectionWeight = 0f,
+                locked = true
+            )
+        )
+        assertEquals(
+            0xFFDDE3EA.toInt(),
+            GalaxyBudsNoiseSliderColors.inactive(nightMode = false)
+        )
+    }
+
     @Test fun darkLabelHaloOnlyForUnselectedDarkLabels() {
         // Translucent lock/shade card can pale over a
         // bright wallpaper even in Dark Mode.

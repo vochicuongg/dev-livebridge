@@ -49,6 +49,50 @@ class BudsNowBarSegmentScalePolicyTest {
         )
     }
 
+    @Test fun lockedPortraitCapsInsideLockBodyOnly() {
+        // Round 649: unlocked shade keeps the confirmed
+        // 264dp form; the narrower lock body clipped both
+        // outer circles there, so locked portrait alone
+        // caps at 248dp / 57.1dp tall for 2/3/4 buttons.
+        val surface = BudsNowBarSegmentScalePolicy.Surface.PORTRAIT
+        for (screenWidthDp in listOf(360, 393, 412, 480)) {
+            assertEquals(
+                248f,
+                BudsNowBarSegmentScalePolicy.widthDp(
+                    surface, screenWidthDp, locked = true
+                )
+            )
+            assertEquals(
+                264f,
+                BudsNowBarSegmentScalePolicy.widthDp(
+                    surface, screenWidthDp, locked = false
+                )
+            )
+        }
+        assertEquals(
+            57.12f,
+            BudsNowBarSegmentScalePolicy.heightDp(
+                surface, 412, locked = true
+            ),
+            0.01f
+        )
+        // Landscape/cover forms are untouched by locking.
+        assertEquals(
+            240f,
+            BudsNowBarSegmentScalePolicy.widthDp(
+                BudsNowBarSegmentScalePolicy.Surface.LANDSCAPE,
+                412, locked = true
+            )
+        )
+        assertEquals(
+            260f,
+            BudsNowBarSegmentScalePolicy.widthDp(
+                BudsNowBarSegmentScalePolicy.Surface.COVER,
+                412, locked = true
+            )
+        )
+    }
+
     @Test fun landscapeMainShrinksToShadeHeightCap() {
         val surface = BudsNowBarSegmentScalePolicy.surface(2640, 1080)
         assertEquals(

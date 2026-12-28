@@ -14,7 +14,11 @@ package com.kakao.taxi.liveupdate
  * their screen width instead of overflowing. The segment
  * stays centred and every layer shares the same bounds,
  * so circles, glyphs, labels and tap areas stay aligned
- * for 2/3/4 buttons.
+ * for 2/3/4 buttons. Round 649: that 264dp form is
+ * confirmed good in the unlocked shade, but the lock
+ * card body is narrower and Samsung clipped both outer
+ * circles there, so only the locked portrait form caps
+ * at 248dp; unlocked geometry is unchanged.
  *
  * - Landscape shade caps the card height (~58-60dp for
  *   the segment), so the portrait segment squashed into
@@ -59,6 +63,7 @@ internal object BudsNowBarSegmentScalePolicy {
     const val LANDSCAPE_WIDTH_DP = 240f
     const val COVER_WIDTH_DP = 260f
     const val PORTRAIT_MAX_WIDTH_DP = 264f
+    const val PORTRAIT_LOCKED_MAX_WIDTH_DP = 248f
     private const val PORTRAIT_MIN_WIDTH_DP = 220f
     // Card margins plus the 58dp + 16dp content padding
     // around the segment on a portrait phone.
@@ -137,16 +142,21 @@ internal object BudsNowBarSegmentScalePolicy {
      */
     fun widthDp(
         surface: Surface,
-        screenWidthDp: Int = 0
+        screenWidthDp: Int = 0,
+        locked: Boolean = false
     ): Float = when (surface) {
-        Surface.PORTRAIT -> if (screenWidthDp > 0) {
-            (screenWidthDp - PORTRAIT_CHROME_DP)
-                .coerceIn(
-                    PORTRAIT_MIN_WIDTH_DP,
-                    PORTRAIT_MAX_WIDTH_DP
-                )
-        } else {
-            PORTRAIT_MAX_WIDTH_DP
+        Surface.PORTRAIT -> {
+            val maxWidth = if (locked) {
+                PORTRAIT_LOCKED_MAX_WIDTH_DP
+            } else {
+                PORTRAIT_MAX_WIDTH_DP
+            }
+            if (screenWidthDp > 0) {
+                (screenWidthDp - PORTRAIT_CHROME_DP)
+                    .coerceIn(PORTRAIT_MIN_WIDTH_DP, maxWidth)
+            } else {
+                maxWidth
+            }
         }
         Surface.LANDSCAPE -> LANDSCAPE_WIDTH_DP
         Surface.COVER -> COVER_WIDTH_DP
@@ -155,8 +165,9 @@ internal object BudsNowBarSegmentScalePolicy {
     /** Aspect height preserving the 330:76 design. */
     fun heightDp(
         surface: Surface,
-        screenWidthDp: Int = 0
+        screenWidthDp: Int = 0,
+        locked: Boolean = false
     ): Float =
-        widthDp(surface, screenWidthDp) *
+        widthDp(surface, screenWidthDp, locked) *
             DESIGN_HEIGHT_DP / DESIGN_WIDTH_DP
 }
