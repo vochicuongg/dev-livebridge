@@ -9,13 +9,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.drawable.BitmapDrawable
-import android.graphics.drawable.Drawable
+import android.graphics.drawable.Icon
+import android.util.Log
 import android.os.BatteryManager
 import android.os.Bundle
-import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.graphics.drawable.IconCompat
@@ -53,7 +50,6 @@ internal object NowBriefCapsule {
     private const val KEY_STYLE = "${ONGOING_PREFIX}style"
     private const val KEY_PRIMARY_INFO = "${ONGOING_PREFIX}primaryInfo"
     private const val KEY_SECONDARY_INFO = "${ONGOING_PREFIX}secondaryInfo"
-    private const val KEY_CHIP_BG_COLOR = "${ONGOING_PREFIX}chipBgColor"
     private const val KEY_CHIP_ICON = "${ONGOING_PREFIX}chipIcon"
     private const val KEY_CHIP_EXPANDED_TEXT =
         "${ONGOING_PREFIX}chipExpandedText"
@@ -64,9 +60,23 @@ internal object NowBriefCapsule {
     private const val KEY_NOWBAR_SECONDARY_INFO =
         "${ONGOING_PREFIX}nowbarSecondaryInfo"
     private const val KEY_SHOW_SMALL_ICON = "android.showSmallIcon"
-    private const val KEY_NOWBAR_REMOTE_VIEW =
-        "${ONGOING_PREFIX}nowbarRemoteView"
+    private const val TAG = "LiveUpdateListener"
     private const val STYLE_DEFAULT = 1
+
+    /**
+     * Feature F7: bump whenever the capsule's rendering
+     * changes shape (F5 custom gradient RemoteView -> F6/F7
+     * Samsung-drawn pill + native resource icon). Same-id
+     * notify() updates in place, but Samsung may cache the
+     * old RemoteView across an overlay install; sync()
+     * therefore clean-reposts once (cancel + notify, same
+     * id 41131) when the stored version differs, so the
+     * new pill replaces the old one on first app open/sync
+     * with no kill and no swipe needed. Programmatic
+     * cancel() never fires deleteIntent, and the consumed
+     * key is untouched, so the period is not consumed.
+     */
+    private const val CAPSULE_STYLE_VERSION = 7
 
     /** Post, refresh or cancel the capsule to match prefs + policy. */
     fun sync(context: Context) {
@@ -80,6 +90,7 @@ internal object NowBriefCapsule {
             )
         ) {
             cancel(appContext)
+            prefs.setNowBriefStyleVersion(CAPSULE_STYLE_VERSION)
             if (!prefs.getNowBriefEnabled()) {
                 cancelAlarm(appContext)
             } else {
@@ -90,10 +101,27 @@ internal object NowBriefCapsule {
         }
         ensureChannel(appContext)
         val notification = build(appContext, now)
+        if (prefs.getNowBriefStyleVersion() !=
+            CAPSULE_STYLE_VERSION
+        ) {
+            // One clean repost after a style change (e.g.
+            // overlay-installing F6/F7 over the F5 gradient
+            // pill): cancel drops Samsung's cached RemoteView,
+            // notify re-posts under the same id. No dismiss
+            // fires, no period is consumed.
+            Log.i(
+                TAG,
+                "NowBrief clean repost: style " +
+                    "${prefs.getNowBriefStyleVersion()} -> " +
+                    CAPSULE_STYLE_VERSION
+            )
+            cancel(appContext)
+        }
         runCatching {
             NotificationManagerCompat.from(appContext)
                 .notify(NOTIFICATION_ID, notification)
         }
+        prefs.setNowBriefStyleVersion(CAPSULE_STYLE_VERSION)
         prefs.setNowBriefPostedKey(NowBriefPolicy.periodKey(now))
         scheduleNextBoundary(appContext, now)
     }
@@ -295,7 +323,6 @@ internal object NowBriefCapsule {
                 PendingIntent.FLAG_IMMUTABLE
         )
         val chipIcon = capsuleIcon(context, period)
-        val iconBitmap = briefIconBitmap(context, period)
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_now_brief_sunrise)
             .setContentTitle("Now Brief")
@@ -320,7 +347,6 @@ internal object NowBriefCapsule {
                         PendingIntent.FLAG_IMMUTABLE
                 )
             )
-            .setColor(chipColor(period))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
@@ -330,16 +356,12 @@ internal object NowBriefCapsule {
             .setSortKey(SORT_KEY)
             .setShortCriticalText(pillText)
             .setRequestPromotedOngoing(true)
-            // Expanded shade card: same gradient + disc +
-            // title/subtitle as the reference image. The
-            // Samsung extras below stay populated as fallback
-            // head if Samsung ignores the custom body.
-            .setCustomBigContentView(
-                expandedRemoteViews(
-                    context, period, subtitle, iconBitmap, contentIntent
-                )
-            )
-        iconBitmap?.let(builder::setLargeIcon)
+            // Feature F6: Samsung draws pill and shade card
+            // itself (system Now Bar colour, Cường 29/12);
+            // the F5 custom gradient views double-rendered
+            // over the default head on device, so they are
+            // gone. No setColor/chipBgColor forcing either.
+            .setLargeIcon(chipIcon)
 
         if (SamsungLiveUpdateReparser.isSamsungDevice()) {
             builder.addExtras(
@@ -347,12 +369,7 @@ internal object NowBriefCapsule {
                     context = context,
                     pillText = pillText,
                     subtitle = subtitle,
-                    chipIcon = chipIcon,
-                    chipBackgroundColor = chipColor(period),
-                    nowBarRemoteView = pillRemoteViews(
-                        context, period, pillText, iconBitmap,
-                        contentIntent
-                    )
+                    chipIcon = chipIcon
                 )
             )
         }
@@ -364,116 +381,11 @@ internal object NowBriefCapsule {
         }
     }
 
-    /**
-     * Feature F5: full-gradient pill. No ongoing-activity
-     * extra carries a gradient (chipBgColor is one colour;
-     * native pill is a GenUI view, FEATURE-REA.md), so the
-     * pill rides nowbarRemoteView, which SystemUI REA
-     * (21/12/2026) proved replaces the pill content. Brief
-     * only — Buds keep Samsung's default pill after the
-     * Round 388 double-render. Fallback extras keep icon +
-     * period text on chipBgColor if a surface ignores this
-     * view. Gradient stops sampled from Cường's native
-     * reference image; APK nowbar_bg_* stops are pale and
-     * documented in FEATURE-REA.md, not substituted.
-     */
-    private fun pillRemoteViews(
-        context: Context,
-        period: NowBriefPeriod,
-        pillText: String,
-        iconBitmap: Bitmap?,
-        contentIntent: PendingIntent
-    ): RemoteViews =
-        RemoteViews(
-            context.packageName,
-            R.layout.notification_now_brief_nowbar
-        ).apply {
-            setInt(
-                R.id.now_brief_nowbar_root,
-                "setBackgroundResource",
-                pillBackground(period)
-            )
-            if (iconBitmap != null) {
-                setImageViewBitmap(
-                    R.id.now_brief_nowbar_icon, iconBitmap
-                )
-            } else {
-                setImageViewResource(
-                    R.id.now_brief_nowbar_icon,
-                    R.drawable.ic_now_brief_sunrise
-                )
-            }
-            setTextViewText(R.id.now_brief_nowbar_text, pillText)
-            setOnClickPendingIntent(
-                R.id.now_brief_nowbar_root, contentIntent
-            )
-        }
-
-    private fun expandedRemoteViews(
-        context: Context,
-        period: NowBriefPeriod,
-        subtitle: String,
-        iconBitmap: Bitmap?,
-        contentIntent: PendingIntent
-    ): RemoteViews =
-        RemoteViews(
-            context.packageName,
-            R.layout.notification_now_brief_expanded
-        ).apply {
-            setInt(
-                R.id.now_brief_expanded_root,
-                "setBackgroundResource",
-                cardBackground(period)
-            )
-            if (iconBitmap != null) {
-                setImageViewBitmap(
-                    R.id.now_brief_expanded_icon, iconBitmap
-                )
-            } else {
-                setImageViewResource(
-                    R.id.now_brief_expanded_icon,
-                    R.drawable.ic_now_brief_sunrise
-                )
-            }
-            setTextViewText(
-                R.id.now_brief_expanded_subtitle, subtitle
-            )
-            setOnClickPendingIntent(
-                R.id.now_brief_expanded_root, contentIntent
-            )
-        }
-
-    private fun pillBackground(period: NowBriefPeriod): Int =
-        when (period) {
-            NowBriefPeriod.MORNING ->
-                R.drawable.bg_now_brief_pill_morning
-            NowBriefPeriod.DAY ->
-                R.drawable.bg_now_brief_pill_afternoon
-            NowBriefPeriod.EVENING ->
-                R.drawable.bg_now_brief_pill_evening
-            NowBriefPeriod.NIGHT ->
-                R.drawable.bg_now_brief_pill_night
-        }
-
-    private fun cardBackground(period: NowBriefPeriod): Int =
-        when (period) {
-            NowBriefPeriod.MORNING ->
-                R.drawable.bg_now_brief_card_morning
-            NowBriefPeriod.DAY ->
-                R.drawable.bg_now_brief_card_afternoon
-            NowBriefPeriod.EVENING ->
-                R.drawable.bg_now_brief_card_evening
-            NowBriefPeriod.NIGHT ->
-                R.drawable.bg_now_brief_card_night
-        }
-
     private fun buildSamsungExtras(
         context: Context,
         pillText: String,
         subtitle: String,
-        chipIcon: IconCompat,
-        chipBackgroundColor: Int,
-        nowBarRemoteView: RemoteViews
+        chipIcon: IconCompat
     ): Bundle {
         val icon = runCatching { chipIcon.toIcon(context) }.getOrNull()
         return Bundle().apply {
@@ -482,15 +394,25 @@ internal object NowBriefCapsule {
             // subtitle, per the reference image.
             putCharSequence(KEY_PRIMARY_INFO, "Now Brief")
             putCharSequence(KEY_SECONDARY_INFO, subtitle)
-            // Standby chip: single period line, no truncation.
-            putCharSequence(KEY_CHIP_EXPANDED_TEXT, pillText)
-            // Default-pill fallback if nowbarRemoteView is
-            // ignored: period line only, no second line.
+            // Standby chip: short text, never truncated.
+            putCharSequence(KEY_CHIP_EXPANDED_TEXT, "Now Brief")
+            // Lock pill: period greeting + highlight line,
+            // drawn by Samsung in system Now Bar colour.
             putCharSequence(KEY_NOWBAR_PRIMARY_INFO, pillText)
-            putCharSequence(KEY_NOWBAR_SECONDARY_INFO, "")
-            putInt(KEY_CHIP_BG_COLOR, chipBackgroundColor)
+            putCharSequence(KEY_NOWBAR_SECONDARY_INFO, subtitle)
             putBoolean(KEY_SHOW_SMALL_ICON, true)
-            putParcelable(KEY_NOWBAR_REMOTE_VIEW, nowBarRemoteView)
+            // F7 icon slot audit: ONE native resource icon
+            // (brief_activity_icon_<period>, no tint, no
+            // bitmap) feeds every Samsung slot — chipIcon
+            // (standby chip), nowbarIcon (lock pill),
+            // firstIcon (shade card head) — and the same
+            // IconCompat is setLargeIcon (shade card).
+            // secondaryInfoIcon stays absent (native has
+            // none; F2's small bulb came from it). No
+            // setColor/chipBgColor, so nothing tints or
+            // masks the gradient disc. The only masked
+            // slot is setSmallIcon (status-bar alpha mask,
+            // platform convention; own sunrise glyph).
             icon?.let {
                 putParcelable(KEY_CHIP_ICON, it)
                 putParcelable(KEY_NOWBAR_ICON, it)
@@ -500,75 +422,77 @@ internal object NowBriefCapsule {
     }
 
     /**
-     * Feature F3 (REA 29/12/2026): the native Brief identity
+     * Feature F3/F6 (REA 29/12/2026): native Brief identity
      * is brief_activity_icon_<period> in Smart Suggestions —
-     * a white sunrise glyph on a per-period gradient disc —
-     * NOT the Smart Suggestions app icon (yellow bulb) F1/F2
-     * wrongly used. Runtime lookup by evidenced resource
-     * name, same no-copied-assets rule as the Buds icons;
-     * LiveBridge's own sunrise vector is fallback only when
-     * the package or resource is absent. One icon on every
-     * surface: chipIcon, nowbarIcon, firstIcon, largeIcon.
+     * white sunrise glyph on a per-period gradient disc
+     * (114x114 PNG in the APK) — NOT the app icon (yellow
+     * bulb). F5 device test showed our blue-squircle
+     * fallback on the shade card and a black disc on the
+     * pill: the lookup silently failed (no <queries>
+     * package visibility for Smart Suggestions in the
+     * manifest, added in F6) and the bitmap route let
+     * slots tint the disc. F6 passes the resource itself
+     * via Icon.createWithResource(package, resId) so
+     * SystemUI renders the native disc untinted; own
+     * sunrise glyph on the system disc is fallback only
+     * when package/resource is truly absent. Lookup result
+     * is logged (LiveUpdateListener) to prove the route.
      */
     private fun capsuleIcon(
         context: Context,
         period: NowBriefPeriod
     ): IconCompat {
-        val bitmap = briefIconBitmap(context, period)
-        return if (bitmap != null) {
-            IconCompat.createWithBitmap(bitmap)
-        } else {
-            IconCompat.createWithResource(
-                context,
-                R.drawable.ic_now_brief_sunrise
+        val names = when (period) {
+            NowBriefPeriod.MORNING -> listOf(
+                "brief_activity_icon_morning",
+                "brief_activity_icon_afternoon",
+                "brief_activity_icon_evening"
+            )
+            NowBriefPeriod.DAY -> listOf(
+                "brief_activity_icon_afternoon",
+                "brief_activity_icon_morning",
+                "brief_activity_icon_evening"
+            )
+            NowBriefPeriod.EVENING,
+            NowBriefPeriod.NIGHT -> listOf(
+                "brief_activity_icon_evening",
+                "brief_activity_icon_afternoon",
+                "brief_activity_icon_morning"
             )
         }
-    }
-
-    private fun briefIconBitmap(
-        context: Context,
-        period: NowBriefPeriod
-    ): Bitmap? {
-        val name = when (period) {
-            NowBriefPeriod.MORNING -> "brief_activity_icon_morning"
-            NowBriefPeriod.DAY -> "brief_activity_icon_afternoon"
-            NowBriefPeriod.EVENING,
-            NowBriefPeriod.NIGHT -> "brief_activity_icon_evening"
-        }
-        val drawable = runCatching {
-            val other = context.createPackageContext(
+        val resources = runCatching {
+            context.createPackageContext(
                 SMART_SUGGESTIONS_PACKAGE,
                 Context.CONTEXT_IGNORE_SECURITY
-            )
-            val id = other.resources.getIdentifier(
-                name,
-                "drawable",
-                SMART_SUGGESTIONS_PACKAGE
-            )
-            if (id == 0) null else other.getDrawable(id)
-        }.getOrNull() ?: return null
-        return runCatching { drawableToBitmap(drawable) }.getOrNull()
-    }
-
-    private fun drawableToBitmap(drawable: Drawable): Bitmap {
-        if (drawable is BitmapDrawable && drawable.bitmap != null) {
-            return drawable.bitmap
+            ).resources
+        }.onFailure {
+            Log.i(TAG, "NowBrief icon: package context failed: $it")
+        }.getOrNull()
+        if (resources != null) {
+            for (name in names) {
+                val id = resources.getIdentifier(
+                    name, "drawable", SMART_SUGGESTIONS_PACKAGE
+                )
+                Log.i(
+                    TAG,
+                    "NowBrief icon lookup period=$period " +
+                        "$name id=$id slots=chip/nowbar/" +
+                        "first/large"
+                )
+                if (id != 0) {
+                    return IconCompat.createWithIcon(
+                        Icon.createWithResource(
+                            SMART_SUGGESTIONS_PACKAGE, id
+                        )
+                    )
+                }
+            }
         }
-        val width = drawable.intrinsicWidth.coerceAtLeast(1).coerceAtMost(192)
-        val height =
-            drawable.intrinsicHeight.coerceAtLeast(1).coerceAtMost(192)
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        drawable.setBounds(0, 0, canvas.width, canvas.height)
-        drawable.draw(canvas)
-        return bitmap
-    }
-
-    private fun chipColor(period: NowBriefPeriod): Int = when (period) {
-        NowBriefPeriod.MORNING -> 0xFF6FC7E8.toInt()
-        NowBriefPeriod.DAY -> 0xFF7FA873.toInt()
-        NowBriefPeriod.EVENING -> 0xFFA98FD8.toInt()
-        NowBriefPeriod.NIGHT -> 0xFF4456B8.toInt()
+        Log.i(TAG, "NowBrief icon: native absent, glyph fallback")
+        return IconCompat.createWithResource(
+            context,
+            R.drawable.ic_now_brief_sunrise
+        )
     }
 
     private fun isVietnamese(context: Context): Boolean {

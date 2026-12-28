@@ -58,7 +58,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     super.initState();
     _entrance = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 720),
+      duration: const Duration(milliseconds: 800),
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_load());
@@ -207,11 +207,15 @@ class _NowBriefScreenState extends State<NowBriefScreen>
 
   /// Staggered fade + rise, the native card entrance feel.
   Widget _stagger(int index, Widget child) {
-    final double start = (index * 0.12).clamp(0.0, 0.6);
+    // F7 REA: anim/moments_content_1..3_anim = 500ms
+    // fade+translate 15dp, startOffsets 0/200/300ms,
+    // android decelerate interpolator.
+    final double start =
+        (index == 0 ? 0 : index == 1 ? 200 : 300) / 800;
     final Animation<double> animation = CurvedAnimation(
       parent: _entrance,
-      curve: Interval(start, (start + 0.4).clamp(0.0, 1.0),
-          curve: Curves.easeOutCubic),
+      curve: Interval(start, start + 500 / 800,
+          curve: Curves.decelerate),
     );
     return AnimatedBuilder(
       animation: animation,
@@ -220,7 +224,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         return Opacity(
           opacity: t,
           child: Transform.translate(
-            offset: Offset(0, 18 * (1 - t)),
+            offset: Offset(0, 15 * (1 - t)),
             child: child,
           ),
         );
@@ -330,7 +334,10 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     final Object? low = weather?['low'];
     final Object? uv = weather?['uvIndex'];
     final Object? aqi = weather?['usAqi'];
-    final String? place = weather?['placeName']?.toString();
+    // F6: blank/whitespace place hid the name but left
+    // the pin; trim and treat blank as absent.
+    final String place =
+        (weather?['placeName']?.toString() ?? '').trim();
     final int code =
         weather?['weatherCode'] is num
             ? (weather!['weatherCode'] as num).toInt()
@@ -342,8 +349,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         dark ? const Color(0xFF2456A6) : const Color(0xFF3E8FE0);
     const Color white = Color(0xFFFCFCFF);
     final Widget glyph = SizedBox(
-      width: 52,
-      height: 44,
+      width: 46,
+      height: 46,
       child: Stack(
         children: <Widget>[
           if (!rainy)
@@ -391,10 +398,10 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     ];
     final Widget card = Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: cardColor,
-        borderRadius: BorderRadius.circular(28),
+        borderRadius: BorderRadius.circular(22),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -404,67 +411,91 @@ class _NowBriefScreenState extends State<NowBriefScreen>
             children: <Widget>[
               glyph,
               const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      hasWeather ? '${temp.round()}°' : '—',
-                      style: LbTextStyles.display.copyWith(
-                        fontSize: 34,
-                        color: white,
-                      ),
+              // F6 (native layout suggestion_ui_view_weather_
+              // as_day): temperature column is wrap-content,
+              // right block is the constrained one — F5 let
+              // the AQI label squeeze '23°' into a vertical
+              // stack. Temp never wraps; right label caps
+              // at 150dp with ellipsis (native lower text
+              // maxWidth 107dp, location maxWidth 91dp).
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    hasWeather ? '${temp.round()}°' : '—',
+                    maxLines: 1,
+                    softWrap: false,
+                    // Native weather temp 48sp weight 300
+                    // (weather_as_day_temperature_text_size).
+                    style: LbTextStyles.display.copyWith(
+                      fontSize: 48,
+                      fontWeight: FontWeight.w300,
+                      height: 1.1,
+                      letterSpacing: 0,
+                      color: white,
                     ),
-                    if (place != null && place.isNotEmpty)
-                      Row(
-                        children: <Widget>[
-                          const Icon(
-                            Icons.place_outlined,
-                            size: 14,
-                            color: white,
-                          ),
-                          const SizedBox(width: 2),
-                          Flexible(
-                            child: Text(
-                              place,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: LbTextStyles.body.copyWith(
-                                fontSize: 13,
-                                color: white,
-                              ),
+                  ),
+                  if (place.isNotEmpty)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        const Icon(
+                          Icons.place_outlined,
+                          size: 14,
+                          color: white,
+                        ),
+                        const SizedBox(width: 2),
+                        ConstrainedBox(
+                          constraints:
+                              const BoxConstraints(maxWidth: 91),
+                          child: Text(
+                            place,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: LbTextStyles.body.copyWith(
+                              fontSize: 12,
+                              color: white,
                             ),
                           ),
-                        ],
-                      ),
-                  ],
-                ),
+                        ),
+                      ],
+                    ),
+                ],
               ),
+              const Spacer(),
               if (hasWeather)
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: <Widget>[
-                    Text(
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 107),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: <Widget>[
+                      Text(
                       aqi is num
                           ? _aqiLabel(strings, aqi.toInt())
                           : _weatherDescription(
                               strings,
                               weather?['weatherCode'],
                             ),
-                      style: LbTextStyles.body.copyWith(
-                        fontSize: 14,
-                        color: white,
-                      ),
-                    ),
-                    if (high is num && low is num)
-                      Text(
-                        '↑${high.round()}° / ↓${low.round()}°',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.right,
                         style: LbTextStyles.body.copyWith(
-                          fontSize: 14,
+                          fontSize: 12,
                           color: white,
                         ),
                       ),
-                  ],
+                      if (high is num && low is num)
+                        Text(
+                          '↑${high.round()}° / ↓${low.round()}°',
+                          maxLines: 1,
+                          softWrap: false,
+                          style: LbTextStyles.body.copyWith(
+                            fontSize: 14,
+                            color: white,
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
             ],
           ),
@@ -510,21 +541,23 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     required String label,
     required String detail,
   }) {
+    // moments_card_root_background: #61FFFFFF /
+    // night #38000000, stroke 1dp #4DFFFFFF / #1AFFFFFF.
     final Color fill = dark
-        ? const Color(0x4D010102)
-        : const Color(0xBFFCFCFF);
+        ? const Color(0x38000000)
+        : const Color(0x61FFFFFF);
     final Color stroke =
-        dark ? const Color(0x1AFFFFFF) : const Color(0x33FFFFFF);
+        dark ? const Color(0x1AFFFFFF) : const Color(0x4DFFFFFF);
     final Color textPrimary =
         dark ? const Color(0xFFFCFCFF) : const Color(0xFF010102);
     final Color textSecondary =
         dark ? const Color(0xCCFCFCFF) : const Color(0xFF252528);
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: fill,
-        borderRadius: BorderRadius.circular(28),
+        borderRadius: BorderRadius.circular(22),
         border: Border.all(color: stroke),
       ),
       child: Row(
@@ -536,24 +569,37 @@ class _NowBriefScreenState extends State<NowBriefScreen>
               children: <Widget>[
                 Text(
                   primary,
+                  // health_score_score_text_size 44, w600.
                   style: LbTextStyles.display.copyWith(
-                    fontSize: 40,
+                    fontSize: 44,
+                    fontWeight: FontWeight.w600,
+                    height: 1.1,
+                    letterSpacing: 0,
                     color: textPrimary,
                   ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 10),
                 Text(
                   label,
+                  // health_score_title 16, colour
+                  // health_score_text_color.
                   style: LbTextStyles.body.copyWith(
-                    fontSize: 15,
-                    color: textSecondary,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w400,
+                    letterSpacing: 0,
+                    color: dark
+                        ? const Color(0xFFA3A3A7)
+                        : const Color(0xFF848487),
                   ),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 16),
                 Text(
                   detail,
+                  // sleep item text 12sp.
                   style: LbTextStyles.body.copyWith(
-                    fontSize: 14,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w400,
+                    letterSpacing: 0,
                     color: textSecondary,
                   ),
                 ),
@@ -565,7 +611,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
             height: 64,
             decoration: BoxDecoration(
               color: blobColor,
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: BorderRadius.circular(22),
             ),
             child: Icon(icon, size: 32, color: textPrimary),
           ),
@@ -584,8 +630,6 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         _background(period, dark);
     final Color headerPrimary =
         dark ? const Color(0xFFFCFCFF) : const Color(0xFF010102);
-    final Color headerSecondary =
-        dark ? const Color(0xCCFCFCFF) : const Color(0xFF252528);
 
     final Object? phoneLevel = _data?['phoneBatteryLevel'];
     final bool phoneCharging = _data?['phoneCharging'] == true;
@@ -669,11 +713,15 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                 ),
                 SingleChildScrollView(
                   physics: const BouncingScrollPhysics(),
+                  // Card margin 16 (now_brief_card_default_
+                  // horizontal_margin); top aligns headline
+                  // near native full_view_margin_top 45 +
+                  // four-star 32; bottom feedback margin 40.
                   padding: EdgeInsets.fromLTRB(
                     16,
-                    topInset + 10,
+                    topInset + 20,
                     16,
-                    48 + bottomInset,
+                    40 + bottomInset,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -715,14 +763,22 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                               ),
                               style: LbTextStyles.display.copyWith(
                                 fontSize: 34,
+                                fontWeight: FontWeight.w600,
+                                height: 1.18,
+                                letterSpacing: 0,
                                 color: headerPrimary,
                               ),
                             ),
-                            const SizedBox(height: 8),
+                            // greeting_subtitle 18sp w400,
+                            // marginTop 4.
+                            const SizedBox(height: 4),
                             Text(
                               _subHeadline(strings, period),
                               style: LbTextStyles.body.copyWith(
-                                fontSize: 20,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w400,
+                                height: 1.25,
+                                letterSpacing: 0,
                                 color: headerPrimary,
                               ),
                             ),
@@ -730,9 +786,15 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                               const SizedBox(height: 16),
                               Text(
                                 summary,
+                                // TextAppearance.Description:
+                                // 15sp w400, lineSpacingExtra
+                                // 3dp, description colour.
                                 style: LbTextStyles.body.copyWith(
-                                  fontSize: 16,
-                                  color: headerSecondary,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w400,
+                                  height: 1.2,
+                                  letterSpacing: 0,
+                                  color: headerPrimary,
                                 ),
                               ),
                             ],
@@ -755,6 +817,9 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                           text: TextSpan(
                             style: LbTextStyles.body.copyWith(
                               fontSize: 18,
+                              fontWeight: FontWeight.w400,
+                              height: 1.25,
+                              letterSpacing: 0,
                               color: headerPrimary,
                             ),
                             children: <TextSpan>[
@@ -763,8 +828,12 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                               ),
                               TextSpan(
                                 text: strings.nowBriefSectionIntroTopic,
-                                style: const TextStyle(
-                                  color: Color(0xFF3E8FE0),
+                                // description highlight start
+                                // #3E85FB / night #86C1C2.
+                                style: TextStyle(
+                                  color: dark
+                                      ? const Color(0xFF86C1C2)
+                                      : const Color(0xFF3E85FB),
                                 ),
                               ),
                               const TextSpan(text: '.'),

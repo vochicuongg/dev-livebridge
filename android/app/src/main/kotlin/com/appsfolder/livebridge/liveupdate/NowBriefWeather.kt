@@ -244,8 +244,13 @@ internal object NowBriefWeather {
                         .getDouble(0).toFloat()
                 )
             }
-            placeName(context, lat, lon)?.let {
-                editor.putString(KEY_PLACE, it)
+            // F6: blank place left a lone pin on the card;
+            // store only a real name, clear stale blanks.
+            val place = placeName(context, lat, lon)
+            if (place.isNullOrBlank()) {
+                editor.remove(KEY_PLACE)
+            } else {
+                editor.putString(KEY_PLACE, place.trim())
             }
             editor.apply()
             fetchAirQuality(context, lat, lon)

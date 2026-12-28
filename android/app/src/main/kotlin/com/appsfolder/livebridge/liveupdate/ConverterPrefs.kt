@@ -113,6 +113,17 @@ class ConverterPrefs(context: Context) {
         prefs.edit().putString("now_brief_consumed_key", value).apply()
     }
 
+    // Feature F7: capsule style version last posted.
+    // Absent (0) means a pre-F6 build posted the pill
+    // (F5 custom gradient RemoteView); sync clean-reposts
+    // once when this differs from the current style.
+    fun getNowBriefStyleVersion(): Int =
+        prefs.getInt("now_brief_style_version", 0)
+
+    fun setNowBriefStyleVersion(value: Int) {
+        prefs.edit().putInt("now_brief_style_version", value).apply()
+    }
+
     fun getBlockedSourceChannelsRaw(): String = prefs.getString("blocked_source_channels", "{}") ?: "{}"
 
     fun setBlockedSourceChannelsRaw(value: String) {

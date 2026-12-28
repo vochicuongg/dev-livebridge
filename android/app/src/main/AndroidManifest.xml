@@ -184,6 +184,12 @@
     </application>
 
     <queries>
+        <!-- Feature F6: package visibility so the native
+             brief_activity_icon_* resource can be looked up
+             in Smart Suggestions at runtime (no copied
+             assets); without this the lookup silently
+             failed and the fallback glyph showed. -->
+        <package android:name="com.samsung.android.smartsuggestions" />
         <intent>
             <action android:name="android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS" />
         </intent>
