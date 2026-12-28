@@ -35,6 +35,24 @@ internal object NowBriefPolicy {
     fun shouldConsume(entry: NowBriefEntrySource): Boolean =
         entry == NowBriefEntrySource.CAPSULE
 
+    /**
+     * Feature F5b: swipe-dismissing the capsule consumes
+     * that period, like opening it (Samsung behaviour: the
+     * pill stays until opened or dismissed, then returns
+     * next period). Only the period actually posted may be
+     * consumed: a stale deleteIntent from a previous
+     * period's notification, or one already consumed, must
+     * not eat the current period.
+     */
+    fun shouldConsumeDismiss(
+        dismissedKey: String?,
+        postedKey: String?,
+        consumedKey: String?
+    ): Boolean =
+        dismissedKey != null &&
+            dismissedKey == postedKey &&
+            dismissedKey != consumedKey
+
     fun periodAt(now: LocalDateTime): NowBriefPeriod =
         when (now.hour) {
             in 5..10 -> NowBriefPeriod.MORNING

@@ -15,6 +15,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.BatteryManager
 import android.os.Bundle
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.graphics.drawable.IconCompat
@@ -45,6 +46,8 @@ internal object NowBriefCapsule {
         "com.samsung.android.smartsuggestions"
     private const val REQUEST_CODE_OPEN = 41131
     private const val REQUEST_CODE_ALARM = 41132
+    private const val REQUEST_CODE_DISMISS = 41133
+    const val EXTRA_PERIOD_KEY = "now_brief_period_key"
 
     private const val ONGOING_PREFIX = "android.ongoingActivityNoti."
     private const val KEY_STYLE = "${ONGOING_PREFIX}style"
@@ -61,6 +64,8 @@ internal object NowBriefCapsule {
     private const val KEY_NOWBAR_SECONDARY_INFO =
         "${ONGOING_PREFIX}nowbarSecondaryInfo"
     private const val KEY_SHOW_SMALL_ICON = "android.showSmallIcon"
+    private const val KEY_NOWBAR_REMOTE_VIEW =
+        "${ONGOING_PREFIX}nowbarRemoteView"
     private const val STYLE_DEFAULT = 1
 
     /** Post, refresh or cancel the capsule to match prefs + policy. */
@@ -123,6 +128,36 @@ internal object NowBriefCapsule {
         prefs.setNowBriefConsumedKey(
             NowBriefPolicy.periodKey(LocalDateTime.now())
         )
+        cancel(appContext)
+        if (prefs.getNowBriefEnabled()) {
+            scheduleNextBoundary(appContext, LocalDateTime.now())
+        }
+    }
+
+    /**
+     * Feature F5b: user swipe-dismissed the capsule.
+     * Samsung behaviour: dismissing consumes the period
+     * exactly like opening it — no reappearance until the
+     * next period; the settings preview still re-arms it
+     * (reshow) for testing. Android fires deleteIntent
+     * only on user dismissal, never on programmatic
+     * cancel() (toggle off, consume on open, repost), so
+     * this cannot self-trigger; the posted-key guard in
+     * NowBriefPolicy also stops a stale intent from
+     * consuming a newer period.
+     */
+    fun markDismissed(context: Context, dismissedKey: String?) {
+        val appContext = context.applicationContext
+        val prefs = ConverterPrefs(appContext)
+        if (!NowBriefPolicy.shouldConsumeDismiss(
+                dismissedKey = dismissedKey,
+                postedKey = prefs.getNowBriefPostedKey(),
+                consumedKey = prefs.getNowBriefConsumedKey()
+            )
+        ) {
+            return
+        }
+        prefs.setNowBriefConsumedKey(dismissedKey)
         cancel(appContext)
         if (prefs.getNowBriefEnabled()) {
             scheduleNextBoundary(appContext, LocalDateTime.now())
@@ -239,8 +274,13 @@ internal object NowBriefCapsule {
 
     private fun build(context: Context, now: LocalDateTime): Notification {
         val period = NowBriefPolicy.periodAt(now)
-        val title = greeting(context, period)
-        val subtitle = subtitle(context, period)
+        // Feature F5 (FEATURE-REA.md): pill line is the APK
+        // greeting string per period (Morning brief / Good
+        // Afternoon / Evening brief / Late night recap); the
+        // expanded card head is 'Now Brief' + greeting_sub_title
+        // ('Tin nổi bật hôm nay'), exactly Cường's reference.
+        val pillText = pillText(context, period)
+        val subtitle = highlightSubtitle(context)
         val contentIntent = PendingIntent.getActivity(
             context,
             REQUEST_CODE_OPEN,
@@ -255,11 +295,31 @@ internal object NowBriefCapsule {
                 PendingIntent.FLAG_IMMUTABLE
         )
         val chipIcon = capsuleIcon(context, period)
+        val iconBitmap = briefIconBitmap(context, period)
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_now_brief_sunrise)
-            .setContentTitle(title)
+            .setContentTitle("Now Brief")
             .setContentText(subtitle)
             .setContentIntent(contentIntent)
+            // Feature F5b: swipe-dismiss consumes this
+            // period. The period key rides the intent so a
+            // stale dismissal can never consume a newer
+            // period (guard in markDismissed).
+            .setDeleteIntent(
+                PendingIntent.getBroadcast(
+                    context,
+                    REQUEST_CODE_DISMISS,
+                    Intent(
+                        context,
+                        NowBriefDismissReceiver::class.java
+                    ).putExtra(
+                        EXTRA_PERIOD_KEY,
+                        NowBriefPolicy.periodKey(now)
+                    ),
+                    PendingIntent.FLAG_UPDATE_CURRENT or
+                        PendingIntent.FLAG_IMMUTABLE
+                )
+            )
             .setColor(chipColor(period))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -268,18 +328,31 @@ internal object NowBriefCapsule {
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setSortKey(SORT_KEY)
-            .setShortCriticalText("Now Brief")
+            .setShortCriticalText(pillText)
             .setRequestPromotedOngoing(true)
-        briefIconBitmap(context, period)?.let(builder::setLargeIcon)
+            // Expanded shade card: same gradient + disc +
+            // title/subtitle as the reference image. The
+            // Samsung extras below stay populated as fallback
+            // head if Samsung ignores the custom body.
+            .setCustomBigContentView(
+                expandedRemoteViews(
+                    context, period, subtitle, iconBitmap, contentIntent
+                )
+            )
+        iconBitmap?.let(builder::setLargeIcon)
 
         if (SamsungLiveUpdateReparser.isSamsungDevice()) {
             builder.addExtras(
                 buildSamsungExtras(
                     context = context,
-                    title = title,
+                    pillText = pillText,
                     subtitle = subtitle,
                     chipIcon = chipIcon,
-                    chipBackgroundColor = chipColor(period)
+                    chipBackgroundColor = chipColor(period),
+                    nowBarRemoteView = pillRemoteViews(
+                        context, period, pillText, iconBitmap,
+                        contentIntent
+                    )
                 )
             )
         }
@@ -291,23 +364,133 @@ internal object NowBriefCapsule {
         }
     }
 
+    /**
+     * Feature F5: full-gradient pill. No ongoing-activity
+     * extra carries a gradient (chipBgColor is one colour;
+     * native pill is a GenUI view, FEATURE-REA.md), so the
+     * pill rides nowbarRemoteView, which SystemUI REA
+     * (21/12/2026) proved replaces the pill content. Brief
+     * only — Buds keep Samsung's default pill after the
+     * Round 388 double-render. Fallback extras keep icon +
+     * period text on chipBgColor if a surface ignores this
+     * view. Gradient stops sampled from Cường's native
+     * reference image; APK nowbar_bg_* stops are pale and
+     * documented in FEATURE-REA.md, not substituted.
+     */
+    private fun pillRemoteViews(
+        context: Context,
+        period: NowBriefPeriod,
+        pillText: String,
+        iconBitmap: Bitmap?,
+        contentIntent: PendingIntent
+    ): RemoteViews =
+        RemoteViews(
+            context.packageName,
+            R.layout.notification_now_brief_nowbar
+        ).apply {
+            setInt(
+                R.id.now_brief_nowbar_root,
+                "setBackgroundResource",
+                pillBackground(period)
+            )
+            if (iconBitmap != null) {
+                setImageViewBitmap(
+                    R.id.now_brief_nowbar_icon, iconBitmap
+                )
+            } else {
+                setImageViewResource(
+                    R.id.now_brief_nowbar_icon,
+                    R.drawable.ic_now_brief_sunrise
+                )
+            }
+            setTextViewText(R.id.now_brief_nowbar_text, pillText)
+            setOnClickPendingIntent(
+                R.id.now_brief_nowbar_root, contentIntent
+            )
+        }
+
+    private fun expandedRemoteViews(
+        context: Context,
+        period: NowBriefPeriod,
+        subtitle: String,
+        iconBitmap: Bitmap?,
+        contentIntent: PendingIntent
+    ): RemoteViews =
+        RemoteViews(
+            context.packageName,
+            R.layout.notification_now_brief_expanded
+        ).apply {
+            setInt(
+                R.id.now_brief_expanded_root,
+                "setBackgroundResource",
+                cardBackground(period)
+            )
+            if (iconBitmap != null) {
+                setImageViewBitmap(
+                    R.id.now_brief_expanded_icon, iconBitmap
+                )
+            } else {
+                setImageViewResource(
+                    R.id.now_brief_expanded_icon,
+                    R.drawable.ic_now_brief_sunrise
+                )
+            }
+            setTextViewText(
+                R.id.now_brief_expanded_subtitle, subtitle
+            )
+            setOnClickPendingIntent(
+                R.id.now_brief_expanded_root, contentIntent
+            )
+        }
+
+    private fun pillBackground(period: NowBriefPeriod): Int =
+        when (period) {
+            NowBriefPeriod.MORNING ->
+                R.drawable.bg_now_brief_pill_morning
+            NowBriefPeriod.DAY ->
+                R.drawable.bg_now_brief_pill_afternoon
+            NowBriefPeriod.EVENING ->
+                R.drawable.bg_now_brief_pill_evening
+            NowBriefPeriod.NIGHT ->
+                R.drawable.bg_now_brief_pill_night
+        }
+
+    private fun cardBackground(period: NowBriefPeriod): Int =
+        when (period) {
+            NowBriefPeriod.MORNING ->
+                R.drawable.bg_now_brief_card_morning
+            NowBriefPeriod.DAY ->
+                R.drawable.bg_now_brief_card_afternoon
+            NowBriefPeriod.EVENING ->
+                R.drawable.bg_now_brief_card_evening
+            NowBriefPeriod.NIGHT ->
+                R.drawable.bg_now_brief_card_night
+        }
+
     private fun buildSamsungExtras(
         context: Context,
-        title: String,
+        pillText: String,
         subtitle: String,
         chipIcon: IconCompat,
-        chipBackgroundColor: Int
+        chipBackgroundColor: Int,
+        nowBarRemoteView: RemoteViews
     ): Bundle {
         val icon = runCatching { chipIcon.toIcon(context) }.getOrNull()
         return Bundle().apply {
             putInt(KEY_STYLE, STYLE_DEFAULT)
-            putCharSequence(KEY_PRIMARY_INFO, title)
+            // Shade/lock card head: 'Now Brief' + highlight
+            // subtitle, per the reference image.
+            putCharSequence(KEY_PRIMARY_INFO, "Now Brief")
             putCharSequence(KEY_SECONDARY_INFO, subtitle)
-            putCharSequence(KEY_CHIP_EXPANDED_TEXT, "Now Brief")
-            putCharSequence(KEY_NOWBAR_PRIMARY_INFO, title)
-            putCharSequence(KEY_NOWBAR_SECONDARY_INFO, subtitle)
+            // Standby chip: single period line, no truncation.
+            putCharSequence(KEY_CHIP_EXPANDED_TEXT, pillText)
+            // Default-pill fallback if nowbarRemoteView is
+            // ignored: period line only, no second line.
+            putCharSequence(KEY_NOWBAR_PRIMARY_INFO, pillText)
+            putCharSequence(KEY_NOWBAR_SECONDARY_INFO, "")
             putInt(KEY_CHIP_BG_COLOR, chipBackgroundColor)
             putBoolean(KEY_SHOW_SMALL_ICON, true)
+            putParcelable(KEY_NOWBAR_REMOTE_VIEW, nowBarRemoteView)
             icon?.let {
                 putParcelable(KEY_CHIP_ICON, it)
                 putParcelable(KEY_NOWBAR_ICON, it)
@@ -382,10 +565,10 @@ internal object NowBriefCapsule {
     }
 
     private fun chipColor(period: NowBriefPeriod): Int = when (period) {
-        NowBriefPeriod.MORNING -> 0xFF38B6F6.toInt()
-        NowBriefPeriod.DAY -> 0xFF3EC6B8.toInt()
-        NowBriefPeriod.EVENING -> 0xFFB07FE8.toInt()
-        NowBriefPeriod.NIGHT -> 0xFF8B6FE8.toInt()
+        NowBriefPeriod.MORNING -> 0xFF6FC7E8.toInt()
+        NowBriefPeriod.DAY -> 0xFF7FA873.toInt()
+        NowBriefPeriod.EVENING -> 0xFFA98FD8.toInt()
+        NowBriefPeriod.NIGHT -> 0xFF4456B8.toInt()
     }
 
     private fun isVietnamese(context: Context): Boolean {
@@ -401,36 +584,59 @@ internal object NowBriefCapsule {
             ?.startsWith("vi") == true
     }
 
-    private fun greeting(context: Context, period: NowBriefPeriod): String {
+    /**
+     * APK greeting strings verbatim (FEATURE-REA.md):
+     * greeting_morning_1, greeting_early_afternoon_1,
+     * greeting_evening_2, greeting_night_1.
+     */
+    private fun pillText(
+        context: Context,
+        period: NowBriefPeriod
+    ): String {
         val vi = isVietnamese(context)
+        val ru = isRussian(context)
         return when (period) {
-            NowBriefPeriod.MORNING ->
-                if (vi) "Chào buổi sáng" else "Good morning"
-            NowBriefPeriod.DAY ->
-                if (vi) "Chào buổi trưa" else "Good afternoon"
-            NowBriefPeriod.EVENING ->
-                if (vi) "Bản tin buổi tối" else "Evening brief"
-            NowBriefPeriod.NIGHT ->
-                if (vi) "Chúc ngủ ngon" else "Good night"
+            NowBriefPeriod.MORNING -> when {
+                vi -> "Tóm tắt buổi sáng"
+                ru -> "Утренняя сводка"
+                else -> "Morning brief"
+            }
+            NowBriefPeriod.DAY -> when {
+                vi -> "Chiều vui vẻ"
+                ru -> "Добрый день"
+                else -> "Good Afternoon"
+            }
+            NowBriefPeriod.EVENING -> when {
+                vi -> "Tóm tắt buổi tối"
+                ru -> "Вечерняя сводка"
+                else -> "Evening brief"
+            }
+            NowBriefPeriod.NIGHT -> when {
+                vi -> "Tổng kết đêm muộn"
+                ru -> "Ночной итог"
+                else -> "Late night recap"
+            }
         }
     }
 
-    private fun subtitle(context: Context, period: NowBriefPeriod): String {
-        val vi = isVietnamese(context)
-        return when (period) {
-            NowBriefPeriod.MORNING ->
-                if (vi) {
-                    "Điểm nổi bật hôm nay"
-                } else {
-                    "Get today's highlights"
-                }
-            NowBriefPeriod.DAY ->
-                if (vi) "Cập nhật giữa ngày" else "Midday update"
-            NowBriefPeriod.EVENING ->
-                if (vi) "Tổng kết ngày của bạn" else "Here's your day recap"
-            NowBriefPeriod.NIGHT ->
-                if (vi) "Hẹn gặp bạn sáng mai" else "See you tomorrow"
+    /** APK greeting_sub_title verbatim. */
+    private fun highlightSubtitle(context: Context): String = when {
+        isVietnamese(context) -> "Tin nổi bật hôm nay"
+        isRussian(context) -> "Главное на сегодня"
+        else -> "Get today's highlight"
+    }
+
+    private fun isRussian(context: Context): Boolean {
+        val tag = ConverterPrefs(context).getAppLanguageTag()
+            ?.trim()
+            ?.lowercase(Locale.ROOT)
+            .orEmpty()
+        if (tag.isNotBlank() && tag != "system") {
+            return tag.startsWith("ru")
         }
+        val device = context.resources.configuration.locales.get(0)
+        return device?.language?.lowercase(Locale.ROOT)
+            ?.startsWith("ru") == true
     }
 
     private fun ensureChannel(context: Context) {
@@ -508,5 +714,15 @@ internal object NowBriefCapsule {
 internal class NowBriefReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         NowBriefCapsule.sync(context)
+    }
+}
+
+/** Feature F5b: user dismissed the capsule; consume period. */
+internal class NowBriefDismissReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        NowBriefCapsule.markDismissed(
+            context,
+            intent?.getStringExtra(NowBriefCapsule.EXTRA_PERIOD_KEY)
+        )
     }
 }

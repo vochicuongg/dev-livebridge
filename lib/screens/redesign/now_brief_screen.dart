@@ -79,6 +79,13 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     if (nowBriefShouldConsume(widget.entry)) {
       unawaited(LiveBridgePlatform.markNowBriefOpened());
     }
+    // Feature F5: permissions are embedded in opening Brief
+    // (single entry point; future permissions plug in there).
+    // The page proceeds regardless of the answer; a permanent
+    // denial returns at once and never nags.
+    try {
+      await LiveBridgePlatform.requestNowBriefPermissions();
+    } catch (_) {}
     try {
       final Map<dynamic, dynamic>? data =
           await LiveBridgePlatform.getNowBriefData();
@@ -87,31 +94,9 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     } catch (_) {}
   }
 
-  String _greeting(AppStrings strings, NowBriefPeriod period) {
-    switch (period) {
-      case NowBriefPeriod.morning:
-        return strings.nowBriefGreetingMorning;
-      case NowBriefPeriod.day:
-        return strings.nowBriefGreetingDay;
-      case NowBriefPeriod.evening:
-        return strings.nowBriefGreetingEvening;
-      case NowBriefPeriod.night:
-        return strings.nowBriefGreetingNight;
-    }
-  }
 
-  String _briefTitle(AppStrings strings, NowBriefPeriod period) {
-    switch (period) {
-      case NowBriefPeriod.morning:
-        return strings.nowBriefMorning;
-      case NowBriefPeriod.day:
-        return strings.nowBriefDay;
-      case NowBriefPeriod.evening:
-        return strings.nowBriefEvening;
-      case NowBriefPeriod.night:
-        return strings.nowBriefNight;
-    }
-  }
+
+
 
   /// Evidenced per-period page gradient (a -> b) plus the
   /// topping glow colour, light and dark configs.
@@ -244,101 +229,6 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     );
   }
 
-  Widget _card({
-    required Color tintLight,
-    required Color tintDark,
-    required IconData icon,
-    required String title,
-    required String primary,
-    required String body,
-    required bool dark,
-    VoidCallback? onTap,
-  }) {
-    // Frosted native card: evidenced 75% white / 30% black
-    // fill over the category pastel tint, 20% stroke.
-    final Color tint = dark ? tintDark : tintLight;
-    final Color fill = dark
-        ? Color.alphaBlend(
-            const Color(0x4D010102),
-            tint.withValues(alpha: 0.55),
-          )
-        : Color.alphaBlend(
-            const Color(0xBFFCFCFF),
-            tint,
-          );
-    final Color stroke =
-        dark ? const Color(0x33000000) : const Color(0x33FFFFFF);
-    final Color textPrimary =
-        dark ? const Color(0xFFFCFCFF) : const Color(0xFF010102);
-    final Color textSecondary =
-        dark ? const Color(0xCCFCFCFF) : const Color(0xFF252528);
-    final Widget card = Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: fill,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: stroke),
-        boxShadow: <BoxShadow>[
-          BoxShadow(
-            color: const Color(0x08000000),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Row(
-            children: <Widget>[
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: tint.withValues(alpha: dark ? 0.9 : 0.75),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(icon, size: 18, color: textPrimary),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                title,
-                style: LbTextStyles.body.copyWith(
-                  fontSize: 14,
-                  color: textSecondary,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            primary,
-            style: LbTextStyles.display.copyWith(
-              fontSize: 36,
-              color: textPrimary,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            body,
-            style: LbTextStyles.body.copyWith(
-              fontSize: 15,
-              color: textSecondary,
-            ),
-          ),
-        ],
-      ),
-    );
-    if (onTap == null) return card;
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: card,
-    );
-  }
-
   String _weatherDescription(AppStrings strings, Object? code) {
     if (code is! num) return strings.nowBriefWeatherTitle;
     final int c = code.toInt();
@@ -361,9 +251,327 @@ class _NowBriefScreenState extends State<NowBriefScreen>
 
   Future<void> _requestWeather() async {
     try {
-      await LiveBridgePlatform.requestNowBriefWeatherLocation();
+      await LiveBridgePlatform.requestNowBriefPermissions();
     } catch (_) {}
     await _load();
+  }
+
+  /// Headline from APK greeting_<condition>_<period> strings
+  /// (FEATURE-REA.md); clear evening/night have no sunny
+  /// variant in the APK, so the period greeting is used.
+  String _headline(
+    AppStrings strings,
+    NowBriefPeriod period,
+    Object? code,
+  ) {
+    final int c = code is num ? code.toInt() : -1;
+    final bool rainy = (c >= 51 && c <= 67) ||
+        (c >= 71 && c <= 86) ||
+        c >= 95;
+    final bool cloudy = c >= 2;
+    switch (period) {
+      case NowBriefPeriod.morning:
+        if (rainy) return strings.nowBriefHeadlineRainyMorning;
+        if (cloudy) return strings.nowBriefHeadlineCloudyMorning;
+        return c >= 0
+            ? strings.nowBriefHeadlineSunnyMorning
+            : strings.nowBriefMorning;
+      case NowBriefPeriod.day:
+        if (rainy) return strings.nowBriefHeadlineRainyAfternoon;
+        if (cloudy) {
+          return strings.nowBriefHeadlineCloudyAfternoon;
+        }
+        return c >= 0
+            ? strings.nowBriefHeadlineSunnyAfternoon
+            : strings.nowBriefDay;
+      case NowBriefPeriod.evening:
+        if (rainy) return strings.nowBriefHeadlineRainyEvening;
+        if (cloudy) return strings.nowBriefHeadlineCloudyEvening;
+        return strings.nowBriefEvening;
+      case NowBriefPeriod.night:
+        if (rainy) return strings.nowBriefHeadlineRainyNight;
+        if (cloudy) return strings.nowBriefHeadlineCloudyNight;
+        return strings.nowBriefNight;
+    }
+  }
+
+  String _subHeadline(AppStrings strings, NowBriefPeriod period) {
+    switch (period) {
+      case NowBriefPeriod.morning:
+        return strings.nowBriefSubMorning;
+      case NowBriefPeriod.day:
+        return strings.nowBriefSubAfternoon;
+      case NowBriefPeriod.evening:
+        return strings.nowBriefSubEvening;
+      case NowBriefPeriod.night:
+        return strings.nowBriefSubNight;
+    }
+  }
+
+  String _aqiLabel(AppStrings strings, int aqi) {
+    if (aqi <= 50) return strings.nowBriefAqiGood;
+    if (aqi <= 100) return strings.nowBriefAqiModerate;
+    if (aqi <= 150) return strings.nowBriefAqiSensitive;
+    return strings.nowBriefAqiUnhealthy;
+  }
+
+  /// Blue weather card, structure from Cường's native
+  /// reference image: sun/cloud glyph, big temp, place name,
+  /// right condition/AQI label + high/low, then UV/AQI lines
+  /// only when Open-Meteo returned real values.
+  Widget _weatherCard({
+    required AppStrings strings,
+    required bool dark,
+    required Map<dynamic, dynamic>? weather,
+  }) {
+    final Object? temp = weather?['temperature'];
+    final bool hasWeather = temp is num;
+    final Object? high = weather?['high'];
+    final Object? low = weather?['low'];
+    final Object? uv = weather?['uvIndex'];
+    final Object? aqi = weather?['usAqi'];
+    final String? place = weather?['placeName']?.toString();
+    final int code =
+        weather?['weatherCode'] is num
+            ? (weather!['weatherCode'] as num).toInt()
+            : -1;
+    final bool rainy = (code >= 51 && code <= 67) ||
+        (code >= 80 && code <= 82) ||
+        code >= 95;
+    final Color cardColor =
+        dark ? const Color(0xFF2456A6) : const Color(0xFF3E8FE0);
+    const Color white = Color(0xFFFCFCFF);
+    final Widget glyph = SizedBox(
+      width: 52,
+      height: 44,
+      child: Stack(
+        children: <Widget>[
+          if (!rainy)
+            const Positioned(
+              left: 4,
+              top: 0,
+              child: Icon(
+                Icons.circle,
+                size: 36,
+                color: Color(0xFFFFC94D),
+              ),
+            ),
+          Positioned(
+            left: rainy ? 6 : 14,
+            top: rainy ? 2 : 16,
+            child: Icon(
+              rainy ? Icons.cloud : Icons.cloud,
+              size: 34,
+              color: white,
+            ),
+          ),
+        ],
+      ),
+    );
+    final List<Widget> advice = <Widget>[
+      if (uv is num)
+        Text(
+          '${strings.nowBriefUvLabel}: ${uv.toStringAsFixed(0)}',
+          style: LbTextStyles.body.copyWith(
+            fontSize: 15,
+            color: white,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      if (aqi is num)
+        Text(
+          '${strings.nowBriefAqiLabel}: '
+          '${_aqiLabel(strings, aqi.toInt())} (${aqi.toInt()})',
+          style: LbTextStyles.body.copyWith(
+            fontSize: 15,
+            color: white,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+    ];
+    final Widget card = Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: cardColor,
+        borderRadius: BorderRadius.circular(28),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              glyph,
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      hasWeather ? '${temp.round()}°' : '—',
+                      style: LbTextStyles.display.copyWith(
+                        fontSize: 34,
+                        color: white,
+                      ),
+                    ),
+                    if (place != null && place.isNotEmpty)
+                      Row(
+                        children: <Widget>[
+                          const Icon(
+                            Icons.place_outlined,
+                            size: 14,
+                            color: white,
+                          ),
+                          const SizedBox(width: 2),
+                          Flexible(
+                            child: Text(
+                              place,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: LbTextStyles.body.copyWith(
+                                fontSize: 13,
+                                color: white,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+              if (hasWeather)
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: <Widget>[
+                    Text(
+                      aqi is num
+                          ? _aqiLabel(strings, aqi.toInt())
+                          : _weatherDescription(
+                              strings,
+                              weather?['weatherCode'],
+                            ),
+                      style: LbTextStyles.body.copyWith(
+                        fontSize: 14,
+                        color: white,
+                      ),
+                    ),
+                    if (high is num && low is num)
+                      Text(
+                        '↑${high.round()}° / ↓${low.round()}°',
+                        style: LbTextStyles.body.copyWith(
+                          fontSize: 14,
+                          color: white,
+                        ),
+                      ),
+                  ],
+                ),
+            ],
+          ),
+          if (!hasWeather) ...<Widget>[
+            const SizedBox(height: 12),
+            Text(
+              strings.nowBriefWeatherTapToGrant,
+              style: LbTextStyles.body.copyWith(
+                fontSize: 15,
+                color: white,
+              ),
+            ),
+          ],
+          if (advice.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 16),
+            for (int i = 0; i < advice.length; i++) ...<Widget>[
+              if (i > 0) const SizedBox(height: 10),
+              advice[i],
+            ],
+          ],
+        ],
+      ),
+    );
+    if (hasWeather) return card;
+    return GestureDetector(
+      onTap: () {
+        unawaited(LiveBridgeHaptics.selection());
+        unawaited(_requestWeather());
+      },
+      behavior: HitTestBehavior.opaque,
+      child: card,
+    );
+  }
+
+  /// Section card in the native sleep-card shape: big value,
+  /// label under it, detail row, tinted icon blob right.
+  /// Frosted fill/radius from APK moments tokens.
+  Widget _sectionCard({
+    required bool dark,
+    required IconData icon,
+    required Color blobColor,
+    required String primary,
+    required String label,
+    required String detail,
+  }) {
+    final Color fill = dark
+        ? const Color(0x4D010102)
+        : const Color(0xBFFCFCFF);
+    final Color stroke =
+        dark ? const Color(0x1AFFFFFF) : const Color(0x33FFFFFF);
+    final Color textPrimary =
+        dark ? const Color(0xFFFCFCFF) : const Color(0xFF010102);
+    final Color textSecondary =
+        dark ? const Color(0xCCFCFCFF) : const Color(0xFF252528);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: fill,
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(color: stroke),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  primary,
+                  style: LbTextStyles.display.copyWith(
+                    fontSize: 40,
+                    color: textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  label,
+                  style: LbTextStyles.body.copyWith(
+                    fontSize: 15,
+                    color: textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  detail,
+                  style: LbTextStyles.body.copyWith(
+                    fontSize: 14,
+                    color: textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            width: 64,
+            height: 64,
+            decoration: BoxDecoration(
+              color: blobColor,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Icon(icon, size: 32, color: textPrimary),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -372,9 +580,6 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     final bool dark = Theme.of(context).brightness == Brightness.dark;
     final DateTime now = DateTime.now();
     final NowBriefPeriod period = nowBriefPeriodAt(now);
-    final String dateText =
-        '${now.day.toString().padLeft(2, '0')}/'
-        '${now.month.toString().padLeft(2, '0')}/${now.year}';
     final ({Color a, Color b, Color topping}) bg =
         _background(period, dark);
     final Color headerPrimary =
@@ -414,29 +619,16 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         weatherRaw is Map ? weatherRaw : null;
     final Object? weatherTemp = weather?['temperature'];
     final bool hasWeather = weatherTemp is num;
-    final String weatherPrimary =
-        hasWeather ? '${weatherTemp.round()}°C' : '—';
     final Object? weatherHigh = weather?['high'];
     final Object? weatherLow = weather?['low'];
-    final String weatherBody = hasWeather
-        ? '${_weatherDescription(strings, weather?['weatherCode'])}'
-              '${weatherHigh is num && weatherLow is num ? ' · ${weatherLow.round()}° / ${weatherHigh.round()}°' : ''}'
-        : strings.nowBriefWeatherTapToGrant;
-
-    // One-line summary under the greeting, native spirit,
-    // composed only from real values already on the cards.
-    final List<String> summaryParts = <String>[
-      if (hasWeather)
-        '${strings.nowBriefWeatherTitle} $weatherPrimary',
-      if (phoneLevel is num)
-        '${strings.nowBriefPhoneTitle} ${phoneLevel.toInt()}%',
-      if (devicesPrimary != '—')
-        '${strings.nowBriefDevicesTitle} $devicesPrimary',
-      if (hasData) '${strings.nowBriefDataTitle} $dataPrimary',
-    ];
-    final String summary = summaryParts.isEmpty
-        ? strings.nowBriefDevicesEmpty
-        : summaryParts.join(' · ');
+    // Summary under the sub-headline: condition + high/low
+    // in the APK listen-brief pattern, real values only.
+    final String summary = hasWeather &&
+            weatherHigh is num &&
+            weatherLow is num
+        ? '${_weatherDescription(strings, weather?['weatherCode'])}. '
+              '${strings.nowBriefSummaryHighLow(weatherHigh.round(), weatherLow.round())}'
+        : '';
 
     final double topInset = MediaQuery.paddingOf(context).top;
     final double bottomInset = MediaQuery.paddingOf(context).bottom;
@@ -486,127 +678,134 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      Row(
-                        children: <Widget>[
-                          GestureDetector(
-                            onTap: () {
-                              unawaited(LiveBridgeHaptics.selection());
-                              Navigator.of(context).maybePop();
-                            },
-                            behavior: HitTestBehavior.opaque,
-                            child: SizedBox(
-                              width: 36,
-                              height: 36,
-                              child: Center(
-                                child: LbIcon(
-                                  symbol: LbIconSymbol.back,
-                                  size: 24,
-                                  color: headerPrimary,
-                                ),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: GestureDetector(
+                          onTap: () {
+                            unawaited(LiveBridgeHaptics.selection());
+                            Navigator.of(context).maybePop();
+                          },
+                          behavior: HitTestBehavior.opaque,
+                          child: SizedBox(
+                            width: 36,
+                            height: 36,
+                            child: Center(
+                              child: LbIcon(
+                                symbol: LbIconSymbol.back,
+                                size: 24,
+                                color: headerPrimary,
                               ),
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          Text(
-                            strings.nowBriefTitle,
-                            style: LbTextStyles.title.copyWith(
-                              color: headerPrimary,
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
-                      const SizedBox(height: 28),
+                      const SizedBox(height: 20),
                       _stagger(
                         0,
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
+                            // APK greeting_title_text_size 34sp
+                            // weight 600 (FEATURE-REA.md).
                             Text(
-                              '${_briefTitle(strings, period)} · '
-                              '$dateText',
-                              style: LbTextStyles.caption.copyWith(
-                                fontSize: 13,
-                                color: headerSecondary,
-                                fontWeight: FontWeight.w600,
+                              _headline(
+                                strings,
+                                period,
+                                weather?['weatherCode'],
                               ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              _greeting(strings, period),
                               style: LbTextStyles.display.copyWith(
-                                fontSize: 40,
+                                fontSize: 34,
                                 color: headerPrimary,
                               ),
                             ),
-                            const SizedBox(height: 10),
+                            const SizedBox(height: 8),
                             Text(
-                              summary,
+                              _subHeadline(strings, period),
                               style: LbTextStyles.body.copyWith(
-                                fontSize: 16,
-                                color: headerSecondary,
+                                fontSize: 20,
+                                color: headerPrimary,
                               ),
                             ),
+                            if (summary.isNotEmpty) ...<Widget>[
+                              const SizedBox(height: 16),
+                              Text(
+                                summary,
+                                style: LbTextStyles.body.copyWith(
+                                  fontSize: 16,
+                                  color: headerSecondary,
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
                       const SizedBox(height: 24),
                       _stagger(
                         1,
-                        _card(
-                          tintLight: const Color(0xFFE7F7FF),
-                          tintDark: const Color(0xFF547291),
-                          icon: Icons.wb_sunny_outlined,
-                          title: strings.nowBriefWeatherTitle,
-                          primary: weatherPrimary,
-                          body: weatherBody,
+                        _weatherCard(
+                          strings: strings,
                           dark: dark,
-                          onTap: hasWeather
-                              ? null
-                              : () {
-                                  unawaited(
-                                    LiveBridgeHaptics.selection(),
-                                  );
-                                  unawaited(_requestWeather());
-                                },
+                          weather: weather,
                         ),
                       ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 28),
                       _stagger(
                         2,
-                        _card(
-                          tintLight: const Color(0xFFE2FFF4),
-                          tintDark: const Color(0xFF618C7C),
-                          icon: Icons.watch_outlined,
-                          title: strings.nowBriefDevicesTitle,
-                          primary: devicesPrimary,
-                          body: devicesBody,
-                          dark: dark,
+                        RichText(
+                          text: TextSpan(
+                            style: LbTextStyles.body.copyWith(
+                              fontSize: 18,
+                              color: headerPrimary,
+                            ),
+                            children: <TextSpan>[
+                              TextSpan(
+                                text: strings.nowBriefSectionIntroPrefix,
+                              ),
+                              TextSpan(
+                                text: strings.nowBriefSectionIntroTopic,
+                                style: const TextStyle(
+                                  color: Color(0xFF3E8FE0),
+                                ),
+                              ),
+                              const TextSpan(text: '.'),
+                            ],
+                          ),
                         ),
                       ),
                       const SizedBox(height: 16),
                       _stagger(
                         3,
-                        _card(
-                          tintLight: const Color(0xFFFFF2C5),
-                          tintDark: const Color(0xFF8A7A4D),
-                          icon: Icons.smartphone_outlined,
-                          title: strings.nowBriefPhoneTitle,
-                          primary: phonePrimary,
-                          body: phoneBody,
+                        _sectionCard(
                           dark: dark,
+                          icon: Icons.watch_outlined,
+                          blobColor: const Color(0xFFBFE8D8),
+                          primary: devicesPrimary,
+                          label: strings.nowBriefDevicesTitle,
+                          detail: devicesBody,
                         ),
                       ),
                       const SizedBox(height: 16),
                       _stagger(
                         4,
-                        _card(
-                          tintLight: const Color(0xFFEEEDFF),
-                          tintDark: const Color(0xFF58638B),
-                          icon: Icons.data_usage_outlined,
-                          title: strings.nowBriefDataTitle,
-                          primary: dataPrimary,
-                          body: dataBody,
+                        _sectionCard(
                           dark: dark,
+                          icon: Icons.smartphone_outlined,
+                          blobColor: const Color(0xFFFFE3A3),
+                          primary: phonePrimary,
+                          label: strings.nowBriefPhoneTitle,
+                          detail: phoneBody,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      _stagger(
+                        5,
+                        _sectionCard(
+                          dark: dark,
+                          icon: Icons.data_usage_outlined,
+                          blobColor: const Color(0xFFD8D4FF),
+                          primary: dataPrimary,
+                          label: strings.nowBriefDataTitle,
+                          detail: dataBody,
                         ),
                       ),
                     ],

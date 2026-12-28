@@ -101,6 +101,44 @@ class NowBriefPolicyTest {
     }
 
     @Test
+    fun dismissConsumesPostedPeriodOnly() {
+        val morning = NowBriefPolicy.periodKey(at(6, 30))
+        val day = NowBriefPolicy.periodKey(at(12))
+        // Dismissing the posted period consumes it.
+        assertTrue(
+            NowBriefPolicy.shouldConsumeDismiss(
+                dismissedKey = morning,
+                postedKey = morning,
+                consumedKey = null
+            )
+        )
+        // A stale dismissal must not eat a newer period.
+        assertFalse(
+            NowBriefPolicy.shouldConsumeDismiss(
+                dismissedKey = morning,
+                postedKey = day,
+                consumedKey = null
+            )
+        )
+        // Already consumed: no double-consume.
+        assertFalse(
+            NowBriefPolicy.shouldConsumeDismiss(
+                dismissedKey = morning,
+                postedKey = morning,
+                consumedKey = morning
+            )
+        )
+        // Missing key never consumes.
+        assertFalse(
+            NowBriefPolicy.shouldConsumeDismiss(
+                dismissedKey = null,
+                postedKey = morning,
+                consumedKey = null
+            )
+        )
+    }
+
+    @Test
     fun nextBoundaryRollsOverMidnight() {
         assertEquals(at(11), NowBriefPolicy.nextBoundary(at(6, 30)))
         assertEquals(at(22), NowBriefPolicy.nextBoundary(at(21)))

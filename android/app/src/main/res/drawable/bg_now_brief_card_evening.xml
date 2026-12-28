@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Feature F5: Now Brief evening gradient, stops sampled from
+     Cường's native reference image (nowbar_bg_<period> spirit,
+     DESIGN-REA.md). Own drawable, no Samsung asset copied. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <corners android:radius="28dp" />
+    <gradient
+        android:angle="0"
+        android:startColor="#7B8FE0"
+        android:centerColor="#A98FD8"
+        android:endColor="#D97FAE"
+        android:type="linear" />
+</shape>

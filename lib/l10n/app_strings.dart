@@ -2707,22 +2707,22 @@ class AppStrings {
   String get nowBriefMorning => tr(
     en: 'Morning brief',
     ru: 'Утренняя сводка',
-    vi: 'Bản tin buổi sáng',
+    vi: 'Tóm tắt buổi sáng',
   );
   String get nowBriefDay => tr(
     en: 'Midday brief',
     ru: 'Дневная сводка',
-    vi: 'Bản tin giữa ngày',
+    vi: 'Gợi ý trưa',
   );
   String get nowBriefEvening => tr(
     en: 'Evening brief',
     ru: 'Вечерняя сводка',
-    vi: 'Bản tin buổi tối',
+    vi: 'Tóm tắt buổi tối',
   );
   String get nowBriefNight => tr(
-    en: 'Night brief',
+    en: 'Late night recap',
     ru: 'Ночная сводка',
-    vi: 'Bản tin buổi đêm',
+    vi: 'Tổng kết đêm muộn',
   );
   String get nowBriefGreetingMorning => tr(
     en: 'Good morning',
@@ -2754,25 +2754,10 @@ class AppStrings {
     ru: 'Местоположение ещё не настроено, погода недоступна.',
     vi: 'Chưa thiết lập vị trí nên chưa có thời tiết để hiển thị.',
   );
-  String get nowBriefWeatherLocationTitle => tr(
-    en: 'Weather location',
-    ru: 'Местоположение погоды',
-    vi: 'Vị trí thời tiết',
-  );
-  String get nowBriefWeatherLocationNotGranted => tr(
-    en: 'Not granted yet. Tap to allow approximate location for weather.',
-    ru: 'Ещё не разрешено. Нажмите, чтобы разрешить приблизительное местоположение для погоды.',
-    vi: 'Chưa cấp quyền. Chạm để cho phép vị trí gần đúng cho thời tiết.',
-  );
-  String get nowBriefWeatherLocationDenied => tr(
-    en: 'Location was declined. Tap to ask again.',
-    ru: 'Местоположение отклонено. Нажмите, чтобы спросить снова.',
-    vi: 'Đã từ chối vị trí. Chạm để hỏi lại.',
-  );
   String get nowBriefWeatherTapToGrant => tr(
-    en: 'Tap to allow approximate location and see real weather.',
-    ru: 'Нажмите, чтобы разрешить приблизительное местоположение и увидеть погоду.',
-    vi: 'Chạm để cho phép vị trí gần đúng và xem thời tiết thật.',
+    en: 'Allow approximate location in Settings to see real weather.',
+    ru: 'Разрешите приблизительное местоположение в настройках, чтобы видеть погоду.',
+    vi: 'Cho phép vị trí gần đúng trong Cài đặt để xem thời tiết thật.',
   );
   String get nowBriefWeatherClear => tr(
     en: 'Clear sky',
@@ -2854,6 +2839,125 @@ class AppStrings {
     ru: 'Не заряжается',
     vi: 'Không sạc',
   );
+  // Feature F5 headline/sub-headline: APK greeting_* and
+  // insight_description_* strings verbatim (FEATURE-REA.md),
+  // not invented copy. Russian is our translation.
+  String get nowBriefHeadlineSunnyMorning => tr(
+    en: 'Sunny morning',
+    ru: 'Солнечное утро',
+    vi: 'Sáng nắng ấm',
+  );
+  String get nowBriefHeadlineCloudyMorning => tr(
+    en: 'Cloudy morning',
+    ru: 'Пасмурное утро',
+    vi: 'Buổi sáng âm u',
+  );
+  String get nowBriefHeadlineRainyMorning => tr(
+    en: 'Rainy morning',
+    ru: 'Дождливое утро',
+    vi: 'Sáng có mưa',
+  );
+  String get nowBriefHeadlineSunnyAfternoon => tr(
+    en: 'Sunny afternoon',
+    ru: 'Солнечный день',
+    vi: 'Chiều có nắng',
+  );
+  String get nowBriefHeadlineCloudyAfternoon => tr(
+    en: 'Cloudy afternoon',
+    ru: 'Пасмурный день',
+    vi: 'Chiều mây mù',
+  );
+  String get nowBriefHeadlineRainyAfternoon => tr(
+    en: 'Rainy afternoon',
+    ru: 'Дождливый день',
+    vi: 'Chiều có mưa',
+  );
+  String get nowBriefHeadlineCloudyEvening => tr(
+    en: 'Cloudy evening',
+    ru: 'Пасмурный вечер',
+    vi: 'Tối mây mù',
+  );
+  String get nowBriefHeadlineRainyEvening => tr(
+    en: 'Rainy evening',
+    ru: 'Дождливый вечер',
+    vi: 'Tối có mưa',
+  );
+  String get nowBriefHeadlineCloudyNight => tr(
+    en: 'Cloudy night',
+    ru: 'Пасмурная ночь',
+    vi: 'Đêm mây mù',
+  );
+  String get nowBriefHeadlineRainyNight => tr(
+    en: 'Rainy night',
+    ru: 'Дождливая ночь',
+    vi: 'Đêm có mưa',
+  );
+  String get nowBriefSubMorning => tr(
+    en: 'Start your day with this briefing.',
+    ru: 'Начните день с этой сводки.',
+    vi: 'Khởi đầu ngày mới với đề xuất này.',
+  );
+  String get nowBriefSubAfternoon => tr(
+    en: 'Enjoy the rest of your day.',
+    ru: 'Наслаждайтесь остатком дня.',
+    vi: 'Tận hưởng quãng thời gian còn lại trong ngày nhé.',
+  );
+  String get nowBriefSubEvening => tr(
+    en: "Here's a recap of your day.",
+    ru: 'Вот итог вашего дня.',
+    vi: 'Sau đây là tổng kết về ngày của bạn.',
+  );
+  String get nowBriefSubNight => tr(
+    en: 'Enjoy a peaceful and restful night.',
+    ru: 'Спокойной и безмятежной ночи.',
+    vi: 'Hãy tận hưởng một đêm thật bình yên và thư giãn nhé.',
+  );
+  String nowBriefSummaryHighLow(int high, int low) => tr(
+    en: 'High of $high degrees and low of $low degrees.',
+    ru: 'Максимум $high градусов, минимум $low градусов.',
+    vi: 'Cao nhất là $high độ và thấp nhất là $low độ.',
+  );
+  String get nowBriefSectionIntroPrefix => tr(
+    en: 'Here is a summary of your ',
+    ru: 'Вот сводка о ваших ',
+    vi: 'Đây là tổng kết về ',
+  );
+  String get nowBriefSectionIntroTopic => tr(
+    en: 'devices',
+    ru: 'устройствах',
+    vi: 'thiết bị của bạn',
+  );
+  String get nowBriefUvLabel => tr(
+    en: 'UV index',
+    ru: 'Индекс УФ',
+    vi: 'Chỉ số UV',
+  );
+  String get nowBriefAqiLabel => tr(
+    en: 'Air quality',
+    ru: 'Качество воздуха',
+    vi: 'Chất lượng không khí',
+  );
+  String get nowBriefAqiGood => tr(
+    en: 'Good',
+    ru: 'Хорошее',
+    vi: 'Tốt',
+  );
+  String get nowBriefAqiModerate => tr(
+    en: 'Moderate',
+    ru: 'Умеренное',
+    vi: 'Khá',
+  );
+  String get nowBriefAqiSensitive => tr(
+    en: 'Unhealthy for sensitive groups',
+    ru: 'Вредно для чувствительных групп',
+    vi: 'Không tốt cho các nhóm nhạy cảm',
+  );
+  String get nowBriefAqiUnhealthy => tr(
+    en: 'Unhealthy',
+    ru: 'Вредное',
+    vi: 'Không tốt cho sức khỏe',
+  );
+
   String get nowBriefCaseLabel => tr(
     en: 'Case',
     ru: 'Футляр',

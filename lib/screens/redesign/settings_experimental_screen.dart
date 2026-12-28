@@ -29,7 +29,6 @@ class _SettingsExperimentalScreenState
   static const int _updateFrequencyStepMs = 10;
 
   bool _nowBriefEnabled = false;
-  Map<dynamic, dynamic>? _weatherStatus;
   bool _otpDedupEnabled = false;
   bool _smartDedupEnabled = false;
   bool _animatedIslandEnabled = false;
@@ -48,8 +47,6 @@ class _SettingsExperimentalScreenState
     try {
       final Future<bool> nowBriefFuture =
           LiveBridgePlatform.getNowBriefEnabled();
-      final Future<Map<dynamic, dynamic>?> weatherFuture =
-          LiveBridgePlatform.getNowBriefWeatherStatus();
       final Future<bool> otpDedupFuture =
           LiveBridgePlatform.getOtpRemoveOriginalMessageEnabled();
       final Future<bool> smartDedupFuture =
@@ -60,7 +57,6 @@ class _SettingsExperimentalScreenState
           LiveBridgePlatform.getAnimatedIslandUpdateFrequencyMs();
 
       final bool nowBriefEnabled = await nowBriefFuture;
-      final Map<dynamic, dynamic>? weatherStatus = await weatherFuture;
       final bool otpDedupEnabled = await otpDedupFuture;
       final bool smartDedupEnabled = await smartDedupFuture;
       final bool animatedIslandEnabled = await animatedIslandEnabledFuture;
@@ -78,7 +74,6 @@ class _SettingsExperimentalScreenState
 
       setState(() {
         _nowBriefEnabled = nowBriefEnabled;
-        _weatherStatus = weatherStatus;
         _otpDedupEnabled = otpDedupEnabled;
         _smartDedupEnabled = smartDedupEnabled;
         _animatedIslandEnabled = animatedIslandEnabled;
@@ -102,6 +97,9 @@ class _SettingsExperimentalScreenState
     // Preview never consumes the period. Re-arm this period's
     // pill so it is waiting on the lock screen afterwards,
     // with no separate re-show row (Cường, Feature F2).
+    // Permissions are embedded in opening Brief itself
+    // (Feature F5): the Brief page requests them on load,
+    // no separate weather row.
     if (_nowBriefEnabled) {
       await LiveBridgePlatform.reshowNowBriefPill();
     }
@@ -114,29 +112,6 @@ class _SettingsExperimentalScreenState
         builder: (BuildContext context) => const NowBriefScreen(),
       ),
     );
-  }
-
-  Future<void> _requestWeatherLocation() async {
-    // Opt-in only: this tap is the sole place coarse
-    // location is requested (Feature F4).
-    try {
-      final Map<dynamic, dynamic>? status =
-          await LiveBridgePlatform.requestNowBriefWeatherLocation();
-      if (!mounted) return;
-      setState(() => _weatherStatus = status);
-    } catch (_) {}
-  }
-
-  String _weatherLocationDescription(AppStrings strings) {
-    final Map<dynamic, dynamic>? status = _weatherStatus;
-    final Object? temp = status?['temperature'];
-    if (status?['permissionGranted'] == true && temp is num) {
-      return '${temp.round()}°C';
-    }
-    if (status?['denied'] == true) {
-      return strings.nowBriefWeatherLocationDenied;
-    }
-    return strings.nowBriefWeatherLocationNotGranted;
   }
 
   Future<void> _setOtpDedupEnabled(bool value) async {
@@ -224,14 +199,6 @@ class _SettingsExperimentalScreenState
         onTap: () {
           unawaited(LiveBridgeHaptics.selection());
           unawaited(_openNowBrief());
-        },
-      ),
-      LbListItemData(
-        title: strings.nowBriefWeatherLocationTitle,
-        description: _weatherLocationDescription(strings),
-        onTap: () {
-          unawaited(LiveBridgeHaptics.selection());
-          unawaited(_requestWeatherLocation());
         },
       ),
       LbListItemData(

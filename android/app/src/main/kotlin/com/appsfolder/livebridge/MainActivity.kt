@@ -820,7 +820,18 @@ class MainActivity : FlutterActivity() {
                     }
                 }
             } else {
-                NowBriefWeather.markDenied(applicationContext)
+                // No rationale left after a denial means the
+                // user chose 'don't ask again' (or policy
+                // blocks it): mark permanent so opening Brief
+                // never nags (Feature F5).
+                val permanent = !ActivityCompat
+                    .shouldShowRequestPermissionRationale(
+                        this,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                    )
+                NowBriefWeather.markDenied(
+                    applicationContext, permanent
+                )
                 result?.success(
                     NowBriefWeather.statusMap(applicationContext)
                 )
@@ -2507,15 +2518,11 @@ class MainActivity : FlutterActivity() {
                 NowBriefCapsule.reshow(applicationContext)
                 res.success(true)
             }
-            // Feature F4: opt-in weather location. Requested
-            // only from the settings row / weather card tap.
-            "getNowBriefWeatherStatus" -> {
-                res.success(
-                    NowBriefWeather.statusMap(applicationContext)
-                )
-            }
-            "requestNowBriefWeatherLocation" -> {
-                requestWeatherLocation(res)
+            // Feature F5: ONE permission entry point, embedded
+            // in opening Now Brief (Cường: no separate weather
+            // row; future Brief permissions plug in here).
+            "requestNowBriefPermissions" -> {
+                requestNowBriefPermissions(res)
             }
 
             "getOtpDetectionEnabled" -> res.success(prefs.getOtpDetectionEnabled())
@@ -2888,7 +2895,14 @@ class MainActivity : FlutterActivity() {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
-    private fun requestWeatherLocation(res: MethodChannel.Result) {
+    /**
+     * Feature F5 single permission-flow entry for Now Brief.
+     * Called when Brief opens; proceeds regardless of the
+     * answer. Granted -> fetch weather. Permanently denied
+     * -> return at once, never nag. Future Brief permissions
+     * are added to this flow, not new settings rows.
+     */
+    private fun requestNowBriefPermissions(res: MethodChannel.Result) {
         if (NowBriefWeather.hasPermission(applicationContext)) {
             NowBriefWeather.fetch(applicationContext) {
                 runOnUiThread {
@@ -2897,6 +2911,12 @@ class MainActivity : FlutterActivity() {
                     )
                 }
             }
+            return
+        }
+        if (NowBriefWeather.isPermanentlyDenied(applicationContext)) {
+            res.success(
+                NowBriefWeather.statusMap(applicationContext)
+            )
             return
         }
         if (weatherLocationResult != null) {

@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
+import android.location.Geocoder
 import android.location.LocationManager
 import android.os.Build
 import android.os.CancellationSignal
@@ -35,6 +36,10 @@ internal object NowBriefWeather {
     private const val KEY_HIGH = "high"
     private const val KEY_LOW = "low"
     private const val KEY_FETCHED_AT = "fetched_at"
+    private const val KEY_UV = "uv_index"
+    private const val KEY_AQI = "us_aqi"
+    private const val KEY_PLACE = "place_name"
+    private const val KEY_PERMANENT_DENIED = "permanent_denied"
     private const val STALE_MS = 30L * 60L * 1000L
 
     fun hasPermission(context: Context): Boolean =
@@ -43,9 +48,18 @@ internal object NowBriefWeather {
             Manifest.permission.ACCESS_COARSE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
 
-    fun markDenied(context: Context) {
-        prefs(context).edit().putBoolean(KEY_DENIED, true).apply()
+    fun markDenied(context: Context, permanent: Boolean = false) {
+        prefs(context).edit()
+            .putBoolean(KEY_DENIED, true)
+            .putBoolean(KEY_PERMANENT_DENIED, permanent)
+            .apply()
     }
+
+    /** True after a denial with no rationale left: Open must
+     * not nag again (Feature F5). */
+    fun isPermanentlyDenied(context: Context): Boolean =
+        !hasPermission(context) &&
+            prefs(context).getBoolean(KEY_PERMANENT_DENIED, false)
 
     fun statusMap(context: Context): Map<String, Any?> {
         val prefs = prefs(context)
@@ -73,7 +87,21 @@ internal object NowBriefWeather {
             } else {
                 null
             },
-            "fetchedAt" to fetchedAt
+            "fetchedAt" to fetchedAt,
+            "uvIndex" to if (fetchedAt > 0L &&
+                prefs.contains(KEY_UV)
+            ) {
+                prefs.getFloat(KEY_UV, Float.NaN).toDouble()
+            } else {
+                null
+            },
+            "usAqi" to if (fetchedAt > 0L && prefs.contains(KEY_AQI)) {
+                prefs.getInt(KEY_AQI, -1)
+            } else {
+                null
+            },
+            "placeName" to prefs.getString(KEY_PLACE, null),
+            "permanentDenied" to isPermanentlyDenied(context)
         )
     }
 
@@ -96,7 +124,10 @@ internal object NowBriefWeather {
             done(false)
             return
         }
-        prefs(appContext).edit().putBoolean(KEY_DENIED, false).apply()
+        prefs(appContext).edit()
+            .putBoolean(KEY_DENIED, false)
+            .putBoolean(KEY_PERMANENT_DENIED, false)
+            .apply()
         currentLocation(appContext) { location ->
             if (location == null) {
                 done(false)
@@ -170,7 +201,7 @@ internal object NowBriefWeather {
                 "?latitude=" + String.format(Locale.US, "%.2f", lat) +
                 "&longitude=" + String.format(Locale.US, "%.2f", lon) +
                 "&current=temperature_2m,weather_code" +
-                "&daily=temperature_2m_max,temperature_2m_min" +
+                "&daily=temperature_2m_max,temperature_2m_min,uv_index_max" +
                 "&timezone=auto&forecast_days=1"
         )
         val connection = url.openConnection() as HttpURLConnection
@@ -185,7 +216,7 @@ internal object NowBriefWeather {
             val root = JSONObject(body)
             val current = root.getJSONObject("current")
             val daily = root.getJSONObject("daily")
-            prefs(context).edit()
+            val editor = prefs(context).edit()
                 .putFloat(KEY_LAT, lat.toFloat())
                 .putFloat(KEY_LON, lon.toFloat())
                 .putFloat(
@@ -204,12 +235,75 @@ internal object NowBriefWeather {
                         .getDouble(0).toFloat()
                 )
                 .putLong(KEY_FETCHED_AT, System.currentTimeMillis())
-                .apply()
+            // Daily max UV, only when Open-Meteo returns it;
+            // never invented (Feature F5, KHÔNG BỊA).
+            runCatching {
+                editor.putFloat(
+                    KEY_UV,
+                    daily.getJSONArray("uv_index_max")
+                        .getDouble(0).toFloat()
+                )
+            }
+            placeName(context, lat, lon)?.let {
+                editor.putString(KEY_PLACE, it)
+            }
+            editor.apply()
+            fetchAirQuality(context, lat, lon)
             return true
         } finally {
             connection.disconnect()
         }
     }
+
+    /** US AQI from Open-Meteo air-quality API; optional. */
+    private fun fetchAirQuality(
+        context: Context,
+        lat: Double,
+        lon: Double
+    ) {
+        runCatching {
+            val url = URL(
+                "https://air-quality-api.open-meteo.com/v1/air-quality" +
+                    "?latitude=" + String.format(Locale.US, "%.2f", lat) +
+                    "&longitude=" +
+                    String.format(Locale.US, "%.2f", lon) +
+                    "&current=us_aqi"
+            )
+            val connection = url.openConnection() as HttpURLConnection
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 10_000
+            try {
+                if (connection.responseCode !=
+                    HttpURLConnection.HTTP_OK
+                ) {
+                    return
+                }
+                val body = connection.inputStream.bufferedReader()
+                    .use { it.readText() }
+                val aqi = JSONObject(body)
+                    .getJSONObject("current")
+                    .getInt("us_aqi")
+                prefs(context).edit().putInt(KEY_AQI, aqi).apply()
+            } finally {
+                connection.disconnect()
+            }
+        }
+    }
+
+    /** Locality name for the weather card, or null. */
+    @Suppress("DEPRECATION")
+    private fun placeName(
+        context: Context,
+        lat: Double,
+        lon: Double
+    ): String? = runCatching {
+        if (!Geocoder.isPresent()) return null
+        val addresses = Geocoder(context, Locale.getDefault())
+            .getFromLocation(lat, lon, 1)
+        val address = addresses?.firstOrNull() ?: return null
+        address.locality ?: address.subAdminArea
+            ?: address.adminArea
+    }.getOrNull()
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
