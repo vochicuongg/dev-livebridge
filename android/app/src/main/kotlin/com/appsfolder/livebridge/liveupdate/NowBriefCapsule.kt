@@ -60,8 +60,6 @@ internal object NowBriefCapsule {
         "${ONGOING_PREFIX}nowbarPrimaryInfo"
     private const val KEY_NOWBAR_SECONDARY_INFO =
         "${ONGOING_PREFIX}nowbarSecondaryInfo"
-    private const val KEY_SECONDARY_INFO_ICON =
-        "${ONGOING_PREFIX}secondaryInfoIcon"
     private const val KEY_SHOW_SMALL_ICON = "android.showSmallIcon"
     private const val STYLE_DEFAULT = 1
 
@@ -204,7 +202,9 @@ internal object NowBriefCapsule {
             "phoneCharging" to (battery?.second ?: false),
             "devices" to deviceMaps,
             "wifiBytesToday" to usage?.first,
-            "mobileBytesToday" to usage?.second
+            "mobileBytesToday" to usage?.second,
+            "weather" to NowBriefWeather.statusMap(appContext)
+                .also { NowBriefWeather.refreshIfStale(appContext) }
         )
     }
 
@@ -254,7 +254,7 @@ internal object NowBriefCapsule {
             PendingIntent.FLAG_UPDATE_CURRENT or
                 PendingIntent.FLAG_IMMUTABLE
         )
-        val chipIcon = capsuleIcon(context)
+        val chipIcon = capsuleIcon(context, period)
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_now_brief_sunrise)
             .setContentTitle(title)
@@ -268,9 +268,9 @@ internal object NowBriefCapsule {
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setSortKey(SORT_KEY)
-            .setShortCriticalText(title)
+            .setShortCriticalText("Now Brief")
             .setRequestPromotedOngoing(true)
-        runtimeIconBitmap(context)?.let(builder::setLargeIcon)
+        briefIconBitmap(context, period)?.let(builder::setLargeIcon)
 
         if (SamsungLiveUpdateReparser.isSamsungDevice()) {
             builder.addExtras(
@@ -303,7 +303,7 @@ internal object NowBriefCapsule {
             putInt(KEY_STYLE, STYLE_DEFAULT)
             putCharSequence(KEY_PRIMARY_INFO, title)
             putCharSequence(KEY_SECONDARY_INFO, subtitle)
-            putCharSequence(KEY_CHIP_EXPANDED_TEXT, subtitle)
+            putCharSequence(KEY_CHIP_EXPANDED_TEXT, "Now Brief")
             putCharSequence(KEY_NOWBAR_PRIMARY_INFO, title)
             putCharSequence(KEY_NOWBAR_SECONDARY_INFO, subtitle)
             putInt(KEY_CHIP_BG_COLOR, chipBackgroundColor)
@@ -312,19 +312,26 @@ internal object NowBriefCapsule {
                 putParcelable(KEY_CHIP_ICON, it)
                 putParcelable(KEY_NOWBAR_ICON, it)
                 putParcelable(KEY_FIRST_ICON, it)
-                putParcelable(KEY_SECONDARY_INFO_ICON, it)
             }
         }
     }
 
     /**
-     * Runtime lookup of the Smart Suggestions app icon, the
-     * same no-copied-assets rule as the Buds icons. Falls back
-     * to LiveBridge's own sunrise vector when the package or
-     * its icon cannot be read.
+     * Feature F3 (REA 29/12/2026): the native Brief identity
+     * is brief_activity_icon_<period> in Smart Suggestions —
+     * a white sunrise glyph on a per-period gradient disc —
+     * NOT the Smart Suggestions app icon (yellow bulb) F1/F2
+     * wrongly used. Runtime lookup by evidenced resource
+     * name, same no-copied-assets rule as the Buds icons;
+     * LiveBridge's own sunrise vector is fallback only when
+     * the package or resource is absent. One icon on every
+     * surface: chipIcon, nowbarIcon, firstIcon, largeIcon.
      */
-    private fun capsuleIcon(context: Context): IconCompat {
-        val bitmap = runtimeIconBitmap(context)
+    private fun capsuleIcon(
+        context: Context,
+        period: NowBriefPeriod
+    ): IconCompat {
+        val bitmap = briefIconBitmap(context, period)
         return if (bitmap != null) {
             IconCompat.createWithBitmap(bitmap)
         } else {
@@ -335,10 +342,27 @@ internal object NowBriefCapsule {
         }
     }
 
-    private fun runtimeIconBitmap(context: Context): Bitmap? {
+    private fun briefIconBitmap(
+        context: Context,
+        period: NowBriefPeriod
+    ): Bitmap? {
+        val name = when (period) {
+            NowBriefPeriod.MORNING -> "brief_activity_icon_morning"
+            NowBriefPeriod.DAY -> "brief_activity_icon_afternoon"
+            NowBriefPeriod.EVENING,
+            NowBriefPeriod.NIGHT -> "brief_activity_icon_evening"
+        }
         val drawable = runCatching {
-            context.packageManager
-                .getApplicationIcon(SMART_SUGGESTIONS_PACKAGE)
+            val other = context.createPackageContext(
+                SMART_SUGGESTIONS_PACKAGE,
+                Context.CONTEXT_IGNORE_SECURITY
+            )
+            val id = other.resources.getIdentifier(
+                name,
+                "drawable",
+                SMART_SUGGESTIONS_PACKAGE
+            )
+            if (id == 0) null else other.getDrawable(id)
         }.getOrNull() ?: return null
         return runCatching { drawableToBitmap(drawable) }.getOrNull()
     }
@@ -358,10 +382,10 @@ internal object NowBriefCapsule {
     }
 
     private fun chipColor(period: NowBriefPeriod): Int = when (period) {
-        NowBriefPeriod.MORNING -> 0xFF7EC3F7.toInt()
-        NowBriefPeriod.DAY -> 0xFF8FD0C5.toInt()
-        NowBriefPeriod.EVENING -> 0xFFF2B880.toInt()
-        NowBriefPeriod.NIGHT -> 0xFF9B8CF2.toInt()
+        NowBriefPeriod.MORNING -> 0xFF38B6F6.toInt()
+        NowBriefPeriod.DAY -> 0xFF3EC6B8.toInt()
+        NowBriefPeriod.EVENING -> 0xFFB07FE8.toInt()
+        NowBriefPeriod.NIGHT -> 0xFF8B6FE8.toInt()
     }
 
     private fun isVietnamese(context: Context): Boolean {

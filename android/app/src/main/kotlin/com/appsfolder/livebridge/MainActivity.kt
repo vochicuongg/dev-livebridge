@@ -63,6 +63,7 @@ import com.kakao.taxi.liveupdate.LiveUpdateNotifier
 import com.kakao.taxi.liveupdate.LiveUpdateNotificationListenerService
 import com.kakao.taxi.liveupdate.NetworkSpeedForegroundService
 import com.kakao.taxi.liveupdate.NowBriefCapsule
+import com.kakao.taxi.liveupdate.NowBriefWeather
 import com.kakao.taxi.liveupdate.WearOsLiveUpdatesPolicy
 import com.kakao.taxi.liveupdate.PromotedAccessPolicy
 import com.kakao.taxi.liveupdate.NativeAppStrings
@@ -85,6 +86,7 @@ class MainActivity : FlutterActivity() {
     private var pendingDestination: String? = null
     private var notificationPermissionResult: MethodChannel.Result? = null
     private var bluetoothConnectPermissionResult: MethodChannel.Result? = null
+    private var weatherLocationResult: MethodChannel.Result? = null
     // Round 396/599: last Buds entry with SPP detail, held
     // only while native holding proves the pair present.
     private var lastBudsHomeDevice: ConnectedDeviceInfo? = null
@@ -801,6 +803,28 @@ class MainActivity : FlutterActivity() {
             val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
             notificationPermissionResult?.success(granted)
             notificationPermissionResult = null
+        }
+        if (requestCode == REQUEST_WEATHER_LOCATION) {
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            val result = weatherLocationResult
+            weatherLocationResult = null
+            if (granted) {
+                NowBriefWeather.fetch(applicationContext) {
+                    runOnUiThread {
+                        result?.success(
+                            NowBriefWeather.statusMap(
+                                applicationContext
+                            )
+                        )
+                    }
+                }
+            } else {
+                NowBriefWeather.markDenied(applicationContext)
+                result?.success(
+                    NowBriefWeather.statusMap(applicationContext)
+                )
+            }
         }
         if (requestCode == REQUEST_BLUETOOTH_CONNECT) {
             // Both CONNECT and SCAN are requested together;
@@ -2483,6 +2507,16 @@ class MainActivity : FlutterActivity() {
                 NowBriefCapsule.reshow(applicationContext)
                 res.success(true)
             }
+            // Feature F4: opt-in weather location. Requested
+            // only from the settings row / weather card tap.
+            "getNowBriefWeatherStatus" -> {
+                res.success(
+                    NowBriefWeather.statusMap(applicationContext)
+                )
+            }
+            "requestNowBriefWeatherLocation" -> {
+                requestWeatherLocation(res)
+            }
 
             "getOtpDetectionEnabled" -> res.success(prefs.getOtpDetectionEnabled())
             "setOtpDetectionEnabled" -> {
@@ -2854,6 +2888,33 @@ class MainActivity : FlutterActivity() {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
+    private fun requestWeatherLocation(res: MethodChannel.Result) {
+        if (NowBriefWeather.hasPermission(applicationContext)) {
+            NowBriefWeather.fetch(applicationContext) {
+                runOnUiThread {
+                    res.success(
+                        NowBriefWeather.statusMap(applicationContext)
+                    )
+                }
+            }
+            return
+        }
+        if (weatherLocationResult != null) {
+            res.error(
+                "permission_in_progress",
+                "Weather location request is already in progress",
+                null
+            )
+            return
+        }
+        weatherLocationResult = res
+        ActivityCompat.requestPermissions(
+            this,
+            arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION),
+            REQUEST_WEATHER_LOCATION
+        )
+    }
+
     private fun requestNotificationPermission(res: MethodChannel.Result) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || isNotificationPermissionGranted()) {
             res.success(true)
@@ -3144,6 +3205,7 @@ class MainActivity : FlutterActivity() {
         private const val METHOD_CHANNEL = "livebridge/platform"
         private const val REQUEST_POST_NOTIFICATIONS = 2406
         private const val REQUEST_BLUETOOTH_CONNECT = 2407
+        private const val REQUEST_WEATHER_LOCATION = 2408
         private const val TAG = "MainActivity"
         private const val UPDATE_CHANNEL_ID = "livebridge_update_checks"
         private const val UPDATE_NOTIFICATION_ID = 32001

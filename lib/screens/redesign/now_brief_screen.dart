@@ -252,6 +252,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     required String primary,
     required String body,
     required bool dark,
+    VoidCallback? onTap,
   }) {
     // Frosted native card: evidenced 75% white / 30% black
     // fill over the category pastel tint, 20% stroke.
@@ -271,7 +272,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         dark ? const Color(0xFFFCFCFF) : const Color(0xFF010102);
     final Color textSecondary =
         dark ? const Color(0xCCFCFCFF) : const Color(0xFF252528);
-    return Container(
+    final Widget card = Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -330,6 +331,39 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         ],
       ),
     );
+    if (onTap == null) return card;
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: card,
+    );
+  }
+
+  String _weatherDescription(AppStrings strings, Object? code) {
+    if (code is! num) return strings.nowBriefWeatherTitle;
+    final int c = code.toInt();
+    if (c == 0) return strings.nowBriefWeatherClear;
+    if (c == 1 || c == 2) return strings.nowBriefWeatherPartly;
+    if (c == 3) return strings.nowBriefWeatherCloudy;
+    if (c == 45 || c == 48) return strings.nowBriefWeatherFog;
+    if (c >= 51 && c <= 57) return strings.nowBriefWeatherDrizzle;
+    if ((c >= 61 && c <= 67) || (c >= 80 && c <= 82)) {
+      return c >= 80
+          ? strings.nowBriefWeatherShowers
+          : strings.nowBriefWeatherRain;
+    }
+    if ((c >= 71 && c <= 77) || c == 85 || c == 86) {
+      return strings.nowBriefWeatherSnow;
+    }
+    if (c >= 95) return strings.nowBriefWeatherThunder;
+    return strings.nowBriefWeatherTitle;
+  }
+
+  Future<void> _requestWeather() async {
+    try {
+      await LiveBridgePlatform.requestNowBriefWeatherLocation();
+    } catch (_) {}
+    await _load();
   }
 
   @override
@@ -375,9 +409,25 @@ class _NowBriefScreenState extends State<NowBriefScreen>
               'Mobile ${_formatBytes(mobile is num ? mobile : 0)}'
         : strings.nowBriefDataEmpty;
 
+    final Object? weatherRaw = _data?['weather'];
+    final Map<dynamic, dynamic>? weather =
+        weatherRaw is Map ? weatherRaw : null;
+    final Object? weatherTemp = weather?['temperature'];
+    final bool hasWeather = weatherTemp is num;
+    final String weatherPrimary =
+        hasWeather ? '${weatherTemp.round()}°C' : '—';
+    final Object? weatherHigh = weather?['high'];
+    final Object? weatherLow = weather?['low'];
+    final String weatherBody = hasWeather
+        ? '${_weatherDescription(strings, weather?['weatherCode'])}'
+              '${weatherHigh is num && weatherLow is num ? ' · ${weatherLow.round()}° / ${weatherHigh.round()}°' : ''}'
+        : strings.nowBriefWeatherTapToGrant;
+
     // One-line summary under the greeting, native spirit,
     // composed only from real values already on the cards.
     final List<String> summaryParts = <String>[
+      if (hasWeather)
+        '${strings.nowBriefWeatherTitle} $weatherPrimary',
       if (phoneLevel is num)
         '${strings.nowBriefPhoneTitle} ${phoneLevel.toInt()}%',
       if (devicesPrimary != '—')
@@ -507,9 +557,17 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                           tintDark: const Color(0xFF547291),
                           icon: Icons.wb_sunny_outlined,
                           title: strings.nowBriefWeatherTitle,
-                          primary: '—',
-                          body: strings.nowBriefWeatherEmpty,
+                          primary: weatherPrimary,
+                          body: weatherBody,
                           dark: dark,
+                          onTap: hasWeather
+                              ? null
+                              : () {
+                                  unawaited(
+                                    LiveBridgeHaptics.selection(),
+                                  );
+                                  unawaited(_requestWeather());
+                                },
                         ),
                       ),
                       const SizedBox(height: 16),

@@ -2754,6 +2754,71 @@ class AppStrings {
     ru: 'Местоположение ещё не настроено, погода недоступна.',
     vi: 'Chưa thiết lập vị trí nên chưa có thời tiết để hiển thị.',
   );
+  String get nowBriefWeatherLocationTitle => tr(
+    en: 'Weather location',
+    ru: 'Местоположение погоды',
+    vi: 'Vị trí thời tiết',
+  );
+  String get nowBriefWeatherLocationNotGranted => tr(
+    en: 'Not granted yet. Tap to allow approximate location for weather.',
+    ru: 'Ещё не разрешено. Нажмите, чтобы разрешить приблизительное местоположение для погоды.',
+    vi: 'Chưa cấp quyền. Chạm để cho phép vị trí gần đúng cho thời tiết.',
+  );
+  String get nowBriefWeatherLocationDenied => tr(
+    en: 'Location was declined. Tap to ask again.',
+    ru: 'Местоположение отклонено. Нажмите, чтобы спросить снова.',
+    vi: 'Đã từ chối vị trí. Chạm để hỏi lại.',
+  );
+  String get nowBriefWeatherTapToGrant => tr(
+    en: 'Tap to allow approximate location and see real weather.',
+    ru: 'Нажмите, чтобы разрешить приблизительное местоположение и увидеть погоду.',
+    vi: 'Chạm để cho phép vị trí gần đúng và xem thời tiết thật.',
+  );
+  String get nowBriefWeatherClear => tr(
+    en: 'Clear sky',
+    ru: 'Ясно',
+    vi: 'Trời quang',
+  );
+  String get nowBriefWeatherPartly => tr(
+    en: 'Partly cloudy',
+    ru: 'Переменная облачность',
+    vi: 'Ít mây',
+  );
+  String get nowBriefWeatherCloudy => tr(
+    en: 'Overcast',
+    ru: 'Пасмурно',
+    vi: 'Nhiều mây',
+  );
+  String get nowBriefWeatherFog => tr(
+    en: 'Fog',
+    ru: 'Туман',
+    vi: 'Sương mù',
+  );
+  String get nowBriefWeatherDrizzle => tr(
+    en: 'Drizzle',
+    ru: 'Морось',
+    vi: 'Mưa phùn',
+  );
+  String get nowBriefWeatherRain => tr(
+    en: 'Rain',
+    ru: 'Дождь',
+    vi: 'Mưa',
+  );
+  String get nowBriefWeatherSnow => tr(
+    en: 'Snow',
+    ru: 'Снег',
+    vi: 'Tuyết',
+  );
+  String get nowBriefWeatherShowers => tr(
+    en: 'Showers',
+    ru: 'Ливни',
+    vi: 'Mưa rào',
+  );
+  String get nowBriefWeatherThunder => tr(
+    en: 'Thunderstorm',
+    ru: 'Гроза',
+    vi: 'Dông',
+  );
   String get nowBriefDevicesTitle => tr(
     en: 'Devices',
     ru: 'Устройства',

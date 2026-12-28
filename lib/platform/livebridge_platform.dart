@@ -904,6 +904,16 @@ class LiveBridgePlatform {
       _askBool('markNowBriefOpened');
   static Future<bool> reshowNowBriefPill() =>
       _askBool('reshowNowBriefPill');
+  // Feature F4: opt-in weather location.
+  static Future<Map<dynamic, dynamic>?> getNowBriefWeatherStatus() =>
+      _channel.invokeMapMethod<dynamic, dynamic>(
+        'getNowBriefWeatherStatus',
+      );
+  static Future<Map<dynamic, dynamic>?>
+  requestNowBriefWeatherLocation() => _channel
+      .invokeMapMethod<dynamic, dynamic>(
+        'requestNowBriefWeatherLocation',
+      );
 
   static Future<bool> getNetworkSpeedEnabled() =>
       _askBool('getNetworkSpeedEnabled');
