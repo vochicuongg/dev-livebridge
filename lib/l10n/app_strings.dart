@@ -3190,6 +3190,16 @@ class AppStrings {
     ru: 'Обновите Samsung Health до 6.30.2 или новее.',
     vi: 'Cập nhật Samsung Health lên 6.30.2 trở lên để đọc điểm năng lượng.',
   );
+  String get nowBriefEnergySimulated => tr(
+    en: 'Simulated',
+    ru: 'Симуляция',
+    vi: 'Giả lập',
+  );
+  String get nowBriefEnergySimNote => tr(
+    en: 'Simulation only. Real score and cache are unchanged.',
+    ru: 'Только симуляция. Реальный показатель и кэш не меняются.',
+    vi: 'Chỉ giả lập để xem. Điểm thật và bộ nhớ đệm không thay đổi.',
+  );
   String get nowBriefEnergyError => tr(
     en: 'Could not read Energy Score from Samsung Health. Tap to retry.',
     ru: 'Не удалось прочитать показатель энергии. Нажмите ещё раз.',

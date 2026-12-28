@@ -103,6 +103,12 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       Duration(minutes: 2);
 
   Map<dynamic, dynamic>? _data = _lastData;
+  // F34: Energy Score simulation for previewing the
+  // mascot/animation. Display-only state: it never
+  // writes _data, the real score, or any cache, and
+  // turning it off returns to the real card at once.
+  bool _energySimOn = false;
+  double _energySimScore = 92;
   late final AnimationController _entrance;
   bool _replayEntrance = true;
 
@@ -1882,9 +1888,15 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     final String state =
         energy?['state']?.toString() ?? 'permission_needed';
     final Object? scoreRaw = energy?['score'];
-    final int? score = scoreRaw is num ? scoreRaw.toInt() : null;
+    final int? realScore =
+        scoreRaw is num ? scoreRaw.toInt() : null;
+    final int? score = _energySimOn
+        ? _energySimScore.round().clamp(0, 100)
+        : realScore;
     final Object? prevRaw = energy?['prevScore'];
-    final int? prev = prevRaw is num ? prevRaw.toInt() : null;
+    final int? prev = _energySimOn
+        ? null
+        : (prevRaw is num ? prevRaw.toInt() : null);
     final String level = score == null ? 'good' : _energyLevel(score);
     final Color levelColor = switch (level) {
       'excellent' => const Color(0xFF4DA9FF),
@@ -1933,6 +1945,28 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                   style: _briefStyle(17, FontWeight.w600, text),
                 ),
               ),
+              if (_energySimOn) ...<Widget>[
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: levelColor.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: levelColor),
+                  ),
+                  child: Text(
+                    strings.nowBriefEnergySimulated,
+                    style: _briefStyle(
+                      12,
+                      FontWeight.w700,
+                      levelColor,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
               // Samsung Health mark: the real app icon by
               // runtime lookup (native fallback path),
               // small beside the title like other cards'
@@ -2046,11 +2080,69 @@ class _NowBriefScreenState extends State<NowBriefScreen>
               style: _briefStyle(14, FontWeight.w400, subText),
             ),
           ],
+          const SizedBox(height: 12),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  strings.nowBriefEnergySimulated,
+                  style: _briefStyle(14, FontWeight.w600, text),
+                ),
+              ),
+              Switch(
+                value: _energySimOn,
+                onChanged: (bool value) {
+                  setState(() => _energySimOn = value);
+                },
+              ),
+            ],
+          ),
+          if (_energySimOn) ...<Widget>[
+            Slider(
+              value: _energySimScore,
+              min: 0,
+              max: 100,
+              divisions: 100,
+              label: '${_energySimScore.round()}',
+              onChanged: (double value) {
+                setState(() => _energySimScore = value);
+              },
+            ),
+            Wrap(
+              spacing: 8,
+              children: <Widget>[
+                for (final (int, String) preset
+                    in <(int, String)>[
+                  (92, strings.nowBriefEnergyExcellent),
+                  (80, strings.nowBriefEnergyGood),
+                  (68, strings.nowBriefEnergyFair),
+                  (45, strings.nowBriefEnergyAttention),
+                ])
+                  ChoiceChip(
+                    label: Text('${preset.$1} ${preset.$2}'),
+                    selected:
+                        _energySimScore.round() == preset.$1,
+                    onSelected: (_) {
+                      setState(
+                        () => _energySimScore =
+                            preset.$1.toDouble(),
+                      );
+                    },
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              strings.nowBriefEnergySimNote,
+              style: _briefStyle(12, FontWeight.w400, subText),
+            ),
+          ],
         ],
       ),
     );
     return GestureDetector(
       onTap: () {
+        if (_energySimOn) return;
         unawaited(LiveBridgeHaptics.selection());
         if (score != null) {
           unawaited(LiveBridgePlatform.openSamsungHealth());
