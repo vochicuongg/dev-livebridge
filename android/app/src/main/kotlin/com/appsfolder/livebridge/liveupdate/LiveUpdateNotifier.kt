@@ -226,7 +226,7 @@ object LiveUpdateNotifier {
     // icons) and portrait segment capped at the round
     // shade width so wide phones cannot squash buttons
     // into ovals. Repost once on overlay install.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 649
+    private const val BUDS_CAPSULE_STYLE_VERSION = 650
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -2080,7 +2080,7 @@ object LiveUpdateNotifier {
         // in place and never moves by itself.
         val rankingCleanRepost =
             nowBarRankingTransitionCleanRepost(
-                locked = isDeviceShowingLockscreen(context),
+                locked = isKeyguardShowing(context),
                 previousSignature = null,
                 activeSortKey = activeNotificationSortKey(
                     context, CHARGING_INFO_ID
@@ -2512,7 +2512,7 @@ object LiveUpdateNotifier {
                 }
             }
         val manager = NotificationManagerCompat.from(context)
-        val rankingLocked = isDeviceShowingLockscreen(context)
+        val rankingLocked = isKeyguardShowing(context)
         var posted = false
         // Rendered-content dedupe: Samsung re-animates the pill
         // on every notify, so identical content must not repost.
@@ -3099,6 +3099,11 @@ object LiveUpdateNotifier {
         ) + (
         if (devices.any { it.budsModel != null }) {
             "budsStyle=$BUDS_CAPSULE_STYLE_VERSION|" +
+                // Round 650: lock card and standby card
+                // are separate baked forms; the surface
+                // must flip the signature or dedupe can
+                // strand the lock palette on standby.
+                "budsCard=${if (locked) "lock" else "standby"}|" +
                 "budsTheme=${if (nightMode) "dark" else "light"}|"
         } else if (devices.any {
                 it.kind == ConnectedDeviceKind.WATCH
@@ -3728,7 +3733,7 @@ object LiveUpdateNotifier {
         // locked the pill keeps Samsung's default
         // placement: neutral sortKey below and the
         // original post time, never refreshed to now.
-        val rankingLocked = isDeviceShowingLockscreen(context)
+        val rankingLocked = isKeyguardShowing(context)
         val shadeRankingWhenMs = if (budsCapsule) {
             lastBudsCapsuleRankingWhenMs = nowMs
             nowMs
@@ -3923,7 +3928,12 @@ object LiveUpdateNotifier {
                 context,
                 first,
                 title,
-                collapsedText
+                collapsedText,
+                // Round 650: one locked reading for the
+                // whole notification build. The lock card
+                // alone takes the Round 649 palette/248dp
+                // segment; standby/shade keep Round 648.
+                locked = rankingLocked
             )
             budsExpandedView = expandedView
             // Round 174 (owner screenshot): the duplicate name
@@ -4411,7 +4421,8 @@ object LiveUpdateNotifier {
         context: Context,
         device: ConnectedDeviceInfo,
         title: String,
-        subtitle: String
+        subtitle: String,
+        locked: Boolean
     ): RemoteViews {
         val nightMode = context.resources.configuration.uiMode and
             Configuration.UI_MODE_NIGHT_MASK
@@ -4423,7 +4434,6 @@ object LiveUpdateNotifier {
         // battery tubes. Locked therefore uses the proven
         // dark-card foreground for head and rows, while
         // the slider keeps its pale inactive circles.
-        val locked = isDeviceShowingLockscreen(context)
         val cardNight = nightMode ==
             Configuration.UI_MODE_NIGHT_YES || locked
         val primaryText = if (cardNight) {
@@ -4714,7 +4724,7 @@ object LiveUpdateNotifier {
                     TAG,
                     "Buds segment surface=$segmentSurface " +
                         "displays=[$segmentDisplays] " +
-                        "widthDp=$segmentWidthDp"
+                        "widthDp=$segmentWidthDp locked=$locked"
                 )
                 val segmentIds = listOf(
                     R.id.buds_mode_1,
@@ -6113,7 +6123,7 @@ object LiveUpdateNotifier {
         // placement while locked (original post time
         // kept, never refreshed to now); its tiered
         // shade anchor and sortKey return on unlock.
-        val rankingLocked = isDeviceShowingLockscreen(context)
+        val rankingLocked = isKeyguardShowing(context)
         val chargingNowMs = System.currentTimeMillis()
         val chargingExistingWhenMs = run {
             val recorded = synchronized(stateLock) {
@@ -9726,6 +9736,37 @@ object LiveUpdateNotifier {
             keepCollapsedRemoteView = false,
             preferExpandedRemoteBody = false,
             reuseNotificationRemoteViews = false
+        )
+    }
+
+    /**
+     * Round 650: the lock pill/card surface exists only
+     * while the keyguard is actually showing.
+     * isDeviceLocked is credential state and can stay
+     * true after the keyguard is dismissed (Smart Lock /
+     * trusted state), which leaked the Round 649 lock
+     * palette and neutral ranking onto the standby card
+     * and shade. Privacy redaction below keeps the
+     * stricter device-locked reading.
+     */
+    internal fun lockSurfaceShowing(
+        isKeyguardLocked: Boolean,
+        isDeviceLocked: Boolean
+    ): Boolean = isKeyguardLocked
+
+    internal fun isKeyguardShowing(context: Context): Boolean {
+        val keyguardManager =
+            context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+                ?: return false
+        return lockSurfaceShowing(
+            isKeyguardLocked = keyguardManager.isKeyguardLocked,
+            isDeviceLocked = if (
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+            ) {
+                keyguardManager.isDeviceLocked
+            } else {
+                false
+            }
         )
     }
 

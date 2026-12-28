@@ -97,8 +97,11 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
             val keyguard = getSystemService(
                 KeyguardManager::class.java
             )
-            keyguard?.isKeyguardLocked == true ||
-                keyguard?.isDeviceLocked == true
+            // Round 650: keyguard showing only.
+            // isDeviceLocked can outlive the dismissed
+            // keyguard and stranded lock ranking/palette
+            // on standby/shade.
+            keyguard?.isKeyguardLocked == true
         }.getOrDefault(false)
 
     private val lockscreenStateReceiver = object : BroadcastReceiver() {

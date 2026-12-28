@@ -121,6 +121,34 @@ class NowBarRankingOrderTest {
         )
     }
 
+    @Test fun lockSurfaceNeedsKeyguardShowing() {
+        // Round 650: credential state alone is not the
+        // lock surface. Smart Lock / dismissed keyguard
+        // must return standby/shade to Round 648, while
+        // a showing keyguard keeps the lock form.
+        assertEquals(
+            false,
+            LiveUpdateNotifier.lockSurfaceShowing(
+                isKeyguardLocked = false,
+                isDeviceLocked = true
+            )
+        )
+        assertEquals(
+            true,
+            LiveUpdateNotifier.lockSurfaceShowing(
+                isKeyguardLocked = true,
+                isDeviceLocked = false
+            )
+        )
+        assertEquals(
+            false,
+            LiveUpdateNotifier.lockSurfaceShowing(
+                isKeyguardLocked = false,
+                isDeviceLocked = false
+            )
+        )
+    }
+
     @Test fun lockToShadeFlipCleanRepostsOnce() {
         // Round 647: unlocking clean-reposts each tier
         // once so the Samsung shade host resorts
