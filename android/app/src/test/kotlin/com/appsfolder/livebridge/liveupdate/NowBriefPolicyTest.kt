@@ -70,6 +70,37 @@ class NowBriefPolicyTest {
     }
 
     @Test
+    fun onlyCapsuleTapConsumes() {
+        assertTrue(
+            NowBriefPolicy.shouldConsume(NowBriefEntrySource.CAPSULE)
+        )
+        assertFalse(
+            NowBriefPolicy.shouldConsume(NowBriefEntrySource.PREVIEW)
+        )
+    }
+
+    @Test
+    fun reshowAfterConsumePostsAgain() {
+        // Clearing the consumed key (reshow) re-arms the
+        // same period without waiting for the next boundary.
+        val consumed = NowBriefPolicy.periodKey(at(3))
+        assertFalse(
+            NowBriefPolicy.shouldPost(
+                enabled = true,
+                now = at(3),
+                consumedKey = consumed
+            )
+        )
+        assertTrue(
+            NowBriefPolicy.shouldPost(
+                enabled = true,
+                now = at(3),
+                consumedKey = null
+            )
+        )
+    }
+
+    @Test
     fun nextBoundaryRollsOverMidnight() {
         assertEquals(at(11), NowBriefPolicy.nextBoundary(at(6, 30)))
         assertEquals(at(22), NowBriefPolicy.nextBoundary(at(21)))

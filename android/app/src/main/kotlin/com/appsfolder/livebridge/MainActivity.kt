@@ -2479,6 +2479,10 @@ class MainActivity : FlutterActivity() {
                 NowBriefCapsule.markOpened(applicationContext)
                 res.success(true)
             }
+            "reshowNowBriefPill" -> {
+                NowBriefCapsule.reshow(applicationContext)
+                res.success(true)
+            }
 
             "getOtpDetectionEnabled" -> res.success(prefs.getOtpDetectionEnabled())
             "setOtpDetectionEnabled" -> {

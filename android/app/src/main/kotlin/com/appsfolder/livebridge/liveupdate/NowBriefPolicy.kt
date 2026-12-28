@@ -19,7 +19,21 @@ internal enum class NowBriefPeriod {
     NIGHT
 }
 
+/** Feature F2: how the Brief page was opened. */
+internal enum class NowBriefEntrySource {
+    PREVIEW,
+    CAPSULE
+}
+
 internal object NowBriefPolicy {
+
+    /**
+     * Only a capsule tap consumes the period. Opening the
+     * settings preview is a look, not a read, so it must
+     * leave the pill standing.
+     */
+    fun shouldConsume(entry: NowBriefEntrySource): Boolean =
+        entry == NowBriefEntrySource.CAPSULE
 
     fun periodAt(now: LocalDateTime): NowBriefPeriod =
         when (now.hour) {

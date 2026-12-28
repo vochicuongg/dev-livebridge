@@ -93,6 +93,24 @@ class _SettingsExperimentalScreenState
     await LiveBridgePlatform.setNowBriefEnabled(value);
   }
 
+  Future<void> _openNowBrief() async {
+    // Preview never consumes the period. Re-arm this period's
+    // pill so it is waiting on the lock screen afterwards,
+    // with no separate re-show row (Cường, Feature F2).
+    if (_nowBriefEnabled) {
+      await LiveBridgePlatform.reshowNowBriefPill();
+    }
+    if (!mounted) {
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        settings: const RouteSettings(name: '/now-brief'),
+        builder: (BuildContext context) => const NowBriefScreen(),
+      ),
+    );
+  }
+
   Future<void> _setOtpDedupEnabled(bool value) async {
     if (value == _otpDedupEnabled) {
       return;
@@ -177,14 +195,7 @@ class _SettingsExperimentalScreenState
         description: strings.nowBriefOpenDescription,
         onTap: () {
           unawaited(LiveBridgeHaptics.selection());
-          unawaited(
-            Navigator.of(context).push<void>(
-              MaterialPageRoute<void>(
-                settings: const RouteSettings(name: '/now-brief'),
-                builder: (BuildContext context) => const NowBriefScreen(),
-              ),
-            ),
-          );
+          unawaited(_openNowBrief());
         },
       ),
       LbListItemData(

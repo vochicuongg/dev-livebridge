@@ -15,4 +15,9 @@ void main() {
     expect(nowBriefPeriodAt(at(21, 59)), NowBriefPeriod.evening);
     expect(nowBriefPeriodAt(at(22)), NowBriefPeriod.night);
   });
+
+  test('only a capsule tap consumes the period', () {
+    expect(nowBriefShouldConsume(NowBriefEntry.capsule), isTrue);
+    expect(nowBriefShouldConsume(NowBriefEntry.preview), isFalse);
+  });
 }

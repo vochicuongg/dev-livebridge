@@ -102,7 +102,23 @@ internal object NowBriefCapsule {
         }
     }
 
-    /** Opening Brief consumes this period's capsule. */
+    /**
+     * Feature F2: re-arm this period's pill when the user
+     * opens the settings preview. Clears the consumed mark
+     * and re-posts immediately; preview never consumes.
+     */
+    fun reshow(context: Context) {
+        val appContext = context.applicationContext
+        val prefs = ConverterPrefs(appContext)
+        prefs.setNowBriefEnabled(true)
+        prefs.setNowBriefConsumedKey(null)
+        sync(appContext)
+    }
+
+    /**
+     * A capsule tap consumes this period's capsule. The
+     * settings preview never calls this (Feature F2).
+     */
     fun markOpened(context: Context) {
         val appContext = context.applicationContext
         val prefs = ConverterPrefs(appContext)
@@ -128,16 +144,58 @@ internal object NowBriefCapsule {
                 ConnectedDeviceScanner.scan(appContext)
             )
         }.getOrDefault(emptyList())
+        // Feature F2: Watch/Fit battery lives in the hidden
+        // Samsung Battery widget host, not the Bluetooth
+        // stack, so scanned Watch/Band entries arrive with a
+        // null level. Merge the fresh widget value in; if
+        // the scan missed the device entirely but the widget
+        // is fresh, surface it under its generic name.
         val deviceMaps = devices.map { device ->
+            val widgetKind = device.kind.takeIf {
+                it == ConnectedDeviceKind.WATCH ||
+                    it == ConnectedDeviceKind.BAND
+            }
             mapOf<String, Any?>(
                 "name" to device.name,
-                "batteryLevel" to device.batteryLevel,
+                "kind" to device.kind.name,
+                "batteryLevel" to (device.batteryLevel
+                    ?: widgetKind?.let {
+                        SamsungBatteryWidgetHost.level(appContext, it)
+                    }),
+                "charging" to (widgetKind?.let {
+                    SamsungBatteryWidgetHost.charging(appContext, it)
+                } ?: false),
                 "budsBatteryLeft" to device.budsBatteryLeft,
                 "budsBatteryRight" to device.budsBatteryRight,
                 "budsBatteryCase" to device.budsBatteryCase,
                 "budsChargingLeft" to device.budsChargingLeft,
                 "budsChargingRight" to device.budsChargingRight,
                 "budsChargingCase" to device.budsChargingCase
+            )
+        }.toMutableList()
+        for ((kind, genericName) in listOf(
+            ConnectedDeviceKind.WATCH to "Galaxy Watch",
+            ConnectedDeviceKind.BAND to "Galaxy Fit"
+        )) {
+            if (devices.any { it.kind == kind }) continue
+            val level = SamsungBatteryWidgetHost.level(
+                appContext, kind
+            ) ?: continue
+            deviceMaps.add(
+                mapOf<String, Any?>(
+                    "name" to genericName,
+                    "kind" to kind.name,
+                    "batteryLevel" to level,
+                    "charging" to SamsungBatteryWidgetHost.charging(
+                        appContext, kind
+                    ),
+                    "budsBatteryLeft" to null,
+                    "budsBatteryRight" to null,
+                    "budsBatteryCase" to null,
+                    "budsChargingLeft" to false,
+                    "budsChargingRight" to false,
+                    "budsChargingCase" to false
+                )
             )
         }
         val usage = dailyUsage(appContext)

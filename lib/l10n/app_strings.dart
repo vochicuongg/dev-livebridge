@@ -2784,6 +2784,11 @@ class AppStrings {
     ru: 'Включите капсулу скорости сети с дневным трафиком, чтобы заполнить карточку.',
     vi: 'Bật viên nang tốc độ mạng kèm dữ liệu theo ngày để thẻ này có số liệu.',
   );
+  String get nowBriefNotCharging => tr(
+    en: 'Not charging',
+    ru: 'Не заряжается',
+    vi: 'Không sạc',
+  );
   String get nowBriefCaseLabel => tr(
     en: 'Case',
     ru: 'Футляр',

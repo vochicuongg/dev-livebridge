@@ -902,6 +902,8 @@ class LiveBridgePlatform {
       _channel.invokeMapMethod<dynamic, dynamic>('getNowBriefData');
   static Future<bool> markNowBriefOpened() =>
       _askBool('markNowBriefOpened');
+  static Future<bool> reshowNowBriefPill() =>
+      _askBool('reshowNowBriefPill');
 
   static Future<bool> getNetworkSpeedEnabled() =>
       _askBool('getNetworkSpeedEnabled');

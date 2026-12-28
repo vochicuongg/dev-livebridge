@@ -98,6 +98,9 @@ class _LiveBridgeAppState extends State<LiveBridgeApp> {
     if (navigator == null) return;
     if (destination == 'now_brief') {
       if (_routeTracker.contains('/now-brief')) {
+        // Capsule tap over an already-open preview still
+        // counts as reading the brief (Feature F2).
+        unawaited(LiveBridgePlatform.markNowBriefOpened());
         navigator.popUntil(
           (Route<dynamic> route) => route.settings.name == '/now-brief',
         );
@@ -106,7 +109,9 @@ class _LiveBridgeAppState extends State<LiveBridgeApp> {
       await navigator.push<void>(
         MaterialPageRoute<void>(
           settings: const RouteSettings(name: '/now-brief'),
-          builder: (BuildContext context) => const NowBriefScreen(),
+          builder: (BuildContext context) => const NowBriefScreen(
+            entry: NowBriefEntry.capsule,
+          ),
         ),
       );
       return;
