@@ -158,53 +158,6 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
   }
 
-  List<String> _deviceLines(AppStrings strings) {
-    final Object? raw = _data?['devices'];
-    if (raw is! List) return const <String>[];
-    final List<String> lines = <String>[];
-    for (final Object? entry in raw) {
-      if (entry is! Map) continue;
-      final String name = entry['name']?.toString() ?? '';
-      final List<String> parts = <String>[];
-      final Object? left = entry['budsBatteryLeft'];
-      final Object? right = entry['budsBatteryRight'];
-      final Object? caseLevel = entry['budsBatteryCase'];
-      if (left is num) parts.add('L ${left.toInt()}%');
-      if (right is num) parts.add('R ${right.toInt()}%');
-      if (caseLevel is num) {
-        parts.add('${strings.nowBriefCaseLabel} ${caseLevel.toInt()}%');
-      }
-      if (parts.isEmpty && entry['batteryLevel'] is num) {
-        parts.add('${(entry['batteryLevel'] as num).toInt()}%');
-      }
-      if (parts.isEmpty) continue;
-      lines.add(
-        name.isEmpty ? parts.join(' · ') : '$name · ${parts.join(' · ')}',
-      );
-    }
-    return lines;
-  }
-
-  /// Big value for the devices card: Watch/Fit percent
-  /// first (the glanceable one), then Buds left, else dash.
-  String _devicesPrimary() {
-    final Object? raw = _data?['devices'];
-    if (raw is! List) return '—';
-    num? budsLeft;
-    for (final Object? entry in raw) {
-      if (entry is! Map) continue;
-      final Object? kind = entry['kind'];
-      final Object? level = entry['batteryLevel'];
-      if ((kind == 'WATCH' || kind == 'BAND') && level is num) {
-        return '${level.toInt()}%';
-      }
-      if (budsLeft == null && entry['budsBatteryLeft'] is num) {
-        budsLeft = entry['budsBatteryLeft'] as num;
-      }
-    }
-    return budsLeft == null ? '—' : 'L ${budsLeft.toInt()}%';
-  }
-
   /// Staggered fade + rise, the native card entrance feel.
   Widget _stagger(int index, Widget child) {
     // F7 REA: anim/moments_content_1..3_anim = 500ms
@@ -319,13 +272,137 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     return strings.nowBriefAqiUnhealthy;
   }
 
-  /// Blue weather card, structure from Cường's native
-  /// reference image: sun/cloud glyph, big temp, place name,
-  /// right condition/AQI label + high/low, then UV/AQI lines
-  /// only when Open-Meteo returned real values.
+  /// Weather card, structure from Cường's native reference
+  /// image: condition glyph, big temp, place name, right
+  /// condition/AQI label + high/low, then UV/AQI lines only
+  /// when Open-Meteo returned real values.
+  ///
+  /// F11: card colour follows the time of day instead of
+  /// solid blue at all hours. Anchors are REA tokens —
+  /// morning disc stops #5DCFB2/#1EDAF2
+  /// (nowbar_icon_background_morning_light), afternoon_dark
+  /// #597EAF->#3865A1, evening disc peach->pink->purple
+  /// (measured F9), evening_dark solid #16273B — darkened
+  /// where needed so white text stays readable; those
+  /// darkenings are derived, not APK values.
+  ({Color a, Color b}) _weatherCardGradient(
+    NowBriefPeriod period,
+    bool dark,
+  ) {
+    switch (period) {
+      case NowBriefPeriod.morning:
+        return dark
+            ? (a: const Color(0xFF146B8C), b: const Color(0xFF147A66))
+            : (a: const Color(0xFF1B8FBF), b: const Color(0xFF1FA98F));
+      case NowBriefPeriod.day:
+        return dark
+            ? (a: const Color(0xFF1D5FA8), b: const Color(0xFF2456A6))
+            : (a: const Color(0xFF1E8FE0), b: const Color(0xFF2E7FD6));
+      case NowBriefPeriod.evening:
+        return dark
+            ? (a: const Color(0xFF9C4A5E), b: const Color(0xFF5E3A8C))
+            : (a: const Color(0xFFD96C57), b: const Color(0xFF8E5BC0));
+      case NowBriefPeriod.night:
+        return (
+          a: const Color(0xFF16273B),
+          b: const Color(0xFF2A3A6B),
+        );
+    }
+  }
+
+  /// Condition glyph from the real WMO code + period:
+  /// sun by day, moon/stars at night, cloud/rain/snow/
+  /// thunder/fog from the code. Unknown code falls back to
+  /// the period sun/moon, never an invented condition.
+  Widget _weatherGlyph(int code, NowBriefPeriod period) {
+    const Color white = Color(0xFFFCFCFF);
+    final bool night = period == NowBriefPeriod.night ||
+        period == NowBriefPeriod.evening;
+    final Widget orb = night
+        ? const Icon(
+            Icons.nightlight_round,
+            size: 34,
+            color: Color(0xFFFFE9A8),
+          )
+        : const Icon(
+            Icons.circle,
+            size: 36,
+            color: Color(0xFFFFC94D),
+          );
+    final bool fog = code == 45 || code == 48;
+    final bool drizzle = code >= 51 && code <= 57;
+    final bool rain = (code >= 61 && code <= 67) ||
+        (code >= 80 && code <= 82);
+    final bool snow = (code >= 71 && code <= 77) ||
+        code == 85 ||
+        code == 86;
+    final bool thunder = code >= 95;
+    final bool cloudy = code >= 1;
+    if (!cloudy && !fog && !drizzle && !rain && !snow && !thunder) {
+      // Clear (or unknown): orb alone, stars at night.
+      return SizedBox(
+        width: 46,
+        height: 46,
+        child: Stack(
+          children: <Widget>[
+            Positioned(left: 2, top: 4, child: orb),
+            if (night) ...<Widget>[
+              const Positioned(
+                right: 2,
+                top: 2,
+                child: Icon(Icons.star, size: 10, color: white),
+              ),
+              const Positioned(
+                right: 10,
+                top: 14,
+                child: Icon(Icons.star, size: 7, color: white),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+    final IconData? under = thunder
+        ? Icons.flash_on
+        : snow
+            ? Icons.ac_unit
+            : (rain || drizzle)
+                ? Icons.water_drop
+                : fog
+                    ? Icons.foggy
+                    : null;
+    return SizedBox(
+      width: 46,
+      height: 46,
+      child: Stack(
+        children: <Widget>[
+          if (code <= 2) Positioned(left: 0, top: 0, child: orb),
+          Positioned(
+            left: code <= 2 ? 14 : 6,
+            top: code <= 2 ? 14 : 2,
+            child: const Icon(Icons.cloud, size: 34, color: white),
+          ),
+          if (under != null)
+            Positioned(
+              left: 12,
+              bottom: 0,
+              child: Icon(
+                under,
+                size: 16,
+                color: thunder
+                    ? const Color(0xFFFFC94D)
+                    : const Color(0xFFBFE3FF),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _weatherCard({
     required AppStrings strings,
     required bool dark,
+    required NowBriefPeriod period,
     required Map<dynamic, dynamic>? weather,
   }) {
     final Object? temp = weather?['temperature'];
@@ -342,39 +419,10 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         weather?['weatherCode'] is num
             ? (weather!['weatherCode'] as num).toInt()
             : -1;
-    final bool rainy = (code >= 51 && code <= 67) ||
-        (code >= 80 && code <= 82) ||
-        code >= 95;
-    final Color cardColor =
-        dark ? const Color(0xFF2456A6) : const Color(0xFF3E8FE0);
+    final ({Color a, Color b}) gradient =
+        _weatherCardGradient(period, dark);
     const Color white = Color(0xFFFCFCFF);
-    final Widget glyph = SizedBox(
-      width: 46,
-      height: 46,
-      child: Stack(
-        children: <Widget>[
-          if (!rainy)
-            const Positioned(
-              left: 4,
-              top: 0,
-              child: Icon(
-                Icons.circle,
-                size: 36,
-                color: Color(0xFFFFC94D),
-              ),
-            ),
-          Positioned(
-            left: rainy ? 6 : 14,
-            top: rainy ? 2 : 16,
-            child: Icon(
-              rainy ? Icons.cloud : Icons.cloud,
-              size: 34,
-              color: white,
-            ),
-          ),
-        ],
-      ),
-    );
+    final Widget glyph = _weatherGlyph(code, period);
     final List<Widget> advice = <Widget>[
       if (uv is num)
         Text(
@@ -400,7 +448,11 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: cardColor,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: <Color>[gradient.a, gradient.b],
+        ),
         borderRadius: BorderRadius.circular(22),
       ),
       child: Column(
@@ -412,13 +464,15 @@ class _NowBriefScreenState extends State<NowBriefScreen>
               glyph,
               const SizedBox(width: 10),
               // F6 (native layout suggestion_ui_view_weather_
-              // as_day): temperature column is wrap-content,
-              // right block is the constrained one — F5 let
-              // the AQI label squeeze '23°' into a vertical
-              // stack. Temp never wraps; right label caps
-              // at 150dp with ellipsis (native lower text
-              // maxWidth 107dp, location maxWidth 91dp).
-              Column(
+              // as_day): temp never wraps (F5 let the AQI
+              // label squeeze '23°' vertical); right block
+              // caps at native maxWidth 107dp. F11: the
+              // native location maxWidth 91dp cut real names
+              // ('Thành phố Hồ C…'), so the temp/place column
+              // takes the remaining width and the place name
+              // wraps in full, never ellipsis.
+              Expanded(
+                child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Text(
@@ -437,21 +491,22 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                   ),
                   if (place.isNotEmpty)
                     Row(
-                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        const Icon(
-                          Icons.place_outlined,
-                          size: 14,
-                          color: white,
+                        const Padding(
+                          padding: EdgeInsets.only(top: 1),
+                          child: Icon(
+                            Icons.place_outlined,
+                            size: 14,
+                            color: white,
+                          ),
                         ),
                         const SizedBox(width: 2),
-                        ConstrainedBox(
-                          constraints:
-                              const BoxConstraints(maxWidth: 91),
+                        Expanded(
                           child: Text(
                             place,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                            maxLines: 2,
+                            softWrap: true,
                             style: LbTextStyles.body.copyWith(
                               fontSize: 12,
                               color: white,
@@ -460,9 +515,10 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                         ),
                       ],
                     ),
-                ],
+                  ],
+                ),
               ),
-              const Spacer(),
+              const SizedBox(width: 10),
               if (hasWeather)
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 107),
@@ -530,90 +586,402 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     );
   }
 
-  /// Section card in the native sleep-card shape: big value,
-  /// label under it, detail row, tinted icon blob right.
-  /// Frosted fill/radius from APK moments tokens.
-  Widget _sectionCard({
-    required bool dark,
-    required IconData icon,
-    required Color blobColor,
-    required String primary,
-    required String label,
-    required String detail,
-  }) {
-    // moments_card_root_background: #61FFFFFF /
-    // night #38000000, stroke 1dp #4DFFFFFF / #1AFFFFFF.
-    final Color fill = dark
-        ? const Color(0x38000000)
-        : const Color(0x61FFFFFF);
-    final Color stroke =
-        dark ? const Color(0x1AFFFFFF) : const Color(0x4DFFFFFF);
-    final Color textPrimary =
-        dark ? const Color(0xFFFCFCFF) : const Color(0xFF010102);
-    final Color textSecondary =
-        dark ? const Color(0xCCFCFCFF) : const Color(0xFF252528);
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: fill,
+  // F12 native card layouts (FEATURE-REA sec. N).
+  Color _cardFill(bool dark) =>
+      dark ? const Color(0x38000000) : const Color(0x61FFFFFF);
+  Color _cardStroke(bool dark) =>
+      dark ? const Color(0x1AFFFFFF) : const Color(0x4DFFFFFF);
+  Color _cardText(bool dark) =>
+      dark ? const Color(0xFFFCFCFF) : const Color(0xFF010102);
+
+  BoxDecoration _cardBox(bool dark) => BoxDecoration(
+        color: _cardFill(dark),
         borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: stroke),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  primary,
-                  // health_score_score_text_size 44, w600.
-                  style: LbTextStyles.display.copyWith(
-                    fontSize: 44,
-                    fontWeight: FontWeight.w600,
-                    height: 1.1,
-                    letterSpacing: 0,
-                    color: textPrimary,
-                  ),
+        border: Border.all(color: _cardStroke(dark)),
+      );
+
+  /// Wearable battery card: title 17 w600 marginBottom 8,
+  /// rows icon 24 + name 17 w400 marginStart 12, right
+  /// percent 12 w600 #ED5F64 + bar 30x9 gradient
+  /// #FF9160 -> #FFAE71 radius 4.5, row padV 18.
+  Widget _devicesCard({
+    required bool dark,
+    required AppStrings strings,
+  }) {
+    final Color text = _cardText(dark);
+    final Color tint =
+        dark ? const Color(0xFFE4E4E7) : const Color(0xFF252528);
+    final List<({String name, IconData icon, List<({String label, int level})> parts})>
+        rows = <({String name, IconData icon, List<({String label, int level})> parts})>[];
+    final Object? raw = _data?['devices'];
+    if (raw is List) {
+      for (final Object? entry in raw) {
+        if (entry is! Map) continue;
+        final List<({String label, int level})> parts =
+            <({String label, int level})>[];
+        final Object? left = entry['budsBatteryLeft'];
+        final Object? right = entry['budsBatteryRight'];
+        final Object? caseLevel = entry['budsBatteryCase'];
+        if (left is num) parts.add((label: 'L', level: left.toInt()));
+        if (right is num) {
+          parts.add((label: 'R', level: right.toInt()));
+        }
+        if (caseLevel is num) {
+          parts.add((
+            label: strings.nowBriefCaseLabel,
+            level: caseLevel.toInt(),
+          ));
+        }
+        if (parts.isEmpty && entry['batteryLevel'] is num) {
+          parts.add((
+            label: '',
+            level: (entry['batteryLevel'] as num).toInt(),
+          ));
+        }
+        if (parts.isEmpty) continue;
+        final Object? kind = entry['kind'];
+        rows.add((
+          name: entry['name']?.toString() ?? '',
+          icon: kind == 'WATCH'
+              ? Icons.watch_outlined
+              : kind == 'BAND'
+                  ? Icons.watch_outlined
+                  : Icons.headphones_outlined,
+          parts: parts,
+        ));
+      }
+    }
+    Widget bar(int level) => Container(
+          width: 30,
+          height: 9,
+          decoration: BoxDecoration(
+            color: dark
+                ? const Color(0x1AFFFFFF)
+                : const Color(0x1A000000),
+            borderRadius: BorderRadius.circular(4.5),
+          ),
+          child: FractionallySizedBox(
+            alignment: Alignment.centerLeft,
+            widthFactor: (level.clamp(0, 100)) / 100,
+            child: Container(
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: <Color>[
+                    Color(0xFFFF9160),
+                    Color(0xFFFFAE71),
+                  ],
                 ),
-                const SizedBox(height: 10),
-                Text(
-                  label,
-                  // health_score_title 16, colour
-                  // health_score_text_color.
-                  style: LbTextStyles.body.copyWith(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w400,
-                    letterSpacing: 0,
-                    color: dark
-                        ? const Color(0xFFA3A3A7)
-                        : const Color(0xFF848487),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  detail,
-                  // sleep item text 12sp.
+                borderRadius: BorderRadius.circular(4.5),
+              ),
+            ),
+          ),
+        );
+    Widget partRow(({String label, int level}) part) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            if (part.label.isNotEmpty) ...<Widget>[
+              SizedBox(
+                width: 16,
+                child: Text(
+                  part.label,
+                  textAlign: TextAlign.center,
                   style: LbTextStyles.body.copyWith(
                     fontSize: 12,
                     fontWeight: FontWeight.w400,
                     letterSpacing: 0,
-                    color: textSecondary,
+                    color: text,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+            ],
+            Text(
+              '${part.level}%',
+              style: LbTextStyles.body.copyWith(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0,
+                color: const Color(0xFFED5F64),
+              ),
+            ),
+            const SizedBox(width: 4),
+            bar(part.level),
+          ],
+        );
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: _cardBox(dark),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            strings.nowBriefDevicesTitle,
+            style: LbTextStyles.body.copyWith(
+              fontSize: 17,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0,
+              color: text,
+            ),
+          ),
+          const SizedBox(height: 8),
+          if (rows.isEmpty)
+            Text(
+              strings.nowBriefDevicesEmpty,
+              style: LbTextStyles.body.copyWith(
+                fontSize: 14,
+                fontWeight: FontWeight.w400,
+                letterSpacing: 0,
+                color: text,
+              ),
+            )
+          else
+            for (final row in rows)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 18),
+                child: Row(
+                  children: <Widget>[
+                    Icon(row.icon, size: 24, color: tint),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        row.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: LbTextStyles.body.copyWith(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w400,
+                          letterSpacing: 0,
+                          color: dark
+                              ? const Color(0xFFFAFAFF)
+                              : const Color(0xFF010102),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: <Widget>[
+                        for (final part in row.parts) partRow(part),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+
+  /// Phone battery card (travel battery layout): minH 141,
+  /// pad 16, title 17 w600, subtitle 14 marginTop 8,
+  /// spacer 16, percent 14 w600 + status 14 marginStart 8,
+  /// bar full width h15 marginTop 6, gradient
+  /// #6ECA4B -> #0AC165 on #33C9C9CC (night #4DC9C9CC).
+  Widget _phoneCard({
+    required bool dark,
+    required AppStrings strings,
+    required num? level,
+    required bool charging,
+  }) {
+    final Color text = _cardText(dark);
+    final int percent = level?.toInt() ?? 0;
+    final bool low = level is num && percent <= 20 && !charging;
+    return Container(
+      width: double.infinity,
+      constraints: const BoxConstraints(minHeight: 141),
+      padding: const EdgeInsets.all(16),
+      decoration: _cardBox(dark),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: <Widget>[
+          Text(
+            strings.nowBriefPhoneTitle,
+            style: LbTextStyles.body.copyWith(
+              fontSize: 17,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0,
+              color: text,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            charging
+                ? strings.nowBriefCharging
+                : strings.nowBriefNotCharging,
+            style: LbTextStyles.body.copyWith(
+              fontSize: 14,
+              fontWeight: FontWeight.w400,
+              letterSpacing: 0,
+              color: text,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: <Widget>[
+              Text(
+                level is num ? '$percent%' : '—',
+                style: LbTextStyles.body.copyWith(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0,
+                  color: text,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                charging
+                    ? strings.nowBriefCharging
+                    : strings.nowBriefNotCharging,
+                style: LbTextStyles.body.copyWith(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w400,
+                  letterSpacing: 0,
+                  color: text,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Container(
+            height: 15,
+            decoration: BoxDecoration(
+              color: dark
+                  ? const Color(0x4DC9C9CC)
+                  : const Color(0x33C9C9CC),
+              borderRadius: BorderRadius.circular(7.5),
+            ),
+            child: FractionallySizedBox(
+              alignment: Alignment.centerLeft,
+              widthFactor: (percent.clamp(0, 100)) / 100,
+              child: Container(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: low
+                        ? const <Color>[
+                            Color(0xFFE15F4F),
+                            Color(0xFFE15F4F),
+                          ]
+                        : const <Color>[
+                            Color(0xFF6ECA4B),
+                            Color(0xFF0AC165),
+                          ],
+                  ),
+                  borderRadius: BorderRadius.circular(7.5),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Data card: no native data-usage card exists, so the
+  /// Digital Wellbeing layout is the evidenced template:
+  /// title 16 bold marginTop 14, big value 24 bold,
+  /// detail 12, graph box margin 14, percent 12,
+  /// graph bg #1A000000/#1AFFFFFF active #0FCF6E.
+  Widget _dataCard({
+    required bool dark,
+    required AppStrings strings,
+    required num? wifi,
+    required num? mobile,
+  }) {
+    final Color text = _cardText(dark);
+    final num total = (wifi ?? 0) + (mobile ?? 0);
+    final bool hasData = wifi is num || mobile is num;
+    final double wifiShare =
+        total > 0 ? (wifi ?? 0) / total : 0;
+    return Container(
+      width: double.infinity,
+      decoration: _cardBox(dark),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  strings.nowBriefDataTitle,
+                  style: LbTextStyles.body.copyWith(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0,
+                    color: text,
+                  ),
+                ),
+                const SizedBox(height: 27),
+                Text(
+                  hasData ? _formatBytes(total) : '—',
+                  style: LbTextStyles.body.copyWith(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0,
+                    color: text,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  hasData
+                      ? 'Wi-Fi ${_formatBytes(wifi ?? 0)} · '
+                            'Mobile ${_formatBytes(mobile ?? 0)}'
+                      : strings.nowBriefDataEmpty,
+                  style: LbTextStyles.body.copyWith(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0,
+                    color: text,
                   ),
                 ),
               ],
             ),
           ),
-          Container(
-            width: 64,
-            height: 64,
-            decoration: BoxDecoration(
-              color: blobColor,
-              borderRadius: BorderRadius.circular(22),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+            child: Container(
+              height: 28,
+              decoration: BoxDecoration(
+                color: dark
+                    ? const Color(0x1AFFFFFF)
+                    : const Color(0x1A000000),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Stack(
+                children: <Widget>[
+                  FractionallySizedBox(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: wifiShare.clamp(0, 1),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0FCF6E),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 12),
+                      child: Text(
+                        hasData
+                            ? 'Wi-Fi ${(wifiShare * 100).round()}%'
+                            : '',
+                        style: LbTextStyles.body.copyWith(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0,
+                          color: text,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
-            child: Icon(icon, size: 32, color: textPrimary),
           ),
         ],
       ),
@@ -633,31 +1001,6 @@ class _NowBriefScreenState extends State<NowBriefScreen>
 
     final Object? phoneLevel = _data?['phoneBatteryLevel'];
     final bool phoneCharging = _data?['phoneCharging'] == true;
-    final String phonePrimary =
-        phoneLevel is num ? '${phoneLevel.toInt()}%' : '—';
-    final String phoneBody = phoneCharging
-        ? strings.nowBriefCharging
-        : strings.nowBriefNotCharging;
-
-    final List<String> deviceLines = _deviceLines(strings);
-    final String devicesBody = deviceLines.isEmpty
-        ? strings.nowBriefDevicesEmpty
-        : deviceLines.join('\n');
-    final String devicesPrimary = _devicesPrimary();
-
-    final Object? wifi = _data?['wifiBytesToday'];
-    final Object? mobile = _data?['mobileBytesToday'];
-    final bool hasData = wifi is num || mobile is num;
-    final String dataPrimary = hasData
-        ? _formatBytes(
-            (wifi is num ? wifi : 0) + (mobile is num ? mobile : 0),
-          )
-        : '—';
-    final String dataBody = hasData
-        ? 'Wi-Fi ${_formatBytes(wifi is num ? wifi : 0)} · '
-              'Mobile ${_formatBytes(mobile is num ? mobile : 0)}'
-        : strings.nowBriefDataEmpty;
-
     final Object? weatherRaw = _data?['weather'];
     final Map<dynamic, dynamic>? weather =
         weatherRaw is Map ? weatherRaw : null;
@@ -807,6 +1150,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                         _weatherCard(
                           strings: strings,
                           dark: dark,
+                          period: period,
                           weather: weather,
                         ),
                       ),
@@ -844,37 +1188,26 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                       const SizedBox(height: 16),
                       _stagger(
                         3,
-                        _sectionCard(
-                          dark: dark,
-                          icon: Icons.watch_outlined,
-                          blobColor: const Color(0xFFBFE8D8),
-                          primary: devicesPrimary,
-                          label: strings.nowBriefDevicesTitle,
-                          detail: devicesBody,
-                        ),
+                        _devicesCard(dark: dark, strings: strings),
                       ),
                       const SizedBox(height: 16),
                       _stagger(
                         4,
-                        _sectionCard(
+                        _phoneCard(
                           dark: dark,
-                          icon: Icons.smartphone_outlined,
-                          blobColor: const Color(0xFFFFE3A3),
-                          primary: phonePrimary,
-                          label: strings.nowBriefPhoneTitle,
-                          detail: phoneBody,
+                          strings: strings,
+                          level: phoneLevel is num ? phoneLevel : null,
+                          charging: phoneCharging,
                         ),
                       ),
                       const SizedBox(height: 16),
                       _stagger(
                         5,
-                        _sectionCard(
+                        _dataCard(
                           dark: dark,
-                          icon: Icons.data_usage_outlined,
-                          blobColor: const Color(0xFFD8D4FF),
-                          primary: dataPrimary,
-                          label: strings.nowBriefDataTitle,
-                          detail: dataBody,
+                          strings: strings,
+                          wifi: wifi is num ? wifi : null,
+                          mobile: mobile is num ? mobile : null,
                         ),
                       ),
                     ],

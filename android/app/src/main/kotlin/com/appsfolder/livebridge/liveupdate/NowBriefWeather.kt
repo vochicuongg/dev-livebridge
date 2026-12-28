@@ -295,7 +295,14 @@ internal object NowBriefWeather {
         }
     }
 
-    /** Locality name for the weather card, or null. */
+    /**
+     * Short real place name for the weather card, or null.
+     * F11: prefer the ward/district the user is actually in
+     * (subLocality, then subAdminArea — e.g. Tân Phú) over
+     * the long city locality that the card used to cut off
+     * ('Thành phố Hồ C…'). Only real Geocoder fields, in
+     * that order; blank fields are skipped.
+     */
     @Suppress("DEPRECATION")
     private fun placeName(
         context: Context,
@@ -306,8 +313,12 @@ internal object NowBriefWeather {
         val addresses = Geocoder(context, Locale.getDefault())
             .getFromLocation(lat, lon, 1)
         val address = addresses?.firstOrNull() ?: return null
-        address.locality ?: address.subAdminArea
-            ?: address.adminArea
+        listOf(
+            address.subLocality,
+            address.subAdminArea,
+            address.locality,
+            address.adminArea
+        ).firstOrNull { !it.isNullOrBlank() }?.trim()
     }.getOrNull()
 
     private fun prefs(context: Context) =

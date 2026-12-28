@@ -85,7 +85,7 @@ internal object NowBriefCapsule {
      * cancel() never fires deleteIntent, and the consumed
      * key is untouched, so the period is not consumed.
      */
-    private const val CAPSULE_STYLE_VERSION = 9
+    private const val CAPSULE_STYLE_VERSION = 10
 
     /** Post, refresh or cancel the capsule to match prefs + policy. */
     fun sync(context: Context) {
@@ -375,7 +375,11 @@ internal object NowBriefCapsule {
         // from the native drawable itself (untinted,
         // gradient disc intact); setLargeIcon(Bitmap) is
         // the overload this core version provides.
-        chipIcon.bitmap?.let { builder.setLargeIcon(it) }
+        // F10: large icon is ALWAYS the disc bitmap (native
+        // decode, or measured fallback) — never absent, so
+        // Samsung cannot fall back to the small-icon glyph
+        // squircle at the expanded-card head.
+        builder.setLargeIcon(chipIcon.bitmap)
         val notification = builder.build()
         if (SamsungLiveUpdateReparser.isSamsungDevice()) {
             // Samsung reads the ongoing-activity slots from
@@ -413,7 +417,16 @@ internal object NowBriefCapsule {
             putCharSequence(KEY_NOWBAR_PRIMARY_INFO, title)
             putCharSequence(KEY_NOWBAR_SECONDARY_INFO, subtitle)
             putInt(KEY_CHIP_BG_COLOR, chipBackgroundColor)
-            putBoolean(KEY_SHOW_SMALL_ICON, true)
+            // F10 device evidence (29/12 04:20): with
+            // showSmallIcon=true Samsung drew the sunrise
+            // small-icon glyph on a solid blue squircle at
+            // the expanded-card head, even though chip/
+            // nowbar/first/large all carried the disc.
+            // Hiding the small icon in the card head lets
+            // firstIcon/largeIcon (the disc) show; the
+            // status-bar small icon stays the monochrome
+            // glyph per platform convention.
+            putBoolean(KEY_SHOW_SMALL_ICON, false)
             // F7/F8 icon slot audit: ONE native resource
             // icon (brief_activity_icon_<period> via
             // Icon.createWithResource, no tint) feeds every
@@ -451,7 +464,7 @@ internal object NowBriefCapsule {
     /** Framework icon for Samsung slots + large-icon bitmap. */
     private class CapsuleIcon(
         val icon: Icon,
-        val bitmap: Bitmap?
+        val bitmap: Bitmap
     )
 
     private fun capsuleIcon(
@@ -547,6 +560,7 @@ internal object NowBriefCapsule {
                                     resources.getDrawable(id, null)
                                 )
                             }.getOrNull()
+                                ?: fallbackDiscBitmap(period)
                         )
                     }
                 }
