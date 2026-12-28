@@ -1,7 +1,6 @@
 package com.kakao.taxi.liveupdate
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class BudsNowBarSegmentScalePolicyTest {
@@ -15,15 +14,39 @@ class BudsNowBarSegmentScalePolicyTest {
         width, height, state, isDefault
     )
 
-    @Test fun portraitMainIsNotScaled() {
+    @Test fun portraitMainCapsAtRoundShadeWidth() {
         val surface = BudsNowBarSegmentScalePolicy.surface(1080, 2640)
         assertEquals(
             BudsNowBarSegmentScalePolicy.Surface.PORTRAIT, surface
         )
-        // Null = match_parent x wrap_content, the exact
-        // pre-landscape main lock/standby/shade form.
-        assertNull(BudsNowBarSegmentScalePolicy.widthDp(surface))
-        assertNull(BudsNowBarSegmentScalePolicy.heightDp(surface))
+        // Round 648: the owner-confirmed shade segment is
+        // ~263dp wide / ~60.6dp tall and round. A wider
+        // phone's match_parent segment stretched into the
+        // host height cap and squashed buttons into ovals,
+        // so portrait caps at 264dp on every wider screen.
+        for (screenWidthDp in listOf(360, 393, 412, 480)) {
+            assertEquals(
+                264f,
+                BudsNowBarSegmentScalePolicy.widthDp(
+                    surface, screenWidthDp
+                )
+            )
+        }
+        assertEquals(
+            60.8f,
+            BudsNowBarSegmentScalePolicy.heightDp(surface, 412),
+            0.01f
+        )
+        // A narrow phone shrinks below the cap instead of
+        // overflowing its card.
+        assertEquals(
+            224f,
+            BudsNowBarSegmentScalePolicy.widthDp(surface, 320)
+        )
+        assertEquals(
+            264f,
+            BudsNowBarSegmentScalePolicy.widthDp(surface, 0)
+        )
     }
 
     @Test fun landscapeMainShrinksToShadeHeightCap() {
@@ -38,7 +61,7 @@ class BudsNowBarSegmentScalePolicyTest {
         // cap instead of squashing into ovals.
         assertEquals(
             55.27f,
-            BudsNowBarSegmentScalePolicy.heightDp(surface)!!,
+            BudsNowBarSegmentScalePolicy.heightDp(surface),
             0.01f
         )
     }
@@ -53,7 +76,7 @@ class BudsNowBarSegmentScalePolicyTest {
         )
         assertEquals(
             59.88f,
-            BudsNowBarSegmentScalePolicy.heightDp(surface)!!,
+            BudsNowBarSegmentScalePolicy.heightDp(surface),
             0.01f
         )
     }
@@ -61,15 +84,16 @@ class BudsNowBarSegmentScalePolicyTest {
     @Test fun scaledSurfacesPreserveDesignAspect() {
         // One segment serves 2/3/4 buttons; preserving the
         // 330:76 aspect keeps every circle round and every
-        // tap area centred on its button.
+        // tap area centred on its button, portrait included.
         for (surface in listOf(
+            BudsNowBarSegmentScalePolicy.Surface.PORTRAIT,
             BudsNowBarSegmentScalePolicy.Surface.LANDSCAPE,
             BudsNowBarSegmentScalePolicy.Surface.COVER
         )) {
             assertEquals(
                 330f / 76f,
-                BudsNowBarSegmentScalePolicy.widthDp(surface)!! /
-                    BudsNowBarSegmentScalePolicy.heightDp(surface)!!,
+                BudsNowBarSegmentScalePolicy.widthDp(surface, 412) /
+                    BudsNowBarSegmentScalePolicy.heightDp(surface, 412),
                 0.001f
             )
         }

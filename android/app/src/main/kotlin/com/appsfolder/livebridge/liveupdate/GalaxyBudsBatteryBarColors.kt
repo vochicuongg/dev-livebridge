@@ -3,18 +3,19 @@ package com.kakao.taxi.liveupdate
 /**
  * Round 351: Buds battery-bar colours, shared by the Now Bar
  * rows and mirrored in Galaxy Buds home. A part that is
- * really charging keeps the established blue; a part that is
- * not charging is white. Round 645: a part at ≤20% and not
- * charging fills red (owner) — the battery tube only; the
- * Buds Now Bar pill colour is unchanged. Round 356
- * brightens the neutral
- * grey track after the old slate looked submerged on the
- * dark card, while keeping both fills distinct in either
- * card theme.
+ * really charging keeps the established blue. Round 645: a
+ * part at ≤20% and not charging fills red (owner) — the
+ * battery tube only; the Buds Now Bar pill colour is
+ * unchanged. Round 648 fixes Light Mode: the old white
+ * not-charging fill vanished on the pale card, so light
+ * cards use the primary dark fill over a pale track. Dark
+ * cards keep the established white fill and Round 356
+ * neutral-grey track exactly.
  */
 internal object GalaxyBudsBatteryBarColors {
     const val CHARGING_FILL = 0xFF2E7CF6.toInt()
     const val NOT_CHARGING_FILL = 0xFFFFFFFF.toInt()
+    const val LIGHT_NOT_CHARGING_FILL = 0xFF1A1C20.toInt()
     const val LOW_BATTERY_FILL = 0xFFE53935.toInt()
     const val LOW_BATTERY_THRESHOLD_PERCENT = 20
 
@@ -22,17 +23,22 @@ internal object GalaxyBudsBatteryBarColors {
     // card but still darker than the white fill.
     const val DARK_TRACK = 0xFF7A828F.toInt()
 
-    // Light card: a step darker so the track and the white
-    // fill both remain readable against the pale card.
-    const val LIGHT_TRACK = 0xFF6B7280.toInt()
+    // Light card: pale track behind the dark fill, so the
+    // filled and remaining portions both read at a glance.
+    const val LIGHT_TRACK = 0xFFD7DCE3.toInt()
 
-    fun fillColor(charging: Boolean, level: Int? = null): Int =
+    fun fillColor(
+        charging: Boolean,
+        level: Int? = null,
+        nightMode: Boolean = true
+    ): Int =
         when {
             charging -> CHARGING_FILL
             level != null &&
                 level <= LOW_BATTERY_THRESHOLD_PERCENT ->
                 LOW_BATTERY_FILL
-            else -> NOT_CHARGING_FILL
+            nightMode -> NOT_CHARGING_FILL
+            else -> LIGHT_NOT_CHARGING_FILL
         }
 
     fun trackColor(nightMode: Boolean): Int =

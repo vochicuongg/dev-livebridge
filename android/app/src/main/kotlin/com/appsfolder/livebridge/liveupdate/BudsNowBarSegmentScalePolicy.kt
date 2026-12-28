@@ -1,11 +1,20 @@
 package com.kakao.taxi.liveupdate
 
 /**
- * Round 632: only the two hosts that broke the segment
- * are scaled. Portrait main-screen lock / standby /
- * shade keep the pre-landscape form exactly:
- * match_parent width and wrap_content height (the
+ * Round 632: landscape and cover hosts are scaled.
+ * Portrait main-screen lock / standby / shade originally
+ * kept match_parent width and wrap_content height (the
  * 330dp cap from Rounds 628/631 changed all three).
+ * Round 648: a wider portrait phone (Buds4 screenshot)
+ * stretched that match_parent segment past the host
+ * height cap again and the buttons turned into wide
+ * ovals. Portrait therefore caps at the ~264dp width the
+ * owner-confirmed shade form already had (60.8dp tall,
+ * inside the cap); narrower screens shrink below it from
+ * their screen width instead of overflowing. The segment
+ * stays centred and every layer shares the same bounds,
+ * so circles, glyphs, labels and tap areas stay aligned
+ * for 2/3/4 buttons.
  *
  * - Landscape shade caps the card height (~58-60dp for
  *   the segment), so the portrait segment squashed into
@@ -49,6 +58,11 @@ package com.kakao.taxi.liveupdate
 internal object BudsNowBarSegmentScalePolicy {
     const val LANDSCAPE_WIDTH_DP = 240f
     const val COVER_WIDTH_DP = 260f
+    const val PORTRAIT_MAX_WIDTH_DP = 264f
+    private const val PORTRAIT_MIN_WIDTH_DP = 220f
+    // Card margins plus the 58dp + 16dp content padding
+    // around the segment on a portrait phone.
+    private const val PORTRAIT_CHROME_DP = 96f
     private const val DESIGN_WIDTH_DP = 330f
     private const val DESIGN_HEIGHT_DP = 76f
 
@@ -115,19 +129,34 @@ internal object BudsNowBarSegmentScalePolicy {
         else Surface.PORTRAIT
 
     /**
-     * Fixed segment width for scaled surfaces, or null
-     * for portrait main, which must stay match_parent
-     * exactly as before the landscape rounds.
+     * Fixed segment width for every surface. Portrait is
+     * capped at [PORTRAIT_MAX_WIDTH_DP] so a wide phone
+     * cannot stretch the segment into the host height cap
+     * and squash the circles; a narrow phone gets its
+     * available width instead of an overflowing cap.
      */
-    fun widthDp(surface: Surface): Float? = when (surface) {
-        Surface.PORTRAIT -> null
+    fun widthDp(
+        surface: Surface,
+        screenWidthDp: Int = 0
+    ): Float = when (surface) {
+        Surface.PORTRAIT -> if (screenWidthDp > 0) {
+            (screenWidthDp - PORTRAIT_CHROME_DP)
+                .coerceIn(
+                    PORTRAIT_MIN_WIDTH_DP,
+                    PORTRAIT_MAX_WIDTH_DP
+                )
+        } else {
+            PORTRAIT_MAX_WIDTH_DP
+        }
         Surface.LANDSCAPE -> LANDSCAPE_WIDTH_DP
         Surface.COVER -> COVER_WIDTH_DP
     }
 
-    /** Aspect height for scaled surfaces; null = wrap. */
-    fun heightDp(surface: Surface): Float? =
-        widthDp(surface)?.let {
-            it * DESIGN_HEIGHT_DP / DESIGN_WIDTH_DP
-        }
+    /** Aspect height preserving the 330:76 design. */
+    fun heightDp(
+        surface: Surface,
+        screenWidthDp: Int = 0
+    ): Float =
+        widthDp(surface, screenWidthDp) *
+            DESIGN_HEIGHT_DP / DESIGN_WIDTH_DP
 }

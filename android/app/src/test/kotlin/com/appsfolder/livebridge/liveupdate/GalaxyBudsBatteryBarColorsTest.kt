@@ -42,22 +42,46 @@ class GalaxyBudsBatteryBarColorsTest {
         )
     }
 
-    @Test fun notChargingBarIsWhite() {
+    @Test fun notChargingBarFollowsCardTheme() {
+        // Dark card keeps the established white fill.
         assertEquals(
             0xFFFFFFFF.toInt(),
-            GalaxyBudsBatteryBarColors.fillColor(charging = false)
+            GalaxyBudsBatteryBarColors.fillColor(
+                charging = false, nightMode = true
+            )
+        )
+        // Round 648: white vanished on the pale Light Mode
+        // card, so the light fill is primary dark. Charging
+        // blue and low red still win in both themes.
+        assertEquals(
+            0xFF1A1C20.toInt(),
+            GalaxyBudsBatteryBarColors.fillColor(
+                charging = false, level = 98, nightMode = false
+            )
+        )
+        assertEquals(
+            0xFF2E7CF6.toInt(),
+            GalaxyBudsBatteryBarColors.fillColor(
+                charging = true, level = 98, nightMode = false
+            )
+        )
+        assertEquals(
+            0xFFE53935.toInt(),
+            GalaxyBudsBatteryBarColors.fillColor(
+                charging = false, level = 20, nightMode = false
+            )
         )
     }
 
-    @Test fun trackContrastsWhiteFillInBothThemes() {
-        // Round 356: brighter neutral grey on dark cards,
-        // one step darker on light cards.
+    @Test fun trackContrastsFillInBothThemes() {
+        // Round 356 dark track unchanged; Round 648 light
+        // track is pale behind the dark light fill.
         assertEquals(
             0xFF7A828F.toInt(),
             GalaxyBudsBatteryBarColors.trackColor(nightMode = true)
         )
         assertEquals(
-            0xFF6B7280.toInt(),
+            0xFFD7DCE3.toInt(),
             GalaxyBudsBatteryBarColors.trackColor(nightMode = false)
         )
         assertNotEquals(
@@ -65,7 +89,7 @@ class GalaxyBudsBatteryBarColorsTest {
             GalaxyBudsBatteryBarColors.trackColor(nightMode = true)
         )
         assertNotEquals(
-            GalaxyBudsBatteryBarColors.NOT_CHARGING_FILL,
+            GalaxyBudsBatteryBarColors.LIGHT_NOT_CHARGING_FILL,
             GalaxyBudsBatteryBarColors.trackColor(nightMode = false)
         )
     }

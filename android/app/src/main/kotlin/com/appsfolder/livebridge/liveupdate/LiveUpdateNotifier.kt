@@ -221,7 +221,12 @@ object LiveUpdateNotifier {
     // cards overflow symmetrically into the 14dp circle
     // edge inset before any circle is clipped.
     // Round 639: custom colour for Galaxy Buds only.
-    private const val BUDS_CAPSULE_STYLE_VERSION = 639
+    // Round 648: Light Mode Buds card (dark battery fill,
+    // pale inactive noise buttons/track, dark labels and
+    // icons) and portrait segment capped at the round
+    // shade width so wide phones cannot squash buttons
+    // into ovals. Repost once on overlay install.
+    private const val BUDS_CAPSULE_STYLE_VERSION = 648
     // Round 395 (owner request): shade order for LiveBridge's
     // own Now Bar capsules. Android documents sortKey as
     // ordering notifications from the same package; it does
@@ -2530,7 +2535,15 @@ object LiveUpdateNotifier {
             budsCapsule: Boolean
         ): Boolean {
             val signature = capsuleSignature(
-                devices, locked = rankingLocked
+                devices,
+                locked = rankingLocked,
+                // Round 648: the Buds card palette is baked
+                // into RemoteViews/bitmap, so a Light/Dark
+                // flip must change the signature or dedupe
+                // keeps the previous theme's white labels.
+                nightMode = context.resources.configuration
+                    .uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+                    Configuration.UI_MODE_NIGHT_YES
             )
             val previousSignature = synchronized(stateLock) {
                 postedCapsuleSignatures[id]
@@ -3065,7 +3078,8 @@ object LiveUpdateNotifier {
 
     private fun capsuleSignature(
         devices: List<ConnectedDeviceInfo>,
-        locked: Boolean = false
+        locked: Boolean = false,
+        nightMode: Boolean = false
     ): String = (
         // Round 646: lock/unlock flips the ranking mode
         // (neutral lock pill vs tiered shade order), so
@@ -3084,7 +3098,8 @@ object LiveUpdateNotifier {
         }
         ) + (
         if (devices.any { it.budsModel != null }) {
-            "budsStyle=$BUDS_CAPSULE_STYLE_VERSION|"
+            "budsStyle=$BUDS_CAPSULE_STYLE_VERSION|" +
+                "budsTheme=${if (nightMode) "dark" else "light"}|"
         } else if (devices.any {
                 it.kind == ConnectedDeviceKind.WATCH
             }
@@ -4410,6 +4425,20 @@ object LiveUpdateNotifier {
         } else {
             0xFF5A6472.toInt()
         }
+        // Round 648: the translucent Samsung card can turn
+        // pale over a bright wallpaper even in Dark Mode,
+        // where the old #B8C0CC device-name subtitle sank
+        // into it. The subtitle alone brightens and the
+        // layout adds a thin dark shadow in values-night;
+        // ETA suffixes keep secondaryText and Light Mode
+        // keeps its established dark subtitle.
+        val subtitleText = if (
+            nightMode == Configuration.UI_MODE_NIGHT_YES
+        ) {
+            0xFFE3EAF3.toInt()
+        } else {
+            secondaryText
+        }
         return RemoteViews(context.packageName, R.layout.notification_buds_expanded).apply {
             val titleSegments =
                 budsBatteryTitleSegments(context, device)
@@ -4443,7 +4472,7 @@ object LiveUpdateNotifier {
                 title, titleSegments, titleBoltIcon, primaryText
             )
             setTextViewText(R.id.buds_subtitle, subtitle)
-            setTextColor(R.id.buds_subtitle, secondaryText)
+            setTextColor(R.id.buds_subtitle, subtitleText)
 
             fun row(
                 rowId: Int,
@@ -4495,15 +4524,19 @@ object LiveUpdateNotifier {
                 setProgressBar(barId, 100, level, false)
                 // Round 351 (owner request): each part's bar
                 // follows its own real charging state — blue
-                // while charging, white while not. The track
-                // is theme-aware so the white fill still reads
-                // on a light card. Geometry, learning label,
-                // bolt, slider and pill are unchanged.
+                // while charging. Round 648: not charging is
+                // white only on the dark card; on the pale
+                // Light Mode card it is primary dark over a
+                // pale track, because the white fill vanished
+                // there. Geometry, learning label, bolt,
+                // slider and pill are unchanged.
                 setColorStateList(
                     barId, "setProgressTintList",
                     ColorStateList.valueOf(
                         GalaxyBudsBatteryBarColors.fillColor(
-                            charging, level
+                            charging, level,
+                            nightMode ==
+                                Configuration.UI_MODE_NIGHT_YES
                         )
                     )
                 )
@@ -4634,47 +4667,34 @@ object LiveUpdateNotifier {
                 setViewVisibility(R.id.buds_mode_segment, View.GONE)
             } else {
                 setViewVisibility(R.id.buds_mode_segment, View.VISIBLE)
-                // Round 632: portrait main restores the
-                // pre-landscape match_parent x wrap_content
-                // segment on lock / standby / shade alike;
-                // only landscape (240dp) and cover (272dp)
-                // pin a fixed aspect size. The portrait
-                // values are set explicitly so a surviving
-                // form shrunk for landscape/cover reapplies
-                // back to the main geometry on repost.
+                // Round 632: landscape (240dp) and cover
+                // (260dp) pin a fixed aspect size. Round 648:
+                // portrait also pins its aspect size, capped
+                // at the owner-confirmed ~264dp shade width.
+                // A wider phone's match_parent segment was
+                // stretched into the host height cap and the
+                // buttons squashed into wide ovals; the cap
+                // keeps every surface at or below the round
+                // shade height, centred, with all layers in
+                // the same bounds.
                 val (segmentSurface, segmentDisplays) =
                     budsSegmentSurface(context)
+                val segmentScreenWidthDp = context.resources
+                    .configuration.screenWidthDp
                 val segmentWidthDp = BudsNowBarSegmentScalePolicy
-                    .widthDp(segmentSurface)
+                    .widthDp(segmentSurface, segmentScreenWidthDp)
                 val segmentHeightDp = BudsNowBarSegmentScalePolicy
-                    .heightDp(segmentSurface)
-                if (segmentWidthDp == null ||
-                    segmentHeightDp == null
-                ) {
-                    setViewLayoutWidth(
-                        R.id.buds_mode_segment,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                            .toFloat(),
-                        TypedValue.COMPLEX_UNIT_PX
-                    )
-                    setViewLayoutHeight(
-                        R.id.buds_mode_segment,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                            .toFloat(),
-                        TypedValue.COMPLEX_UNIT_PX
-                    )
-                } else {
-                    setViewLayoutWidth(
-                        R.id.buds_mode_segment,
-                        segmentWidthDp,
-                        TypedValue.COMPLEX_UNIT_DIP
-                    )
-                    setViewLayoutHeight(
-                        R.id.buds_mode_segment,
-                        segmentHeightDp,
-                        TypedValue.COMPLEX_UNIT_DIP
-                    )
-                }
+                    .heightDp(segmentSurface, segmentScreenWidthDp)
+                setViewLayoutWidth(
+                    R.id.buds_mode_segment,
+                    segmentWidthDp,
+                    TypedValue.COMPLEX_UNIT_DIP
+                )
+                setViewLayoutHeight(
+                    R.id.buds_mode_segment,
+                    segmentHeightDp,
+                    TypedValue.COMPLEX_UNIT_DIP
+                )
                 Log.i(
                     TAG,
                     "Buds segment surface=$segmentSurface " +
@@ -5166,24 +5186,17 @@ object LiveUpdateNotifier {
         val centers = GalaxyBudsNoiseSliderGeometry
             .centersDp(330f, modes.size)
             .map { centerDp -> centerDp * scale }
-        // Home colours exactly, day and night: selected
-        // #387AFF, unselected circle/track #3E3E3E,
-        // unselected label #FAFAFF, white Samsung icon.
-        val blue = 0xFF387AFF.toInt()
-        val trackColor = 0xFF3E3E3E.toInt()
-        val circleColor = 0xFF3E3E3E.toInt()
-        val labelColor = 0xFFFAFAFF.toInt()
-
-        fun lerpColor(from: Int, to: Int, fraction: Float): Int {
-            val f = fraction.coerceIn(0f, 1f)
-            fun channel(shift: Int): Int {
-                val a = (from shr shift) and 0xFF
-                val b = (to shr shift) and 0xFF
-                return (a + (b - a) * f).toInt().coerceIn(0, 255)
-            }
-            return (channel(24) shl 24) or (channel(16) shl 16) or
-                (channel(8) shl 8) or channel(0)
-        }
+        // Round 648: Dark Mode keeps the home colours
+        // exactly (selected #387AFF, unselected
+        // circle/track #3E3E3E, label #FAFAFF, white icon).
+        // Light Mode uses a pale inactive circle/track
+        // with dark labels/icons; white labels on the pale
+        // card were unreadable. The vector layer reads the
+        // same inactive colour from @color/buds_noise_inactive.
+        val blue = GalaxyBudsNoiseSliderColors.SELECTED
+        val trackColor = GalaxyBudsNoiseSliderColors.inactive(night)
+        val circleColor = GalaxyBudsNoiseSliderColors.inactive(night)
+        val labelColor = GalaxyBudsNoiseSliderColors.label(night)
 
         // Material Icons.person at 28dp, same proportions as
         // home: head circle r=4/24 of the icon box centred
@@ -5363,7 +5376,8 @@ object LiveUpdateNotifier {
                 }
             }
             val icon = SamsungDeviceIcons.budsNoiseIconBitmap(
-                context, mode, 0xFFFFFFFF.toInt()
+                context, mode,
+                GalaxyBudsNoiseSliderColors.icon(night, weight)
             )
             if (icon != null) {
                 val half = 18f * scale
@@ -5385,7 +5399,9 @@ object LiveUpdateNotifier {
                 }
                 person(
                     centers[index],
-                    (0x00FFFFFF) or ((iconAlpha * 255f).toInt() shl 24)
+                    (GalaxyBudsNoiseSliderColors.icon(night, weight) and
+                        0x00FFFFFF) or
+                        ((iconAlpha * 255f).toInt() shl 24)
                 )
             }
         }
@@ -5421,7 +5437,10 @@ object LiveUpdateNotifier {
                 paint.textSize = (12f * scale * available / measured)
                     .coerceAtLeast(7f * scale)
             }
-            paint.color = lerpColor(labelColor, blue, weight)
+            val fillColor = GalaxyBudsNoiseSliderColors
+                .lerpColor(labelColor, blue, weight)
+            val haloColor = GalaxyBudsNoiseSliderColors
+                .labelHalo(night, weight)
             lines.forEachIndexed { lineIndex, line ->
                 val textWidth = paint.measureText(line)
                 val x = (centers[index] - textWidth / 2f)
@@ -5434,6 +5453,21 @@ object LiveUpdateNotifier {
                 // bitmap on lock and shade alike
                 // (Rounds 633-634 trim from 64/78.4dp).
                 val baseline = (59f + lineIndex * 14.4f) * scale
+                // Round 648: thin dark halo behind the
+                // near-white Dark Mode label, because the
+                // translucent card can be pale over a
+                // bright wallpaper. Same centre, baseline
+                // and fill colour; Light Mode and the
+                // selected blue label draw no halo.
+                if (haloColor != 0) {
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = 1.6f * scale
+                    paint.strokeJoin = Paint.Join.ROUND
+                    paint.color = haloColor
+                    canvas.drawText(line, x, baseline, paint)
+                    paint.style = Paint.Style.FILL
+                }
+                paint.color = fillColor
                 canvas.drawText(line, x, baseline, paint)
             }
         }

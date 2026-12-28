@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#A5FFF0</color>
+    <!-- Round 648: Buds noise inactive circle/track. -->
+    <color name="buds_noise_inactive">#DDE3EA</color>
+    <!-- Light subtitle is already dark: no shadow. -->
+    <color name="buds_subtitle_shadow">#00000000</color>
 </resources>

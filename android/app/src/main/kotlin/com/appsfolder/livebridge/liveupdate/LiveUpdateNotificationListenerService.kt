@@ -118,8 +118,10 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
     }
 
     // Round 632: rotation / fold-unfold / lock changes
-    // which Buds segment form fits (portrait main
-    // match_parent, landscape 240dp, cover 272dp). The
+    // which Buds segment form fits (portrait capped,
+    // landscape 240dp, cover 260dp). Round 648: a
+    // Light/Dark flip also changes the baked Buds card
+    // palette, so night mode joins the repost key. The
     // Samsung host reapplies the surviving RemoteViews
     // form, so a surface-or-lock change clean-reposts
     // the capsule once (debounced, callbacks arrive in
@@ -160,7 +162,10 @@ class LiveUpdateNotificationListenerService : NotificationListenerService() {
                 applicationContext
             )
         val locked = isKeyguardLockedNow()
-        val key = "$surface|locked=$locked"
+        val night = resources.configuration.uiMode and
+            Configuration.UI_MODE_NIGHT_MASK ==
+            Configuration.UI_MODE_NIGHT_YES
+        val key = "$surface|locked=$locked|night=$night"
         if (key == lastBudsSurfaceKey) return
         lastBudsSurfaceKey = key
         Log.i(

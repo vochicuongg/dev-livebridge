@@ -173,6 +173,10 @@
         android:gravity="center_vertical"
         android:includeFontPadding="false"
         android:maxLines="1"
+        android:shadowColor="@color/buds_subtitle_shadow"
+        android:shadowDx="0"
+        android:shadowDy="1"
+        android:shadowRadius="3"
         android:textColor="#FFFFFF"
         android:textSize="12sp" />
 

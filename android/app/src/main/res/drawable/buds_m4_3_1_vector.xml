@@ -8,7 +8,7 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="330dp" android:height="76dp"
     android:viewportWidth="330" android:viewportHeight="76">
-    <path android:fillColor="#3E3E3E" android:pathData="M62,21 h206 v6 h-206 z" />
+    <path android:fillColor="@color/buds_noise_inactive" android:pathData="M62,21 h206 v6 h-206 z" />
     <group>
         <clip-path android:pathData="M143.67,0 h127.33 v76 h-127.33 z" />
         <group android:name="train">
@@ -17,22 +17,22 @@
     </group>
     <group>
         <clip-path android:pathData="M14,24 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0" />
-        <path android:fillColor="#3E3E3E" android:pathData="M14,0 h48 v48 h-48 z" />
+        <path android:fillColor="@color/buds_noise_inactive" android:pathData="M14,0 h48 v48 h-48 z" />
     </group>
     <group>
         <clip-path android:pathData="M183.33,24 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0" />
-        <path android:fillColor="#3E3E3E" android:pathData="M183.33,0 h48 v48 h-48 z" />
+        <path android:fillColor="@color/buds_noise_inactive" android:pathData="M183.33,0 h48 v48 h-48 z" />
     </group>
     <group>
         <clip-path android:pathData="M268,24 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0" />
-        <path android:fillColor="#3E3E3E" android:pathData="M268,0 h48 v48 h-48 z" />
+        <path android:fillColor="@color/buds_noise_inactive" android:pathData="M268,0 h48 v48 h-48 z" />
         <group android:name="sourceLiquid">
             <path android:fillColor="#387AFF" android:pathData="M268,0 h48 v48 h-48 z" />
         </group>
     </group>
     <group>
         <clip-path android:pathData="M98.67,24 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0" />
-        <path android:fillColor="#3E3E3E" android:pathData="M98.67,0 h48 v48 h-48 z" />
+        <path android:fillColor="@color/buds_noise_inactive" android:pathData="M98.67,0 h48 v48 h-48 z" />
         <group android:name="destinationLiquid">
             <path android:fillColor="#387AFF" android:pathData="M98.67,0 h48 v48 h-48 z" />
         </group>
