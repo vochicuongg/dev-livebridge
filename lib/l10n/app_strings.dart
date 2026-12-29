@@ -2952,9 +2952,14 @@ class AppStrings {
     vi: ' hôm nay của bạn.',
   );
   String get nowBriefUvLabel => tr(
-    en: 'UV index',
-    ru: 'Индекс УФ',
-    vi: 'Chỉ số UV',
+    en: "Today's maximum UV",
+    ru: 'Максимальный УФ сегодня',
+    vi: 'UV cao nhất hôm nay',
+  );
+  String get nowBriefTomorrowLabel => tr(
+    en: 'Tomorrow',
+    ru: 'Завтра',
+    vi: 'Ngày mai',
   );
   String get nowBriefAqiLabel => tr(
     en: 'Air quality',
@@ -2989,6 +2994,11 @@ class AppStrings {
     en: 'Sunset',
     ru: 'Закат',
     vi: 'Hoàng hôn',
+  );
+  String get nowBriefSunriseLabel => tr(
+    en: 'Sunrise',
+    ru: 'Восход',
+    vi: 'Bình minh',
   );
   String nowBriefSunsetAt(String time) => tr(
     en: 'Sunset at $time',
@@ -3170,6 +3180,7 @@ class AppStrings {
   );
   String nowBriefContentCardTitle(String id) => switch (id) {
         'weather' => nowBriefWeatherTitle,
+        'alarm' => nowBriefAlarmTitle,
         'energy' => nowBriefEnergyTitle,
         'devices' => tr(
             en: 'Device management',
@@ -3185,6 +3196,67 @@ class AppStrings {
             vi: 'Tin tức',
           ),
         _ => id,
+      };
+  // F60 morning-alarm card. Reference (Cường
+  // 29/12): evening intro "Bạn đã đặt 1 chuông báo
+  // cho buổi sáng" above a white card with a purple
+  // alarm glyph, "Chuông báo buổi sáng" and the time.
+  // The public next-alarm API only proves the next
+  // Samsung Clock alarm, not the total count, so the
+  // intro says "next" instead of claiming a total.
+  String get nowBriefAlarmTitle => tr(
+    en: 'Morning alarm',
+    ru: 'Утренний будильник',
+    vi: 'Chuông báo buổi sáng',
+  );
+  String get nowBriefAlarmIntroPrefix => tr(
+    en: 'Your next ',
+    ru: 'Ваш следующий ',
+    vi: 'Bạn đã đặt ',
+  );
+  String get nowBriefAlarmIntroTopic => tr(
+    en: 'morning alarm',
+    ru: 'утренний будильник',
+    vi: 'chuông báo buổi sáng',
+  );
+  String get nowBriefAlarmIntroSuffix => tr(
+    en: ' is set.',
+    ru: ' уже установлен.',
+    vi: ' tiếp theo.',
+  );
+  String get nowBriefAlarmLoading => tr(
+    en: 'Reading Samsung Clock...',
+    ru: 'Читаем Samsung Clock...',
+    vi: 'Đang đọc Samsung Clock...',
+  );
+  String get nowBriefAlarmNone => tr(
+    en: 'No morning alarm is set in Samsung Clock. Tap to open Samsung Clock.',
+    ru: 'В Samsung Clock нет утреннего будильника. Нажмите, чтобы открыть Samsung Clock.',
+    vi: 'Chưa có chuông báo buổi sáng trong Samsung Clock. Chạm để mở Samsung Clock.',
+  );
+  String get nowBriefAlarmOtherApp => tr(
+    en: 'The next alarm belongs to another app, so Now Brief does not show it as Samsung Clock data. Tap to open Samsung Clock.',
+    ru: 'Следующий будильник принадлежит другому приложению, поэтому Now Brief не показывает его как данные Samsung Clock. Нажмите, чтобы открыть Samsung Clock.',
+    vi: 'Báo thức kế tiếp thuộc ứng dụng khác, nên Now Brief không hiển thị nó như dữ liệu Samsung Clock. Chạm để mở Samsung Clock.',
+  );
+  String get nowBriefAlarmNotMorning => tr(
+    en: 'The next Samsung Clock alarm is not a morning alarm. Tap to open Samsung Clock.',
+    ru: 'Следующий будильник Samsung Clock не утренний. Нажмите, чтобы открыть Samsung Clock.',
+    vi: 'Chuông báo Samsung Clock kế tiếp không thuộc buổi sáng. Chạm để mở Samsung Clock.',
+  );
+  String get nowBriefAlarmClockMissing => tr(
+    en: 'Samsung Clock was not found on this phone.',
+    ru: 'Samsung Clock не найден на этом телефоне.',
+    vi: 'Không tìm thấy Samsung Clock trên máy này.',
+  );
+  String nowBriefAlarmDayLabel(int dayOffset) => switch (dayOffset) {
+        0 => tr(en: 'Today', ru: 'Сегодня', vi: 'Hôm nay'),
+        1 => tr(en: 'Tomorrow', ru: 'Завтра', vi: 'Ngày mai'),
+        _ => tr(
+            en: 'In $dayOffset days',
+            ru: 'Через $dayOffset дн.',
+            vi: '$dayOffset ngày nữa',
+          ),
       };
   String get nowBriefMusicNothingPlaying => tr(
     en: 'Nothing is playing right now.',
@@ -3257,6 +3329,54 @@ class AppStrings {
     en: 'Need attention',
     ru: 'Требует внимания',
     vi: 'Cần chú ý',
+  );
+  // F60 amendment: advice inside the Energy card frame,
+  // native reference geometry (title + body under the
+  // score). REA: native advice text is LLM-generated
+  // upstream (HEALTH_ENERGY_SCORE_IS_BY_LLM /
+  // _INSIGHT_MESSAGE_DESCRIPTION keys), not a local
+  // resource the clone can read. Wording below is the
+  // clone's, keyed only to the real score level, with
+  // no disease, sitting-time or diagnosis claims.
+  String get nowBriefEnergyAdviceExcellentTitle => tr(
+    en: 'Keep today’s rhythm',
+    ru: 'Сохраняйте сегодняшний ритм',
+    vi: 'Giữ nhịp tốt hôm nay',
+  );
+  String get nowBriefEnergyAdviceExcellentBody => tr(
+    en: 'Your energy score is excellent today. Keep your usual sleep and activity routine to stay in this rhythm.',
+    ru: 'Сегодня показатель энергии отличный. Сохраняйте привычный режим сна и активности.',
+    vi: 'Điểm năng lượng hôm nay đang ở mức xuất sắc. Hãy giữ lịch ngủ và vận động quen thuộc để duy trì nhịp này.',
+  );
+  String get nowBriefEnergyAdviceGoodTitle => tr(
+    en: 'Keep the current rhythm',
+    ru: 'Продолжайте в том же ритме',
+    vi: 'Tiếp tục nhịp hiện tại',
+  );
+  String get nowBriefEnergyAdviceGoodBody => tr(
+    en: 'Your energy score is good today. A short walk or a few minutes of stretching during the day can help you feel fresher.',
+    ru: 'Сегодня показатель энергии хороший. Короткая прогулка или несколько минут растяжки днём помогут взбодриться.',
+    vi: 'Điểm năng lượng hôm nay đang tốt. Một quãng đi bộ ngắn hoặc vài phút giãn cơ trong ngày có thể giúp cơ thể tỉnh táo hơn.',
+  );
+  String get nowBriefEnergyAdviceFairTitle => tr(
+    en: 'Move gently',
+    ru: 'Двигайтесь мягко',
+    vi: 'Vận động nhẹ nhàng',
+  );
+  String get nowBriefEnergyAdviceFairBody => tr(
+    en: 'Your energy score is fair today. Stand up, stretch or take a short walk during the day, and prioritise rest in the evening.',
+    ru: 'Сегодня показатель энергии средний. Встаньте, потянитесь или немного прогуляйтесь днём и уделите вечеру отдыху.',
+    vi: 'Điểm năng lượng hôm nay ở mức khá. Hãy đứng dậy, giãn cơ hoặc đi bộ ngắn trong ngày, và ưu tiên nghỉ ngơi vào buổi tối.',
+  );
+  String get nowBriefEnergyAdviceAttentionTitle => tr(
+    en: 'Prioritise recovery',
+    ru: 'Уделите внимание восстановлению',
+    vi: 'Ưu tiên phục hồi',
+  );
+  String get nowBriefEnergyAdviceAttentionBody => tr(
+    en: 'Your energy score needs attention today. Take today more gently, move lightly if it feels comfortable, and leave more time for rest.',
+    ru: 'Сегодня показатель энергии требует внимания. Проведите день спокойнее, двигайтесь легко, если это комфортно, и оставьте больше времени на отдых.',
+    vi: 'Điểm năng lượng hôm nay đang cần chú ý. Hãy giảm cường độ hôm nay, vận động nhẹ nếu thấy thoải mái và dành thêm thời gian nghỉ ngơi.',
   );
   String nowBriefEnergyDelta(int delta) => tr(
     en: delta >= 0

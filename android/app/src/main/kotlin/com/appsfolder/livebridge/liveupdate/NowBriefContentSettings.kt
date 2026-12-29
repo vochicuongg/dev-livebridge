@@ -10,7 +10,7 @@ import android.content.Context
  * unselected do not appear) from interests/priority
  * (selected interests appear more often); see
  * FEATURE-REA sec. E/M/AA. LiveBridge only stores the
- * seven cards it can really render. A missing store is
+ * eight cards it can really render. A missing store is
  * the pre-F47 state, so every existing card defaults
  * to included — music included — with no priority.
  * Once the user saves anything, the stored sets are
@@ -22,9 +22,11 @@ internal object NowBriefContentSettings {
     private const val KEY_CONFIGURED = "configured"
     private const val KEY_INCLUDED = "included"
     private const val KEY_PRIORITIZED = "prioritized"
+    private const val KEY_ALARM_MIGRATED = "alarm_migrated"
 
     val CARD_IDS = listOf(
         "weather",
+        "alarm",
         "energy",
         "devices",
         "phone",
@@ -44,9 +46,20 @@ internal object NowBriefContentSettings {
                 "prioritized" to emptyList<String>()
             )
         }
-        val included = sanitize(
+        var included = sanitize(
             prefs.getStringSet(KEY_INCLUDED, emptySet())
         )
+        // F60: the morning-alarm card is new. Users who
+        // already configured content before it existed
+        // get it included once (the new-card default);
+        // after that their toggle choice is authoritative.
+        if (!prefs.getBoolean(KEY_ALARM_MIGRATED, false)) {
+            included = sanitize(included + "alarm")
+            prefs.edit()
+                .putBoolean(KEY_ALARM_MIGRATED, true)
+                .putStringSet(KEY_INCLUDED, included.toSet())
+                .apply()
+        }
         val prioritized = sanitize(
             prefs.getStringSet(KEY_PRIORITIZED, emptySet())
         ).filter { it in included }
@@ -69,6 +82,7 @@ internal object NowBriefContentSettings {
             Context.MODE_PRIVATE
         ).edit()
             .putBoolean(KEY_CONFIGURED, true)
+            .putBoolean(KEY_ALARM_MIGRATED, true)
             .putStringSet(
                 KEY_INCLUDED,
                 cleanIncluded.toSet()

@@ -3,11 +3,12 @@ import 'package:livebridge/screens/redesign/now_brief_content_settings.dart';
 
 void main() {
   group('NowBriefContentSettings', () {
-    test('defaults include every existing card, music included', () {
+    test('defaults include every existing card, alarm and music included', () {
       final settings = NowBriefContentSettings.defaults();
 
       expect(settings.orderedIncludedIds, nowBriefContentCardIds);
       expect(settings.includes('music'), isTrue);
+      expect(settings.includes('alarm'), isTrue);
       expect(settings.prioritized, isEmpty);
     });
 
@@ -53,6 +54,7 @@ void main() {
           'music',
           'news',
           'weather',
+          'alarm',
           'energy',
           'devices',
           'phone',

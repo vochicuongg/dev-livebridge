@@ -67,6 +67,7 @@ import com.kakao.taxi.liveupdate.LiveParserDictionaryLoader
 import com.kakao.taxi.liveupdate.LiveUpdateNotifier
 import com.kakao.taxi.liveupdate.LiveUpdateNotificationListenerService
 import com.kakao.taxi.liveupdate.NetworkSpeedForegroundService
+import com.kakao.taxi.liveupdate.NowBriefAlarm
 import com.kakao.taxi.liveupdate.NowBriefCapsule
 import com.kakao.taxi.liveupdate.NowBriefContentSettings
 import com.kakao.taxi.liveupdate.NowBriefEnergy
@@ -1111,9 +1112,12 @@ class MainActivity : FlutterActivity() {
             if (granted) {
                 // F16: return cache at once; Dart refreshes
                 // weather independently after this.
-                result?.success(
-                    NowBriefWeather.statusMap(applicationContext)
-                )
+                Thread {
+                    val status = NowBriefWeather.statusMap(
+                        applicationContext
+                    )
+                    runOnUiThread { result?.success(status) }
+                }.start()
             } else {
                 // No rationale left after a denial means the
                 // user chose 'don't ask again' (or policy
@@ -1131,9 +1135,12 @@ class MainActivity : FlutterActivity() {
                 NowBriefWeather.markDenied(
                     applicationContext, permanent
                 )
-                result?.success(
-                    NowBriefWeather.statusMap(applicationContext)
-                )
+                Thread {
+                    val status = NowBriefWeather.statusMap(
+                        applicationContext
+                    )
+                    runOnUiThread { result?.success(status) }
+                }.start()
             }
         }
         if (requestCode == REQUEST_BLUETOOTH_CONNECT) {
@@ -2893,6 +2900,21 @@ class MainActivity : FlutterActivity() {
                     runOnUiThread { res.success(data) }
                 }.start()
             }
+            "getNowBriefAlarm" -> {
+                Thread {
+                    val alarm = NowBriefAlarm.statusMap(
+                        applicationContext
+                    )
+                    runOnUiThread { res.success(alarm) }
+                }.start()
+            }
+            "openNowBriefAlarm" -> {
+                res.success(
+                    NowBriefAlarm.openSamsungClock(
+                        applicationContext
+                    )
+                )
+            }
             "getNowBriefMusic" -> {
                 Thread {
                     val music = NowBriefMusic.statusMap(
@@ -2914,18 +2936,25 @@ class MainActivity : FlutterActivity() {
                         applicationContext
                     )
                 ) {
-                    res.success(
-                        NowBriefWeather.statusMap(applicationContext)
-                    )
+                    Thread {
+                        val status =
+                            NowBriefWeather.statusMap(
+                                applicationContext
+                            )
+                        runOnUiThread { res.success(status) }
+                    }.start()
                 } else {
                     NowBriefWeather.fetch(applicationContext) {
-                        runOnUiThread {
-                            res.success(
+                        // F60: statusMap renders Samsung
+                        // weather icons; keep it off the UI
+                        // thread during entry/scroll.
+                        Thread {
+                            val status =
                                 NowBriefWeather.statusMap(
                                     applicationContext
                                 )
-                            )
-                        }
+                            runOnUiThread { res.success(status) }
+                        }.start()
                     }
                 }
             }
@@ -3024,9 +3053,12 @@ class MainActivity : FlutterActivity() {
             // paints first; refresh asks consent only
             // through this Open-Now-Brief path.
             "getNowBriefEnergy" -> {
-                res.success(
-                    NowBriefEnergy.statusMap(applicationContext)
-                )
+                Thread {
+                    val status = NowBriefEnergy.statusMap(
+                        applicationContext
+                    )
+                    runOnUiThread { res.success(status) }
+                }.start()
             }
             "refreshNowBriefEnergy" -> {
                 NowBriefEnergy.refresh(
@@ -3083,7 +3115,12 @@ class MainActivity : FlutterActivity() {
             // in opening Now Brief (Cường: no separate weather
             // row; future Brief permissions plug in here).
             "requestNowBriefPermissions" -> {
-                requestNowBriefPermissions(res)
+                requestNowBriefPermissions(
+                    res,
+                    forceFine =
+                        call.argument<Boolean>("forceFine") ==
+                            true
+                )
             }
 
             "getOtpDetectionEnabled" -> res.success(prefs.getOtpDetectionEnabled())
@@ -3463,9 +3500,13 @@ class MainActivity : FlutterActivity() {
      * -> return at once, never nag. Future Brief permissions
      * are added to this flow, not new settings rows.
      */
-    private fun requestNowBriefPermissions(res: MethodChannel.Result) {
+    private fun requestNowBriefPermissions(
+        res: MethodChannel.Result,
+        forceFine: Boolean = false
+    ) {
         if (NowBriefWeather.hasFinePermission(applicationContext) ||
-            (NowBriefWeather.hasPermission(applicationContext) &&
+            (!forceFine &&
+                NowBriefWeather.hasPermission(applicationContext) &&
                 !NowBriefWeather.needsFineUpgrade(applicationContext))
         ) {
             // F16: cached weather at once; the page then
@@ -3473,17 +3514,23 @@ class MainActivity : FlutterActivity() {
             // blocking render or the other cards.
             // F26: coarse-only users fall through once for
             // the fine upgrade so the ward can resolve.
-            res.success(
-                NowBriefWeather.statusMap(applicationContext)
-            )
+            Thread {
+                val status = NowBriefWeather.statusMap(
+                    applicationContext
+                )
+                runOnUiThread { res.success(status) }
+            }.start()
             return
         }
         if (!NowBriefWeather.hasPermission(applicationContext) &&
             NowBriefWeather.isPermanentlyDenied(applicationContext)
         ) {
-            res.success(
-                NowBriefWeather.statusMap(applicationContext)
-            )
+            Thread {
+                val status = NowBriefWeather.statusMap(
+                    applicationContext
+                )
+                runOnUiThread { res.success(status) }
+            }.start()
             return
         }
         if (weatherLocationResult != null) {

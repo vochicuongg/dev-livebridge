@@ -18,6 +18,7 @@ import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
+import java.time.LocalDateTime
 import kotlin.math.round
 import java.util.concurrent.ConcurrentHashMap
 
@@ -59,12 +60,25 @@ internal object NowBriefWeather {
     private const val KEY_FETCHED_AT = "fetched_at"
     private const val KEY_UV = "uv_index"
     private const val KEY_AQI = "us_aqi"
+    // F60: v2 re-asks once on first F60 open for
+    // coarse-only users whose earlier approximate choice
+    // left the ward permanently blank (screenshot
+    // 29/12 21:27). Keeping approximate again stops it.
     private const val KEY_FINE_UPGRADE_ASKED =
-        "fine_upgrade_asked"
+        "fine_upgrade_asked_v60"
     private const val KEY_PERMANENT_DENIED = "permanent_denied"
     private const val KEY_IS_DAY = "is_day"
     private const val KEY_HOURLY = "hourly_json"
     private const val KEY_SUNSET = "sunset"
+    // F60 amendment: real sunrise/sunset today +
+    // tomorrow for the six-column strip event columns.
+    private const val KEY_SUNRISE = "sunrise"
+    private const val KEY_TOMORROW_SUNRISE =
+        "tomorrow_sunrise"
+    private const val KEY_TOMORROW_SUNSET =
+        "tomorrow_sunset"
+    private const val KEY_SUN_TIMES_FETCHED =
+        "sun_times_fetched"
     private const val KEY_TOMORROW_HIGH = "tomorrow_high"
     private const val KEY_TOMORROW_LOW = "tomorrow_low"
     private const val KEY_YESTERDAY_HIGH = "yesterday_high"
@@ -74,6 +88,14 @@ internal object NowBriefWeather {
     // F59: ward resolved from the current precise fix,
     // memory only. Never persisted, never city-level.
     @Volatile private var currentWard: String? = null
+    @Volatile private var currentWardSource: String? = null
+    // F60 reverse-geocode cache: rounded 3dp cell ->
+    // ward, memory only, 30 min. Fair-use + entry perf:
+    // reopening Brief in the same place does not repeat
+    // the external lookup.
+    @Volatile private var wardCacheCell: String? = null
+    @Volatile private var wardCacheName: String? = null
+    @Volatile private var wardCacheAt: Long = 0L
 
     fun hasFinePermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(
@@ -165,6 +187,7 @@ internal object NowBriefWeather {
             },
             "placeName" to currentWard,
             "placeLevel" to if (currentWard == null) null else 0,
+            "placeSource" to currentWardSource,
             "isDay" to if (fetchedAt > 0L &&
                 prefs.contains(KEY_IS_DAY)
             ) {
@@ -178,6 +201,23 @@ internal object NowBriefWeather {
             } else {
                 null
             },
+            "sunrise" to if (fetchedAt > 0L) {
+                prefs.getString(KEY_SUNRISE, null)
+            } else {
+                null
+            },
+            "tomorrowSunrise" to if (fetchedAt > 0L) {
+                prefs.getString(KEY_TOMORROW_SUNRISE, null)
+            } else {
+                null
+            },
+            "tomorrowSunset" to if (fetchedAt > 0L) {
+                prefs.getString(KEY_TOMORROW_SUNSET, null)
+            } else {
+                null
+            },
+            "sunTimesFetched" to
+                prefs.getBoolean(KEY_SUN_TIMES_FETCHED, false),
             "tomorrowHigh" to if (fetchedAt > 0L &&
                 prefs.contains(KEY_TOMORROW_HIGH)
             ) {
@@ -226,8 +266,15 @@ internal object NowBriefWeather {
             } else {
                 null
             },
-            "sunsetIconPng" to weatherIconByNamePng(
-                context, "ic_widget_sunset"
+            // F60 perf: render a sun icon only when its
+            // event is inside the six-hour strip window.
+            "sunriseIconPng" to sunIconIfInWindow(
+                context, prefs, KEY_SUNRISE,
+                KEY_TOMORROW_SUNRISE, "ic_widget_sunrise"
+            ),
+            "sunsetIconPng" to sunIconIfInWindow(
+                context, prefs, KEY_SUNSET,
+                KEY_TOMORROW_SUNSET, "ic_widget_sunset"
             ),
             "permanentDenied" to isPermanentlyDenied(context)
         )
@@ -283,19 +330,38 @@ internal object NowBriefWeather {
         // A new fetch is a new current location: the old
         // ward must not survive it, even in memory.
         currentWard = null
+        currentWardSource = null
         currentLocation(appContext) { result ->
             if (result == null) {
                 finish(false)
                 return@currentLocation
             }
             Thread {
+                // F60: ward resolution (Geocoder + fallback
+                // network) runs in parallel with Open-Meteo
+                // instead of serially after it.
+                var ward: Pair<String?, String?> = null to null
+                val wardThread = Thread {
+                    ward = if (result.wardEligible) {
+                        wardName(
+                            appContext,
+                            result.location.latitude,
+                            result.location.longitude
+                        )
+                    } else {
+                        null to null
+                    }
+                }
+                wardThread.start()
                 val ok = runCatching {
                     fetchOpenMeteo(
                         appContext,
                         result.location.latitude,
-                        result.location.longitude,
-                        result.wardEligible
-                    )
+                        result.location.longitude
+                    ) {
+                        wardThread.join(7_000L)
+                        ward
+                    }
                 }.getOrDefault(false)
                 finish(ok)
             }.start()
@@ -312,7 +378,7 @@ internal object NowBriefWeather {
      * for a fresh fused/GPS fix (8 s) instead of trusting
      * a 30-minute last-known city-grade point. A fix may
      * name the ward only when it is fresh (<=60 s) and
-     * accurate (<=50 m); otherwise it can still fetch
+     * accurate (<=100 m); otherwise it can still fetch
      * weather, but placeName stays null. Exact
      * coordinates exist only in this in-memory result.
      */
@@ -343,9 +409,9 @@ internal object NowBriefWeather {
             location != null &&
                 hasFinePermission(context) &&
                 System.currentTimeMillis() - location.time <=
-                    60_000L &&
+                    120_000L &&
                 location.hasAccuracy() &&
-                location.accuracy <= 50f
+                location.accuracy <= 100f
         fun result(location: Location?): LocationResult? =
             location?.let { LocationResult(it, eligible(it)) }
         val lastKnown = candidates
@@ -471,7 +537,7 @@ internal object NowBriefWeather {
         context: Context,
         exactLat: Double,
         exactLon: Double,
-        wardEligible: Boolean
+        wardProvider: () -> Pair<String?, String?>
     ): Boolean {
         // F59: exact coordinates are memory-only for
         // on-device reverse geocoding. Open-Meteo gets
@@ -485,7 +551,7 @@ internal object NowBriefWeather {
                 "&current=temperature_2m,weather_code,is_day" +
                 "&hourly=temperature_2m,weather_code,is_day" +
                 "&daily=temperature_2m_max,temperature_2m_min," +
-                "uv_index_max,sunset" +
+                "uv_index_max,sunrise,sunset" +
                 "&timezone=auto&past_days=1&forecast_days=2"
         )
         val connection = url.openConnection() as HttpURLConnection
@@ -523,6 +589,7 @@ internal object NowBriefWeather {
                         .getDouble(1).toFloat()
                 )
                 .putLong(KEY_FETCHED_AT, System.currentTimeMillis())
+                .putBoolean(KEY_SUN_TIMES_FETCHED, true)
             // F15: hourly strip, sunset and tomorrow range
             // for the native-style card (Cường's reference
             // images); stored only when Open-Meteo really
@@ -539,7 +606,7 @@ internal object NowBriefWeather {
                 val nowHour = current.getString("time")
                     .substring(0, 13)
                 // F18: cache 12 hours; the page shows the
-                // next five from the current hour, so the
+                // next six from the current hour, so the
                 // strip slides on the hour even while the
                 // hourly refresh is still in flight.
                 val strip = JSONArray()
@@ -563,6 +630,28 @@ internal object NowBriefWeather {
                 val sunsets = daily.getJSONArray("sunset")
                 if (sunsets.length() > 1) {
                     editor.putString(KEY_SUNSET, sunsets.getString(1))
+                }
+                if (sunsets.length() > 2) {
+                    editor.putString(
+                        KEY_TOMORROW_SUNSET,
+                        sunsets.getString(2)
+                    )
+                } else {
+                    editor.remove(KEY_TOMORROW_SUNSET)
+                }
+                val sunrises = daily.getJSONArray("sunrise")
+                if (sunrises.length() > 1) {
+                    editor.putString(
+                        KEY_SUNRISE, sunrises.getString(1)
+                    )
+                }
+                if (sunrises.length() > 2) {
+                    editor.putString(
+                        KEY_TOMORROW_SUNRISE,
+                        sunrises.getString(2)
+                    )
+                } else {
+                    editor.remove(KEY_TOMORROW_SUNRISE)
                 }
                 val highs = daily.getJSONArray("temperature_2m_max")
                 val lows = daily.getJSONArray("temperature_2m_min")
@@ -595,11 +684,9 @@ internal object NowBriefWeather {
             // only, and only from a ward-eligible precise
             // fix. No cache, no district/city fallback:
             // unresolved means no place name on the card.
-            currentWard = if (wardEligible) {
-                wardName(context, exactLat, exactLon)
-            } else {
-                null
-            }
+            val resolvedWard = wardProvider()
+            currentWard = resolvedWard.first
+            currentWardSource = resolvedWard.second
             editor.apply()
             // F16: AQI is a second network call; it must
             // not hold the weather card. It lands in prefs
@@ -647,24 +734,101 @@ internal object NowBriefWeather {
     }
 
     /**
-     * F59 ward name only, or null. Android Geocoder
-     * results are checked for a real ward field
-     * (subLocality) or a real "Phường/Xã/Thị trấn X"
-     * segment in any address line / premises /
-     * featureName. District and city fields are logged
-     * for diagnosis but NEVER returned: no broader
-     * fallback, no invented ward, no coordinates logged.
+     * F60 ward name + source, or null. Diagnosis of the
+     * 29/12 21:27 screenshot (weather loaded, no place):
+     * F59 returned null whenever any one gate failed —
+     * coarse-only permission (fine-upgrade already asked,
+     * never re-asked), fix older than 60 s / worse than
+     * 50 m indoors, or Android Geocoder returning only
+     * district/city fields with no subLocality and no
+     * "Phường X" segment. F60 keeps the no-city-fallback
+     * rule but widens each legitimate route:
+     * 1. Geocoder in vi-VN, default and en-US locales;
+     *    subLocality, prefixed segments, and the bare
+     *    ward segment of a structured address line
+     *    (street, ward, district, city, country) when it
+     *    differs from district/city fields.
+     * 2. BigDataCloud free client-side reverse geocode
+     *    (fresh device fix, client-side only, no key):
+     *    administrative boundary lookup; the deepest
+     *    adminLevel >= 6 entry, or locality when it is
+     *    not the city. Coordinates sent rounded to
+     *    3 decimals; result cached in memory per rounded
+     *    cell for 30 min (fair use).
+     * 3. Photon (komoot public instance, reasonable-use)
+     *    locality/district only when it is not the
+     *    city/county/state. Same 3dp rounding.
+     * Exact coordinates never leave memory except to the
+     * on-device Geocoder; nothing is stored or logged.
      */
-    @Suppress("DEPRECATION")
+    private fun cleanWard(raw: String?): String? {
+        var ward = raw?.trim().orEmpty()
+        if (ward.isEmpty()) return null
+        for (prefix in listOf(
+            "Phường ", "Xã ", "Thị trấn ", "Ward ",
+            "Commune ", "Township "
+        )) {
+            if (ward.startsWith(prefix, ignoreCase = true)) {
+                ward = ward.substring(prefix.length).trim()
+                break
+            }
+        }
+        return ward.takeIf { it.isNotEmpty() }
+    }
+
     private fun wardName(
+        context: Context,
+        lat: Double,
+        lon: Double
+    ): Pair<String?, String?> {
+        androidWardName(context, lat, lon)?.let {
+            return it to "geocoder"
+        }
+        val cell = String.format(
+            Locale.US, "%.3f,%.3f",
+            round(lat * 1000.0) / 1000.0,
+            round(lon * 1000.0) / 1000.0
+        )
+        if (cell == wardCacheCell &&
+            System.currentTimeMillis() - wardCacheAt <
+            30L * 60L * 1000L
+        ) {
+            wardCacheName?.let { return it to "cache" }
+        }
+        val resolved = bigDataCloudWard(lat, lon)
+            ?.let { it to "bigdatacloud" }
+            ?: photonWard(lat, lon)?.let { it to "photon" }
+        if (resolved != null) {
+            wardCacheCell = cell
+            wardCacheName = resolved.first
+            wardCacheAt = System.currentTimeMillis()
+        }
+        Log.i(
+            "LiveUpdateListener",
+            "NowBrief ward source=" + (resolved?.second ?: "none") +
+                " name=" + resolved?.first
+        )
+        return resolved ?: (null to null)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun androidWardName(
         context: Context,
         lat: Double,
         lon: Double
     ): String? = runCatching {
         if (!Geocoder.isPresent()) return null
-        val addresses = Geocoder(context, Locale.getDefault())
-            .getFromLocation(lat, lon, 5)
-            .orEmpty()
+        val locales = listOf(
+            Locale("vi", "VN"),
+            Locale.getDefault(),
+            Locale.US
+        ).distinct()
+        val addresses = locales.flatMap { locale ->
+            runCatching {
+                Geocoder(context, locale)
+                    .getFromLocation(lat, lon, 5).orEmpty()
+            }.getOrDefault(emptyList())
+        }
         addresses.forEachIndexed { index, address ->
             Log.i(
                 "LiveUpdateListener",
@@ -691,18 +855,16 @@ internal object NowBriefWeather {
                             prefix, ignoreCase = true
                         )
                     ) {
-                        val ward = part
-                            .substring(prefix.length).trim()
-                        if (ward.isNotEmpty()) return ward
+                        cleanWard(part)?.let { return it }
                     }
                 }
             }
             return null
         }
         for (address in addresses) {
-            address.subLocality?.trim()
-                ?.takeIf { it.isNotEmpty() }
-                ?.let { return wardFrom(it) ?: it }
+            cleanWard(address.subLocality)?.let {
+                return wardFrom(address.subLocality) ?: it
+            }
         }
         for (address in addresses) {
             for (i in 0..address.maxAddressLineIndex) {
@@ -712,8 +874,172 @@ internal object NowBriefWeather {
             wardFrom(address.premises)?.let { return it }
             wardFrom(address.featureName)?.let { return it }
         }
+        // Structured bare segment: "..., ward, district,
+        // city, country". Accept only when the segment
+        // before district/city differs from every broader
+        // field Geocoder itself reported.
+        for (address in addresses) {
+            val broader = setOfNotNull(
+                address.subAdminArea?.trim()?.lowercase(),
+                address.locality?.trim()?.lowercase(),
+                address.adminArea?.trim()?.lowercase(),
+                address.countryName?.trim()?.lowercase()
+            )
+            for (i in 0..address.maxAddressLineIndex) {
+                val segments = address.getAddressLine(i)
+                    ?.split(",")?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    ?: continue
+                if (segments.size < 4) continue
+                val candidate =
+                    segments[segments.size - 4]
+                val next = segments[segments.size - 3]
+                if (candidate.lowercase() in broader) {
+                    continue
+                }
+                if (candidate.any { it.isDigit() }) continue
+                if (next.lowercase() !in broader &&
+                    segments[segments.size - 2]
+                        .lowercase() !in broader
+                ) {
+                    continue
+                }
+                cleanWard(candidate)?.let { return it }
+            }
+        }
         null
     }.getOrNull()
+
+    private fun httpGetJson(url: String): JSONObject? =
+        runCatching {
+            val connection =
+                URL(url).openConnection() as HttpURLConnection
+            connection.connectTimeout = 6_000
+            connection.readTimeout = 6_000
+            connection.setRequestProperty(
+                "User-Agent", "LiveBridge Now Brief"
+            )
+            try {
+                if (connection.responseCode !=
+                    HttpURLConnection.HTTP_OK
+                ) {
+                    return null
+                }
+                JSONObject(
+                    connection.inputStream.bufferedReader()
+                        .use { it.readText() }
+                )
+            } finally {
+                connection.disconnect()
+            }
+        }.getOrNull()
+
+    private fun bigDataCloudWard(
+        lat: Double,
+        lon: Double
+    ): String? {
+        val roundedLat = round(lat * 1000.0) / 1000.0
+        val roundedLon = round(lon * 1000.0) / 1000.0
+        val language = Locale.getDefault().language
+            .takeIf { it in listOf("vi", "en", "ru") }
+            ?: "en"
+        val root = httpGetJson(
+            "https://api.bigdatacloud.net/data/" +
+                "reverse-geocode-client?latitude=" +
+                String.format(Locale.US, "%.3f", roundedLat) +
+                "&longitude=" +
+                String.format(Locale.US, "%.3f", roundedLon) +
+                "&localityLanguage=" + language
+        ) ?: return null
+        val city = root.optString("city").trim()
+        val subdivision =
+            root.optString("principalSubdivision").trim()
+        val administrative = root.optJSONObject("localityInfo")
+            ?.optJSONArray("administrative")
+        var best: String? = null
+        var bestLevel = -1
+        if (administrative != null) {
+            for (i in 0 until administrative.length()) {
+                val entry = administrative.optJSONObject(i)
+                    ?: continue
+                val level = entry.optInt("adminLevel", -1)
+                val name = cleanWard(entry.optString("name"))
+                    ?: continue
+                if (level >= 6 && level >= bestLevel &&
+                    !name.equals(city, ignoreCase = true) &&
+                    !name.equals(
+                        subdivision, ignoreCase = true
+                    )
+                ) {
+                    best = name
+                    bestLevel = level
+                }
+            }
+        }
+        if (best != null) return best
+        val locality = cleanWard(root.optString("locality"))
+        return locality?.takeIf {
+            !it.equals(city, ignoreCase = true) &&
+                !it.equals(subdivision, ignoreCase = true)
+        }
+    }
+
+    private fun photonWard(lat: Double, lon: Double): String? {
+        val roundedLat = round(lat * 1000.0) / 1000.0
+        val roundedLon = round(lon * 1000.0) / 1000.0
+        val root = httpGetJson(
+            "https://photon.komoot.io/reverse?lat=" +
+                String.format(Locale.US, "%.3f", roundedLat) +
+                "&lon=" +
+                String.format(Locale.US, "%.3f", roundedLon) +
+                "&limit=1"
+        ) ?: return null
+        val properties = root.optJSONArray("features")
+            ?.optJSONObject(0)?.optJSONObject("properties")
+            ?: return null
+        val broader = listOf(
+            "city", "county", "state", "country"
+        ).map {
+            properties.optString(it).trim().lowercase()
+        }.filter { it.isNotEmpty() }.toSet()
+        for (field in listOf("locality", "district")) {
+            val candidate =
+                cleanWard(properties.optString(field))
+                    ?: continue
+            if (candidate.lowercase() !in broader) {
+                return candidate
+            }
+        }
+        return null
+    }
+
+    /** Samsung sun icon only when today/tomorrow's
+     * event falls in [current hour, +6h), matching the
+     * Dart strip window; null otherwise. */
+    private fun sunIconIfInWindow(
+        context: Context,
+        prefs: android.content.SharedPreferences,
+        todayKey: String,
+        tomorrowKey: String,
+        iconName: String
+    ): ByteArray? {
+        val start = LocalDateTime.now()
+            .withMinute(0).withSecond(0).withNano(0)
+        val end = start.plusHours(6)
+        val inWindow = listOf(todayKey, tomorrowKey).any { key ->
+            val raw = prefs.getString(key, null)
+                ?: return@any false
+            val at = runCatching {
+                LocalDateTime.parse(raw)
+            }.getOrNull() ?: return@any false
+            !at.isBefore(start) && at.isBefore(end)
+        }
+        return if (inWindow) {
+            weatherIconByNamePng(context, iconName)
+        } else {
+            null
+        }
+    }
 
     /** Hourly strip with a runtime Samsung icon per hour. */
     private fun hourlyList(

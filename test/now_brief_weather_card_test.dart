@@ -12,6 +12,121 @@ void main() {
     });
   });
 
+  group('F60 UV insight is daytime daily-max only', () {
+    test('hidden after sunset, shown before sunset', () {
+      expect(
+        nowBriefShowUvInsight(
+          isDay: false,
+          hasSunset: true,
+          sunsetAhead: false,
+        ),
+        isFalse,
+      );
+      expect(
+        nowBriefShowUvInsight(isDay: true, hasSunset: true, sunsetAhead: true),
+        isTrue,
+      );
+      expect(
+        nowBriefShowUvInsight(
+          isDay: true,
+          hasSunset: false,
+          sunsetAhead: false,
+        ),
+        isTrue,
+      );
+    });
+  });
+
+  group('F60 sun event columns in six-slot strip', () {
+    List<Map<String, Object>> hours(DateTime start, int count) =>
+        <Map<String, Object>>[
+          for (int i = 0; i < count; i++)
+            <String, Object>{
+              'time': start.add(Duration(hours: i)).toIso8601String(),
+              'temperature': 20 + i,
+            },
+        ];
+
+    test('reference: sunset 17:41 is sixth column', () {
+      final DateTime start = DateTime(2026, 12, 29, 13);
+      final List<NowBriefWeatherStripSlot> strip = nowBriefWeatherStrip(
+        hourly: hours(start, 12),
+        windowStart: start,
+        sunrises: <DateTime>[DateTime(2026, 12, 29, 6, 12)],
+        sunsets: <DateTime>[DateTime(2026, 12, 29, 17, 41)],
+      );
+      expect(strip, hasLength(6));
+      expect(strip.map((NowBriefWeatherStripSlot s) => s.at.hour), <int>[
+        13,
+        14,
+        15,
+        16,
+        17,
+        17,
+      ]);
+      expect(strip.last.sunEvent, NowBriefSunEventKind.sunset);
+      expect(strip.last.at.minute, 41);
+    });
+
+    test('sunrise inserted chronologically, last hour drops', () {
+      final DateTime start = DateTime(2026, 12, 29, 4);
+      final List<NowBriefWeatherStripSlot> strip = nowBriefWeatherStrip(
+        hourly: hours(start, 12),
+        windowStart: start,
+        sunrises: <DateTime>[DateTime(2026, 12, 29, 5, 45)],
+        sunsets: const <DateTime>[],
+      );
+      expect(strip, hasLength(6));
+      expect(strip[1].at, DateTime(2026, 12, 29, 5));
+      expect(strip[2].sunEvent, NowBriefSunEventKind.sunrise);
+      expect(strip[3].at, DateTime(2026, 12, 29, 6));
+      expect(strip.last.at, DateTime(2026, 12, 29, 8));
+    });
+
+    test('tomorrow sunrise across midnight; outside excluded', () {
+      final DateTime start = DateTime(2026, 12, 29, 23);
+      final List<NowBriefWeatherStripSlot> strip = nowBriefWeatherStrip(
+        hourly: hours(start, 12),
+        windowStart: start,
+        sunrises: <DateTime>[
+          DateTime(2026, 12, 29, 6, 12),
+          DateTime(2026, 12, 30, 4, 50),
+        ],
+        sunsets: <DateTime>[DateTime(2026, 12, 30, 17, 41)],
+      );
+      expect(strip, hasLength(6));
+      expect(strip.last.sunEvent, NowBriefSunEventKind.sunrise);
+      expect(strip.last.at, DateTime(2026, 12, 30, 4, 50));
+    });
+
+    test('no event in window keeps six hourly columns', () {
+      final DateTime start = DateTime(2026, 12, 29, 21);
+      final List<NowBriefWeatherStripSlot> strip = nowBriefWeatherStrip(
+        hourly: hours(start, 12),
+        windowStart: start,
+        sunrises: <DateTime>[DateTime(2026, 12, 30, 6, 12)],
+        sunsets: <DateTime>[DateTime(2026, 12, 29, 17, 41)],
+      );
+      expect(strip, hasLength(6));
+      expect(
+        strip.every((NowBriefWeatherStripSlot s) => !s.isSunEvent),
+        isTrue,
+      );
+      expect(strip.last.at, DateTime(2026, 12, 30, 2));
+    });
+
+    test('event in current hour shows even minutes after', () {
+      final DateTime start = DateTime(2026, 12, 29, 17);
+      final List<NowBriefWeatherStripSlot> strip = nowBriefWeatherStrip(
+        hourly: hours(start, 12),
+        windowStart: start,
+        sunrises: const <DateTime>[],
+        sunsets: <DateTime>[DateTime(2026, 12, 29, 17, 41)],
+      );
+      expect(strip[1].sunEvent, NowBriefSunEventKind.sunset);
+    });
+  });
+
   group('F56 today vs yesterday comparison', () {
     test('thresholds', () {
       expect(nowBriefTempComparison(34, 30), NowBriefTempComparison.higher);

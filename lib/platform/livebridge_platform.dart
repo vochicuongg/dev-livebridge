@@ -924,6 +924,15 @@ class LiveBridgePlatform {
       );
   // F54: one-shot now-playing read when the Music card
   // first reaches the viewport.
+  // F60: next Samsung Clock morning alarm via the
+  // public AlarmManager next-alarm API, package-checked
+  // natively; tap opens Samsung Clock.
+  static Future<Map<dynamic, dynamic>?> getNowBriefAlarm() =>
+      _channel.invokeMapMethod<dynamic, dynamic>(
+        'getNowBriefAlarm',
+      );
+  static Future<bool> openNowBriefAlarm() =>
+      _askBool('openNowBriefAlarm');
   static Future<Map<dynamic, dynamic>?> getNowBriefMusic() =>
       _channel.invokeMapMethod<dynamic, dynamic>(
         'getNowBriefMusic',
@@ -1058,9 +1067,10 @@ class LiveBridgePlatform {
   // opening Now Brief. Future Brief permissions plug into
   // this one call, never new settings rows.
   static Future<Map<dynamic, dynamic>?>
-  requestNowBriefPermissions() => _channel
+  requestNowBriefPermissions({bool forceFine = false}) => _channel
       .invokeMapMethod<dynamic, dynamic>(
         'requestNowBriefPermissions',
+        <String, bool>{'forceFine': forceFine},
       );
   static Future<bool> getNetworkSpeedEnabled() =>
       _askBool('getNetworkSpeedEnabled');

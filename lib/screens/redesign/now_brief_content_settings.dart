@@ -7,7 +7,7 @@
 /// interests/priority semantic (selected interests are
 /// shown more often). The APK exposes 50 selectable
 /// content items, but LiveBridge only has real data for
-/// the seven cards below, so F47 exposes exactly those
+/// the eight cards below, so F47 exposes exactly those
 /// seven instead of inventing switches for cards that
 /// do not exist. Weather has no native settings item
 /// (it is a custom card, sec. M3); it is included here
@@ -20,6 +20,7 @@
 /// inside each group. Excluded cards never render.
 const List<String> nowBriefContentCardIds = <String>[
   'weather',
+  'alarm',
   'energy',
   'devices',
   'phone',

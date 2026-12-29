@@ -54,13 +54,18 @@
 ///
 /// Insight rows (WeatherUtils.filterInsightsForDayCard,
 /// dex): at most two rows, language-matched, type 3
-/// excluded. Native title/text come from the Samsung
-/// Weather Insight API (WeatherInsightContentData
-/// title/text), not resources, except the
-/// todays_temperature header string. The clone builds
-/// the same two rows from real Open-Meteo data:
-/// today's high vs yesterday's high, and sunset while
-/// it is still ahead. Comparison thresholds and
+/// excluded. F60 dex static values: type 3 is
+/// SHORT_TERM_PRECIP; UV is a native InsightType (8),
+/// AIR_QUALITY 13, SUNRISE_SUNSET 16,
+/// TEMPERATURE_CHANGE 12, TOMORROW_COMMENT 20. Native
+/// title/text come from the Samsung Weather Insight
+/// API (WeatherInsightContentData title/text), not
+/// resources, except the todays_temperature header
+/// string. The clone builds rows from real Open-Meteo
+/// data only. Its UV value is daily-max UV, so F60
+/// shows it daytime-only as "today's maximum UV";
+/// after sunset current AQI, then tomorrow's range,
+/// fill the second row. Comparison thresholds and
 /// wording are clone choices (Samsung's insight
 /// thresholds are server-side and unknown).
 library;
@@ -96,4 +101,93 @@ NowBriefTempComparison nowBriefTempComparison(
   if (delta <= -3) return NowBriefTempComparison.lower;
   if (delta <= -1) return NowBriefTempComparison.aLittleLower;
   return NowBriefTempComparison.similar;
+}
+
+/// F60: daily-max UV is a daytime row only. After
+/// sunset it must not read as a current UV index.
+bool nowBriefShowUvInsight({
+  required bool isDay,
+  required bool hasSunset,
+  required bool sunsetAhead,
+}) => isDay && (!hasSunset || sunsetAhead);
+
+enum NowBriefSunEventKind { sunrise, sunset }
+
+/// One column of the six-slot hourly strip: either a
+/// real hourly forecast item or a real sunrise/sunset
+/// event inserted at its chronological position.
+class NowBriefWeatherStripSlot {
+  const NowBriefWeatherStripSlot.hourly(this.at, this.hourly) : sunEvent = null;
+
+  const NowBriefWeatherStripSlot.sun(this.at, this.sunEvent) : hourly = null;
+
+  final DateTime at;
+  final Map<dynamic, dynamic>? hourly;
+  final NowBriefSunEventKind? sunEvent;
+
+  bool get isSunEvent => sunEvent != null;
+}
+
+/// F60 amendment (Cường + native reference): the strip
+/// always holds six columns. A sunrise/sunset whose
+/// real time falls inside the six-hour window starting
+/// at [windowStart] (the current hour) is inserted
+/// chronologically — time on top, Samsung sun icon,
+/// truncated label in the temperature row, exactly as
+/// the reference 17:41 "Hoàng…" column — and the last
+/// hourly column drops off so the total stays six.
+/// Events outside the window never appear; an event in
+/// the current hour still shows even minutes after it
+/// passed, because its hour column is on screen. On an
+/// exact-hour tie the event column precedes that hour.
+List<NowBriefWeatherStripSlot> nowBriefWeatherStrip({
+  required List<dynamic> hourly,
+  required DateTime windowStart,
+  required Iterable<DateTime> sunrises,
+  required Iterable<DateTime> sunsets,
+  int slotCount = 6,
+}) {
+  final DateTime windowEnd = windowStart.add(Duration(hours: slotCount));
+  bool inWindow(DateTime at) =>
+      !at.isBefore(windowStart) && at.isBefore(windowEnd);
+
+  final List<NowBriefWeatherStripSlot> events =
+      <NowBriefWeatherStripSlot>[
+        for (final DateTime at in sunrises)
+          if (inWindow(at))
+            NowBriefWeatherStripSlot.sun(at, NowBriefSunEventKind.sunrise),
+        for (final DateTime at in sunsets)
+          if (inWindow(at))
+            NowBriefWeatherStripSlot.sun(at, NowBriefSunEventKind.sunset),
+      ]..sort(
+        (NowBriefWeatherStripSlot a, NowBriefWeatherStripSlot b) =>
+            a.at.compareTo(b.at),
+      );
+  final List<NowBriefWeatherStripSlot> keptEvents = events
+      .take(slotCount)
+      .toList();
+
+  final List<NowBriefWeatherStripSlot> hours = <NowBriefWeatherStripSlot>[];
+  for (final dynamic item in hourly) {
+    if (item is! Map) continue;
+    final DateTime? at = DateTime.tryParse(item['time']?.toString() ?? '');
+    if (at == null || at.isBefore(windowStart)) continue;
+    hours.add(NowBriefWeatherStripSlot.hourly(at, item));
+  }
+  hours.sort(
+    (NowBriefWeatherStripSlot a, NowBriefWeatherStripSlot b) =>
+        a.at.compareTo(b.at),
+  );
+
+  final List<NowBriefWeatherStripSlot> slots =
+      <NowBriefWeatherStripSlot>[
+        ...hours.take(slotCount - keptEvents.length),
+        ...keptEvents,
+      ]..sort((NowBriefWeatherStripSlot a, NowBriefWeatherStripSlot b) {
+        final int byTime = a.at.compareTo(b.at);
+        if (byTime != 0) return byTime;
+        if (a.isSunEvent == b.isSunEvent) return 0;
+        return a.isSunEvent ? -1 : 1;
+      });
+  return slots;
 }

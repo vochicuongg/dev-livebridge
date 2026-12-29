@@ -126,6 +126,29 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   // data still paints instantly; nothing is invented
   // while a section waits its turn.
   final Set<String> _sectionLoadsStarted = <String>{};
+  // F60 cold entry: route transition + reveal paint
+  // first. Heavy native sections (weather permission/
+  // location, Energy SDK, Bluetooth, UsageStats, RSS,
+  // live receivers, snapshot icon rendering) are queued
+  // until the push transition settles, instead of all
+  // landing in the first 1-2 frames on first-ever entry
+  // (no process cache, JIT/shader/font warm-up already
+  // happening). Cached data still paints immediately.
+  bool _entrySettled = false;
+  final Set<String> _queuedSectionLoads = <String>{};
+  Timer? _entrySettleTimer;
+  Animation<double>? _routeAnimation;
+  void Function(AnimationStatus)? _routeStatusListener;
+  // F60: unchanged card/header/mesh widget instances are
+  // reused across merges. A weather/Energy/live patch
+  // therefore rebuilds only its own card, not every
+  // visible card (news images, device icons, music art)
+  // on every frame-coalesced rebuild.
+  final Map<String, ({List<Object?> signature, Widget widget})>
+  _cardWidgetCache =
+      <String, ({List<Object?> signature, Widget widget})>{};
+  ({List<Object?> signature, Widget widget})? _headerWidgetCache;
+  ({List<Object?> signature, Widget widget})? _meshWidgetCache;
   bool _rebuildScheduled = false;
   // F54: sanitised-news memo. Build used to re-run the
   // language filter (regex per item) on every rebuild,
@@ -221,8 +244,18 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     }
     if (a is Uint8List && b is Uint8List) {
       if (a.length != b.length) return false;
-      for (int i = 0; i < a.length; i++) {
-        if (a[i] != b[i]) return false;
+      // F60: cover/icon bytes can be hundreds of KB;
+      // byte-by-byte compare on every merge was UI-thread
+      // work. Length + head/middle/tail samples identify
+      // an unchanged re-emit; a real change in between
+      // still lands on the next distinct patch.
+      final int n = a.length;
+      for (final int start in <int>[0, n ~/ 2, n - 64]) {
+        final int from = start < 0 ? 0 : start;
+        final int to = math.min(n, from + 64);
+        for (int i = from; i < to; i++) {
+          if (a[i] != b[i]) return false;
+        }
       }
       return true;
     }
@@ -269,12 +302,48 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     _scheduleWeatherHour();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      // F54: first frame is header + cached cards only;
-      // the live stream (receiver registration, music
-      // read) starts after it, and heavy sections wait
-      // for their card's reveal (see _ensureCardLoaded).
-      _startLive();
-      unawaited(_load());
+      // F60: wait for the push transition to finish
+      // before starting live receivers / snapshot /
+      // queued section loads. First-ever entry otherwise
+      // stacked transition raster, reveal save-layers,
+      // Samsung icon PNG rendering, location, SDK and
+      // scans into the same frames. A short fallback
+      // covers routes with no animation.
+      final Animation<double>? animation = ModalRoute.of(
+        context,
+      )?.animation;
+      void settle() {
+        if (!mounted || _entrySettled) return;
+        _entrySettled = true;
+        _entrySettleTimer?.cancel();
+        _startLive();
+        unawaited(_load());
+        final List<String> queued = _queuedSectionLoads.toList();
+        _queuedSectionLoads.clear();
+        for (final String id in queued) {
+          _startCardLoad(id);
+        }
+      }
+
+      if (animation == null ||
+          animation.status == AnimationStatus.completed) {
+        _entrySettleTimer = Timer(
+          const Duration(milliseconds: 120),
+          settle,
+        );
+      } else {
+        _routeAnimation = animation;
+        void listener(AnimationStatus status) {
+          if (status == AnimationStatus.completed) settle();
+        }
+
+        _routeStatusListener = listener;
+        animation.addStatusListener(listener);
+        _entrySettleTimer = Timer(
+          const Duration(milliseconds: 650),
+          settle,
+        );
+      }
       // F52: each card reveals when it first enters the
       // viewport (see _NowBriefReveal), so below-fold
       // cards no longer finish their entrance unseen.
@@ -311,6 +380,12 @@ class _NowBriefScreenState extends State<NowBriefScreen>
 
   @override
   void dispose() {
+    _entrySettleTimer?.cancel();
+    final void Function(AnimationStatus)? listener =
+        _routeStatusListener;
+    if (listener != null) {
+      _routeAnimation?.removeStatusListener(listener);
+    }
     unawaited(_liveSub?.cancel());
     _liveSub = null;
     _weatherHourTimer?.cancel();
@@ -357,6 +432,11 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     if (_sectionLoadsStarted.contains('energy')) {
       unawaited(_loadEnergy());
       _startEnergyWatch();
+    }
+    // F60: returning from Samsung Clock after editing
+    // the alarm re-reads the next alarm at once.
+    if (_sectionLoadsStarted.contains('alarm')) {
+      unawaited(_loadAlarm());
     }
     final DateTime? boundary = _nextWeatherBoundary;
     if (boundary != null && !DateTime.now().isBefore(boundary)) {
@@ -416,6 +496,15 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   /// screen, this only starts the refresh behind it.
   void _ensureCardLoaded(String id) {
     if (!mounted || !_sectionLoadsStarted.add(id)) return;
+    if (!_entrySettled) {
+      _queuedSectionLoads.add(id);
+      return;
+    }
+    _startCardLoad(id);
+  }
+
+  void _startCardLoad(String id) {
+    if (!mounted) return;
     switch (id) {
       case 'weather':
         if (_weatherNeedsLoad()) unawaited(_loadWeather());
@@ -439,11 +528,26 @@ class _NowBriefScreenState extends State<NowBriefScreen>
             nowBriefNewsPoisoned(_appNewsLanguage, _data?['news'])) {
           unawaited(_loadNews());
         }
+      case 'alarm':
+        unawaited(_loadAlarm());
       case 'music':
         unawaited(_loadMusic());
       default:
         break;
     }
+  }
+
+  /// F60: next Samsung Clock morning alarm. The read
+  /// is a local AlarmManager query (no permission, no
+  /// network), started when the card reaches the
+  /// viewport like every other heavy section.
+  Future<void> _loadAlarm() async {
+    try {
+      final Map<dynamic, dynamic>? alarm =
+          await LiveBridgePlatform.getNowBriefAlarm();
+      if (!mounted || alarm == null) return;
+      _merge(<dynamic, dynamic>{'alarm': alarm});
+    } catch (_) {}
   }
 
   /// F47: persisted Content to include + priority.
@@ -493,6 +597,15 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     final Object? placeLevel = weather['placeLevel'];
     final String place = (weather['placeName']?.toString() ?? '').trim();
     if (place.isEmpty || placeLevel != 0) return true;
+    // F60 amendment: a cache written before sunrise
+    // times were fetched has no sun-event columns;
+    // refresh once so they can appear. The native flag
+    // is set by every new fetch, even when Open-Meteo
+    // returns no sunrise (polar day/night), so this
+    // never becomes a per-open refetch loop.
+    if (weather['temperature'] is num && weather['sunTimesFetched'] != true) {
+      return true;
+    }
     if (_isFresh('weather', _weatherFreshFor)) return false;
     // No permission yet: the open-embedded request runs
     // once per visit, but not again seconds later.
@@ -679,11 +792,13 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   /// (F16); the network refresh then completes on its own
   /// and merges over the cache. Render never blocks on
   /// either step, and a permanent denial never nags.
-  Future<void> _loadWeather() async {
+  Future<void> _loadWeather({bool forceFine = false}) async {
     _lastWeatherAttemptAt = DateTime.now();
     try {
       final Map<dynamic, dynamic>? cached =
-          await LiveBridgePlatform.requestNowBriefPermissions();
+          await LiveBridgePlatform.requestNowBriefPermissions(
+            forceFine: forceFine,
+          );
       if (cached != null) {
         _merge(<dynamic, dynamic>{'weather': cached});
       }
@@ -958,8 +1073,10 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   }
 
   Future<void> _requestWeather() async {
-    // F16: weather only; other cards keep their data.
-    await _loadWeather();
+    // F60: tapping a weather card with no ward is the
+    // explicit precise-location request, even if the
+    // user previously kept approximate permission.
+    await _loadWeather(forceFine: true);
   }
 
   // F55: page title/subtitle come from
@@ -1147,7 +1264,15 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   /// measured fallback glyph.
   Widget _weatherIcon(Object? png, int code, bool isDay, {double size = 46}) {
     if (png is Uint8List && png.isNotEmpty) {
-      return Image.memory(png, width: size, height: size, fit: BoxFit.contain);
+      return Image.memory(
+        png,
+        width: size,
+        height: size,
+        cacheWidth: (size * 3).round(),
+        cacheHeight: (size * 3).round(),
+        fit: BoxFit.contain,
+        gaplessPlayback: true,
+      );
     }
     return _weatherGlyph(code, isDay, size: size);
   }
@@ -1194,6 +1319,82 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     );
   }
 
+  /// F60 amendment: sunrise/sunset column in the
+  /// hourly strip, native reference format — event
+  /// time on top, Samsung Weather sun icon
+  /// (ic_widget_sunrise / ic_widget_sunset rendered at
+  /// runtime), label truncated in the temperature row
+  /// ("Hoàng…" in the reference). The twilight glyph
+  /// is only the unreadable-package fallback, coloured
+  /// with the REA sunset sun tone #F08E8E / sunrise
+  /// disc tone #FFCF50.
+  Widget _sunEventColumn(
+    AppStrings strings,
+    NowBriefWeatherStripSlot slot,
+    Object? iconPng,
+  ) {
+    const Color white = Color(0xFFFCFCFF);
+    final bool sunrise = slot.sunEvent == NowBriefSunEventKind.sunrise;
+    final String time =
+        '${slot.at.hour.toString().padLeft(2, '0')}:'
+        '${slot.at.minute.toString().padLeft(2, '0')}';
+    return Column(
+      children: <Widget>[
+        Text(
+          time,
+          style: LbTextStyles.body.copyWith(
+            fontFamily: _briefFontFamily,
+            fontFamilyFallback: _briefFontFallback,
+            fontSize: 11,
+            fontWeight: FontWeight.w400,
+            letterSpacing: 0,
+            height: 1.2,
+            color: white,
+          ),
+        ),
+        const SizedBox(height: 6),
+        if (iconPng is Uint8List && iconPng.isNotEmpty)
+          Image.memory(
+            iconPng,
+            width: 26,
+            height: 26,
+            cacheWidth: 78,
+            cacheHeight: 78,
+            fit: BoxFit.contain,
+            gaplessPlayback: true,
+          )
+        else
+          SizedBox(
+            width: 26,
+            height: 26,
+            child: Icon(
+              Icons.wb_twilight,
+              size: 24,
+              color: sunrise
+                  ? const Color(0xFFFFCF50)
+                  : const Color(0xFFF08E8E),
+            ),
+          ),
+        const SizedBox(height: 6),
+        Text(
+          sunrise ? strings.nowBriefSunriseLabel : strings.nowBriefSunsetLabel,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: LbTextStyles.body.copyWith(
+            fontFamily: _briefFontFamily,
+            fontFamilyFallback: _briefFontFallback,
+            fontSize: 13,
+            color: white,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0,
+            height: 1.2,
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _weatherCard({
     required AppStrings strings,
     required bool dark,
@@ -1229,7 +1430,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     const Color white = Color(0xFFFCFCFF);
     final Widget glyph = _weatherIcon(weather?['iconPng'], code, isDay);
     // F18: the strip slides with the clock — entries from
-    // earlier hours drop off and the next five show, even
+    // earlier hours drop off and the next six show, even
     // before the hourly refresh lands (native now caches
     // 12 hours). Unparseable times are kept as-is.
     final DateTime nowForStrip = DateTime.now();
@@ -1240,19 +1441,29 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       nowForStrip.hour,
     );
     final List<dynamic> hourly = weather?['hourly'] is List
-        ? (weather!['hourly'] as List<dynamic>)
-              .where((dynamic item) {
-                if (item is! Map) return false;
-                final DateTime? at = DateTime.tryParse(
-                  item['time']?.toString() ?? '',
-                );
-                return at == null || !at.isBefore(hourStart);
-              })
-              .take(5)
-              .toList()
+        ? weather!['hourly'] as List<dynamic>
         : const <dynamic>[];
     final String sunset = (weather?['sunset']?.toString() ?? '').trim();
     final DateTime? sunsetAt = DateTime.tryParse(sunset);
+    // F60 amendment: real sunrise/sunset times (today
+    // and tomorrow, so a strip crossing midnight still
+    // catches tomorrow's sunrise) inserted
+    // chronologically into the six columns; the last
+    // hourly column drops off, total stays six.
+    List<DateTime> sunTimes(List<String> keys) => <DateTime>[
+      for (final String key in keys)
+        if (DateTime.tryParse((weather?[key]?.toString() ?? '').trim())
+            case final DateTime at)
+          at,
+    ];
+    final List<NowBriefWeatherStripSlot> strip = nowBriefWeatherStrip(
+      hourly: hourly,
+      windowStart: hourStart,
+      sunrises: sunTimes(<String>['sunrise', 'tomorrowSunrise']),
+      sunsets: sunTimes(<String>['sunset', 'tomorrowSunset']),
+    );
+    final Object? sunriseIconPng = weather?['sunriseIconPng'];
+    final Object? sunsetIconPng = weather?['sunsetIconPng'];
     final String sunsetTime =
         sunsetAt != null &&
             sunsetAt.isAfter(DateTime.now()) &&
@@ -1260,6 +1471,20 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         ? sunset.substring(11, 16)
         : '';
     final Object? yesterdayHigh = weather?['yesterdayHigh'];
+    final Object? tomorrowHigh = weather?['tomorrowHigh'];
+    final Object? tomorrowLow = weather?['tomorrowLow'];
+    // F60 REA: UV is a native InsightType (8), but the
+    // clone value is Open-Meteo daily-max UV. Showing it
+    // as a current row at 21:27 was wrong. It is now a
+    // daytime-only, explicitly maximum row; after sunset
+    // current AQI, then tomorrow's range, fill the row.
+    final bool showUv =
+        uv is num &&
+        nowBriefShowUvInsight(
+          isDay: isDay,
+          hasSunset: sunsetAt != null,
+          sunsetAhead: sunsetTime.isNotEmpty,
+        );
     // F56: at most two native-style insight rows
     // (filterInsightsForDayCard cap), built only from
     // real Open-Meteo values: today's temperature
@@ -1279,12 +1504,17 @@ class _NowBriefScreenState extends State<NowBriefScreen>
           strings.nowBriefDontMissSunset,
           strings.nowBriefSunsetAt(sunsetTime),
         ),
-      if (uv is num)
+      if (showUv)
         _weatherInsightRow(strings.nowBriefUvLabel, uv.toStringAsFixed(0)),
       if (aqi is num)
         _weatherInsightRow(
           strings.nowBriefAqiLabel,
           '${_aqiLabel(strings, aqi.toInt())} (${aqi.toInt()})',
+        ),
+      if (tomorrowHigh is num && tomorrowLow is num)
+        _weatherInsightRow(
+          strings.nowBriefTomorrowLabel,
+          '↑${tomorrowHigh.round()}° / ↓${tomorrowLow.round()}°',
         ),
     ].take(2).toList();
     final Widget card = Container(
@@ -1421,19 +1651,30 @@ class _NowBriefScreenState extends State<NowBriefScreen>
               ),
             ),
           ],
-          // F56 hourly detailed: divider + hourly strip
-          // (hour, small icon, temp). Sunset moved to
-          // the insight rows below, so the strip no
-          // longer duplicates it as a last column.
-          if (hasWeather && hourly.isNotEmpty) ...<Widget>[
+          // F56 hourly detailed: divider + six-column
+          // strip (hour, small icon, temp). F60
+          // amendment: a sunrise/sunset inside the
+          // window is inserted chronologically as its
+          // own column (reference 17:41 "Hoàng…"),
+          // dropping the last hourly column.
+          if (hasWeather && strip.isNotEmpty) ...<Widget>[
             const SizedBox(height: 14),
             const Divider(color: Color(0x59FFFFFF), height: 1),
             const SizedBox(height: 12),
             Row(
               children: <Widget>[
-                for (final dynamic item in hourly)
-                  if (item is Map)
-                    Expanded(child: _hourlyColumn(strings, item)),
+                for (final NowBriefWeatherStripSlot slot in strip)
+                  Expanded(
+                    child: slot.isSunEvent
+                        ? _sunEventColumn(
+                            strings,
+                            slot,
+                            slot.sunEvent == NowBriefSunEventKind.sunrise
+                                ? sunriseIconPng
+                                : sunsetIconPng,
+                          )
+                        : _hourlyColumn(strings, slot.hourly!),
+                  ),
               ],
             ),
           ],
@@ -1449,7 +1690,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         ],
       ),
     );
-    if (hasWeather) return card;
+    if (hasWeather && place.isNotEmpty) return card;
     return GestureDetector(
       onTap: () {
         unawaited(LiveBridgeHaptics.selection());
@@ -2253,7 +2494,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   /// these as preference screens: "Content to include"
   /// is a hard include/exclude choice and "Interests"
   /// is the priority semantic (FEATURE-REA sec. E/M/AA).
-  /// Only the seven cards LiveBridge can really render
+  /// Only the eight cards LiveBridge can really render
   /// are listed; the other native items have no real
   /// data source here and get no fake switch.
   void _showContentSettingsSheet(AppStrings strings, bool dark) {
@@ -2264,6 +2505,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         : const Color(0xFF636368);
     IconData iconFor(String id) => switch (id) {
       'weather' => Icons.wb_sunny_outlined,
+      'alarm' => Icons.alarm_outlined,
       'energy' => Icons.favorite_border,
       'devices' => Icons.watch_outlined,
       'phone' => Icons.phone_android_outlined,
@@ -2435,6 +2677,31 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       'fair' => strings.nowBriefEnergyFair,
       _ => strings.nowBriefEnergyAttention,
     };
+    // F60 amendment: advice inside the card frame
+    // under the score row, native reference geometry.
+    // Native text is LLM-generated upstream (REA
+    // HEALTH_ENERGY_SCORE_IS_BY_LLM), unreadable here;
+    // clone wording follows the real level only and
+    // makes no medical claims.
+    final (String adviceTitle, String adviceBody) =
+        switch (level) {
+          'excellent' => (
+            strings.nowBriefEnergyAdviceExcellentTitle,
+            strings.nowBriefEnergyAdviceExcellentBody,
+          ),
+          'good' => (
+            strings.nowBriefEnergyAdviceGoodTitle,
+            strings.nowBriefEnergyAdviceGoodBody,
+          ),
+          'fair' => (
+            strings.nowBriefEnergyAdviceFairTitle,
+            strings.nowBriefEnergyAdviceFairBody,
+          ),
+          _ => (
+            strings.nowBriefEnergyAdviceAttentionTitle,
+            strings.nowBriefEnergyAdviceAttentionBody,
+          ),
+        };
     final String emptyText = switch (state) {
       'sdk_missing' => strings.nowBriefEnergySdkMissing,
       'unauthorized' => strings.nowBriefEnergyUnauthorized,
@@ -2445,10 +2712,15 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       'error' => strings.nowBriefEnergyError,
       _ => strings.nowBriefEnergyPermission,
     };
-    final Future<Uint8List?> iconFuture = _energyIconFutures.putIfAbsent(
-      level,
-      () => LiveBridgePlatform.getNowBriefEnergyIcon(level),
-    );
+    // F60: icon is only rendered in the no-score state;
+    // do not spend a platform call on first frame when
+    // a real score is already showing.
+    final Future<Uint8List?>? iconFuture = score == null
+        ? _energyIconFutures.putIfAbsent(
+            level,
+            () => LiveBridgePlatform.getNowBriefEnergyIcon(level),
+          )
+        : null;
 
     final Widget card = Container(
       width: double.infinity,
@@ -2563,19 +2835,27 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                         levelLabel,
                         style: _briefStyle(20, FontWeight.w500, levelColor),
                       ),
-                      if (prev != null) ...<Widget>[
-                        const SizedBox(height: 4),
-                        Text(
-                          strings.nowBriefEnergyDelta(score - prev),
-                          style: _briefStyle(14, FontWeight.w400, subText),
-                        ),
-                      ],
                     ],
                   ),
                 ),
                 const SizedBox(width: 12),
                 _EnergyMascot(level: level),
               ],
+            ),
+            const SizedBox(height: 16),
+            Text(
+              adviceTitle,
+              style: _briefStyle(17, FontWeight.w600, text),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              adviceBody,
+              style: _briefStyle(
+                14,
+                FontWeight.w400,
+                subText,
+                height: 1.35,
+              ),
             ),
           ] else ...<Widget>[
             Text('—', style: _briefStyle(34, FontWeight.w700, text)),
@@ -2811,6 +3091,123 @@ class _NowBriefScreenState extends State<NowBriefScreen>
           ),
         );
       },
+    );
+  }
+
+  /// F60 morning-alarm card. Native family REA:
+  /// TomorrowAlarmView / MorningAlarmTurnOffView /
+  /// SleepScheduleAlarmView, alarm list item with a
+  /// fixed 40dp alarm icon, title + time text column
+  /// (FEATURE-REA sec. AG). Reference geometry
+  /// (Cường 29/12): white frosted card, purple alarm
+  /// glyph in a ring, "Chuông báo buổi sáng", large
+  /// time under it. Data is Samsung Clock only: the
+  /// native side package-checks the public next-alarm
+  /// API, so another app's alarm renders an honest
+  /// state instead of a borrowed time. Tap opens
+  /// Samsung Clock's alarm list.
+  Widget _alarmCard({
+    required bool dark,
+    required AppStrings strings,
+    required Map<dynamic, dynamic>? alarm,
+  }) {
+    final Color text = _cardText(dark);
+    final Color subText = dark
+        ? const Color(0xFFB7B7BB)
+        : const Color(0xFF636368);
+    final String state = alarm?['state']?.toString() ?? 'loading';
+    final Object? triggerRaw = alarm?['triggerAt'];
+    final DateTime? trigger = triggerRaw is num
+        ? DateTime.fromMillisecondsSinceEpoch(triggerRaw.toInt())
+        : null;
+    final bool hasMorningAlarm =
+        state == 'morning_alarm' && trigger != null;
+    String two(int value) => value.toString().padLeft(2, '0');
+    final String timeText = trigger == null
+        ? ''
+        : '${two(trigger.hour)}:${two(trigger.minute)}';
+    final DateTime now = DateTime.now();
+    final int dayOffset = trigger == null
+        ? 0
+        : DateTime(trigger.year, trigger.month, trigger.day)
+              .difference(DateTime(now.year, now.month, now.day))
+              .inDays;
+    final String body = switch (state) {
+      'loading' => strings.nowBriefAlarmLoading,
+      'no_alarm' => strings.nowBriefAlarmNone,
+      'next_alarm_other_app' => strings.nowBriefAlarmOtherApp,
+      'next_alarm_not_morning' => strings.nowBriefAlarmNotMorning,
+      'clock_missing' => strings.nowBriefAlarmClockMissing,
+      _ => '',
+    };
+    return GestureDetector(
+      onTap: () {
+        unawaited(LiveBridgeHaptics.selection());
+        unawaited(LiveBridgePlatform.openNowBriefAlarm());
+      },
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(16),
+        decoration: _cardBox(dark),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: const Color(0xFF7C6BD9),
+                  width: 2,
+                ),
+              ),
+              child: const Icon(
+                Icons.alarm,
+                size: 22,
+                color: Color(0xFF7C6BD9),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    strings.nowBriefAlarmTitle,
+                    style: _briefStyle(17, FontWeight.w600, text),
+                  ),
+                  const SizedBox(height: 4),
+                  if (hasMorningAlarm) ...<Widget>[
+                    Text(
+                      timeText,
+                      style: LbTextStyles.body.copyWith(
+                        fontFamily: _briefNumFontFamily,
+                        fontFamilyFallback: _briefNumFontFallback,
+                        fontSize: 28,
+                        fontWeight: FontWeight.w600,
+                        height: 1.1,
+                        letterSpacing: 0,
+                        color: text,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      strings.nowBriefAlarmDayLabel(dayOffset),
+                      style: _briefStyle(13, FontWeight.w400, subText),
+                    ),
+                  ] else
+                    Text(
+                      body,
+                      style: _briefStyle(14, FontWeight.w400, subText),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -3353,6 +3750,10 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     final List<dynamic> newsItems = newsItemsRaw is List
         ? newsItemsRaw
         : const <dynamic>[];
+    final Object? alarmRaw = _data?['alarm'];
+    final Map<dynamic, dynamic>? alarm = alarmRaw is Map
+        ? alarmRaw
+        : null;
     final Object? musicRaw = _data?['music'];
     final Map<dynamic, dynamic>? music = musicRaw is Map ? musicRaw : null;
     // F46: the line under the sub-headline is weather
@@ -3372,14 +3773,43 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     // inside each group). Music is included by default
     // and builds its honest no-playback state when
     // there is no session, instead of vanishing.
-    Widget cardFor(String id) => RepaintBoundary(
-      child: switch (id) {
+    bool sameSignature(List<Object?> a, List<Object?> b) {
+      if (a.length != b.length) return false;
+      for (int i = 0; i < a.length; i++) {
+        if (!identical(a[i], b[i]) && a[i] != b[i]) return false;
+      }
+      return true;
+    }
+
+    Widget cardFor(String id) {
+      final List<Object?> signature = <Object?>[
+        dark,
+        strings.locale.languageCode,
+        switch (id) {
+          'weather' => (period, weather),
+          'alarm' => alarm,
+          'energy' => (energy, _energySimOn, _energySimScore),
+          'devices' => _data?['devices'],
+          'phone' => (phoneLevel, phoneCharging),
+          'wellbeing' => wellbeing,
+          'music' => music,
+          _ => news,
+        },
+      ];
+      final ({List<Object?> signature, Widget widget})? cached =
+          _cardWidgetCache[id];
+      if (cached != null && sameSignature(cached.signature, signature)) {
+        return cached.widget;
+      }
+      final Widget built = RepaintBoundary(
+        child: switch (id) {
         'weather' => _weatherCard(
           strings: strings,
           dark: dark,
           period: period,
           weather: weather,
         ),
+        'alarm' => _alarmCard(dark: dark, strings: strings, alarm: alarm),
         'energy' => _energyCard(dark: dark, strings: strings, energy: energy),
         'devices' => _devicesCard(dark: dark, strings: strings),
         'phone' => _phoneCard(
@@ -3404,8 +3834,12 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                 if (t is String && _newsTopicIds.contains(t)) t,
           ],
         ),
-      },
-    );
+        },
+      );
+      _cardWidgetCache[id] = (signature: signature, widget: built);
+      return built;
+    }
+
     final List<String> orderedCardIds = _contentSettings.orderedIncludedIds;
     // F49/F57: a section intro names its own card, so
     // it follows that card alone. Other cards staying
@@ -3413,6 +3847,15 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     // ordering moves intro and card together.
     final bool showDeviceIntro = orderedCardIds.contains('devices');
     final bool showEnergyIntro = orderedCardIds.contains('energy');
+    // F60 reference: the alarm intro belongs to the
+    // evening/late-night brief ("Bạn đã đặt ... chuông
+    // báo buổi sáng tiếp theo") and only when a real
+    // Samsung Clock morning alarm exists.
+    final bool showAlarmIntro =
+        orderedCardIds.contains('alarm') &&
+        alarm?['state'] == 'morning_alarm' &&
+        (period == NowBriefPeriod.evening ||
+            period == NowBriefPeriod.night);
     // F54: the intro rides inside its card's item so
     // the sliver list can build items lazily; spacing
     // matches the old Column (28 before intro counting
@@ -3437,7 +3880,9 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                 fontFamily: _briefFontFamily,
                 fontFamilyFallback: _briefFontFallback,
                 fontSize: 18,
-                fontWeight: FontWeight.w400,
+                // F60: section intros read bolder than the
+                // 15sp w400 advice/summary lines.
+                fontWeight: FontWeight.w600,
                 height: 1.25,
                 letterSpacing: 0,
                 color: headerPrimary,
@@ -3483,7 +3928,27 @@ class _NowBriefScreenState extends State<NowBriefScreen>
               // Dark). Geometry is the clone mesh
               // approximation, labelled as such.
               Positioned.fill(
-                child: RepaintBoundary(child: _meshBackground(bg)),
+                child: () {
+                  final List<Object?> signature = <Object?>[
+                    bg.a,
+                    bg.b,
+                    bg.topping,
+                  ];
+                  final ({List<Object?> signature, Widget widget})?
+                  cached = _meshWidgetCache;
+                  if (cached != null &&
+                      sameSignature(cached.signature, signature)) {
+                    return cached.widget;
+                  }
+                  final Widget built = RepaintBoundary(
+                    child: _meshBackground(bg),
+                  );
+                  _meshWidgetCache = (
+                    signature: signature,
+                    widget: built,
+                  );
+                  return built;
+                }(),
               ),
               // F54: lazy slivers instead of
               // SingleChildScrollView+Column, which
@@ -3496,7 +3961,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
               // real visibility, not on build.
               CustomScrollView(
                 physics: const BouncingScrollPhysics(),
-                cacheExtent: 160,
+                cacheExtent: 120,
                 slivers: <Widget>[
                   SliverPadding(
                     padding: EdgeInsets.fromLTRB(16, topInset + 20, 16, 24),
@@ -3553,7 +4018,30 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                           const SizedBox(height: 20),
                           _stagger(
                             0,
-                            Column(
+                            () {
+                              final List<Object?> signature = <Object?>[
+                                dark,
+                                strings.locale.languageCode,
+                                now.year,
+                                now.month,
+                                now.day,
+                                now.hour,
+                                weather?['weatherCode'],
+                                weatherTemp,
+                                summary,
+                              ];
+                              final ({
+                                List<Object?> signature,
+                                Widget widget,
+                              })? cached = _headerWidgetCache;
+                              if (cached != null &&
+                                  sameSignature(
+                                    cached.signature,
+                                    signature,
+                                  )) {
+                                return cached.widget;
+                              }
+                              final Widget built = Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: <Widget>[
                                 // APK greeting_title_text_size 34sp
@@ -3628,7 +4116,13 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                                   ),
                                 ],
                               ],
-                            ),
+                            );
+                              _headerWidgetCache = (
+                                signature: signature,
+                                widget: built,
+                              );
+                              return built;
+                            }(),
                           ),
                         ],
                       ),
@@ -3645,6 +4139,14 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: <Widget>[
+                              if (showAlarmIntro && id == 'alarm')
+                                sectionIntro(
+                                  i,
+                                  revealId: 'alarm-intro',
+                                  prefix: strings.nowBriefAlarmIntroPrefix,
+                                  topic: strings.nowBriefAlarmIntroTopic,
+                                  suffix: strings.nowBriefAlarmIntroSuffix,
+                                ),
                               if (showEnergyIntro && id == 'energy')
                                 sectionIntro(
                                   i,
@@ -3817,7 +4319,7 @@ class _EnergyMascotState extends State<_EnergyMascot> {
       _showVideo = true;
       _lastVideoCreatedAt = DateTime.now();
     } else {
-      _delayTimer = Timer(const Duration(milliseconds: 280), () {
+      _delayTimer = Timer(const Duration(milliseconds: 850), () {
         if (!mounted) return;
         _lastVideoCreatedAt = DateTime.now();
         setState(() => _showVideo = true);
@@ -3899,6 +4401,14 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
       vsync: this,
       duration: const Duration(milliseconds: 500),
     );
+    // F60: once revealed, drop Opacity/Transform layers
+    // entirely; completed cards scroll as plain children
+    // instead of paying a save-layer per card per frame.
+    _controller.addStatusListener((AnimationStatus status) {
+      if (status == AnimationStatus.completed && mounted) {
+        setState(() {});
+      }
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _position = Scrollable.maybeOf(context)?.position;
@@ -3975,6 +4485,9 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
 
   @override
   Widget build(BuildContext context) {
+    if (_started && _controller.status == AnimationStatus.completed) {
+      return widget.child;
+    }
     return AnimatedBuilder(
       animation: _controller,
       builder: (BuildContext context, Widget? child) {

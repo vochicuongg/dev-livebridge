@@ -209,6 +209,9 @@
         <!-- Feature F27: Samsung Health app icon lookup
              for the Energy Score card fallback. -->
         <package android:name="com.sec.android.app.shealth" />
+        <!-- Feature F60: Samsung Clock morning-alarm
+             card (package check + open alarm list). -->
+        <package android:name="com.sec.android.app.clockpackage" />
         <intent>
             <action android:name="android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS" />
         </intent>
