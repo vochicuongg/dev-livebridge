@@ -359,7 +359,7 @@ internal object NowBriefWidget {
         if (!cfg.dynamic || large) {
             // Native large preview/card is a translucent
             // solid; Basic uses the same surface treatment.
-            val base = if (dark) 0xFF010102.toInt()
+            val base = if (dark) 0xFF1C2733.toInt()
                 else 0xFFFCFCFF.toInt()
             val alpha = when (cfg.opacityStep) {
                 0 -> 134 // 75% of native BF alpha

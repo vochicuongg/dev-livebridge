@@ -87,16 +87,19 @@ internal object NowBriefAlarm {
     /**
      * Open Samsung Clock directly on its Alarm tab.
      *
-     * REA (Smart Suggestions 7.3.31.4, classes15.dex):
-     * TomorrowMorningAlarmDocumentBuilder and
-     * AlarmSuggestionAction build ACTION_MAIN +
+     * REA (Smart Suggestions 7.3.31.4, classes15.dex;
+     * F65 bytecode re-check): every native alarm route
+     * (TomorrowMorningAlarmDocumentBuilder,
+     * AlarmSuggestionAction, SleepScheduleAlarm and the
+     * full-view change-alarm button) builds ACTION_MAIN +
      * CATEGORY_LAUNCHER with an explicit
      * com.sec.android.app.clockpackage.ClockPackage
-     * component, flags NEW_TASK|CLEAR_TASK and
-     * putExtra("clockpackage.select.tab", 1). That is
-     * the native Brief alarm tap route, so the clone
-     * uses the same tab extra instead of hoping the
-     * Clock launcher restores the Alarm tab.
+     * component, flags NEW_TASK|CLEAR_TASK,
+     * putExtra("clockpackage.select.tab", 0) and
+     * putExtra("fromBriefWidget", true). The const/4
+     * value is 0, not 1: F62 sent 1 and Cường's Flip5
+     * opened World Clock, confirming tab 1 is World
+     * Clock and tab 0 is Alarm.
      *
      * Fallbacks stay honest and ordered: standard
      * SHOW_ALARMS pinned to Samsung Clock, the system
@@ -113,7 +116,8 @@ internal object NowBriefAlarm {
                 )
             )
             .addCategory(Intent.CATEGORY_LAUNCHER)
-            .putExtra("clockpackage.select.tab", 1)
+            .putExtra("clockpackage.select.tab", 0)
+            .putExtra("fromBriefWidget", true)
             .addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TASK

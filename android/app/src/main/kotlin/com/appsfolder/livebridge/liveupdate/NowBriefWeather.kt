@@ -1,6 +1,7 @@
 package com.kakao.taxi.liveupdate
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -52,6 +53,8 @@ import java.util.concurrent.ConcurrentHashMap
  * Open-Meteo + Android Geocoder remain the fallback.
  */
 internal object NowBriefWeather {
+    private const val SAMSUNG_WEATHER_PACKAGE =
+        "com.sec.android.daemonapp"
     private const val PREFS = "livebridge_now_brief_weather"
     private const val KEY_DENIED = "denied"
     private const val KEY_TEMP = "temp"
@@ -106,17 +109,72 @@ internal object NowBriefWeather {
      * False = Samsung Weather absent/unopenable.
      */
     fun openSamsungWeather(context: Context): Boolean {
-        val launch = context.packageManager
-            .getLaunchIntentForPackage(
-                "com.sec.android.daemonapp"
+        // F65 REA (daemonapp 1.7.30.61 manifest + dex):
+        // AppLauncherActivity carries MAIN/LAUNCHER but
+        // enabled=false, so getLaunchIntentForPackage
+        // returns null and the F62 tap silently failed.
+        // The enabled external entry is
+        // AppSearchableActivity (MAIN +
+        // SEARCHABLE_ACTIVITY); it checks network/saved
+        // locations, then clones the intent onto
+        // com.sec.android.daemonapp.app.MainActivity with
+        // action internal.DETAIL, externalFrom=273 and
+        // NEW_TASK|CLEAR_TOP|SINGLE_TOP. MainActivity is
+        // exported with no permission, so that direct
+        // route is the first fallback; internal.APP and
+        // the package launcher intent cover other builds.
+        val searchable = Intent(Intent.ACTION_MAIN)
+            .setComponent(
+                ComponentName(
+                    SAMSUNG_WEATHER_PACKAGE,
+                    "com.samsung.android.weather.app." +
+                        "AppSearchableActivity"
+                )
             )
+            .addCategory(
+                "com.samsung.android.smartsuggestions." +
+                    "search.category.SEARCHABLE_ACTIVITY"
+            )
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (tryStart(context, searchable)) return true
+        val detail = Intent(
+            "com.samsung.android.weather.intent.action." +
+                "internal.DETAIL"
+        )
+            .setComponent(
+                ComponentName(
+                    SAMSUNG_WEATHER_PACKAGE,
+                    "com.sec.android.daemonapp.app.MainActivity"
+                )
+            )
+            .putExtra("externalFrom", 273)
+            .addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            )
+        if (tryStart(context, detail)) return true
+        val app = Intent(
+            "com.samsung.android.weather.intent.action." +
+                "internal.APP"
+        )
+            .setPackage(SAMSUNG_WEATHER_PACKAGE)
+            .addCategory(Intent.CATEGORY_DEFAULT)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (tryStart(context, app)) return true
+        val launch = context.packageManager
+            .getLaunchIntentForPackage(SAMSUNG_WEATHER_PACKAGE)
             ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             ?: return false
-        return runCatching {
-            context.startActivity(launch)
-            true
-        }.getOrDefault(false)
+        return tryStart(context, launch)
     }
+
+    private fun tryStart(
+        context: Context, intent: Intent
+    ): Boolean = runCatching {
+        context.startActivity(intent)
+        true
+    }.getOrDefault(false)
 
     fun hasFinePermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(
