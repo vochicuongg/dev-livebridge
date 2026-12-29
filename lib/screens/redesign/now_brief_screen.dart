@@ -2857,6 +2857,10 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   /// says nothing is playing and offers to open the
   /// installed music app native found (or says no music
   /// app was found). No track is ever invented.
+  /// F48: music == null is UNKNOWN (first frame, before
+  /// the first patch) — native always sends a map once
+  /// it has looked, so only a non-null map with an
+  /// empty packageName may claim no app was found.
   Widget _musicCard({
     required bool dark,
     required AppStrings strings,
@@ -2866,6 +2870,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     final Color subText = dark
         ? const Color(0xFFB7B7BB)
         : const Color(0xFF636368);
+    final bool known = music != null;
     final String sessionTitle =
         music?['title']?.toString() ?? '';
     final bool hasSession =
@@ -2873,7 +2878,9 @@ class _NowBriefScreenState extends State<NowBriefScreen>
             sessionTitle.isNotEmpty;
     final String title = hasSession
         ? sessionTitle
-        : strings.nowBriefMusicNothingPlaying;
+        : (known
+            ? strings.nowBriefMusicNothingPlaying
+            : strings.nowBriefMusicLoading);
     final String artist = music?['artist']?.toString() ?? '';
     final String appName =
         music?['appName']?.toString() ?? '';
@@ -2888,7 +2895,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
             if (artist.isNotEmpty) artist,
             if (!isPlaying) strings.nowBriefMusicPaused,
           ].join(' · ')
-        : (packageName.isEmpty
+        : (known && packageName.isEmpty
             ? strings.nowBriefMusicNoApp
             : '');
     void open() {
@@ -3481,20 +3488,18 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         };
     final List<String> orderedCardIds =
         _contentSettings.orderedIncludedIds;
+    // F49: the only section intro names the devices
+    // themselves, so it follows the devices card alone.
+    // Phone/wellbeing staying enabled must not resurrect
+    // it, and priority ordering must not move it ahead
+    // of another section. No other section has an intro.
     final bool showDeviceIntro =
-        orderedCardIds.any(
-      (String id) =>
-          id == 'devices' ||
-          id == 'phone' ||
-          id == 'wellbeing',
-    );
+        orderedCardIds.contains('devices');
     final List<Widget> cardChildren = <Widget>[];
     bool deviceIntroShown = false;
     for (int i = 0; i < orderedCardIds.length; i++) {
       final String id = orderedCardIds[i];
-      final bool isDeviceSection = id == 'devices' ||
-          id == 'phone' ||
-          id == 'wellbeing';
+      final bool isDeviceSection = id == 'devices';
       if (showDeviceIntro &&
           isDeviceSection &&
           !deviceIntroShown) {

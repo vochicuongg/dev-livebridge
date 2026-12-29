@@ -3202,6 +3202,13 @@ class AppStrings {
     ru: 'На этом телефоне не найдено музыкальное приложение.',
     vi: 'Chưa tìm thấy ứng dụng nhạc trên máy này.',
   );
+  // F48: first frame before the first music patch —
+  // unknown yet, so it must not claim no app exists.
+  String get nowBriefMusicLoading => tr(
+    en: 'Loading music...',
+    ru: 'Загрузка музыки...',
+    vi: 'Đang tải nhạc...',
+  );
   // F27 Energy Score. Title/no-data are the native APK
   // strings verbatim (custom_card_chip_health_energy_
   // score / ..._no_information, vi+en; ru ours). Level

@@ -386,28 +386,48 @@ object NowBriefEnergy {
             "DESC"
         )
         runCatching { call(builder, "setOrdering", desc) }
+        // F49 REA: Smart Suggestions HealthApi.readData
+        // sets Ordering.DESC + setLimit(10) and its
+        // Energy provider takes the FIRST point. Mirror
+        // that exact request shape.
+        runCatching { call(builder, "setLimit", 10) }
         val request = call(builder, "build")
         val response = futureGet(
             call(store, "readDataAsync", request)
         )
         val points = extractPoints(response)
-        if (points.isEmpty()) {
+        // F48: an empty full read is only no_data when
+        // readChanges also brought nothing. A real UPSERT
+        // still carries a score for its own date, so it
+        // must be used below instead of being discarded.
+        if (points.isEmpty() && changedScores.isEmpty()) {
             saveState(context, "no_data")
             return
         }
-        val field = staticField(
-            "com.samsung.android.sdk.health.data.request" +
-                ".DataType\$EnergyScoreType",
-            "ENERGY_SCORE"
-        )
-        // F45: a same-day revision can return BOTH the
-        // superseded and revised point with the same
-        // start time. Sorting by start alone + distinct
-        // kept whichever came first (device: stale 64
-        // while Health showed 70). HealthDataPoint
-        // carries getUpdateTime (dex evidence in Smart
-        // Suggestions SDK classes): newest update wins
-        // per local date.
+        // F48: only the full-read points need the field;
+        // the UPSERT-only path must not fail on its lookup.
+        val field = if (points.isEmpty()) {
+            null
+        } else {
+            staticField(
+                "com.samsung.android.sdk.health.data.request" +
+                    ".DataType\$EnergyScoreType",
+                "ENERGY_SCORE"
+            )
+        }
+        // F49: a same-day revision can return BOTH the
+        // superseded and revised point (device: Brief
+        // 64 while Health showed 70). F45 grouped by
+        // date and took max getUpdateTime; when update
+        // times tie or are absent that kept whichever
+        // maximal element came first, which can be the
+        // superseded 64. Native REA (Smart Suggestions
+        // 7.3.31.4 HealthApi + Energy provider): DESC
+        // ordering, limit 10, FIRST point wins. So per
+        // local date the first point in SDK response
+        // order wins here too; duplicates are logged
+        // with score/start/update so the next device
+        // test proves which point Samsung returned.
         data class Scored(
             val score: Int,
             val startMs: Long,
@@ -431,15 +451,24 @@ object NowBriefEnergy {
                 update?.toEpochMilli()
                     ?: start?.toEpochMilli() ?: 0L
             )
+        }.also { all ->
+            Log.i(
+                TAG,
+                "NowBrief energy points=" + all.joinToString(
+                    ","
+                ) {
+                    "${it.score}@start=${it.startMs}" +
+                        "/update=${it.updateMs}"
+                }
+            )
         }.groupBy {
             it.start
                 ?.atZone(java.time.ZoneId.systemDefault())
                 ?.toLocalDate()
         }.values.map { sameDay ->
-            sameDay.maxWithOrNull(
-                compareBy<Scored> { it.updateMs }
-                    .thenBy { it.startMs }
-            )!!
+            // SDK DESC order: first per date is the
+            // current revision (native provider route).
+            sameDay.first()
         }.sortedByDescending { it.startMs }
         // F45: readChanges UPSERT is the revision signal
         // itself; if the full read still returns the
@@ -461,30 +490,30 @@ object NowBriefEnergy {
                 entry
             }
         }.toMutableList()
-        val newestChanged = changedScores.entries
-            .maxByOrNull { it.key }
-        if (newestChanged != null &&
-            scored.none {
-                it.start
-                    ?.atZone(
-                        java.time.ZoneId.systemDefault()
-                    )?.toLocalDate() == newestChanged.key
-            }
-        ) {
-            val start = newestChanged.key
-                .atStartOfDay(
-                    java.time.ZoneId.systemDefault()
-                ).toInstant()
+        // F48: an UPSERT for a date the full read did not
+        // return joins at ITS OWN date, never at the head:
+        // inserting an older day's revision at index 0
+        // made it pose as today's score. Re-sort newest
+        // first so latest is always the newest real date
+        // and prev is the day before it.
+        val zone = java.time.ZoneId.systemDefault()
+        val scoredDates = scored.mapNotNull {
+            it.start?.atZone(zone)?.toLocalDate()
+        }.toSet()
+        for ((changedDate, changedScore) in changedScores) {
+            if (changedDate in scoredDates) continue
+            val start = changedDate
+                .atStartOfDay(zone).toInstant()
             scored.add(
-                0,
                 Scored(
-                    newestChanged.value,
+                    changedScore,
                     start.toEpochMilli(),
                     start,
                     System.currentTimeMillis()
                 )
             )
         }
+        scored.sortByDescending { it.startMs }
         if (scored.isEmpty()) {
             saveState(context, "no_data")
             return
@@ -525,18 +554,30 @@ object NowBriefEnergy {
         context: Context
     ): Map<LocalDate, Int> {
         try {
+            // F49: do NOT gate the change window on
+            // KEY_FETCHED_AT. Every refresh (even one
+            // that read the stale 64) advanced that
+            // timestamp, so a revision stamped before
+            // the last fetch fell out of the 5-minute
+            // overlap window forever and 70 could never
+            // replace 64. Always ask for the last 48h
+            // of changes; the newest UPSERT per date
+            // wins below, so re-asking is idempotent.
             val lastFetch = prefs(context)
                 .getLong(KEY_FETCHED_AT, 0L)
-            if (lastFetch <= 0L) return emptyMap()
             val builder = call(
                 energyType!!, "getChangedDataRequestBuilder"
             ) ?: return emptyMap()
             val zone = java.time.ZoneId.systemDefault()
-            // Small overlap so a revision stamped just
-            // before the last read is not missed.
-            val from = Instant.ofEpochMilli(
-                lastFetch - 5 * 60 * 1000L
-            ).atZone(zone).toLocalDateTime()
+            val nowMs = System.currentTimeMillis()
+            val fromMs = nowMs - 48L * 60 * 60 * 1000
+            val from = Instant.ofEpochMilli(fromMs)
+                .atZone(zone).toLocalDateTime()
+            Log.i(
+                TAG,
+                "NowBrief energy changes window " +
+                    "from=$from lastFetch=$lastFetch"
+            )
             val filterClass = Class.forName(
                 "com.samsung.android.sdk.health.data" +
                     ".request.LocalTimeFilter"
@@ -567,7 +608,19 @@ object NowBriefEnergy {
                         call(it, "getValue", field)
                     }.getOrNull() as? Number
                 }
-                "$type=${value?.toInt()}"
+                val start = point?.let {
+                    runCatching {
+                        call(it, "getStartTime")
+                    }.getOrNull() as? Instant
+                }
+                val update = point?.let {
+                    runCatching {
+                        call(it, "getUpdateTime")
+                    }.getOrNull() as? Instant
+                }
+                "$type=${value?.toInt()}" +
+                    "@start=${start?.toEpochMilli()}" +
+                    "/update=${update?.toEpochMilli()}"
             }
             Log.i(
                 TAG,

@@ -21,6 +21,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.Icon
 import android.util.Log
+import android.widget.RemoteViews
 import android.os.BatteryManager
 import android.os.Bundle
 import androidx.core.app.NotificationCompat
@@ -67,8 +68,20 @@ internal object NowBriefCapsule {
     private const val KEY_NOWBAR_ICON = "${ONGOING_PREFIX}nowbarIcon"
     private const val KEY_NOWBAR_PRIMARY_INFO =
         "${ONGOING_PREFIX}nowbarPrimaryInfo"
+    private const val KEY_SECONDARY_INFO =
+        "${ONGOING_PREFIX}secondaryInfo"
     private const val KEY_NOWBAR_SECONDARY_INFO =
         "${ONGOING_PREFIX}nowbarSecondaryInfo"
+    private const val KEY_CHRONOMETER_REMOTE_VIEW =
+        "${ONGOING_PREFIX}chronometerRemoteView"
+    private const val KEY_CHRONOMETER_POSITION =
+        "${ONGOING_PREFIX}chronometerRemoteViewPosition"
+    private const val KEY_CHRONOMETER_TAG =
+        "${ONGOING_PREFIX}chronometerRemoteViewTag"
+    private const val KEY_NOWBAR_CHRONOMETER_POSITION =
+        "${ONGOING_PREFIX}nowbarChronometerPosition"
+    private const val KEY_SUB_SCREEN_NOWBAR_REMOTE_VIEW =
+        "${ONGOING_PREFIX}subScreenNowbarRemoteView"
     private const val KEY_SHOW_SMALL_ICON = "android.showSmallIcon"
     private const val TAG = "LiveUpdateListener"
     private const val STYLE_DEFAULT = 1
@@ -86,7 +99,7 @@ internal object NowBriefCapsule {
      * cancel() never fires deleteIntent, and the consumed
      * key is untouched, so the period is not consumed.
      */
-    private const val CAPSULE_STYLE_VERSION = 47
+    private const val CAPSULE_STYLE_VERSION = 49
 
     /** Post, refresh or cancel the capsule to match prefs + policy. */
     fun sync(context: Context) {
@@ -473,11 +486,14 @@ internal object NowBriefCapsule {
             .setSmallIcon(R.drawable.ic_now_brief_sunrise)
             .setContentTitle(pillText)
             .setColor(chipColor(period))
-            // F45: no framework content text. Device
-            // evidence: Samsung's lock plugin fell back
-            // to it (and to secondaryInfo) as pill line
-            // two even with nowbarSecondaryInfo="".
-            .setContentText("")
+            // F49: framework text is the expanded-card
+            // subtitle. The unexpanded lock pill is kept
+            // one-line by the AOD simple layout selected
+            // in buildSamsungExtras, not by starving the
+            // subtitle slots (F44/F45/F47 device evidence:
+            // emptying one slot only made Samsung fall
+            // back to another).
+            .setContentText(subtitle)
             .setContentIntent(contentIntent)
             // Feature F5b: swipe-dismiss consumes this
             // period. The period key rides the intent so a
@@ -533,6 +549,7 @@ internal object NowBriefCapsule {
                     title = title,
                     subtitle = subtitle,
                     icon = chipIcon.icon,
+                    iconBitmap = chipIcon.bitmap,
                     chipBackgroundColor = chipColor(period)
                 )
             )
@@ -574,12 +591,46 @@ internal object NowBriefCapsule {
                 )
             )
             .build()
+        val finalNotification =
+            SamsungOneUi7NowBarCompat.markEligible(rebuilt)
+        // F49 log proof: read the extras back AFTER
+        // recoverBuilder + eligibility marking, i.e. the
+        // exact bundle Samsung receives. F47's failure
+        // (period title + highlight subtitle) could not
+        // be diagnosed from builder inputs alone.
+        val ex = finalNotification.extras
         Log.i(
             TAG,
-            "NowBrief small icon type after swap: " +
-                rebuilt.smallIcon?.type
+            "NowBrief F49 extras primary=" +
+                ex.getCharSequence(KEY_PRIMARY_INFO) +
+                " secondary=" +
+                ex.getCharSequence(KEY_SECONDARY_INFO) +
+                " nowbarPrimary=" +
+                ex.getString(KEY_NOWBAR_PRIMARY_INFO) +
+                " nowbarSecondary=" +
+                ex.getString(KEY_NOWBAR_SECONDARY_INFO) +
+                " chip=" +
+                ex.getCharSequence(KEY_CHIP_EXPANDED_TEXT)
+                    ?.toString()?.replace("\n", "\\n") +
+                " chronometerPos=" +
+                ex.getInt(KEY_CHRONOMETER_POSITION, -1) +
+                " nowbarChronometerPos=" +
+                ex.getInt(
+                    KEY_NOWBAR_CHRONOMETER_POSITION, -1
+                ) +
+                " chronometerView=" +
+                ex.containsKey(KEY_CHRONOMETER_REMOTE_VIEW) +
+                " subScreenView=" + ex.containsKey(
+                    KEY_SUB_SCREEN_NOWBAR_REMOTE_VIEW
+                ) +
+                " frameworkTitle=" +
+                ex.getCharSequence("android.title") +
+                " frameworkText=" +
+                ex.getCharSequence("android.text") +
+                " smallIconType=" +
+                finalNotification.smallIcon?.type
         )
-        return SamsungOneUi7NowBarCompat.markEligible(rebuilt)
+        return finalNotification
     }
 
     private fun buildSamsungExtras(
@@ -588,28 +639,107 @@ internal object NowBriefCapsule {
         title: String,
         subtitle: String,
         icon: Icon,
+        iconBitmap: Bitmap,
         chipBackgroundColor: Int
     ): Bundle {
+        // F49 deep REA (SystemUI One UI 7/8 dex + AOD
+        // service 8.9.67.3 dex/layouts, 29/12/2026):
+        //
+        // Why F47 showed period + highlight: AOD's
+        // normal-card bind is title =
+        // nowbarPrimaryInfo ?: primaryInfo, subtitle =
+        // nowbarSecondaryInfo ?: secondaryInfo, and its
+        // layout chooser picks the two-line default
+        // layout whenever either secondary slot is
+        // non-empty. F47 put the highlight in
+        // nowbarSecondaryInfo, so the subtitle was
+        // guaranteed; emptying it (F44) only fell back
+        // to secondaryInfo/framework text. No text slot
+        // can express "subtitle only when expanded".
+        //
+        // The layout chooser has an earlier branch:
+        // nowbarChronometerPosition == 2 selects
+        // nowbar_ongoing_simple_content before it ever
+        // looks at the secondary slots. That layout has
+        // ONE TextView (nowbar_main_text_on_normal_card,
+        // gravity center_vertical in a center-gravity
+        // parent), so the period Title sits vertically
+        // centred like other one-title Now Bars.
+        //
+        // Expanded card (SystemUI createExpandView):
+        // primaryInfo/secondaryInfo are the head lines,
+        // and chronometerRemoteView at position 1 hides
+        // the primary TextView and inserts the custom
+        // view in its container. So primaryInfo stays
+        // the period (lock fallback title), the custom
+        // chronometer view carries "Now Brief", and
+        // secondaryInfo carries the localised highlight.
+        //
+        // Standby (folded cover / sublauncher): the same
+        // simple layout would hide the subtitle there
+        // too, but subScreenNowbarRemoteView is the
+        // sub-screen-only slot: sublauncher hides its
+        // normal content and shows this view instead
+        // (applyCardContent), while the main-screen AOD
+        // never reads it. It carries period + highlight,
+        // restoring the standby subtitle. chipExpandedText
+        // also carries both lines (Buds Round 448 route)
+        // for the standby chip surface.
+        //
+        // nowbar*Info are read by SystemUI with
+        // Bundle.getString, so they are written with
+        // putString, not putCharSequence.
+        val expandedTitle = RemoteViews(
+            context.packageName,
+            R.layout.notification_now_brief_expanded_title
+        ).apply {
+            setTextViewText(
+                R.id.now_brief_expanded_title,
+                title
+            )
+        }
+        val standby = RemoteViews(
+            context.packageName,
+            R.layout.notification_now_brief_standby
+        ).apply {
+            setImageViewBitmap(
+                R.id.now_brief_standby_icon,
+                iconBitmap
+            )
+            setTextViewText(
+                R.id.now_brief_standby_title,
+                pillText
+            )
+            setTextViewText(
+                R.id.now_brief_standby_subtitle,
+                subtitle
+            )
+        }
         return Bundle().apply {
             putInt(KEY_STYLE, STYLE_DEFAULT)
-            // F47 slot split, following the Buds route
-            // proven on device (LiveUpdateNotifier rounds
-            // 158/201): primaryInfo/chip/framework title
-            // are the UNEXPANDED pill Title, while
-            // nowbarPrimaryInfo/nowbarSecondaryInfo are
-            // the EXPANDED card title/subtitle. F45 had
-            // primaryInfo and nowbarPrimaryInfo swapped.
-            // Unexpanded pill: period Title only, with
-            // secondaryInfo and framework content text
-            // absent so no second line can fall back.
-            // Expanded card: Now Brief / localised
-            // "Get today's highlight".
             putCharSequence(KEY_PRIMARY_INFO, pillText)
-            putCharSequence(KEY_CHIP_EXPANDED_TEXT, pillText)
-            putCharSequence(KEY_NOWBAR_PRIMARY_INFO, title)
+            putCharSequence(KEY_SECONDARY_INFO, subtitle)
             putCharSequence(
-                KEY_NOWBAR_SECONDARY_INFO,
-                subtitle
+                KEY_CHIP_EXPANDED_TEXT,
+                "$pillText\n$subtitle"
+            )
+            putString(KEY_NOWBAR_PRIMARY_INFO, pillText)
+            putString(KEY_NOWBAR_SECONDARY_INFO, subtitle)
+            putParcelable(
+                KEY_CHRONOMETER_REMOTE_VIEW,
+                expandedTitle
+            )
+            putInt(KEY_CHRONOMETER_POSITION, 1)
+            putString(
+                KEY_CHRONOMETER_TAG,
+                "livebridge_now_brief_title"
+            )
+            // AOD simple (one-line, centred) layout for
+            // the unexpanded pill; see header comment.
+            putInt(KEY_NOWBAR_CHRONOMETER_POSITION, 2)
+            putParcelable(
+                KEY_SUB_SCREEN_NOWBAR_REMOTE_VIEW,
+                standby
             )
             putInt(KEY_CHIP_BG_COLOR, chipBackgroundColor)
             // F14 device evidence (29/12 04:35): with
@@ -620,17 +750,6 @@ internal object NowBriefCapsule {
             // to the disc bitmap after build() (see above),
             // exactly as Buds/Watch do.
             putBoolean(KEY_SHOW_SMALL_ICON, true)
-            // F7/F8 icon slot audit: ONE native resource
-            // icon (brief_activity_icon_<period> via
-            // Icon.createWithResource, no tint) feeds every
-            // Samsung slot — chipIcon (standby chip),
-            // nowbarIcon (lock pill), firstIcon (shade card
-            // head) — and a Bitmap decoded from that same
-            // drawable is setLargeIcon (shade card).
-            // secondaryInfoIcon stays absent (native has
-            // none; F2's small bulb came from it). F14 also
-            // swaps setSmallIcon to the disc bitmap, since
-            // the expanded-card head renders that slot.
             putParcelable(KEY_CHIP_ICON, icon)
             putParcelable(KEY_NOWBAR_ICON, icon)
             putParcelable(KEY_FIRST_ICON, icon)
