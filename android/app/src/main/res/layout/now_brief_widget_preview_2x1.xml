@@ -3,6 +3,6 @@
      (measured on Flip5 screenshots); root/internals are
      pre-divided so preview lands at placed size. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="139dp" android:layout_height="48dp" android:background="@drawable/now_brief_widget_preview_bg_small" android:gravity="center_vertical" android:orientation="horizontal">
-    <ImageView android:layout_width="30.4dp" android:layout_height="30.4dp" android:layout_marginStart="7.1dp" android:src="@drawable/now_brief_widget_preview_icon" android:contentDescription="@null" />
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="5.4dp" android:layout_marginEnd="8.9dp" android:ellipsize="end" android:fontFamily="sec" android:includeFontPadding="false" android:maxLines="1" android:text="@string/now_brief_widget_title" android:textColor="@color/now_brief_widget_text" android:textSize="12.5sp" android:textStyle="bold" />
+    <ImageView android:layout_width="47.3dp" android:layout_height="47.3dp" android:layout_marginStart="8dp" android:src="@drawable/now_brief_widget_preview_icon" android:contentDescription="@null" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="7.1dp" android:layout_marginEnd="10.7dp" android:ellipsize="end" android:fontFamily="sec" android:includeFontPadding="false" android:maxLines="1" android:text="@string/now_brief_widget_title" android:textColor="@color/now_brief_widget_text" android:textSize="15.2sp" android:textStyle="bold" />
 </LinearLayout>

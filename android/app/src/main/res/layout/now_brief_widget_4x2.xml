@@ -1,18 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Native format (REA + supplied images): 38dp icon
-     top-left at 14dp; lower text block 16dp from edges;
-     period title 14sp one line; briefing sentence 12sp
-     2dp below, normally two lines. Root 6dp is the cell
-     inset, hence 8/10dp margins below. Spacer stays
-     LinearLayout; Space is not RemoteViews-legal. -->
+<!-- F73 measured from supplied native 4x2 image:
+     icon ~20% of card height, title cap-height ~8.5%,
+     subtitle ~7.5%; on the Flip5 ~332x183dp card that
+     is icon 43dp (aligned with 2x2), title 20sp,
+     subtitle 14.5sp, margins 14/16dp. Long localized
+     titles wrap to 2 lines instead of autoshrinking
+     back to the old size. Root 6dp is the cell inset,
+     hence 8/10dp margins below. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/now_brief_widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="6dp">
     <ImageView android:id="@+id/now_brief_widget_bg" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:contentDescription="@null" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
-        <ImageView android:id="@+id/now_brief_widget_icon" android:layout_width="38dp" android:layout_height="38dp" android:layout_marginStart="8dp" android:layout_marginTop="8dp" android:contentDescription="@null" />
+        <ImageView android:id="@+id/now_brief_widget_icon" android:layout_width="43dp" android:layout_height="43dp" android:layout_marginStart="8dp" android:layout_marginTop="8dp" android:contentDescription="@null" />
         <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:layout_marginEnd="10dp" android:layout_marginBottom="10dp" android:orientation="vertical">
-            <TextView android:id="@+id/now_brief_widget_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:autoSizeMaxTextSize="14sp" android:autoSizeMinTextSize="11sp" android:autoSizeStepGranularity="1sp" android:autoSizeTextType="uniform" android:fontFamily="sec" android:includeFontPadding="false" android:maxLines="1" android:text="Now brief" android:textColor="#010102" android:textSize="14sp" android:textStyle="bold" />
-            <TextView android:id="@+id/now_brief_widget_subtitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:fontFamily="sec" android:includeFontPadding="false" android:maxLines="3" android:text="@string/now_brief_widget_subtitle" android:textColor="#010102" android:textSize="12sp" />
+            <TextView android:id="@+id/now_brief_widget_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:autoSizeMaxTextSize="20sp" android:autoSizeMinTextSize="17sp" android:autoSizeStepGranularity="0.5sp" android:autoSizeTextType="uniform" android:fontFamily="sec" android:includeFontPadding="false" android:maxLines="2" android:text="Now brief" android:textColor="#010102" android:textSize="20sp" android:textStyle="bold" />
+            <TextView android:id="@+id/now_brief_widget_subtitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:fontFamily="sec" android:includeFontPadding="false" android:maxLines="3" android:text="@string/now_brief_widget_subtitle" android:textColor="#010102" android:textSize="14.5sp" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>
