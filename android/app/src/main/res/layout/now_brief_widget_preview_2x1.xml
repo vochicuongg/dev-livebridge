@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- F71: One UI picker renders previewLayout ~1.12x
-     (measured on Flip5 screenshots); root/internals are
-     pre-divided so preview lands at placed size. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="139dp" android:layout_height="48dp" android:background="@drawable/now_brief_widget_preview_bg_small" android:gravity="center_vertical" android:orientation="horizontal">
-    <ImageView android:layout_width="47.3dp" android:layout_height="47.3dp" android:layout_marginStart="8dp" android:src="@drawable/now_brief_widget_preview_icon" android:contentDescription="@null" />
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="7.1dp" android:layout_marginEnd="10.7dp" android:ellipsize="end" android:fontFamily="sec" android:includeFontPadding="false" android:maxLines="1" android:text="@string/now_brief_widget_title" android:textColor="@color/now_brief_widget_text" android:textSize="15.2sp" android:textStyle="bold" />
+<!-- F75 amend: preview root/internals use the exact placed
+     background proportions (148x58dp bg inside the
+     ~160x70dp cell). One UI fit-scales previewLayout as
+     one whole layout, so pre-dividing internals by 1.12
+     only squeezed the title: old 139dp root left 64.1dp
+     for 15.2sp text vs 70dp for 17sp placed, hence
+     "Now br...". Exact proportions keep icon/font/insets
+     identical to placed at any picker scale. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="148dp" android:layout_height="58dp" android:background="@drawable/now_brief_widget_preview_bg_small" android:gravity="center_vertical" android:orientation="horizontal">
+    <ImageView android:layout_width="53dp" android:layout_height="53dp" android:layout_marginStart="8dp" android:src="@drawable/now_brief_widget_preview_icon" android:contentDescription="@null" />
+    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="11dp" android:layout_marginEnd="6dp" android:autoSizeMaxTextSize="17sp" android:autoSizeMinTextSize="15sp" android:autoSizeStepGranularity="0.5sp" android:autoSizeTextType="uniform" android:ellipsize="end" android:fontFamily="sec" android:includeFontPadding="false" android:maxLines="1" android:text="@string/now_brief_widget_title" android:textColor="@color/now_brief_widget_text" android:textSize="17sp" android:textFontWeight="600" />
 </LinearLayout>

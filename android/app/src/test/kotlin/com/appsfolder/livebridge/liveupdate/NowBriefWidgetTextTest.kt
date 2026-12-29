@@ -60,4 +60,147 @@ class NowBriefWidgetTextTest {
             )
         )
     }
+
+    private fun signals(
+        period: NowBriefPeriod = NowBriefPeriod.MORNING,
+        weatherFresh: Boolean = true,
+        weatherCode: Int? = 3,
+        temperature: Double? = 26.0,
+        energyScore: Int? = null,
+        alarmInMinutes: Long? = null,
+        phoneBattery: Int? = 80,
+        phoneCharging: Boolean = false,
+        lowestDeviceBattery: Int? = null,
+        newsAgeMinutes: Long? = null,
+        included: Set<String> = setOf(
+            "weather", "alarm", "energy", "devices",
+            "phone", "news"
+        ),
+        prioritized: Set<String> = emptySet()
+    ) = NowBriefWidgetText.WidgetSignals(
+        period = period,
+        weatherFresh = weatherFresh,
+        weatherCode = weatherCode,
+        temperature = temperature,
+        energyScore = energyScore,
+        alarmInMinutes = alarmInMinutes,
+        phoneBattery = phoneBattery,
+        phoneCharging = phoneCharging,
+        lowestDeviceBattery = lowestDeviceBattery,
+        newsAgeMinutes = newsAgeMinutes,
+        included = included,
+        prioritized = prioritized
+    )
+
+    @Test
+    fun freshNewsOutranksNormalWeather() {
+        val ranked = NowBriefWidgetText.widgetCandidates(
+            signals(newsAgeMinutes = 20)
+        )
+        assertEquals("news", ranked.first().id)
+    }
+
+    @Test
+    fun severeWeatherForcesTop() {
+        val ranked = NowBriefWidgetText.widgetCandidates(
+            signals(weatherCode = 95, newsAgeMinutes = 20)
+        )
+        assertEquals("weather", ranked.first().id)
+    }
+
+    @Test
+    fun lowBatteryAndImminentAlarmWin() {
+        assertEquals(
+            "phone",
+            NowBriefWidgetText.widgetCandidates(
+                signals(phoneBattery = 15)
+            ).first().id
+        )
+        assertEquals(
+            "alarm",
+            NowBriefWidgetText.widgetCandidates(
+                signals(
+                    period = NowBriefPeriod.NIGHT,
+                    alarmInMinutes = 120
+                )
+            ).first().id
+        )
+        assertEquals(
+            "devices",
+            NowBriefWidgetText.widgetCandidates(
+                signals(lowestDeviceBattery = 18)
+            ).first().id
+        )
+    }
+
+    @Test
+    fun disabledNeverShowsAndPriorityBoosts() {
+        val ranked = NowBriefWidgetText.widgetCandidates(
+            signals(
+                newsAgeMinutes = 10,
+                included = setOf("weather", "phone"),
+                prioritized = setOf("phone")
+            )
+        )
+        assertEquals(listOf("phone", "weather"),
+            ranked.map { it.id })
+    }
+
+    @Test
+    fun staleNewsAndHealthyDevicesAreNotCandidates() {
+        val ranked = NowBriefWidgetText.widgetCandidates(
+            signals(
+                newsAgeMinutes = 300,
+                lowestDeviceBattery = 90
+            )
+        )
+        assertEquals(
+            listOf("weather", "phone"),
+            ranked.map { it.id }
+        )
+    }
+
+    @Test
+    fun consistentDocumentDoesNotJumpOnRefresh() {
+        val candidates = listOf(
+            NowBriefWidgetText.WidgetCandidate("news", 60),
+            NowBriefWidgetText.WidgetCandidate("weather", 55)
+        )
+        // Same period, inside dwell: previous stays.
+        assertEquals(
+            "weather",
+            NowBriefWidgetText.chooseWidgetHighlight(
+                candidates, "weather", "d:MORNING",
+                "d:MORNING", 1_000L, 2_000L
+            )?.id
+        )
+        // After dwell but margin too small: stays.
+        assertEquals(
+            "weather",
+            NowBriefWidgetText.chooseWidgetHighlight(
+                candidates, "weather", "d:MORNING",
+                "d:MORNING", 0L, 31 * 60_000L
+            )?.id
+        )
+        // Period change re-ranks.
+        assertEquals(
+            "news",
+            NowBriefWidgetText.chooseWidgetHighlight(
+                candidates, "weather", "d:MORNING",
+                "d:EVENING", 1_000L, 2_000L
+            )?.id
+        )
+        // Urgent challenger breaks dwell.
+        val urgent = listOf(
+            NowBriefWidgetText.WidgetCandidate("phone", 90),
+            NowBriefWidgetText.WidgetCandidate("weather", 55)
+        )
+        assertEquals(
+            "phone",
+            NowBriefWidgetText.chooseWidgetHighlight(
+                urgent, "weather", "d:MORNING",
+                "d:MORNING", 1_000L, 2_000L
+            )?.id
+        )
+    }
 }

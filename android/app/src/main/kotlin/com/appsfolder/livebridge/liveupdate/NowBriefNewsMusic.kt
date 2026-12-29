@@ -603,6 +603,11 @@ internal object NowBriefNews {
                 waiters =
                     fetchWaiters.remove(language) ?: emptyList()
             }
+            // F74: fresh headlines can win the widget
+            // highlight; re-rank as soon as they land.
+            if (ok) {
+                runCatching { NowBriefWidget.updateAll(appContext) }
+            }
             done(ok)
             waiters.forEach { it(ok) }
         }.start()

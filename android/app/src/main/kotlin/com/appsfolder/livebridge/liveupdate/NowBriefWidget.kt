@@ -189,6 +189,16 @@ internal object NowBriefWidget {
         return views
     }
 
+    /**
+     * F74: ranked highlight instead of fixed order.
+     * Every candidate is real cached/live data; the
+     * ranker (NowBriefWidgetText) weighs period, severe
+     * weather, low Energy, imminent alarm, low phone /
+     * wearable battery and fresh news, respecting the
+     * content customization (disabled never shows,
+     * prioritized boosted). The chosen document is
+     * stored so refreshes do not make it jump.
+     */
     private fun highlight(
         context: Context, period: NowBriefPeriod,
         lang: String, large: Boolean
@@ -198,7 +208,10 @@ internal object NowBriefWidget {
         } else {
             value
         }
-        // Real cached weather (fresh within 3h).
+        val texts = mutableMapOf<String, String>()
+        var weatherFresh = false
+        var weatherCode: Int? = null
+        var temperature: Double? = null
         runCatching {
             val w = NowBriefWeather.statusMap(context)
             val temp = (w["temperature"] as? Number)?.toDouble()
@@ -206,42 +219,48 @@ internal object NowBriefWidget {
             if (temp != null && !temp.isNaN() &&
                 System.currentTimeMillis() - fetched < 3 * 3600_000L
             ) {
-                val sentence = NowBriefWidgetText.weatherSentence(
-                    lang = lang,
-                    weatherCode =
-                        (w["weatherCode"] as? Number)?.toInt(),
-                    temperature = temp,
-                    high = (w["high"] as? Number)?.toDouble(),
-                    low = (w["low"] as? Number)?.toDouble(),
-                    place = (w["placeName"] as? String)
-                        ?.takeIf { it.isNotBlank() }
-                )
-                return if (large) {
-                    NowBriefWidgetText.briefing(period, lang, sentence)
-                } else {
-                    sentence
-                }
+                weatherFresh = true
+                temperature = temp
+                weatherCode = (w["weatherCode"] as? Number)?.toInt()
+                texts["weather"] =
+                    NowBriefWidgetText.weatherSentence(
+                        lang = lang,
+                        weatherCode = weatherCode,
+                        temperature = temp,
+                        high = (w["high"] as? Number)?.toDouble(),
+                        low = (w["low"] as? Number)?.toDouble(),
+                        place = (w["placeName"] as? String)
+                            ?.takeIf { it.isNotBlank() }
+                    )
             }
         }
-        // Real cached Energy Score, today only.
+        var energyScore: Int? = null
         runCatching {
             val e = NowBriefEnergy.statusMap(context)
             val score = (e["score"] as? Number)?.toInt()
             val date = e["scoreDate"] as? String
-            if (score != null && date == LocalDate.now().toString()) {
-                return sentence(when (lang) {
+            if (score != null &&
+                date == LocalDate.now().toString()
+            ) {
+                energyScore = score
+                texts["energy"] = when (lang) {
                     "vi" -> "Điểm năng lượng $score"
                     "ru" -> "Энергия $score"
                     else -> "Energy score $score"
-                })
+                }
             }
         }
-        // Real next Samsung Clock morning alarm.
+        var alarmInMinutes: Long? = null
         runCatching {
             val a = NowBriefAlarm.statusMap(context)
             if (a["state"] == "morning_alarm") {
                 val trigger = (a["triggerAt"] as? Number)?.toLong()
-                if (trigger != null) {
+                if (trigger != null &&
+                    trigger > System.currentTimeMillis()
+                ) {
+                    alarmInMinutes =
+                        (trigger - System.currentTimeMillis()) /
+                            60_000L
                     val cal = java.util.Calendar.getInstance()
                         .apply { timeInMillis = trigger }
                     val time = String.format(
@@ -249,15 +268,16 @@ internal object NowBriefWidget {
                         cal.get(java.util.Calendar.HOUR_OF_DAY),
                         cal.get(java.util.Calendar.MINUTE)
                     )
-                    return sentence(when (lang) {
+                    texts["alarm"] = when (lang) {
                         "vi" -> "Chuông báo buổi sáng $time"
                         "ru" -> "Утренний будильник $time"
                         else -> "Morning alarm $time"
-                    })
+                    }
                 }
             }
         }
-        // Real phone battery.
+        var phoneBattery: Int? = null
+        var phoneCharging = false
         runCatching {
             val sticky = context.registerReceiver(
                 null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)
@@ -270,18 +290,145 @@ internal object NowBriefWidget {
             ) ?: 100
             if (level >= 0 && scale > 0) {
                 val pct = level * 100 / scale
-                return sentence(when (lang) {
+                phoneBattery = pct
+                val status = sticky?.getIntExtra(
+                    BatteryManager.EXTRA_STATUS, -1
+                ) ?: -1
+                val plugged = sticky?.getIntExtra(
+                    BatteryManager.EXTRA_PLUGGED, 0
+                ) ?: 0
+                phoneCharging =
+                    status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                        status == BatteryManager.BATTERY_STATUS_FULL ||
+                        plugged != 0
+                texts["phone"] = when (lang) {
                     "vi" -> "Pin điện thoại $pct%"
                     "ru" -> "Батарея телефона $pct%"
                     else -> "Phone battery $pct%"
-                })
+                }
             }
         }
-        // No real highlight cached: the native period
-        // recap sentence, never an invented number.
-        return sentence(
-            NowBriefWidgetText.periodSentence(period, lang)
+        var lowestDevice: Int? = null
+        runCatching {
+            val devices = NowBriefCapsule.dataMap(
+                context, includeWellbeing = false
+            )["devices"] as? List<*> ?: emptyList<Any>()
+            var lowestName: String? = null
+            for (entry in devices) {
+                val map = entry as? Map<*, *> ?: continue
+                val name = map["name"] as? String ?: continue
+                val levels = listOf(
+                    "batteryLevel", "budsBatteryLeft",
+                    "budsBatteryRight", "budsBatteryCase"
+                ).mapNotNull {
+                    (map[it] as? Number)?.toInt()
+                }
+                val low = levels.minOrNull() ?: continue
+                if (lowestDevice == null || low < lowestDevice!!) {
+                    lowestDevice = low
+                    lowestName = name
+                }
+            }
+            val low = lowestDevice
+            if (low != null && lowestName != null) {
+                texts["devices"] = when (lang) {
+                    "vi" -> "$lowestName còn $low% pin"
+                    "ru" -> "$lowestName: заряд $low%"
+                    else -> "$lowestName battery $low%"
+                }
+            }
+        }
+        var newsAgeMinutes: Long? = null
+        runCatching {
+            val news = NowBriefNews.statusMap(context, lang)
+            val items = news["items"] as? List<*>
+                ?: emptyList<Any>()
+            val now = System.currentTimeMillis()
+            for (entry in items) {
+                val map = entry as? Map<*, *> ?: continue
+                val title = (map["title"] as? String)
+                    ?.trim().orEmpty()
+                val published =
+                    (map["publishedAt"] as? Number)?.toLong()
+                        ?: 0L
+                if (title.isBlank() || published <= 0L) continue
+                val ageMin = (now - published) / 60_000L
+                if (ageMin in 0..120) {
+                    newsAgeMinutes = ageMin
+                    texts["news"] = title
+                    break
+                }
+            }
+        }
+        val settings = NowBriefContentSettings.statusMap(context)
+        @Suppress("UNCHECKED_CAST")
+        val included = (settings["included"] as? List<String>)
+            ?.toSet() ?: NowBriefContentSettings.CARD_IDS.toSet()
+        @Suppress("UNCHECKED_CAST")
+        val prioritized =
+            (settings["prioritized"] as? List<String>)
+                ?.toSet() ?: emptySet()
+        val candidates = NowBriefWidgetText.widgetCandidates(
+            NowBriefWidgetText.WidgetSignals(
+                period = period,
+                weatherFresh = weatherFresh,
+                weatherCode = weatherCode,
+                temperature = temperature,
+                energyScore = energyScore,
+                alarmInMinutes = alarmInMinutes,
+                phoneBattery = phoneBattery,
+                phoneCharging = phoneCharging,
+                lowestDeviceBattery = lowestDevice,
+                newsAgeMinutes = newsAgeMinutes,
+                included = included,
+                prioritized = prioritized
+            )
+        ).filter { it.id in texts }
+        val prefs = context.getSharedPreferences(
+            PREFS, Context.MODE_PRIVATE
         )
+        val periodKey = NowBriefPolicy.periodKey(
+            LocalDateTime.now()
+        )
+        val nowMs = System.currentTimeMillis()
+        val chosen = NowBriefWidgetText.chooseWidgetHighlight(
+            candidates = candidates,
+            previousId = prefs.getString("highlight.id", null),
+            previousPeriodKey =
+                prefs.getString("highlight.period", null),
+            periodKey = periodKey,
+            chosenAtMs = prefs.getLong("highlight.at", 0L),
+            nowMs = nowMs
+        )
+        if (chosen == null) {
+            // No real highlight (or all disabled): the
+            // native period recap, never invented data.
+            return sentence(
+                NowBriefWidgetText.periodSentence(period, lang)
+            )
+        }
+        if (prefs.getString("highlight.id", null) != chosen.id ||
+            prefs.getString("highlight.period", null) != periodKey
+        ) {
+            prefs.edit()
+                .putString("highlight.id", chosen.id)
+                .putString("highlight.period", periodKey)
+                .putLong("highlight.at", nowMs)
+                .apply()
+        }
+        return sentence(texts.getValue(chosen.id))
+    }
+
+    /** F74: preference change re-ranks immediately,
+     * like native updateAiSuggestionRankerForPreferenceChange. */
+    fun onPreferenceChanged(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .remove("highlight.id")
+            .remove("highlight.period")
+            .remove("highlight.at")
+            .apply()
+        updateAll(context)
     }
 
     private fun language(context: Context): String {
@@ -434,6 +581,27 @@ internal object NowBriefWidget {
 abstract class NowBriefWidgetProvider(
     private val layout: Int
 ) : AppWidgetProvider() {
+    // F74 event triggers, native-style: a changed next
+    // alarm clock, battery-low/okay and power plug
+    // events re-rank the highlight immediately instead
+    // of waiting for the 30-minute widget period.
+    override fun onReceive(context: Context, intent: Intent) {
+        when (intent.action) {
+            android.app.AlarmManager
+                .ACTION_NEXT_ALARM_CLOCK_CHANGED,
+            Intent.ACTION_BATTERY_LOW,
+            Intent.ACTION_BATTERY_OKAY,
+            Intent.ACTION_POWER_CONNECTED,
+            Intent.ACTION_POWER_DISCONNECTED ->
+                runCatching {
+                    NowBriefWidget.updateAll(
+                        context.applicationContext
+                    )
+                }
+            else -> super.onReceive(context, intent)
+        }
+    }
+
     override fun onUpdate(
         context: Context,
         manager: AppWidgetManager,

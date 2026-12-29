@@ -76,6 +76,7 @@ import com.kakao.taxi.liveupdate.NowBriefEnergy
 import com.kakao.taxi.liveupdate.NowBriefMusic
 import com.kakao.taxi.liveupdate.NowBriefNews
 import com.kakao.taxi.liveupdate.NowBriefWeather
+import com.kakao.taxi.liveupdate.NowBriefWidget
 import com.kakao.taxi.liveupdate.WearOsLiveUpdatesPolicy
 import com.kakao.taxi.liveupdate.PromotedAccessPolicy
 import com.kakao.taxi.liveupdate.NativeAppStrings
@@ -2893,6 +2894,13 @@ class MainActivity : FlutterActivity() {
                         "interactions"
                     )
                 )
+                // F74: widget highlight follows the
+                // content customization immediately.
+                runCatching {
+                    NowBriefWidget.onPreferenceChanged(
+                        applicationContext
+                    )
+                }
                 res.success(true)
             }
             // F16: instant snapshot (phone/usage/cached
@@ -3042,6 +3050,9 @@ class MainActivity : FlutterActivity() {
                 NowBriefNews.setSelectedTopics(
                     applicationContext, topics
                 )
+                runCatching {
+                    NowBriefWidget.updateAll(applicationContext)
+                }
                 res.success(true)
             }
             "recordNowBriefNewsSignal" -> {

@@ -1,12 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- F71: One UI picker renders previewLayout ~1.12x
-     (measured on Flip5 screenshots); root/internals are
-     pre-divided so preview lands at placed size. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="313dp" android:layout_height="143dp" android:background="@drawable/now_brief_widget_preview_bg_large" android:orientation="vertical">
-    <ImageView android:layout_width="38.4dp" android:layout_height="38.4dp" android:layout_marginStart="12.5dp" android:layout_marginTop="12.5dp" android:src="@drawable/now_brief_widget_preview_icon" android:contentDescription="@null" />
+<!-- F75 amend: exact placed background proportions
+     (320x171dp bg inside the ~332x183dp cell), icon
+     43dp at 14dp, text block 16dp, title 20sp/600,
+     subtitle 14.5sp/400. Picker fit-scales the whole
+     previewLayout; no 1.12 pre-division. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="320dp" android:layout_height="171dp" android:background="@drawable/now_brief_widget_preview_bg_large" android:orientation="vertical">
+    <ImageView android:layout_width="43dp" android:layout_height="43dp" android:layout_marginStart="14dp" android:layout_marginTop="14dp" android:src="@drawable/now_brief_widget_preview_icon" android:contentDescription="@null" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginHorizontal="14.3dp" android:layout_marginBottom="14.3dp" android:orientation="vertical">
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:autoSizeMaxTextSize="17.9sp" android:autoSizeMinTextSize="15.2sp" android:autoSizeStepGranularity="0.5sp" android:autoSizeTextType="uniform" android:fontFamily="sec" android:includeFontPadding="false" android:maxLines="2" android:text="@string/now_brief_widget_title" android:textColor="@color/now_brief_widget_text" android:textSize="17.9sp" android:textStyle="bold" />
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3.6dp" android:fontFamily="sec" android:includeFontPadding="false" android:maxLines="3" android:text="@string/now_brief_widget_subtitle_large" android:textColor="@color/now_brief_widget_text" android:textSize="12.9sp" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginHorizontal="16dp" android:layout_marginBottom="16dp" android:orientation="vertical">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:autoSizeMaxTextSize="20sp" android:autoSizeMinTextSize="17sp" android:autoSizeStepGranularity="0.5sp" android:autoSizeTextType="uniform" android:fontFamily="sec" android:includeFontPadding="false" android:maxLines="2" android:text="@string/now_brief_widget_title" android:textColor="@color/now_brief_widget_text" android:textSize="20sp" android:textFontWeight="600" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:fontFamily="sec" android:textFontWeight="400" android:includeFontPadding="false" android:maxLines="3" android:text="@string/now_brief_widget_subtitle_large" android:textColor="@color/now_brief_widget_text" android:textSize="14.5sp" />
     </LinearLayout>
 </LinearLayout>

@@ -169,4 +169,161 @@ internal object NowBriefWidgetText {
             else -> en
         }
     }
+
+    // ---- F74 widget highlight ranker ----
+    //
+    // REA: native widget content is one document picked
+    // by the same ranker as the Brief page
+    // (WidgetNowBarSelector.getSelectedWidgetDocument,
+    // setConsistentDocument), refreshed on briefType
+    // change, data events and preference change; Samsung
+    // weights are not in the APK. The weights below are
+    // labelled clone choices mirroring the F61 page
+    // ranker. Normal weather no longer wins by fixed
+    // order: fresh news, low Energy, an imminent alarm
+    // or a low battery can outrank it, while severe
+    // weather still forces its way up.
+
+    data class WidgetSignals(
+        val period: NowBriefPeriod,
+        val weatherFresh: Boolean = false,
+        val weatherCode: Int? = null,
+        val temperature: Double? = null,
+        val energyScore: Int? = null,
+        val alarmInMinutes: Long? = null,
+        val phoneBattery: Int? = null,
+        val phoneCharging: Boolean = false,
+        val lowestDeviceBattery: Int? = null,
+        val newsAgeMinutes: Long? = null,
+        val included: Set<String> = emptySet(),
+        val prioritized: Set<String> = emptySet()
+    )
+
+    data class WidgetCandidate(val id: String, val score: Int)
+
+    private val widgetBaseOrder = listOf(
+        "weather", "alarm", "energy", "devices",
+        "phone", "news"
+    )
+
+    /** Ranked real-data candidates; disabled cards and
+     * cards with no real signal never appear. */
+    fun widgetCandidates(s: WidgetSignals): List<WidgetCandidate> {
+        val out = mutableListOf<WidgetCandidate>()
+        fun add(id: String, score: Int) {
+            if (id !in s.included) return
+            val boost = if (id in s.prioritized) 35 else 0
+            out.add(WidgetCandidate(id, score + boost))
+        }
+        if (s.weatherFresh && s.temperature != null) {
+            var score = when (s.period) {
+                NowBriefPeriod.MORNING -> 48
+                NowBriefPeriod.MIDDAY -> 44
+                NowBriefPeriod.AFTERNOON -> 40
+                NowBriefPeriod.EVENING -> 34
+                NowBriefPeriod.NIGHT -> 30
+            }
+            val code = s.weatherCode
+            if (code != null && code >= 95) {
+                score += 45 // thunderstorm
+            } else if (code != null &&
+                ((code in 51..82) || code >= 85)
+            ) {
+                score += 24 // drizzle/rain/snow/showers
+            }
+            if (s.temperature >= 35 || s.temperature <= 10) {
+                score += 24
+            }
+            add("weather", score)
+        }
+        s.alarmInMinutes?.takeIf { it >= 0 }?.let { mins ->
+            var score = 40
+            if (s.period == NowBriefPeriod.EVENING ||
+                s.period == NowBriefPeriod.NIGHT
+            ) {
+                score += 20
+            }
+            if (mins <= 180) {
+                score += 35
+            } else if (mins <= 720) {
+                score += 18
+            }
+            add("alarm", score)
+        }
+        s.energyScore?.let { energy ->
+            var score = 42
+            if (s.period == NowBriefPeriod.MORNING) score += 14
+            if (energy < 60) {
+                score += 30
+            } else if (energy < 75) {
+                score += 14
+            }
+            add("energy", score)
+        }
+        s.lowestDeviceBattery?.takeIf { it <= 35 }?.let { low ->
+            add("devices", 40 + if (low <= 20) 40 else 22)
+        }
+        s.phoneBattery?.let { level ->
+            var score = 22
+            if (!s.phoneCharging && level <= 20) {
+                score += 60
+            } else if (!s.phoneCharging && level <= 35) {
+                score += 34
+            }
+            add("phone", score)
+        }
+        s.newsAgeMinutes?.takeIf { it in 0..120 }?.let { age ->
+            var score = 44 + when (s.period) {
+                NowBriefPeriod.MORNING -> 8
+                NowBriefPeriod.MIDDAY -> 6
+                NowBriefPeriod.AFTERNOON -> 2
+                NowBriefPeriod.EVENING -> 0
+                NowBriefPeriod.NIGHT -> -8
+            }
+            score += if (age <= 30) 14 else 7
+            add("news", score)
+        }
+        return out.sortedWith(
+            compareByDescending<WidgetCandidate> { it.score }
+                .thenBy { widgetBaseOrder.indexOf(it.id) }
+        )
+    }
+
+    /**
+     * Consistent-document pick (native
+     * setConsistentDocument): the previous highlight
+     * stays unless it vanished/was disabled, the period
+     * changed, a challenger beats it by [margin], or an
+     * urgent challenger arrives after the minimum dwell.
+     * Refreshes alone never make the widget jump.
+     */
+    fun chooseWidgetHighlight(
+        candidates: List<WidgetCandidate>,
+        previousId: String?,
+        previousPeriodKey: String?,
+        periodKey: String,
+        chosenAtMs: Long,
+        nowMs: Long
+    ): WidgetCandidate? {
+        val best = candidates.firstOrNull() ?: return null
+        if (previousId == null ||
+            previousPeriodKey != periodKey
+        ) {
+            return best
+        }
+        val previous = candidates.firstOrNull {
+            it.id == previousId
+        } ?: return best
+        if (previous.id == best.id) return previous
+        val dwellMs = 30 * 60_000L
+        val urgent = best.score >= 85
+        if (nowMs - chosenAtMs < dwellMs && !urgent) {
+            return previous
+        }
+        return if (best.score - previous.score >= 15) {
+            best
+        } else {
+            previous
+        }
+    }
 }

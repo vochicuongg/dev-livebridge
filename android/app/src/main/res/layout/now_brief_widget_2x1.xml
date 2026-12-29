@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- F75: margins are relative to the background; root 6dp cell inset shifts bg+content together. Device screenshot: Samsung 2x1 icon inset ~8dp, icon-text gap ~11dp. Title sec weight 600 per Smart Suggestions widget REA (F73 device build still used bold 700). Title takes the remaining width (148-8-53-11-6=70dp on Flip5) and autosizes 15-17sp like the preview: "Now brief" at fixed 17sp measures ~73dp in SamsungOne/sec metrics, so fixed size would ellipsize. -->
 <!-- F73 measured from supplied native 2x1 image:
      pill ~145x65, icon 49 (75% of height), title cap
      height 11, margins 8/7/11. On the Flip5 ~160x70dp
@@ -10,7 +11,7 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/now_brief_widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="6dp">
     <ImageView android:id="@+id/now_brief_widget_bg" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:contentDescription="@null" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center_vertical" android:orientation="horizontal">
-        <ImageView android:id="@+id/now_brief_widget_icon" android:layout_width="53dp" android:layout_height="53dp" android:layout_marginStart="3dp" android:contentDescription="@null" />
-        <TextView android:id="@+id/now_brief_widget_title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:layout_marginEnd="6dp" android:ellipsize="end" android:fontFamily="sec" android:includeFontPadding="false" android:maxLines="1" android:text="Now brief" android:textColor="#010102" android:textSize="17sp" android:textStyle="bold" />
+        <ImageView android:id="@+id/now_brief_widget_icon" android:layout_width="53dp" android:layout_height="53dp" android:layout_marginStart="8dp" android:contentDescription="@null" />
+        <TextView android:id="@+id/now_brief_widget_title" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="11dp" android:layout_marginEnd="6dp" android:autoSizeMaxTextSize="17sp" android:autoSizeMinTextSize="15sp" android:autoSizeStepGranularity="0.5sp" android:autoSizeTextType="uniform" android:ellipsize="end" android:fontFamily="sec" android:includeFontPadding="false" android:maxLines="1" android:text="Now brief" android:textColor="#010102" android:textSize="17sp" android:textFontWeight="600" />
     </LinearLayout>
 </FrameLayout>
