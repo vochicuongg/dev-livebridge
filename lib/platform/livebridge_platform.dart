@@ -950,10 +950,16 @@ class LiveBridgePlatform {
       _channel.invokeListMethod<dynamic>('getNowBriefDevices');
   // F16: weather refresh completes independently; the page
   // shows the cached weather while this is in flight.
-  static Future<Map<dynamic, dynamic>?> refreshNowBriefWeather() =>
-      _channel.invokeMapMethod<dynamic, dynamic>(
-        'refreshNowBriefWeather',
-      );
+  // F66 automatic = entry/30-minute location check:
+  // native refetches only when the rounded place moved,
+  // weather is stale, or the ward is missing. A plain
+  // refresh (tap/grant) always fetches.
+  static Future<Map<dynamic, dynamic>?> refreshNowBriefWeather({
+    bool automatic = false,
+  }) => _channel.invokeMapMethod<dynamic, dynamic>(
+    'refreshNowBriefWeather',
+    <String, bool>{'automatic': automatic},
+  );
   // F19: live Brief page stream (phone battery broadcasts,
   // device events + light rescan, wellbeing). One shared
   // broadcast stream like budsHomeEvents; cancelling the

@@ -311,6 +311,9 @@ class _NowBriefScreenState extends State<NowBriefScreen>
 
   // F18: hourly weather refresh while the page is open.
   Timer? _weatherHourTimer;
+  // F66: 30-minute automatic location/weather check
+  // while the page is open; entry/resume check at once.
+  Timer? _weatherAutoTimer;
   DateTime? _nextWeatherBoundary;
   bool _weatherRefreshPending = false;
   DateTime? _weatherRefreshStartedAt;
@@ -331,6 +334,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _scheduleWeatherHour();
+    _scheduleWeatherAuto();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       // F60: wait for the push transition to finish
@@ -422,6 +426,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     unawaited(_liveSub?.cancel());
     _liveSub = null;
     _weatherHourTimer?.cancel();
+    _weatherAutoTimer?.cancel();
     _energyWatchTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -437,6 +442,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         state == AppLifecycleState.detached) {
       _weatherHourTimer?.cancel();
       _weatherHourTimer = null;
+      _weatherAutoTimer?.cancel();
+      _weatherAutoTimer = null;
       _energyWatchTimer?.cancel();
       _energyWatchTimer = null;
       unawaited(_liveSub?.cancel());
@@ -475,11 +482,15 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     if (_sectionLoadsStarted.contains('alarm')) {
       unawaited(_loadAlarm());
     }
-    final DateTime? boundary = _nextWeatherBoundary;
-    if (boundary != null && !DateTime.now().isBefore(boundary)) {
-      unawaited(_refreshWeatherOnly(hourly: true));
-    }
+    // F66: returning to Brief/app foreground is an
+    // entry for location purposes: check the current
+    // place now, even if weather is under 30 minutes
+    // old. Native dedupes entry+resume seconds apart
+    // and only refetches on a moved rounded cell,
+    // stale weather, or a missing ward.
+    unawaited(_refreshWeatherOnly(automatic: true));
     _scheduleWeatherHour();
+    _scheduleWeatherAuto();
   }
 
   /// F18: one timer to the next whole hour (+5s so the
@@ -499,6 +510,49 @@ class _NowBriefScreenState extends State<NowBriefScreen>
           unawaited(_refreshWeatherOnly(hourly: true));
         }
         _scheduleWeatherHour();
+      },
+    );
+  }
+
+  /// F66: next automatic check 30 minutes after the
+  /// last native fetched/checked/attempted timestamp.
+  /// Backgrounding cancels it; the native inexact
+  /// alarm/widget wake and next entry cover that case
+  /// within Android's foreground-location limits.
+  void _scheduleWeatherAuto() {
+    _weatherAutoTimer?.cancel();
+    // A denied/failed refresh may carry no new native
+    // timestamp; the local start time still prevents a
+    // one-second retry loop while the page is open.
+    DateTime? lastActivity = _weatherRefreshStartedAt;
+    final Object? weather = _data?['weather'];
+    if (weather is Map) {
+      for (final String key in <String>[
+        'fetchedAt',
+        'locationCheckedAt',
+        'locationAttemptAt',
+      ]) {
+        final Object? raw = weather[key];
+        if (raw is num && raw > 0) {
+          final DateTime at = DateTime.fromMillisecondsSinceEpoch(
+            raw.toInt(),
+          );
+          if (lastActivity == null || at.isAfter(lastActivity)) {
+            lastActivity = at;
+          }
+        }
+      }
+    }
+    final Duration delay = nowBriefWeatherNextRefreshDelay(
+      now: DateTime.now(),
+      lastActivity: lastActivity,
+    );
+    _weatherAutoTimer = Timer(
+      delay == Duration.zero ? const Duration(seconds: 1) : delay,
+      () async {
+        if (!mounted) return;
+        await _refreshWeatherOnly(automatic: true);
+        if (mounted) _scheduleWeatherAuto();
       },
     );
   }
@@ -525,6 +579,12 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     // _ensureCardLoaded; freshness gates still apply, so
     // a seconds-later reopen loads nothing again.
     unawaited(_loadSnapshot());
+    // F66: every Brief entry checks the current
+    // location, even below the fold / weather card
+    // disabled, so the widget place cannot stay on
+    // the previous ward. No permission = native no-op;
+    // the card viewport flow still owns asking.
+    unawaited(_refreshWeatherOnly(automatic: true));
   }
 
   /// F54: first-viewport trigger for one card's heavy
@@ -545,6 +605,9 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     if (!mounted) return;
     switch (id) {
       case 'weather':
+        // F66: entry location check already runs in
+        // _load; this viewport flow owns permission /
+        // ward completion when the card is seen.
         if (_weatherNeedsLoad()) unawaited(_loadWeather());
       case 'energy':
         // F27/F43: consent plugs into opening Brief;
@@ -999,7 +1062,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         _setWeatherTapPhase(phase);
         if (phase != NowBriefWeatherTapPhase.locating) return;
       }
-      final Map<dynamic, dynamic>? fresh = await _refreshWeatherOnly();
+      final Map<dynamic, dynamic>? fresh =
+          await _refreshWeatherOnly(automatic: true);
       if (tap) {
         _setWeatherTapPhase(
           nowBriefWeatherPhaseAfterRefresh(fresh ?? cached),
@@ -1026,6 +1090,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   /// hour's numbers still arrive.
   Future<Map<dynamic, dynamic>?> _refreshWeatherOnly({
     bool hourly = false,
+    bool automatic = false,
   }) {
     final Object? weather = _data?['weather'];
     if (hourly && weather is Map && weather['permissionGranted'] == false) {
@@ -1051,7 +1116,9 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     final Future<Map<dynamic, dynamic>?> future = () async {
       try {
         final Map<dynamic, dynamic>? fresh =
-            await LiveBridgePlatform.refreshNowBriefWeather();
+            await LiveBridgePlatform.refreshNowBriefWeather(
+              automatic: automatic || hourly,
+            );
         if (fresh != null) {
           _merge(<dynamic, dynamic>{'weather': fresh});
         }
@@ -1071,6 +1138,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
           _weatherRefreshPending = false;
           unawaited(_refreshWeatherOnly(hourly: true));
         }
+        if (mounted) _scheduleWeatherAuto();
       }),
     );
     return future;

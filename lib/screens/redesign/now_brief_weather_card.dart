@@ -77,6 +77,29 @@ import 'now_brief_period.dart';
 /// never condition, never dark mode (the dark-mode
 /// gate in EditableCardContainerView belongs to the
 /// custom-card wrapper, not this card type).
+/// F66 automatic weather/location cadence. Entry and
+/// foreground return always check the current place;
+/// while Brief stays open the next check is 30 minutes
+/// after the last fetched/checked/attempted activity.
+const Duration nowBriefWeatherRefreshInterval = Duration(minutes: 30);
+
+bool nowBriefWeatherRefreshDue({
+  required DateTime now,
+  required DateTime? lastActivity,
+}) =>
+    lastActivity == null ||
+    now.difference(lastActivity) >= nowBriefWeatherRefreshInterval;
+
+Duration nowBriefWeatherNextRefreshDelay({
+  required DateTime now,
+  required DateTime? lastActivity,
+}) {
+  if (nowBriefWeatherRefreshDue(now: now, lastActivity: lastActivity)) {
+    return Duration.zero;
+  }
+  return nowBriefWeatherRefreshInterval - now.difference(lastActivity!);
+}
+
 bool nowBriefWeatherBlueBackground(NowBriefPeriod period) =>
     period != NowBriefPeriod.evening && period != NowBriefPeriod.night;
 

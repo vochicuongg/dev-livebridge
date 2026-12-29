@@ -106,6 +106,10 @@ internal object NowBriefCapsule {
         val appContext = context.applicationContext
         // F63: home widgets follow period/highlight too.
         runCatching { NowBriefWidget.updateAll(appContext) }
+        // F66: period/app sync is also a legitimate
+        // 30-minute weather-check trigger; native
+        // throttling + fresh-fix rules live in weather.
+        runCatching { NowBriefWeather.refreshPeriodic(appContext) }
         val prefs = ConverterPrefs(appContext)
         val now = LocalDateTime.now()
         if (!NowBriefPolicy.shouldPost(

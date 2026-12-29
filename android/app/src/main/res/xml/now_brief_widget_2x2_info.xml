@@ -4,7 +4,7 @@
     android:minResizeWidth="100dp" android:minResizeHeight="100dp"
     android:maxResizeWidth="267dp" android:maxResizeHeight="353dp"
     android:targetCellWidth="2" android:targetCellHeight="2"
-    android:updatePeriodMillis="3600000"
+    android:updatePeriodMillis="1800000"
     android:initialLayout="@layout/now_brief_widget_2x2"
     android:previewLayout="@layout/now_brief_widget_preview_2x2"
     android:configure="com.kakao.taxi.liveupdate.NowBriefWidgetSettingActivity"

@@ -426,6 +426,22 @@ abstract class NowBriefWidgetProvider(
                 id, NowBriefWidget.build(context, layout, id)
             )
         }
+        // F66: Android's minimum widget period is
+        // 30 minutes. This wake refreshes weather only
+        // when due and Android allows a fresh location
+        // fix; foreground-only permission in the
+        // background normally does not, so the cache is
+        // left honest until the next Brief entry.
+        val pending = goAsync()
+        NowBriefWeather.refreshPeriodic(context) {
+            pending.finish()
+        }
+    }
+
+    override fun onEnabled(context: Context) {
+        // F66: first widget placed arms the 30-minute
+        // check even when the Brief capsule is off.
+        NowBriefWeather.refreshPeriodic(context)
     }
 
     override fun onDeleted(context: Context, ids: IntArray) {

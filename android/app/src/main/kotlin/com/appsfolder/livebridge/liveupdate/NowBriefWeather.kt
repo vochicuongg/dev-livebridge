@@ -1,6 +1,10 @@
 package com.kakao.taxi.liveupdate
 
 import android.Manifest
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -33,13 +37,26 @@ import java.util.concurrent.ConcurrentHashMap
  * fix rounded to 2 decimals before geocoding). F59:
  * exact coordinates stay in memory only for on-device
  * reverse geocoding; Open-Meteo receives 2 decimals.
- * The ward name is resolved fresh from the current
- * precise fix on every fetch and kept only in memory:
- * no place-name/coordinate cache and no district/city
- * fallback. If Android cannot name the ward, the card
- * shows no place rather than a broader, wrong-looking
- * one. Approximate permission still fetches weather,
- * but never names a ward.
+ * F66: every Brief entry checks the current location;
+ * a moved rounded cell or 30-minute-old weather then
+ * refetches weather + ward. Only the latest ward and
+ * its 3-decimal cell (~110 m) are stored, never exact
+ * coordinates or a location history, and there is no
+ * district/city fallback. If Android cannot name the
+ * ward, the card shows no place rather than a broader,
+ * wrong-looking one. Approximate permission still
+ * fetches weather, but never names a ward.
+ *
+ * Automatic 30-minute checks run while Brief is open,
+ * on return to the foreground, and from an inexact
+ * alarm / the widget's 30-minute update. Android does
+ * not give a background receiver/widget foreground-only
+ * location: without ACCESS_BACKGROUND_LOCATION (not
+ * declared or requested here) or a location foreground
+ * service, that wake can only use a genuinely fresh
+ * fix if Android still allows one; otherwise it leaves
+ * the cache untouched and the next entry catches up.
+ * Doze/standby may also delay the inexact alarm.
  *
  * Samsung Weather REA (daemonapp 1.7.30.61): the
  * exported WeatherContentProvider has no manifest
@@ -87,10 +104,21 @@ internal object NowBriefWeather {
     private const val KEY_TOMORROW_LOW = "tomorrow_low"
     private const val KEY_YESTERDAY_HIGH = "yesterday_high"
     private const val KEY_YESTERDAY_LOW = "yesterday_low"
+    // F66 latest-location state only: rounded cell +
+    // ward + timestamps. No exact coords, no history.
+    private const val KEY_LOCATION_CELL =
+        "location_cell"
+    private const val KEY_WARD = "ward"
+    private const val KEY_LOCATION_CHECKED_AT =
+        "location_checked_at"
+    private const val KEY_LOCATION_ATTEMPT_AT =
+        "location_attempt_at"
     private const val STALE_MS = 30L * 60L * 1000L
+    private const val REQUEST_CODE_PERIODIC = 41141
 
-    // F59: ward resolved from the current precise fix,
-    // memory only. Never persisted, never city-level.
+    // F59/F66: ward resolved from the current precise
+    // fix; latest ward persists for widget/process
+    // restart, never city-level.
     @Volatile private var currentWard: String? = null
     @Volatile private var currentWardSource: String? = null
     // F60 reverse-geocode cache: rounded 3dp cell ->
@@ -226,6 +254,13 @@ internal object NowBriefWeather {
     fun statusMap(context: Context): Map<String, Any?> {
         val prefs = prefs(context)
         val fetchedAt = prefs.getLong(KEY_FETCHED_AT, 0L)
+        val placeName = if (hasPermission(context) &&
+            fetchedAt > 0L
+        ) {
+            currentWard ?: prefs.getString(KEY_WARD, null)
+        } else {
+            null
+        }
         return mapOf(
             "permissionGranted" to hasPermission(context),
             "finePermissionGranted" to
@@ -264,8 +299,12 @@ internal object NowBriefWeather {
             } else {
                 null
             },
-            "placeName" to currentWard,
-            "placeLevel" to if (currentWard == null) null else 0,
+            "placeName" to placeName,
+            "placeLevel" to if (placeName == null) null else 0,
+            "locationCheckedAt" to
+                prefs.getLong(KEY_LOCATION_CHECKED_AT, 0L),
+            "locationAttemptAt" to
+                prefs.getLong(KEY_LOCATION_ATTEMPT_AT, 0L),
             "placeSource" to currentWardSource,
             "isDay" to if (fetchedAt > 0L &&
                 prefs.contains(KEY_IS_DAY)
@@ -359,91 +398,408 @@ internal object NowBriefWeather {
         )
     }
 
-    /** Refresh in the background when stale and permitted. */
-    fun refreshIfStale(context: Context) {
-        val appContext = context.applicationContext
-        if (!hasPermission(appContext)) return
-        val fetchedAt = prefs(appContext).getLong(KEY_FETCHED_AT, 0L)
-        if (System.currentTimeMillis() - fetchedAt < STALE_MS) return
-        fetch(appContext) { }
-    }
+    private enum class RefreshMode { FORCE, ENTRY, PERIODIC }
+
+    /** F66: force a location + weather fetch (tap/grant). */
+    fun fetch(context: Context, done: (Boolean) -> Unit) =
+        refresh(context, RefreshMode.FORCE, done)
 
     /**
-     * One-shot location + Open-Meteo fetch. Callback runs on
-     * a background thread; callers hop to UI as needed.
+     * F66: every Now Brief entry checks where the user
+     * is now. A moved 3dp cell, stale weather or a
+     * missing ward refetches; the same cell with fresh
+     * weather only re-arms the 30-minute timer, so
+     * reopening Brief at home costs one location fix,
+     * not a weather round trip.
      */
-    // F16: one fetch at a time; concurrent callers (page
-    // open, stale refresh) share it instead of stacking
-    // location + network round trips.
-    private val fetchLock = Any()
-    private var fetching = false
-    private val fetchWaiters = mutableListOf<(Boolean) -> Unit>()
+    fun refreshOnEntry(
+        context: Context,
+        done: (Boolean) -> Unit = {}
+    ) = refresh(context, RefreshMode.ENTRY, done)
 
-    fun fetch(context: Context, done: (Boolean) -> Unit) {
+    /**
+     * F66: 30-minute automatic check (page timer,
+     * inexact alarm, widget update). Due only when the
+     * last successful check / attempt is 30 minutes
+     * old, so the three triggers cannot stack fetches.
+     */
+    fun refreshPeriodic(
+        context: Context,
+        done: (Boolean) -> Unit = {}
+    ) {
         val appContext = context.applicationContext
-        if (!hasPermission(appContext)) {
+        if (!hasPermission(appContext) || !isActive(appContext)) {
+            cancelPeriodic(appContext)
             done(false)
             return
         }
+        if (!isDue(appContext)) {
+            schedulePeriodic(appContext)
+            done(true)
+            return
+        }
+        refresh(appContext, RefreshMode.PERIODIC, done)
+    }
+
+    private fun lastActivityAt(context: Context): Long {
+        val prefs = prefs(context)
+        return maxOf(
+            prefs.getLong(KEY_FETCHED_AT, 0L),
+            prefs.getLong(KEY_LOCATION_CHECKED_AT, 0L),
+            prefs.getLong(KEY_LOCATION_ATTEMPT_AT, 0L)
+        )
+    }
+
+    private fun isDue(context: Context): Boolean =
+        System.currentTimeMillis() - lastActivityAt(context) >=
+            STALE_MS
+
+    /** Brief enabled or a home widget placed. */
+    private fun isActive(context: Context): Boolean {
+        if (ConverterPrefs(context).getNowBriefEnabled()) {
+            return true
+        }
+        val manager = AppWidgetManager.getInstance(context)
+        return listOf(
+            "NowBriefWidget2x1",
+            "NowBriefWidget2x2",
+            "NowBriefWidget4x2"
+        ).any { name ->
+            runCatching {
+                manager.getAppWidgetIds(
+                    ComponentName(
+                        context,
+                        "com.kakao.taxi.liveupdate.$name"
+                    )
+                ).isNotEmpty()
+            }.getOrDefault(false)
+        }
+    }
+
+    private fun periodicPendingIntent(
+        context: Context
+    ): PendingIntent = PendingIntent.getBroadcast(
+        context,
+        REQUEST_CODE_PERIODIC,
+        Intent(context, NowBriefWeatherReceiver::class.java),
+        PendingIntent.FLAG_UPDATE_CURRENT or
+            PendingIntent.FLAG_IMMUTABLE
+    )
+
+    /**
+     * F66 inexact 30-minute wake. No exact-alarm or
+     * background-location permission is requested;
+     * Android may delay this under Doze/standby, and a
+     * background wake still cannot read foreground-only
+     * location (see class doc).
+     */
+    fun schedulePeriodic(context: Context) {
+        val appContext = context.applicationContext
+        if (!hasPermission(appContext) || !isActive(appContext)) {
+            cancelPeriodic(appContext)
+            return
+        }
+        val alarmManager = appContext.getSystemService(
+            Context.ALARM_SERVICE
+        ) as? AlarmManager ?: return
+        val now = System.currentTimeMillis()
+        val triggerAt = minOf(
+            maxOf(
+                lastActivityAt(appContext) + STALE_MS,
+                now + 60_000L
+            ),
+            now + STALE_MS
+        )
+        runCatching {
+            alarmManager.setAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                triggerAt,
+                periodicPendingIntent(appContext)
+            )
+        }
+    }
+
+    fun cancelPeriodic(context: Context) {
+        val appContext = context.applicationContext
+        val alarmManager = appContext.getSystemService(
+            Context.ALARM_SERVICE
+        ) as? AlarmManager ?: return
+        runCatching {
+            alarmManager.cancel(periodicPendingIntent(appContext))
+        }
+    }
+
+    /**
+     * Rounded place cell: 3dp (~110 m) only for a
+     * ward-grade fine fix; approximate/coarse fixes use
+     * 2dp (~1.1 km) so obfuscation jitter cannot look
+     * like moving on every entry.
+     */
+    private fun placeCell(
+        context: Context, location: Location
+    ): String {
+        val precise = hasFinePermission(context) &&
+            location.hasAccuracy() && location.accuracy <= 100f
+        val scale = if (precise) 1000.0 else 100.0
+        val format = if (precise) "%.3f,%.3f" else "%.2f,%.2f"
+        return String.format(
+            Locale.US, format,
+            round(location.latitude * scale) / scale,
+            round(location.longitude * scale) / scale
+        )
+    }
+
+    // F16: one fetch at a time; concurrent callers (page
+    // open, periodic alarm, widget) share it instead of
+    // stacking location + network round trips.
+    private val fetchLock = Any()
+    private var fetching = false
+    private val fetchWaiters =
+        mutableListOf<Pair<RefreshMode, (Boolean) -> Unit>>()
+    @Volatile private var lastEntryStartedAt: Long = 0L
+    @Volatile private var wardAttemptCell: String? = null
+    @Volatile private var wardAttemptAt: Long = 0L
+
+    private fun refresh(
+        context: Context,
+        mode: RefreshMode,
+        done: (Boolean) -> Unit
+    ) {
+        val appContext = context.applicationContext
+        if (!hasPermission(appContext)) {
+            cancelPeriodic(appContext)
+            done(false)
+            return
+        }
+        val now = System.currentTimeMillis()
+        var throttledEntry = false
         synchronized(fetchLock) {
             if (fetching) {
-                fetchWaiters.add(done)
+                fetchWaiters.add(mode to done)
                 return
             }
-            fetching = true
+            // Entry + resume can land seconds apart for
+            // one visit; one location check covers both.
+            if (mode == RefreshMode.ENTRY &&
+                now - lastEntryStartedAt < 10_000L &&
+                lastActivityAt(appContext) > 0L
+            ) {
+                throttledEntry = true
+            } else {
+                fetching = true
+                if (mode == RefreshMode.ENTRY) {
+                    lastEntryStartedAt = now
+                }
+            }
+        }
+        if (throttledEntry) {
+            done(true)
+            return
         }
         val finish: (Boolean) -> Unit = { ok ->
-            val waiters: List<(Boolean) -> Unit>
+            val waiters:
+                List<Pair<RefreshMode, (Boolean) -> Unit>>
             synchronized(fetchLock) {
                 fetching = false
                 waiters = fetchWaiters.toList()
                 fetchWaiters.clear()
             }
-            done(ok)
-            waiters.forEach { it(ok) }
+            // An entry/force caller queued behind a
+            // background periodic check that Android
+            // denied a fresh fix must retry in the
+            // foreground, not inherit that failure.
+            val stronger = waiters
+                .map { it.first }
+                .firstOrNull { it != RefreshMode.PERIODIC }
+            if (!ok && mode == RefreshMode.PERIODIC &&
+                stronger != null
+            ) {
+                refresh(appContext, stronger) { retryOk ->
+                    done(retryOk)
+                    waiters.forEach { it.second(retryOk) }
+                }
+            } else {
+                // Widget bitmaps + status reads stay off
+                // the location callback (main) thread;
+                // callers still see updated cache/widget.
+                Thread {
+                    if (ok) {
+                        runCatching {
+                            NowBriefWidget.updateAll(appContext)
+                        }
+                    }
+                    schedulePeriodic(appContext)
+                    done(ok)
+                    waiters.forEach { it.second(ok) }
+                }.start()
+            }
         }
         prefs(appContext).edit()
             .putBoolean(KEY_DENIED, false)
             .putBoolean(KEY_PERMANENT_DENIED, false)
+            .putLong(KEY_LOCATION_ATTEMPT_AT, now)
             .apply()
-        // A new fetch is a new current location: the old
-        // ward must not survive it, even in memory.
-        currentWard = null
-        currentWardSource = null
         currentLocation(appContext) { result ->
             if (result == null) {
                 finish(false)
                 return@currentLocation
             }
-            Thread {
-                // F60: ward resolution (Geocoder + fallback
-                // network) runs in parallel with Open-Meteo
-                // instead of serially after it.
-                var ward: Pair<String?, String?> = null to null
-                val wardThread = Thread {
-                    ward = if (result.wardEligible) {
-                        wardName(
-                            appContext,
-                            result.location.latitude,
-                            result.location.longitude
-                        )
-                    } else {
-                        null to null
-                    }
+            val location = result.location
+            val checkedAt = System.currentTimeMillis()
+            val fixAgeMs = checkedAt - location.time
+            val freshFix = fixAgeMs in -60_000L..120_000L
+            // A background alarm/widget wake must never
+            // pass an old last-known point off as the new
+            // place. Foreground-only permission normally
+            // yields no fresh fix there; keep the cache
+            // and let the next entry catch up.
+            if (mode == RefreshMode.PERIODIC && !freshFix) {
+                Log.i(
+                    "LiveUpdateListener",
+                    "NowBrief periodic skipped staleFix " +
+                        "ageSec=" + (fixAgeMs / 1000L)
+                )
+                finish(false)
+                return@currentLocation
+            }
+            val cell = placeCell(appContext, location)
+            val prefs = prefs(appContext)
+            val previousCell =
+                prefs.getString(KEY_LOCATION_CELL, null)
+            val moved = previousCell != null &&
+                previousCell != cell
+            val fetchedAt = prefs.getLong(KEY_FETCHED_AT, 0L)
+            val stale = checkedAt - fetchedAt >= STALE_MS
+            val knownWard = currentWard
+                ?: prefs.getString(KEY_WARD, null)
+            Log.i(
+                "LiveUpdateListener",
+                "NowBrief location check mode=$mode " +
+                    "moved=$moved stale=$stale " +
+                    "freshFix=$freshFix"
+            )
+            fun fetchWeather(wardMoved: Boolean) {
+                if (moved || wardMoved) {
+                    // The old ward must not label the new
+                    // place while the fetch is in flight
+                    // or if it fails.
+                    currentWard = null
+                    currentWardSource = null
+                    prefs(appContext).edit()
+                        .remove(KEY_WARD).apply()
                 }
-                wardThread.start()
-                val ok = runCatching {
-                    fetchOpenMeteo(
-                        appContext,
-                        result.location.latitude,
-                        result.location.longitude
-                    ) {
-                        wardThread.join(7_000L)
-                        ward
+                Thread {
+                    var ward: Pair<String?, String?> =
+                        null to null
+                    val wardThread = Thread {
+                        ward = if (result.wardEligible) {
+                            wardName(
+                                appContext,
+                                location.latitude,
+                                location.longitude
+                            )
+                        } else {
+                            null to null
+                        }
                     }
-                }.getOrDefault(false)
-                finish(ok)
-            }.start()
+                    wardThread.start()
+                    val ok = runCatching {
+                        fetchOpenMeteo(
+                            appContext,
+                            location.latitude,
+                            location.longitude,
+                            cell,
+                            keepWard = if (moved || wardMoved) {
+                                null
+                            } else {
+                                knownWard
+                            }
+                        ) {
+                            wardThread.join(7_000L)
+                            ward
+                        }
+                    }.getOrDefault(false)
+                    if (ok) {
+                        prefs(appContext).edit()
+                            .putLong(
+                                KEY_LOCATION_CHECKED_AT,
+                                System.currentTimeMillis()
+                            )
+                            .apply()
+                    }
+                    finish(ok)
+                }.start()
+            }
+            if (mode != RefreshMode.FORCE && !moved &&
+                previousCell == cell && !stale &&
+                fetchedAt > 0L
+            ) {
+                if (knownWard != null && result.wardEligible) {
+                    // Same rounded cell can still cross a
+                    // ward boundary. On-device Geocoder
+                    // checks that on entry without a
+                    // weather round trip; only a different
+                    // ward refetches.
+                    Thread {
+                        val ward = androidWardName(
+                            appContext,
+                            location.latitude,
+                            location.longitude
+                        )
+                        if (ward != null && ward != knownWard) {
+                            fetchWeather(wardMoved = true)
+                        } else {
+                            prefs(appContext).edit()
+                                .putLong(
+                                    KEY_LOCATION_CHECKED_AT,
+                                    checkedAt
+                                )
+                                .apply()
+                            finish(true)
+                        }
+                    }.start()
+                    return@currentLocation
+                }
+                if (knownWard != null || !result.wardEligible) {
+                    prefs.edit()
+                        .putLong(KEY_LOCATION_CHECKED_AT, checkedAt)
+                        .apply()
+                    finish(true)
+                    return@currentLocation
+                }
+                // Same place, fresh weather, ward still
+                // missing: resolve the ward only, at most
+                // once per cell per 30 minutes.
+                if (wardAttemptCell == cell &&
+                    checkedAt - wardAttemptAt < STALE_MS
+                ) {
+                    prefs.edit()
+                        .putLong(KEY_LOCATION_CHECKED_AT, checkedAt)
+                        .apply()
+                    finish(true)
+                    return@currentLocation
+                }
+                wardAttemptCell = cell
+                wardAttemptAt = checkedAt
+                Thread {
+                    val ward = wardName(
+                        appContext,
+                        location.latitude,
+                        location.longitude
+                    )
+                    currentWard = ward.first
+                    currentWardSource = ward.second
+                    val editor = prefs(appContext).edit()
+                        .putLong(KEY_LOCATION_CHECKED_AT, checkedAt)
+                    if (ward.first != null) {
+                        editor.putString(KEY_WARD, ward.first)
+                    }
+                    editor.apply()
+                    finish(ward.first != null)
+                }.start()
+                return@currentLocation
+            }
+            fetchWeather(wardMoved = false)
         }
     }
 
@@ -487,27 +843,29 @@ internal object NowBriefWeather {
         fun eligible(location: Location?): Boolean =
             location != null &&
                 hasFinePermission(context) &&
-                System.currentTimeMillis() - location.time <=
-                    120_000L &&
+                System.currentTimeMillis() - location.time in
+                    -60_000L..120_000L &&
                 location.hasAccuracy() &&
                 location.accuracy <= 100f
         fun result(location: Location?): LocationResult? =
             location?.let { LocationResult(it, eligible(it)) }
-        val lastKnown = candidates
-            .filter {
-                System.currentTimeMillis() - it.time <
-                    30L * 60L * 1000L
-            }
-            .minByOrNull {
-                if (it.hasAccuracy()) it.accuracy
-                else Float.MAX_VALUE
-            } ?: candidates.maxByOrNull { it.time }
-        // Approximate-only: weather yes, ward never.
-        // Pre-Android-11 has no getCurrentLocation; only a
-        // fresh accurate last-known fix may name the ward.
-        if (!hasFinePermission(context) ||
-            Build.VERSION.SDK_INT < Build.VERSION_CODES.R
-        ) {
+        // F66 moved detection: a fresh point beats an
+        // older precise point from the previous place.
+        val lastKnown = candidates.filter { eligible(it) }
+            .minByOrNull { it.accuracy }
+            ?: candidates
+                .filter {
+                    System.currentTimeMillis() - it.time <
+                        30L * 60L * 1000L
+                }
+                .maxByOrNull { it.time }
+            ?: candidates.maxByOrNull { it.time }
+        // Approximate-only: weather yes, ward never, but
+        // still ask for a current approximate fix so a
+        // moved user is detected. Pre-Android-11 has no
+        // getCurrentLocation; only a fresh accurate
+        // last-known fix may name the ward.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             logLocation(context, lastKnown, "lastKnown")
             done(result(lastKnown))
             return
@@ -516,9 +874,10 @@ internal object NowBriefWeather {
             manager.isProviderEnabled(
                 LocationManager.FUSED_PROVIDER
             ) -> LocationManager.FUSED_PROVIDER
-            manager.isProviderEnabled(
-                LocationManager.GPS_PROVIDER
-            ) -> LocationManager.GPS_PROVIDER
+            hasFinePermission(context) &&
+                manager.isProviderEnabled(
+                    LocationManager.GPS_PROVIDER
+                ) -> LocationManager.GPS_PROVIDER
             manager.isProviderEnabled(
                 LocationManager.NETWORK_PROVIDER
             ) -> LocationManager.NETWORK_PROVIDER
@@ -551,12 +910,18 @@ internal object NowBriefWeather {
             ) { location ->
                 if (finished.compareAndSet(false, true)) {
                     handler.removeCallbacks(timeout)
-                    // Prefer a ward-eligible fresh fix;
-                    // else the more accurate of fresh /
-                    // last-known for weather only.
+                    // Prefer a ward-eligible fix, then
+                    // any genuinely fresh fix (moved
+                    // detection), then last-known.
+                    val fresh = location != null &&
+                        System.currentTimeMillis() -
+                            location.time in -60_000L..120_000L &&
+                        (!hasFinePermission(context) ||
+                            location.accuracyOrMax() <= 1000f)
                     val chosen = when {
                         eligible(location) -> location
                         eligible(lastKnown) -> lastKnown
+                        fresh -> location
                         location == null -> lastKnown
                         lastKnown == null -> location
                         (location.accuracyOrMax()) <=
@@ -616,6 +981,8 @@ internal object NowBriefWeather {
         context: Context,
         exactLat: Double,
         exactLon: Double,
+        cell: String,
+        keepWard: String?,
         wardProvider: () -> Pair<String?, String?>
     ): Boolean {
         // F59: exact coordinates are memory-only for
@@ -759,13 +1126,22 @@ internal object NowBriefWeather {
                         .getDouble(1).toFloat()
                 )
             }
-            // F59: resolve the ward fresh, in memory
-            // only, and only from a ward-eligible precise
-            // fix. No cache, no district/city fallback:
-            // unresolved means no place name on the card.
+            // F59/F66: resolve the ward fresh and only
+            // from a ward-eligible precise fix. Latest
+            // ward + rounded 3dp cell persist for the
+            // widget; a transient unresolved ward in the
+            // same cell keeps the known ward, a moved
+            // cell never inherits the old one. No
+            // district/city fallback.
             val resolvedWard = wardProvider()
-            currentWard = resolvedWard.first
+            currentWard = resolvedWard.first ?: keepWard
             currentWardSource = resolvedWard.second
+            editor.putString(KEY_LOCATION_CELL, cell)
+            if (currentWard != null) {
+                editor.putString(KEY_WARD, currentWard)
+            } else {
+                editor.remove(KEY_WARD)
+            }
             editor.apply()
             // F16: AQI is a second network call; it must
             // not hold the weather card. It lands in prefs
@@ -1272,4 +1648,14 @@ internal object NowBriefWeather {
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+}
+
+/** F66 inexact 30-minute weather/location wake. */
+internal class NowBriefWeatherReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        val pending = goAsync()
+        NowBriefWeather.refreshPeriodic(context) {
+            pending.finish()
+        }
+    }
 }

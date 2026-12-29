@@ -191,6 +191,14 @@
             android:name=".liveupdate.NowBriefDismissReceiver"
             android:exported="false"
         />
+        <!-- Feature F66: inexact 30-minute weather check.
+             No background-location permission: a background
+             wake only refreshes on a genuinely fresh fix
+             Android still allows. -->
+        <receiver
+            android:name=".liveupdate.NowBriefWeatherReceiver"
+            android:exported="false"
+        />
 
         <!-- Feature F64: Now Brief home widgets + settings -->
         <activity

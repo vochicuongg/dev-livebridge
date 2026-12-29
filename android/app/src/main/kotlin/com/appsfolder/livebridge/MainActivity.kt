@@ -2951,6 +2951,8 @@ class MainActivity : FlutterActivity() {
                 }.start()
             }
             "refreshNowBriefWeather" -> {
+                val automatic =
+                    call.argument<Boolean>("automatic") == true
                 if (!NowBriefWeather.hasPermission(
                         applicationContext
                     )
@@ -2963,7 +2965,21 @@ class MainActivity : FlutterActivity() {
                         runOnUiThread { res.success(status) }
                     }.start()
                 } else {
-                    NowBriefWeather.fetch(applicationContext) {
+                    val refresh: ((Boolean) -> Unit) -> Unit =
+                        if (automatic) {
+                            { done ->
+                                NowBriefWeather.refreshOnEntry(
+                                    applicationContext, done
+                                )
+                            }
+                        } else {
+                            { done ->
+                                NowBriefWeather.fetch(
+                                    applicationContext, done
+                                )
+                            }
+                        }
+                    refresh {
                         // F60: statusMap renders Samsung
                         // weather icons; keep it off the UI
                         // thread during entry/scroll.

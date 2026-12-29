@@ -143,6 +143,46 @@ void main() {
     });
   });
 
+  group('F66 automatic 30-minute refresh cadence', () {
+    final DateTime now = DateTime(2026, 12, 30, 0, 30);
+    test('no prior activity and 30-minute-old activity are due', () {
+      expect(
+        nowBriefWeatherRefreshDue(now: now, lastActivity: null),
+        isTrue,
+      );
+      expect(
+        nowBriefWeatherRefreshDue(
+          now: now,
+          lastActivity: now.subtract(const Duration(minutes: 30)),
+        ),
+        isTrue,
+      );
+      expect(
+        nowBriefWeatherNextRefreshDelay(
+          now: now,
+          lastActivity: now.subtract(const Duration(minutes: 31)),
+        ),
+        Duration.zero,
+      );
+    });
+    test('fresh activity waits only the remaining interval', () {
+      expect(
+        nowBriefWeatherRefreshDue(
+          now: now,
+          lastActivity: now.subtract(const Duration(minutes: 29)),
+        ),
+        isFalse,
+      );
+      expect(
+        nowBriefWeatherNextRefreshDelay(
+          now: now,
+          lastActivity: now.subtract(const Duration(minutes: 12)),
+        ),
+        const Duration(minutes: 18),
+      );
+    });
+  });
+
   group('F62 tap-to-grant loading phases', () {
     test('busy phases lock repeat taps', () {
       expect(
