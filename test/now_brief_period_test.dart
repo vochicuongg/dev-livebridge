@@ -35,6 +35,83 @@ void main() {
     );
   });
 
+  test('next day boundary for the Energy reset', () {
+    expect(
+      nowBriefNextDayBoundary(DateTime(2026, 12, 29, 23, 59, 30)),
+      DateTime(2026, 12, 30),
+    );
+    // Exactly at midnight waits for the following one.
+    expect(
+      nowBriefNextDayBoundary(DateTime(2026, 12, 30)),
+      DateTime(2026, 12, 31),
+    );
+    // Month/year overflow normalises.
+    expect(
+      nowBriefNextDayBoundary(DateTime(2026, 12, 31, 12)),
+      DateTime(2027),
+    );
+  });
+
+  test('Energy score is only today on its stamped date', () {
+    final DateTime now = DateTime(2026, 12, 30, 0, 1);
+    expect(nowBriefEnergyIsToday('2026-12-30', now), isTrue);
+    expect(nowBriefEnergyIsToday('2026-12-29', now), isFalse);
+    expect(nowBriefEnergyIsToday('2026-12-31', now), isFalse);
+    expect(nowBriefEnergyIsToday(null, now), isFalse);
+    expect(nowBriefEnergyIsToday('30/12/2026', now), isFalse);
+    expect(nowBriefEnergyIsToday(20261230, now), isFalse);
+  });
+
+  test('stale Energy resets to waiting, today passes through', () {
+    final DateTime now = DateTime(2026, 12, 30, 0, 1);
+    final Map<dynamic, dynamic> yesterday = <dynamic, dynamic>{
+      'state': 'ok',
+      'score': 64,
+      'prevScore': 59,
+      'scoreDate': '2026-12-29',
+      'fetchedAt': 123,
+    };
+    final Map<dynamic, dynamic> reset = nowBriefSanitizeEnergy(
+      yesterday,
+      now,
+    );
+    expect(reset['state'], 'waiting_today');
+    expect(reset.containsKey('score'), isFalse);
+    expect(reset.containsKey('prevScore'), isFalse);
+    expect(reset['fetchedAt'], 123);
+
+    final Map<dynamic, dynamic> today = <dynamic, dynamic>{
+      'state': 'ok',
+      'score': 70,
+      'prevScore': 64,
+      'scoreDate': '2026-12-30',
+    };
+    expect(identical(nowBriefSanitizeEnergy(today, now), today), isTrue);
+
+    // Non-score states keep their reason; only the
+    // stale numbers are stripped.
+    final Map<dynamic, dynamic> denied = <dynamic, dynamic>{
+      'state': 'denied',
+      'score': 64,
+      'scoreDate': '2026-12-29',
+    };
+    final Map<dynamic, dynamic> cleanDenied = nowBriefSanitizeEnergy(
+      denied,
+      now,
+    );
+    expect(cleanDenied['state'], 'denied');
+    expect(cleanDenied.containsKey('score'), isFalse);
+
+    // No score at all: untouched instance.
+    final Map<dynamic, dynamic> waiting = <dynamic, dynamic>{
+      'state': 'waiting_today',
+    };
+    expect(
+      identical(nowBriefSanitizeEnergy(waiting, now), waiting),
+      isTrue,
+    );
+  });
+
   test('only a capsule tap consumes the period', () {
     expect(nowBriefShouldConsume(NowBriefEntry.capsule), isTrue);
     expect(nowBriefShouldConsume(NowBriefEntry.preview), isFalse);

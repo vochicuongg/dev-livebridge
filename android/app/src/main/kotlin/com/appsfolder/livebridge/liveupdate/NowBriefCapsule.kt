@@ -2,6 +2,7 @@ package com.kakao.taxi.liveupdate
 
 import android.app.AlarmManager
 import android.app.AppOpsManager
+import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -415,21 +416,36 @@ internal object NowBriefCapsule {
         val midnight = java.time.LocalDate.now()
             .atStartOfDay(ZoneId.systemDefault())
             .toInstant().toEpochMilli()
-        val stats = runCatching {
-            manager.queryUsageStats(
+        // F69 audit: INTERVAL_DAILY buckets that started
+        // yesterday carry yesterday's foreground time in
+        // totalTimeInForeground; summing whole buckets
+        // (the old route) counted last evening as today's
+        // screen time, worst in the early morning. Sum
+        // real foreground intervals from UsageEvents
+        // instead, clamped to [midnight, now]. The 24h
+        // lookback catches an app resumed before midnight
+        // and still open; its interval then starts at
+        // midnight, and yesterday's closed intervals
+        // clamp to zero. Samsung's own bucket boundaries
+        // and app exclusions are not in the REA, so none
+        // are invented here.
+        val byPackage = runCatching {
+            foregroundToday(manager, midnight, now)
+        }.getOrElse {
+            // Events unavailable: fall back to the daily
+            // buckets rather than showing nothing.
+            val stats = manager.queryUsageStats(
                 UsageStatsManager.INTERVAL_DAILY, midnight, now
-            )
-        }.getOrNull().orEmpty()
-        val byPackage = mutableMapOf<String, Long>()
-        for (stat in stats) {
-            val foreground = stat.totalTimeInForeground
-            if (foreground <= 0L) continue
-            // Daily buckets can start before midnight; only
-            // count buckets overlapping today. The bucket
-            // total is the system's own figure, not ours.
-            if (stat.lastTimeUsed < midnight) continue
-            byPackage[stat.packageName] =
-                (byPackage[stat.packageName] ?: 0L) + foreground
+            ).orEmpty()
+            val fallback = mutableMapOf<String, Long>()
+            for (stat in stats) {
+                if (stat.totalTimeInForeground <= 0L) continue
+                if (stat.lastTimeUsed < midnight) continue
+                fallback[stat.packageName] =
+                    (fallback[stat.packageName] ?: 0L) +
+                        stat.totalTimeInForeground
+            }
+            fallback
         }
         val total = byPackage.values.sum()
         val top = byPackage.maxByOrNull { it.value }
@@ -452,6 +468,67 @@ internal object NowBriefCapsule {
                 null
             }
         )
+    }
+
+    /**
+     * F69: today's foreground time per package from
+     * UsageEvents. Resumed activity classes are tracked
+     * per package so multi-activity apps close their
+     * interval only when the last activity pauses/stops,
+     * and a STOPPED after PAUSED is a no-op. Intervals
+     * clamp to [midnight, now]; still-open intervals
+     * close at [now].
+     */
+    private fun foregroundToday(
+        manager: UsageStatsManager,
+        midnight: Long,
+        now: Long
+    ): Map<String, Long> {
+        val events = manager.queryEvents(
+            midnight - 24L * 60 * 60 * 1000, now
+        )
+        val totals = mutableMapOf<String, Long>()
+        val openSince = mutableMapOf<String, Long>()
+        val openClasses =
+            mutableMapOf<String, MutableSet<String>>()
+        val event = UsageEvents.Event()
+        fun close(pkg: String, end: Long) {
+            val start = openSince.remove(pkg) ?: return
+            val from = maxOf(start, midnight)
+            val to = minOf(end, now)
+            if (to > from) {
+                totals[pkg] = (totals[pkg] ?: 0L) + (to - from)
+            }
+        }
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event)
+            val pkg = event.packageName ?: continue
+            val cls = event.className ?: pkg
+            when (event.eventType) {
+                UsageEvents.Event.ACTIVITY_RESUMED -> {
+                    val classes = openClasses.getOrPut(pkg) {
+                        mutableSetOf()
+                    }
+                    if (classes.isEmpty()) {
+                        openSince[pkg] = event.timeStamp
+                    }
+                    classes.add(cls)
+                }
+                UsageEvents.Event.ACTIVITY_PAUSED,
+                UsageEvents.Event.ACTIVITY_STOPPED -> {
+                    val classes = openClasses[pkg] ?: continue
+                    classes.remove(cls)
+                    if (classes.isEmpty()) {
+                        openClasses.remove(pkg)
+                        close(pkg, event.timeStamp)
+                    }
+                }
+            }
+        }
+        for (pkg in openSince.keys.toList()) {
+            close(pkg, now)
+        }
+        return totals.filterValues { it > 0L }
     }
 
     fun hasUsageAccess(context: Context): Boolean {

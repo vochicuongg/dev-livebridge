@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -18,6 +19,7 @@ import 'now_brief_greeting.dart';
 import 'now_brief_news_language.dart';
 import 'now_brief_period.dart';
 import 'now_brief_ranker.dart';
+import 'now_brief_reveal.dart';
 import 'now_brief_weather_card.dart';
 
 export 'now_brief_period.dart' show NowBriefEntry;
@@ -66,6 +68,26 @@ class NowBriefScreen extends StatefulWidget {
 
   /// Capsule taps consume the period; preview opens do not.
   final NowBriefEntry entry;
+
+  // F69: widget-entry entrance replay. Diagnosis: a
+  // widget tap with the Brief route already in the
+  // stack (app left with Brief open, CLEAR_TOP +
+  // SINGLE_TOP brings it forward) took the popUntil
+  // path in main.dart, reusing this State whose
+  // _NowBriefReveal children had all completed — so no
+  // entrance animation at all, unlike in-app Open Now
+  // Brief, which always pushes a fresh route with fresh
+  // reveal state. Fresh pushes (cold start, or Brief
+  // not in the stack) already animate identically.
+  // Bumping this signal re-keys every reveal wrapper,
+  // replaying the exact in-app motion: 500ms alpha +
+  // 15dp rise, first-screenful stagger 0/200/300ms.
+  static final ValueNotifier<int> _entranceReplaySignal =
+      ValueNotifier<int>(0);
+
+  static void replayEntrance() {
+    _entranceReplaySignal.value++;
+  }
 
   @override
   State<NowBriefScreen> createState() => _NowBriefScreenState();
@@ -300,6 +322,30 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   // F43: light Energy re-check while watched; cancelled
   // in background/dispose like the live stream.
   Timer? _energyWatchTimer;
+  // F69: local-midnight Energy reset, like the native
+  // Brief. Armed at entry/resume, cancelled in the
+  // background/dispose; entry/resume sanitising covers
+  // a midnight crossed while the page was away.
+  Timer? _energyDayTimer;
+  // F69: entrance-replay epoch; part of every reveal
+  // key, so bumping it recreates reveal state and the
+  // stagger replays. Data, section-load and frozen
+  // card order are untouched (onVisible dedupes in
+  // _ensureCardLoaded), only presentation replays.
+  int _revealEpoch = 0;
+  final ScrollController _scrollController = ScrollController();
+  // F69 amendment: reveal animates only while
+  // scrolling down (content moving up); scrolling
+  // back up settles cards instantly, no replay. The
+  // direction is page-level so a card first built
+  // during an upward scroll already knows the gate,
+  // and in-progress reveals settle on the flip.
+  final NowBriefScrollDirectionTracker _scrollDirectionTracker =
+      NowBriefScrollDirectionTracker();
+  final ValueNotifier<NowBriefScrollDirection> _scrollDirection =
+      ValueNotifier<NowBriefScrollDirection>(
+        NowBriefScrollDirection.none,
+      );
   bool _energyLoadRunning = false;
   bool _energyLoadPending = false;
   bool _energyLoadPendingForce = false;
@@ -333,6 +379,15 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // F69: process-cached Energy from yesterday never
+    // paints as today's on entry; the SDK re-read on
+    // card reveal fills today's real point when ready.
+    _sanitizeEnergyDay();
+    _scheduleEnergyDayReset();
+    NowBriefScreen._entranceReplaySignal.addListener(
+      _onEntranceReplay,
+    );
+    _scrollController.addListener(_onScrollDirection);
     _scheduleWeatherHour();
     _scheduleWeatherAuto();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -428,6 +483,13 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     _weatherHourTimer?.cancel();
     _weatherAutoTimer?.cancel();
     _energyWatchTimer?.cancel();
+    _energyDayTimer?.cancel();
+    NowBriefScreen._entranceReplaySignal.removeListener(
+      _onEntranceReplay,
+    );
+    _scrollController.removeListener(_onScrollDirection);
+    _scrollController.dispose();
+    _scrollDirection.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -446,6 +508,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       _weatherAutoTimer = null;
       _energyWatchTimer?.cancel();
       _energyWatchTimer = null;
+      _energyDayTimer?.cancel();
+      _energyDayTimer = null;
       unawaited(_liveSub?.cancel());
       _liveSub = null;
       return;
@@ -463,6 +527,12 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       return;
     }
     if (state != AppLifecycleState.resumed || !mounted) return;
+    // F69: a midnight crossed in the background resets
+    // Energy before anything repaints; the re-read below
+    // (card already seen) or on reveal (not yet seen)
+    // then asks the SDK for today's point.
+    _sanitizeEnergyDay();
+    _scheduleEnergyDayReset();
     // F19: re-listening re-emits phone/devices/wellbeing
     // at once, so returning from Usage Access settings or
     // the background shows current numbers immediately.
@@ -774,8 +844,12 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       temperature: weather?['temperature'] is num
           ? (weather!['temperature'] as num).toDouble()
           : null,
-      energyScore: energy?['score'] is num
-          ? (energy!['score'] as num).toInt()
+      // F69: yesterday's score must not promote the
+      // card in the new day either.
+      energyScore:
+          energy?['score'] is num &&
+              nowBriefEnergyIsToday(energy!['scoreDate'], now)
+          ? (energy['score'] as num).toInt()
           : null,
       lowestDeviceBattery: lowestDevice,
       hasDevices: hasDevices,
@@ -889,16 +963,29 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         next['news'] = oldNews;
       }
     }
+    // F69: Energy is a daily value. A score stamped
+    // with any date but today is stripped here, whatever
+    // path it arrived by (process cache, cached
+    // statusMap, a refresh that read only yesterday's
+    // point), so score/delta/mascot/advice reset at the
+    // date change like the native Brief.
+    final DateTime energyNow = DateTime.now();
+    final Object? nextEnergy = next['energy'];
+    if (nextEnergy is Map) {
+      next['energy'] = nowBriefSanitizeEnergy(nextEnergy, energyNow);
+    }
     // F27: a refresh that comes back without a score
     // (SDK missing, consent pending) never erases the
-    // last real score already on screen; its date is
-    // rendered beside it so staleness stays honest.
+    // last real score already on screen. F69: only
+    // TODAY's score is protected that way; yesterday's
+    // is never carried into the new day.
     final Object? energy = patch['energy'];
     final Object? oldEnergy = _data?['energy'];
     if (energy is Map &&
         energy['score'] is! num &&
         oldEnergy is Map &&
-        oldEnergy['score'] is num) {
+        oldEnergy['score'] is num &&
+        nowBriefEnergyIsToday(oldEnergy['scoreDate'], energyNow)) {
       next['energy'] = <dynamic, dynamic>{
         ...energy,
         'score': oldEnergy['score'],
@@ -941,6 +1028,15 @@ class _NowBriefScreenState extends State<NowBriefScreen>
             ...?_data,
             ...patch,
           };
+          // F69: live ticks bypass _merge; a stale-day
+          // Energy map must not ride them past midnight.
+          final Object? liveEnergy = next['energy'];
+          if (liveEnergy is Map) {
+            next['energy'] = nowBriefSanitizeEnergy(
+              liveEnergy,
+              DateTime.now(),
+            );
+          }
           _markSections(patch);
           if (_deepEquals(_data, next)) return;
           _data = next;
@@ -1177,12 +1273,113 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     });
   }
 
+  /// F69 amendment: feed scroll offsets to the
+  /// direction gate. Only flips are published, so
+  /// reveal wrappers are not woken per scroll tick.
+  void _onScrollDirection() {
+    if (!_scrollController.hasClients) return;
+    final NowBriefScrollDirection next = _scrollDirectionTracker
+        .update(_scrollController.position.pixels);
+    if (next != _scrollDirection.value) {
+      _scrollDirection.value = next;
+    }
+  }
+
+  /// F69: widget tap over an already-open Brief.
+  /// Return to the top first (a fresh entry starts
+  /// there, and the 0/200/300ms stagger belongs to the
+  /// first screenful), then re-key the reveals so the
+  /// entrance replays with the same duration/stagger
+  /// as in-app Open Now Brief. Simulation, data and
+  /// section loads are unaffected.
+  void _onEntranceReplay() {
+    if (!mounted) return;
+    // The jump to the top is not an upward scroll:
+    // reset the gate first so the replayed entrance
+    // stagger animates instead of settling.
+    _scrollDirectionTracker.reset();
+    _scrollDirection.value = NowBriefScrollDirection.none;
+    if (_scrollController.hasClients) {
+      _scrollController.jumpTo(0);
+    }
+    setState(() {
+      _revealEpoch++;
+    });
+  }
+
+  /// F69: drop a stale-day Energy map from the process
+  /// cache in place (entry/resume). Simulation state is
+  /// separate display-only state and is never touched.
+  void _sanitizeEnergyDay() {
+    final Map<dynamic, dynamic>? data = _data;
+    final Object? energy = data?['energy'];
+    if (data == null || energy is! Map) return;
+    final Map<dynamic, dynamic> clean = nowBriefSanitizeEnergy(
+      energy,
+      DateTime.now(),
+    );
+    if (identical(clean, energy)) return;
+    final Map<dynamic, dynamic> next = <dynamic, dynamic>{
+      ...data,
+      'energy': clean,
+    };
+    _data = next;
+    _lastData = next;
+  }
+
+  /// F69: one timer to local midnight (+1s so the date
+  /// has actually rolled), then re-arm for the next day.
+  void _scheduleEnergyDayReset() {
+    _energyDayTimer?.cancel();
+    final DateTime now = DateTime.now();
+    _energyDayTimer = Timer(
+      nowBriefNextDayBoundary(now).difference(now) +
+          const Duration(seconds: 1),
+      () {
+        if (!mounted) return;
+        _resetEnergyForNewDay();
+        _scheduleEnergyDayReset();
+      },
+    );
+  }
+
+  /// F69: at the date change yesterday's score, delta,
+  /// mascot and advice leave the card at once — the
+  /// honest waiting state shows instead — and the SDK
+  /// is re-read for today's point. Only when the card
+  /// has been seen: an unseen card must not pop the
+  /// consent dialog at midnight; its reveal/entry read
+  /// covers it, and the native statusMap gate already
+  /// hides the stale score from the widget highlight.
+  void _resetEnergyForNewDay() {
+    final Object? energy = _data?['energy'];
+    if (energy is Map) {
+      final DateTime now = DateTime.now();
+      final Map<dynamic, dynamic> clean = <dynamic, dynamic>{
+        ...nowBriefSanitizeEnergy(energy, now),
+        // Stamp the reset so a cached statusMap read
+        // landing after it cannot resurrect yesterday.
+        'fetchedAt': now.millisecondsSinceEpoch,
+      };
+      if (clean['score'] is! num && clean['state'] == 'ok') {
+        clean['state'] = 'waiting_today';
+      }
+      _merge(<dynamic, dynamic>{'energy': clean});
+    }
+    if (_sectionLoadsStarted.contains('energy')) {
+      unawaited(_loadEnergy());
+    }
+  }
+
   /// F62: warm the mascot poster + native video cache
   /// for the level a known score maps to, ahead of
   /// the card building, so the mascot paints with the
   /// score instead of trailing the other cards.
   void _preloadMascotFor(Object? energy) {
-    if (energy is Map && energy['score'] is num) {
+    // F69: never warm yesterday's mascot level.
+    if (energy is Map &&
+        energy['score'] is num &&
+        nowBriefEnergyIsToday(energy['scoreDate'], DateTime.now())) {
       _EnergyMascotState.preload(
         _energyLevel((energy['score'] as num).toInt()),
       );
@@ -1348,7 +1545,9 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   /// viewport trigger is Cường's requested behaviour,
   /// not a claimed native mechanism. Cards already on
   /// screen keep the 0/200/300ms stagger; a card first
-  /// reached by scrolling starts at once.
+  /// reached by scrolling down starts at once. F69
+  /// amendment: scrolling back up never starts or
+  /// replays a reveal — cards settle instantly.
   Widget _stagger(
     int index,
     Widget child, {
@@ -1356,8 +1555,14 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     VoidCallback? onVisible,
   }) {
     return _NowBriefReveal(
-      key: ValueKey<String>('now-brief-reveal-${id ?? index}'),
+      // F69: epoch in the key is the widget-entry
+      // replay mechanism; within one epoch keys are
+      // stable across data merges as before.
+      key: ValueKey<String>(
+        'now-brief-reveal-$_revealEpoch-${id ?? index}',
+      ),
       index: index,
+      direction: _scrollDirection,
       onVisible: onVisible,
       child: child,
     );
@@ -2550,7 +2755,9 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     final String topName = wellbeing?['topAppName']?.toString() ?? '';
     String duration(Object? ms) {
       if (ms is! num) return '—';
-      final int minutes = (ms / 60000).round();
+      // F69 audit: elapsed time floors, never rounds
+      // up (23:59:36 must not render as 24 h 0 min).
+      final int minutes = ms ~/ 60000;
       return strings.nowBriefDuration(minutes ~/ 60, minutes % 60);
     }
 
@@ -2666,10 +2873,11 @@ class _NowBriefScreenState extends State<NowBriefScreen>
           padding: const EdgeInsets.fromLTRB(2, 0, 2, 12),
           child: RichText(
             text: TextSpan(
-              // Same size/weight/line height as the
-              // "Đây là tổng kết về thiết bị của bạn"
-              // section intro (18 / w400 / 1.25).
-              style: _briefStyle(18, FontWeight.w400, text, height: 1.25),
+              // F69 audit: same size/weight/line height
+              // as the other section intros (F60: 18sp
+              // w600 / 1.25); this advice line is the
+              // card's intro and was left at w400.
+              style: _briefStyle(18, FontWeight.w600, text, height: 1.25),
               children: <TextSpan>[adviceSpan],
             ),
           ),
@@ -3124,6 +3332,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       'health_old' => strings.nowBriefEnergyHealthOld,
       'denied' => strings.nowBriefEnergyDenied,
       'no_data' => strings.nowBriefEnergyNoData,
+      'waiting_today' => strings.nowBriefEnergyWaitingToday,
       'error' => strings.nowBriefEnergyError,
       _ => strings.nowBriefEnergyPermission,
     };
@@ -4181,7 +4390,12 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         ? wellbeingRaw
         : null;
     final Object? energyRaw = _data?['energy'];
-    final Map<dynamic, dynamic>? energy = energyRaw is Map ? energyRaw : null;
+    // F69: render only ever sees today's Energy, even
+    // if a midnight slipped past every timer (suspended
+    // process, clock change).
+    final Map<dynamic, dynamic>? energy = energyRaw is Map
+        ? nowBriefSanitizeEnergy(energyRaw, DateTime.now())
+        : null;
     final Object? weatherRaw = _data?['weather'];
     final Map<dynamic, dynamic>? weather = weatherRaw is Map
         ? weatherRaw
@@ -4425,6 +4639,9 @@ class _NowBriefScreenState extends State<NowBriefScreen>
               // reveal + section load still trigger on
               // real visibility, not on build.
               CustomScrollView(
+                // F69: explicit controller so a widget
+                // entry replay can return to the top.
+                controller: _scrollController,
                 physics: const BouncingScrollPhysics(),
                 cacheExtent: 120,
                 slivers: <Widget>[
@@ -4973,15 +5190,25 @@ class _EnergyMascotState extends State<_EnergyMascot> {
 /// never replays while the page stays open. Leaving and
 /// re-entering the page creates fresh state and replays,
 /// matching the F40 entrance-on-entry behaviour.
+///
+/// F69 amendment: the animation runs only at entry or
+/// while scrolling down (content moving up). A card
+/// first reached while scrolling back up settles
+/// instantly at full opacity, and flipping to an
+/// upward scroll settles a reveal still in flight.
 class _NowBriefReveal extends StatefulWidget {
   const _NowBriefReveal({
     super.key,
     required this.index,
+    required this.direction,
     required this.child,
     this.onVisible,
   });
 
   final int index;
+
+  /// Page-level scroll direction gate.
+  final ValueListenable<NowBriefScrollDirection> direction;
   final Widget child;
 
   /// F54: fired once when the card first reaches the
@@ -5015,6 +5242,7 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
         setState(() {});
       }
     });
+    widget.direction.addListener(_onDirectionChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _position = Scrollable.maybeOf(context)?.position;
@@ -5026,6 +5254,10 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
   @override
   void didUpdateWidget(_NowBriefReveal oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.direction != widget.direction) {
+      oldWidget.direction.removeListener(_onDirectionChanged);
+      widget.direction.addListener(_onDirectionChanged);
+    }
     if (_started) return;
     // A data merge can grow a card above and push this
     // one into view without any scroll event.
@@ -5037,9 +5269,39 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
   @override
   void dispose() {
     _delayTimer?.cancel();
+    widget.direction.removeListener(_onDirectionChanged);
     _position?.removeListener(_checkVisible);
     _controller.dispose();
     super.dispose();
+  }
+
+  /// F69 amendment: flipping to an upward scroll
+  /// settles this card now — a reveal still in flight
+  /// (or waiting out its entrance stagger) completes
+  /// instantly, and an unstarted card already in view
+  /// appears without animation. Cards below the fold
+  /// stay armed; if the user turns back down before
+  /// reaching them, they still animate on entry.
+  void _onDirectionChanged() {
+    if (!mounted ||
+        widget.direction.value != NowBriefScrollDirection.up) {
+      return;
+    }
+    if (_started) {
+      _settle();
+    } else {
+      _checkVisible();
+    }
+  }
+
+  void _settle() {
+    _delayTimer?.cancel();
+    _delayTimer = null;
+    if (_controller.value != 1) {
+      // Stops the ticker and fires the completed
+      // status listener, dropping the layers.
+      _controller.value = 1;
+    }
   }
 
   void _checkVisible() {
@@ -5065,8 +5327,12 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
     widget.onVisible?.call();
     final bool reduceMotion =
         MediaQuery.maybeOf(context)?.disableAnimations ?? false;
-    if (reduceMotion) {
-      _controller.value = 1;
+    // F69 amendment: reached while scrolling back up
+    // settles instantly; entry and downward scroll
+    // keep the animation.
+    if (reduceMotion ||
+        !nowBriefRevealAnimates(widget.direction.value)) {
+      _settle();
       return;
     }
     // Only the first screenful keeps the native

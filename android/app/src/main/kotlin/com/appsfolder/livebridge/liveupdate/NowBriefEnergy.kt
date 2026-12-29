@@ -124,9 +124,14 @@ object NowBriefEnergy {
 
     /**
      * Instant cached status for first paint; the refresh
-     * merges over it. A cached score is only shown with
-     * its real date so a stale number never poses as
-     * today's.
+     * merges over it. F69: Energy resets at the local
+     * date change like the native Brief — a cached score
+     * stamped with any date but today is never exposed,
+     * so the card, ranker and widget highlight cannot
+     * show yesterday's number (or its delta) as today's.
+     * An `ok` cache from a previous day reports the
+     * honest `waiting_today` until the SDK returns
+     * today's real point.
      */
     fun statusMap(context: Context): Map<String, Any?> =
         synchronized(refreshLock) { statusMapLocked(context) }
@@ -136,21 +141,32 @@ object NowBriefEnergy {
     ): Map<String, Any?> {
         val p = prefs(context)
         val version = healthVersion(context)
+        val scoreDate = p.getString(KEY_SCORE_DATE, null)
+        val isToday = scoreDate == LocalDate.now().toString()
+        val storedState = p.getString(KEY_STATE, null)
         val state = when {
             version == null -> "health_missing"
             !versionAtLeast(version, MIN_HEALTH_VERSION) ->
                 "health_old"
             !sdkPresent() -> "sdk_missing"
-            else -> p.getString(KEY_STATE, null)
-                ?: "permission_needed"
+            storedState == "ok" && !isToday -> "waiting_today"
+            else -> storedState ?: "permission_needed"
         }
         val score = p.getInt(KEY_SCORE, -1)
         val prev = p.getInt(KEY_PREV_SCORE, -1)
         return mapOf(
             "state" to state,
-            "score" to if (score in 0..100) score else null,
-            "prevScore" to if (prev in 0..100) prev else null,
-            "scoreDate" to p.getString(KEY_SCORE_DATE, null),
+            "score" to if (isToday && score in 0..100) {
+                score
+            } else {
+                null
+            },
+            "prevScore" to if (isToday && prev in 0..100) {
+                prev
+            } else {
+                null
+            },
+            "scoreDate" to scoreDate,
             "fetchedAt" to p.getLong(KEY_FETCHED_AT, 0L),
             "healthVersion" to version
         )
@@ -178,6 +194,15 @@ object NowBriefEnergy {
             refreshing = true
         }
         Thread {
+            // F69: widget highlight follows the score;
+            // capture the visible triple so the widget is
+            // redrawn only when it actually changes (the
+            // 5s watch re-read must not churn widgets),
+            // including the new-day reset to waiting.
+            fun visible(m: Map<String, Any?>) = Triple(
+                m["state"], m["score"], m["scoreDate"]
+            )
+            val before = visible(statusMap(activity))
             val result = try {
                 refreshBlocking(
                     activity, requestPermission, force
@@ -185,6 +210,13 @@ object NowBriefEnergy {
             } catch (t: Throwable) {
                 Log.w(TAG, "NowBrief energy refresh failed", t)
                 statusMap(activity)
+            }
+            if (visible(result) != before) {
+                runCatching {
+                    NowBriefWidget.updateAll(
+                        activity.applicationContext
+                    )
+                }
             }
             val callbacks = synchronized(refreshLock) {
                 refreshing = false
@@ -523,6 +555,39 @@ object NowBriefEnergy {
         val date = latest.start
             ?.atZone(java.time.ZoneId.systemDefault())
             ?.toLocalDate()?.toString()
+        // F69: the newest point the SDK has is not
+        // today's (early morning, before Health records
+        // the new day). Reset like the native Brief:
+        // clear the stale snapshot and report
+        // waiting_today instead of saving yesterday's
+        // score as `ok`. A cached TODAY score is kept —
+        // a transient read that only returned older
+        // points must not erase it.
+        if (date != today.toString()) {
+            synchronized(refreshLock) {
+                val p = prefs(context)
+                if (p.getString(KEY_SCORE_DATE, null) !=
+                    today.toString()
+                ) {
+                    p.edit()
+                        .remove(KEY_SCORE)
+                        .remove(KEY_PREV_SCORE)
+                        .remove(KEY_SCORE_DATE)
+                        .putString(KEY_STATE, "waiting_today")
+                        .putLong(
+                            KEY_FETCHED_AT,
+                            System.currentTimeMillis()
+                        )
+                        .commit()
+                }
+            }
+            Log.i(
+                TAG,
+                "NowBrief energy waiting for today " +
+                    "latestDate=$date"
+            )
+            return
+        }
         // F43: score, previous score and date are one
         // snapshot (delta = score - prev, device evidence
         // 29/12: Brief 64 +5 vs Health 70 +6). commit()

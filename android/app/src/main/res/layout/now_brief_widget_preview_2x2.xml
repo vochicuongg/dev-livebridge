@@ -1,10 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="125dp" android:layout_height="130dp" android:background="@drawable/now_brief_widget_preview_bg_medium" android:orientation="vertical">
-    <ImageView android:layout_width="38dp" android:layout_height="38dp" android:layout_marginStart="14dp" android:layout_marginTop="14dp" android:src="@drawable/now_brief_widget_preview_icon" android:contentDescription="@null" />
-    <!-- F67: LinearLayout spacer; Space is not RemoteViews-legal. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="170dp" android:layout_height="170dp" android:background="@drawable/now_brief_widget_preview_bg_medium" android:orientation="vertical">
+    <ImageView android:layout_width="40dp" android:layout_height="40dp" android:layout_marginStart="16dp" android:layout_marginTop="16dp" android:src="@drawable/now_brief_widget_preview_icon" android:contentDescription="@null" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginHorizontal="16dp" android:layout_marginBottom="16dp" android:orientation="vertical">
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:fontFamily="sec" android:includeFontPadding="false" android:maxLines="1" android:text="@string/now_brief_widget_title" android:textColor="@color/now_brief_widget_text" android:textSize="14sp" android:textStyle="bold" />
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:ellipsize="end" android:fontFamily="sec" android:includeFontPadding="false" android:maxLines="2" android:text="@string/now_brief_widget_subtitle" android:textColor="@color/now_brief_widget_text" android:textSize="12sp" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginHorizontal="18dp" android:layout_marginBottom="20dp" android:orientation="vertical">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:fontFamily="sec" android:includeFontPadding="false" android:maxLines="1" android:text="@string/now_brief_widget_title" android:textColor="@color/now_brief_widget_text" android:textSize="20sp" android:textStyle="bold" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:ellipsize="end" android:fontFamily="sec" android:includeFontPadding="false" android:lineSpacingMultiplier="1.15" android:maxLines="3" android:text="@string/now_brief_widget_subtitle" android:textColor="@color/now_brief_widget_text" android:textSize="14sp" />
     </LinearLayout>
 </LinearLayout>

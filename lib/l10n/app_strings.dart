@@ -3350,6 +3350,15 @@ class AppStrings {
     ru: 'Нет записанных данных',
     vi: 'Không có dữ liệu đã ghi',
   );
+  // F69: new-day reset. Yesterday's score is gone at
+  // local midnight like the native Brief; until Samsung
+  // Health records today's point the card waits honestly
+  // instead of relabelling yesterday's number.
+  String get nowBriefEnergyWaitingToday => tr(
+    en: 'Today’s Energy Score is not ready yet. Tap to check again.',
+    ru: 'Показатель энергии на сегодня ещё не готов. Нажмите, чтобы проверить снова.',
+    vi: 'Điểm năng lượng của hôm nay chưa sẵn sàng. Chạm để kiểm tra lại.',
+  );
   String get nowBriefEnergyExcellent => tr(
     en: 'Excellent',
     ru: 'Отлично',

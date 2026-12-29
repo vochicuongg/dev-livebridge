@@ -96,7 +96,8 @@ class _LiveBridgeAppState extends State<LiveBridgeApp> {
   Future<void> _openDestination(String destination) async {
     final NavigatorState? navigator = _navigatorKey.currentState;
     if (navigator == null) return;
-    if (destination == 'now_brief') {
+    if (destination == 'now_brief' ||
+        destination == 'now_brief_widget') {
       if (_routeTracker.contains('/now-brief')) {
         // Capsule tap over an already-open preview still
         // counts as reading the brief (Feature F2).
@@ -104,6 +105,15 @@ class _LiveBridgeAppState extends State<LiveBridgeApp> {
         navigator.popUntil(
           (Route<dynamic> route) => route.settings.name == '/now-brief',
         );
+        // F69: popUntil reuses the open Brief's State,
+        // whose card reveals already completed, so a
+        // widget entry skipped the entrance animation
+        // that in-app Open Now Brief (fresh push) plays.
+        // Replay it with the same duration/stagger.
+        // Capsule behaviour is unchanged.
+        if (destination == 'now_brief_widget') {
+          NowBriefScreen.replayEntrance();
+        }
         return;
       }
       await navigator.push<void>(

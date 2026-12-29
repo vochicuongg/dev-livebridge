@@ -3940,6 +3940,13 @@ class MainActivity : FlutterActivity() {
         const val EXTRA_DESTINATION = "livebridge_destination"
         const val DESTINATION_GALAXY_BUDS = "galaxy_buds"
         const val DESTINATION_NOW_BRIEF = "now_brief"
+        // F69: widget taps are distinguished from capsule
+        // taps so Dart can replay the entrance animation
+        // when the Brief route is already in the stack
+        // (popUntil would otherwise reuse completed
+        // reveal state and skip the animation entirely).
+        const val DESTINATION_NOW_BRIEF_WIDGET =
+            "now_brief_widget"
         private const val METHOD_CHANNEL = "livebridge/platform"
         private const val REQUEST_POST_NOTIFICATIONS = 2406
         private const val REQUEST_BLUETOOTH_CONNECT = 2407

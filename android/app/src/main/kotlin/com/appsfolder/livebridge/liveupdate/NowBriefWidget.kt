@@ -31,18 +31,19 @@ import com.kakao.taxi.R
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.Locale
-import kotlin.math.roundToInt
 
 /**
- * F64 Now Brief home widgets (2x1 / 2x2 / 4x2).
+ * F68 Now Brief home widgets (2x1 / 2x2 / 4x2).
  *
- * Deep REA (FEATURE-REA sec. AH/AI): native is one
- * Samsung multi-size Glance widget; standard Android
- * cannot reproduce that picker entry, so three
- * RemoteViews providers carry the native layouts,
- * vertical period gradients, typography, previews and
- * background settings as exactly as the platform
- * allows. Content remains real cached data only;
+ * Native reference images supplied 2026-12-30:
+ * 2x1 fills its standard cell (icon + "Now brief");
+ * 2x2 carries the period title ("Good evening") and a
+ * recap/weather sentence under a top-left icon; 4x2
+ * carries the period title ("Morning brief") and a
+ * two-line briefing sentence. Standard Android cannot
+ * reproduce Samsung's one multi-size Glance picker
+ * entry, so three RemoteViews providers carry those
+ * layouts. Content remains real cached data only;
  * Samsung policy ranking weights are not in the APK.
  */
 internal data class NowBriefWidgetSettings(
@@ -141,7 +142,11 @@ internal object NowBriefWidget {
         val lang = language(context)
         views.setTextViewText(
             R.id.now_brief_widget_title,
-            if (lang == "ru") "Мой день" else "Now brief"
+            if (layout == R.layout.now_brief_widget_2x1) {
+                if (lang == "ru") "Мой день" else "Now brief"
+            } else {
+                NowBriefWidgetText.periodTitle(period, lang)
+            }
         )
         val textColor = if (dark) {
             0xFFFCFCFF.toInt()
@@ -155,7 +160,7 @@ internal object NowBriefWidget {
             views.setTextViewText(
                 R.id.now_brief_widget_subtitle,
                 highlight(
-                    context,
+                    context, period, lang,
                     large = layout == R.layout.now_brief_widget_4x2
                 )
             )
@@ -166,7 +171,7 @@ internal object NowBriefWidget {
         val intent = Intent(context, MainActivity::class.java)
             .putExtra(
                 MainActivity.EXTRA_DESTINATION,
-                MainActivity.DESTINATION_NOW_BRIEF
+                MainActivity.DESTINATION_NOW_BRIEF_WIDGET
             )
             .addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -184,8 +189,15 @@ internal object NowBriefWidget {
         return views
     }
 
-    private fun highlight(context: Context, large: Boolean): String {
-        val lang = language(context)
+    private fun highlight(
+        context: Context, period: NowBriefPeriod,
+        lang: String, large: Boolean
+    ): String {
+        fun sentence(value: String): String = if (large) {
+            NowBriefWidgetText.briefing(period, lang, value)
+        } else {
+            value
+        }
         // Real cached weather (fresh within 3h).
         runCatching {
             val w = NowBriefWeather.statusMap(context)
@@ -194,25 +206,20 @@ internal object NowBriefWidget {
             if (temp != null && !temp.isNaN() &&
                 System.currentTimeMillis() - fetched < 3 * 3600_000L
             ) {
-                val place = (w["placeName"] as? String)
-                    ?.takeIf { it.isNotBlank() }
-                val t = "${temp.roundToInt()}°"
-                return when (lang) {
-                    "vi" -> if (place != null) {
-                        "$place · $t"
-                    } else {
-                        "Thời tiết hiện tại $t"
-                    }
-                    "ru" -> if (place != null) {
-                        "$place · $t"
-                    } else {
-                        "Сейчас $t"
-                    }
-                    else -> if (place != null) {
-                        "$place · $t"
-                    } else {
-                        "Currently $t"
-                    }
+                val sentence = NowBriefWidgetText.weatherSentence(
+                    lang = lang,
+                    weatherCode =
+                        (w["weatherCode"] as? Number)?.toInt(),
+                    temperature = temp,
+                    high = (w["high"] as? Number)?.toDouble(),
+                    low = (w["low"] as? Number)?.toDouble(),
+                    place = (w["placeName"] as? String)
+                        ?.takeIf { it.isNotBlank() }
+                )
+                return if (large) {
+                    NowBriefWidgetText.briefing(period, lang, sentence)
+                } else {
+                    sentence
                 }
             }
         }
@@ -222,11 +229,11 @@ internal object NowBriefWidget {
             val score = (e["score"] as? Number)?.toInt()
             val date = e["scoreDate"] as? String
             if (score != null && date == LocalDate.now().toString()) {
-                return when (lang) {
+                return sentence(when (lang) {
                     "vi" -> "Điểm năng lượng $score"
                     "ru" -> "Энергия $score"
                     else -> "Energy score $score"
-                }
+                })
             }
         }
         // Real next Samsung Clock morning alarm.
@@ -242,11 +249,11 @@ internal object NowBriefWidget {
                         cal.get(java.util.Calendar.HOUR_OF_DAY),
                         cal.get(java.util.Calendar.MINUTE)
                     )
-                    return when (lang) {
+                    return sentence(when (lang) {
                         "vi" -> "Chuông báo buổi sáng $time"
                         "ru" -> "Утренний будильник $time"
                         else -> "Morning alarm $time"
-                    }
+                    })
                 }
             }
         }
@@ -263,28 +270,18 @@ internal object NowBriefWidget {
             ) ?: 100
             if (level >= 0 && scale > 0) {
                 val pct = level * 100 / scale
-                return when (lang) {
+                return sentence(when (lang) {
                     "vi" -> "Pin điện thoại $pct%"
                     "ru" -> "Батарея телефона $pct%"
                     else -> "Phone battery $pct%"
-                }
+                })
             }
         }
-        if (large) {
-            return when (lang) {
-                "vi" -> "Nhận đề xuất cá nhân hóa thay đổi " +
-                    "liên tục trong ngày."
-                "ru" -> "Персонализированная в зависимости " +
-                    "от времени суток сводка."
-                else -> "Get a personalized briefing that " +
-                    "changes throughout the day."
-            }
-        }
-        return when (lang) {
-            "vi" -> "Tin nổi bật hôm nay"
-            "ru" -> "Главное за сегодня"
-            else -> "Get today's highlights."
-        }
+        // No real highlight cached: the native period
+        // recap sentence, never an invented number.
+        return sentence(
+            NowBriefWidgetText.periodSentence(period, lang)
+        )
     }
 
     private fun language(context: Context): String {
@@ -306,22 +303,37 @@ internal object NowBriefWidget {
     private fun gradientColors(
         period: NowBriefPeriod, dark: Boolean
     ): IntArray = when (period) {
+        // F68: light surfaces are the pastel period
+        // gradients in the supplied native images
+        // (pale cyan morning, cream evening), not the
+        // saturated blue/purple that read as a dark
+        // empty card on the home screen. Dark surfaces
+        // stay period-tinted and bright enough that the
+        // card never collapses to near-black.
         NowBriefPeriod.MORNING -> if (dark) {
-            intArrayOf(0xFF26486B.toInt(), 0xFF385D6B.toInt())
+            intArrayOf(0xFF315C7D.toInt(), 0xFF356B63.toInt())
         } else {
-            intArrayOf(0xFF9FC5FF.toInt(), 0xFFCDFFF4.toInt())
+            intArrayOf(0xFFD8EEFF.toInt(), 0xFFEFFFF8.toInt())
         }
-        NowBriefPeriod.MIDDAY,
+        NowBriefPeriod.MIDDAY -> if (dark) {
+            intArrayOf(0xFF315C7D.toInt(), 0xFF5F6B4A.toInt())
+        } else {
+            intArrayOf(0xFFDFF7FF.toInt(), 0xFFFFF3D6.toInt())
+        }
         NowBriefPeriod.AFTERNOON -> if (dark) {
-            intArrayOf(0xFF26486B.toInt(), 0xFF4B4837.toInt())
+            intArrayOf(0xFF315C7D.toInt(), 0xFF6B6242.toInt())
         } else {
-            intArrayOf(0xFFDCFFF0.toInt(), 0xFFFFE4C2.toInt())
+            intArrayOf(0xFFE3FFF1.toInt(), 0xFFFFE9C7.toInt())
         }
-        NowBriefPeriod.EVENING,
-        NowBriefPeriod.NIGHT -> if (dark) {
-            intArrayOf(0xFF26486B.toInt(), 0xFF38386B.toInt())
+        NowBriefPeriod.EVENING -> if (dark) {
+            intArrayOf(0xFF5C567E.toInt(), 0xFF7A5A6E.toInt())
         } else {
-            intArrayOf(0xFFBAC7FF.toInt(), 0xFFFFD3E8.toInt())
+            intArrayOf(0xFFFFF3CF.toInt(), 0xFFFFE3EC.toInt())
+        }
+        NowBriefPeriod.NIGHT -> if (dark) {
+            intArrayOf(0xFF354B78.toInt(), 0xFF514B7D.toInt())
+        } else {
+            intArrayOf(0xFFDDE7FF.toInt(), 0xFFF3E6FF.toInt())
         }
     }
 
@@ -355,11 +367,13 @@ internal object NowBriefWidget {
         val canvas = Canvas(bitmap)
         if (!cfg.background) return bitmap
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val large = layout == R.layout.now_brief_widget_4x2
-        if (!cfg.dynamic || large) {
-            // Native large preview/card is a translucent
-            // solid; Basic uses the same surface treatment.
-            val base = if (dark) 0xFF1C2733.toInt()
+        if (!cfg.dynamic) {
+            // Basic: translucent frosted solid. Dynamic
+            // (default) is the period gradient at every
+            // size, including 4x2 — F64 forced the large
+            // card to a dark solid, which is the dark
+            // empty 4x2 in the 2026-12-30 screenshot.
+            val base = if (dark) 0xFF334155.toInt()
                 else 0xFFFCFCFF.toInt()
             val alpha = when (cfg.opacityStep) {
                 0 -> 134 // 75% of native BF alpha
@@ -376,15 +390,19 @@ internal object NowBriefWidget {
                 Shader.TileMode.CLAMP
             )
         }
-        // SESL preview radii scaled to actual widget:
-        // medium 20dp, large 24.9dp, small 16.7dp,
-        // capsule half-height. Shape order follows the
-        // five native choices: default, capsule, leaf
-        // bud 1/2, leaf sprout.
-        val density = w / 220f
-        val medium = 20f * density
-        val big = 24.9f * density
-        val small = 16.7f * density
+        // F68 radii in dp, scaled by each bitmap's
+        // px-per-dp: card corner 24dp as in the native
+        // images, pill half-height. Shape order follows
+        // the five native choices: default, capsule,
+        // leaf bud 1/2, leaf sprout.
+        val density = when (layout) {
+            R.layout.now_brief_widget_4x2 -> w / 350f
+            R.layout.now_brief_widget_2x1 -> h / 85f
+            else -> w / 170f
+        }
+        val medium = 24f * density
+        val big = 32f * density
+        val small = 16f * density
         val radii = when (cfg.shape) {
             1 -> FloatArray(8) { h / 2f }
             2 -> floatArrayOf(big, big, small, small,
