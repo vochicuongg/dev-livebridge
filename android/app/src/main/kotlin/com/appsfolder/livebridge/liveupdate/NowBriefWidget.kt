@@ -391,18 +391,18 @@ internal object NowBriefWidget {
             )
         }
         // F68 radii in dp, scaled by each bitmap's
-        // px-per-dp: card corner 24dp as in the native
+        // px-per-dp: card corner 20dp as in the native
         // images, pill half-height. Shape order follows
         // the five native choices: default, capsule,
         // leaf bud 1/2, leaf sprout.
         val density = when (layout) {
-            R.layout.now_brief_widget_4x2 -> w / 350f
-            R.layout.now_brief_widget_2x1 -> h / 85f
-            else -> w / 170f
+            R.layout.now_brief_widget_4x2 -> w / 310f
+            R.layout.now_brief_widget_2x1 -> h / 64f
+            else -> w / 150f
         }
-        val medium = 24f * density
-        val big = 32f * density
-        val small = 16f * density
+        val medium = 20f * density
+        val big = 28f * density
+        val small = 14f * density
         val radii = when (cfg.shape) {
             1 -> FloatArray(8) { h / 2f }
             2 -> floatArrayOf(big, big, small, small,
