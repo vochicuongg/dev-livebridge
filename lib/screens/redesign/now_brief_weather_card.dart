@@ -432,7 +432,9 @@ List<NowBriefWeatherInsight> nowBriefWeatherInsights({
       );
     } else {
       rows.add(
-        const NowBriefWeatherInsight(
+        // Not const: storm is computed from the live weather
+        // code / first forecast hour at runtime.
+        NowBriefWeatherInsight(
           NowBriefWeatherInsightKind.rainScattered,
           umbrella: true,
           storm: weatherCode >= 95 || hours.first.code >= 95,

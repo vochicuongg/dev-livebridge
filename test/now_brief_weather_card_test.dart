@@ -491,6 +491,23 @@ void main() {
       expect(rows.first.storm, isTrue);
     });
 
+    test('raining now with no dry hour keeps runtime storm flag', () {
+      // Regression: this branch built a const insight with a
+      // runtime storm expression and failed to compile.
+      final rows = nowBriefWeatherInsights(
+        now: DateTime(2026, 12, 30, 13),
+        period: NowBriefPeriod.afternoon,
+        hourly: <dynamic>[
+          hour(DateTime(2026, 12, 30, 13), code: 95, precip: 2, prob: 90),
+          hour(DateTime(2026, 12, 30, 14), code: 95, precip: 2, prob: 90),
+        ],
+        weatherCode: 95,
+      );
+      expect(rows.first.kind, NowBriefWeatherInsightKind.rainScattered);
+      expect(rows.first.storm, isTrue);
+      expect(rows.first.umbrella, isTrue);
+    });
+
     test('solar retained with temperature when no warning', () {
       final rows = nowBriefWeatherInsights(
         now: DateTime(2026, 12, 30, 10),
