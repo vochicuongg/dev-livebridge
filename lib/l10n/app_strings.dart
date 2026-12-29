@@ -3108,7 +3108,7 @@ class AppStrings {
   String get nowBriefRainPossibleAfternoon => tr(en: 'It may rain this afternoon.', ru: 'Днём возможен дождь.', vi: 'Có thể có mưa chiều nay.');
   String get nowBriefRainPossibleEvening => tr(en: 'It may rain this evening.', ru: 'Вечером возможен дождь.', vi: 'Có thể có mưa tối nay.');
   String get nowBriefRainUmbrella => tr(en: 'Take an umbrella.', ru: 'Возьмите зонт.', vi: 'Hãy mang theo ô/dù.');
-  String get nowBriefHealthTitle => tr(en: 'Environment & health', ru: 'Окружающая среда и здоровье', vi: 'Môi trường & sức khỏe');
+  String get nowBriefEnvironmentHealthTitle => tr(en: 'Environment & health', ru: 'Окружающая среда и здоровье', vi: 'Môi trường & sức khỏe');
   String get nowBriefHealthAqi => tr(en: 'Take care outdoors: air quality is unhealthy. Wear a mask.', ru: 'Будьте осторожны на улице: качество воздуха вредно. Наденьте маску.', vi: 'Hãy thận trọng khi ở ngoài trời: chất lượng không khí không tốt cho sức khỏe. Hãy đeo khẩu trang khi ra ngoài.');
   String nowBriefHealthUv(int value) => tr(en: "Today's maximum UV is $value. Use sunscreen.", ru: 'Максимальный УФ сегодня — $value. Используйте солнцезащитный крем.', vi: 'Chỉ số tia UV cao nhất hôm nay ở mức $value, hãy thoa kem chống nắng.');
   String get nowBriefHealthHeat => tr(en: 'Severe midday heat warning.', ru: 'Предупреждение о сильной жаре в полдень.', vi: 'Cảnh báo nắng nóng gay gắt vào buổi trưa.');

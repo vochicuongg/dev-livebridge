@@ -2173,23 +2173,23 @@ class _NowBriefScreenState extends State<NowBriefScreen>
           '${insight.evening ? strings.nowBriefRainPossibleEvening : strings.nowBriefRainPossibleAfternoon}$umbrella',
         ),
         NowBriefWeatherInsightKind.healthAqi => (
-          strings.nowBriefHealthTitle,
+          strings.nowBriefEnvironmentHealthTitle,
           strings.nowBriefHealthAqi,
         ),
         NowBriefWeatherInsightKind.healthUv => (
-          strings.nowBriefHealthTitle,
+          strings.nowBriefEnvironmentHealthTitle,
           strings.nowBriefHealthUv((insight.value ?? 0).round()),
         ),
         NowBriefWeatherInsightKind.healthHeat => (
-          strings.nowBriefHealthTitle,
+          strings.nowBriefEnvironmentHealthTitle,
           strings.nowBriefHealthHeat,
         ),
         NowBriefWeatherInsightKind.healthWind => (
-          strings.nowBriefHealthTitle,
+          strings.nowBriefEnvironmentHealthTitle,
           strings.nowBriefHealthWind,
         ),
         NowBriefWeatherInsightKind.healthHumidity => (
-          strings.nowBriefHealthTitle,
+          strings.nowBriefEnvironmentHealthTitle,
           strings.nowBriefHealthHumidity,
         ),
         NowBriefWeatherInsightKind.temperatureToday => (
