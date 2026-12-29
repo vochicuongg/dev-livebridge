@@ -915,8 +915,19 @@ class LiveBridgePlatform {
     'included': included,
     'prioritized': prioritized,
   });
-  static Future<Map<dynamic, dynamic>?> getNowBriefData() =>
-      _channel.invokeMapMethod<dynamic, dynamic>('getNowBriefData');
+  static Future<Map<dynamic, dynamic>?> getNowBriefData({
+    bool includeWellbeing = true,
+  }) =>
+      _channel.invokeMapMethod<dynamic, dynamic>(
+        'getNowBriefData',
+        <String, bool>{'includeWellbeing': includeWellbeing},
+      );
+  // F54: one-shot now-playing read when the Music card
+  // first reaches the viewport.
+  static Future<Map<dynamic, dynamic>?> getNowBriefMusic() =>
+      _channel.invokeMapMethod<dynamic, dynamic>(
+        'getNowBriefMusic',
+      );
   // F16: device scan runs on its own channel/thread so the
   // Brief page renders phone/weather/usage first and merges
   // devices when the scan lands.
@@ -938,11 +949,13 @@ class LiveBridgePlatform {
   static Stream<Map<dynamic, dynamic>> nowBriefLiveEvents({
     bool initialDevices = true,
     bool initialWellbeing = true,
+    bool initialMusic = true,
   }) {
     return const EventChannel('livebridge/now_brief_live')
         .receiveBroadcastStream(<String, bool>{
           'initialDevices': initialDevices,
           'initialWellbeing': initialWellbeing,
+          'initialMusic': initialMusic,
         })
         .map((Object? e) =>
             e is Map ? e.cast<dynamic, dynamic>() : <dynamic, dynamic>{})

@@ -9,6 +9,7 @@ import io.flutter.plugin.common.StandardMessageCodec
 import io.flutter.plugin.platform.PlatformView
 import io.flutter.plugin.platform.PlatformViewFactory
 import java.io.File
+import kotlin.concurrent.thread
 
 /**
  * F35: plays the real Energy Score mascot video
@@ -50,13 +51,13 @@ private class EnergyVideoView(
     paused: Boolean
 ) : PlatformView {
     private val webView = WebView(context)
+    @Volatile private var disposed = false
 
     init {
         val safeLevel = when (level) {
             "excellent", "good", "fair" -> level
             else -> "attention"
         }
-        val file = decodeAsset(context, safeLevel)
         webView.setBackgroundColor(Color.TRANSPARENT)
         webView.isVerticalScrollBarEnabled = false
         webView.isHorizontalScrollBarEnabled = false
@@ -73,23 +74,36 @@ private class EnergyVideoView(
             textZoom = 100
         }
         webView.setInitialScale(100)
-        val autoplay = if (paused) "" else "autoplay"
-        val html = """
-            <!doctype html><html><head>
-            <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-            <style>html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overflow:hidden}
-            video{width:100%;height:100%;object-fit:contain;display:block;image-rendering:auto}</style>
-            </head><body>
-            <video src="${file.name}" $autoplay muted loop playsinline></video>
-            </body></html>
-        """.trimIndent()
-        webView.loadDataWithBaseURL(
-            "file://${file.parent}/",
-            html,
-            "text/html",
-            "utf-8",
-            null
-        )
+        // F54: base64 asset decode + file write used to
+        // run synchronously on the platform-view (main)
+        // thread at first creation. Decode in the
+        // background; the transparent WebView simply
+        // stays empty until the real file is ready.
+        thread(name = "energy-video-decode") {
+            val file = runCatching {
+                decodeAsset(context, safeLevel)
+            }.getOrNull() ?: return@thread
+            webView.post {
+                if (disposed) return@post
+                val autoplay = if (paused) "" else "autoplay"
+                val html = """
+                    <!doctype html><html><head>
+                    <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+                    <style>html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overflow:hidden}
+                    video{width:100%;height:100%;object-fit:contain;display:block;image-rendering:auto}</style>
+                    </head><body>
+                    <video src="${file.name}" $autoplay muted loop playsinline></video>
+                    </body></html>
+                """.trimIndent()
+                webView.loadDataWithBaseURL(
+                    "file://${file.parent}/",
+                    html,
+                    "text/html",
+                    "utf-8",
+                    null
+                )
+            }
+        }
     }
 
     private fun decodeAsset(context: Context, level: String): File {
@@ -119,6 +133,7 @@ private class EnergyVideoView(
     }
 
     override fun dispose() {
+        disposed = true
         webView.stopLoading()
         webView.loadUrl("about:blank")
         webView.destroy()

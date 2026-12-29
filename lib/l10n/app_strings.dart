@@ -2911,79 +2911,11 @@ class AppStrings {
     ru: 'Не заряжается',
     vi: 'Không sạc',
   );
-  // Feature F5 headline/sub-headline: APK greeting_* and
-  // insight_description_* strings verbatim (FEATURE-REA.md),
-  // not invented copy. Russian is our translation.
-  String get nowBriefHeadlineSunnyMorning => tr(
-    en: 'Sunny morning',
-    ru: 'Солнечное утро',
-    vi: 'Sáng nắng ấm',
-  );
-  String get nowBriefHeadlineCloudyMorning => tr(
-    en: 'Cloudy morning',
-    ru: 'Пасмурное утро',
-    vi: 'Buổi sáng âm u',
-  );
-  String get nowBriefHeadlineRainyMorning => tr(
-    en: 'Rainy morning',
-    ru: 'Дождливое утро',
-    vi: 'Sáng có mưa',
-  );
-  String get nowBriefHeadlineSunnyAfternoon => tr(
-    en: 'Sunny afternoon',
-    ru: 'Солнечный день',
-    vi: 'Chiều có nắng',
-  );
-  String get nowBriefHeadlineCloudyAfternoon => tr(
-    en: 'Cloudy afternoon',
-    ru: 'Пасмурный день',
-    vi: 'Chiều mây mù',
-  );
-  String get nowBriefHeadlineRainyAfternoon => tr(
-    en: 'Rainy afternoon',
-    ru: 'Дождливый день',
-    vi: 'Chiều có mưa',
-  );
-  String get nowBriefHeadlineCloudyEvening => tr(
-    en: 'Cloudy evening',
-    ru: 'Пасмурный вечер',
-    vi: 'Tối mây mù',
-  );
-  String get nowBriefHeadlineRainyEvening => tr(
-    en: 'Rainy evening',
-    ru: 'Дождливый вечер',
-    vi: 'Tối có mưa',
-  );
-  String get nowBriefHeadlineCloudyNight => tr(
-    en: 'Cloudy night',
-    ru: 'Пасмурная ночь',
-    vi: 'Đêm mây mù',
-  );
-  String get nowBriefHeadlineRainyNight => tr(
-    en: 'Rainy night',
-    ru: 'Дождливая ночь',
-    vi: 'Đêm có mưa',
-  );
-  String get nowBriefSubMorning => tr(
-    en: 'Start your day with this briefing.',
-    ru: 'Начните день с этой сводки.',
-    vi: 'Khởi đầu ngày mới với đề xuất này.',
-  );
-  String get nowBriefSubAfternoon => tr(
-    en: 'Enjoy the rest of your day.',
-    ru: 'Наслаждайтесь остатком дня.',
-    vi: 'Tận hưởng quãng thời gian còn lại trong ngày nhé.',
-  );
-  String get nowBriefSubEvening => tr(
-    en: "Here's a recap of your day.",
-    ru: 'Вот итог вашего дня.',
-    vi: 'Sau đây là tổng kết về ngày của bạn.',
-  );
-  String get nowBriefSubNight => tr(
-    en: 'Enjoy a peaceful and restful night.',
-    ru: 'Спокойной и безмятежной ночи.',
-    vi: 'Hãy tận hưởng một đêm thật bình yên và thư giãn nhé.',
-  );
+  // F55: page greeting title/subtitle strings live in
+  // now_brief_greeting.dart (verbatim greeting_*/
+  // insight_description_* en/vi/ru pools); the F5
+  // single-entry headline getters that lived here are
+  // removed with their only caller.
   String nowBriefSummaryHighLow(int high, int low) => tr(
     en: 'High of $high degrees and low of $low degrees.',
     ru: 'Максимум $high градусов, минимум $low градусов.',

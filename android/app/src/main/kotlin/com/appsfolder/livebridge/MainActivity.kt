@@ -1021,7 +1021,14 @@ class MainActivity : FlutterActivity() {
                 periodic = tick
                 mainHandler.postDelayed(tick, 15_000L)
                 emitPhone()
-                refreshMusic()
+                // F54: music read deferred until the
+                // Music card reaches the viewport (Dart
+                // one-shot getNowBriefMusic); the 15s
+                // tick below keeps it current after.
+                val musicArgs = arguments as? Map<*, *>
+                if (musicArgs?.get("initialMusic") != false) {
+                    refreshMusic()
+                }
                 // F21: a reopen seconds later keeps the
                 // listeners but skips the initial scan /
                 // wellbeing query; events and the 15s
@@ -2871,11 +2878,24 @@ class MainActivity : FlutterActivity() {
             // the device scan and weather refresh complete
             // on their own channels and merge in Dart.
             "getNowBriefData" -> {
+                val includeWellbeing =
+                    call.argument<Boolean>(
+                        "includeWellbeing"
+                    ) != false
                 Thread {
                     val data = NowBriefCapsule.dataMap(
-                        applicationContext
+                        applicationContext,
+                        includeWellbeing
                     )
                     runOnUiThread { res.success(data) }
+                }.start()
+            }
+            "getNowBriefMusic" -> {
+                Thread {
+                    val music = NowBriefMusic.statusMap(
+                        applicationContext
+                    )
+                    runOnUiThread { res.success(music) }
                 }.start()
             }
             "getNowBriefDevices" -> {

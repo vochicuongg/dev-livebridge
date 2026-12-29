@@ -99,7 +99,7 @@ internal object NowBriefCapsule {
      * cancel() never fires deleteIntent, and the consumed
      * key is untouched, so the period is not consumed.
      */
-    private const val CAPSULE_STYLE_VERSION = 51
+    private const val CAPSULE_STYLE_VERSION = 52
 
     /** Post, refresh or cancel the capsule to match prefs + policy. */
     fun sync(context: Context) {
@@ -233,17 +233,26 @@ internal object NowBriefCapsule {
     @Volatile
     private var cachedDeviceMaps: List<Map<String, Any?>>? = null
 
-    fun dataMap(context: Context): Map<String, Any?> {
+    fun dataMap(
+        context: Context,
+        includeWellbeing: Boolean = true
+    ): Map<String, Any?> {
         val appContext = context.applicationContext
         val battery = phoneBattery(appContext)
-        return mapOf(
+        val data = mutableMapOf<String, Any?>(
             "phoneBatteryLevel" to battery?.first,
             "phoneCharging" to (battery?.second ?: false),
             "devices" to (cachedDeviceMaps
                 ?: widgetFallbackMaps(appContext, emptySet())),
-            "wellbeing" to wellbeingMap(appContext),
             "weather" to NowBriefWeather.statusMap(appContext)
         )
+        // F54: UsageStats query is the expensive part of
+        // the snapshot; entry skips it and the Wellbeing
+        // card loads it when it reaches the viewport.
+        if (includeWellbeing) {
+            data["wellbeing"] = wellbeingMap(appContext)
+        }
+        return data
     }
 
     /**
@@ -536,7 +545,7 @@ internal object NowBriefCapsule {
         // decode, or measured fallback) — never absent, so
         // Samsung cannot fall back to the small-icon glyph
         // squircle at the expanded-card head.
-        builder.setLargeIcon(fallbackDiscBitmap(period, expandedBadge = true))
+        builder.setLargeIcon(fallbackDiscBitmap(period))
         val notification = builder.build()
         if (SamsungLiveUpdateReparser.isSamsungDevice()) {
             // Samsung reads the ongoing-activity slots from
@@ -573,16 +582,35 @@ internal object NowBriefCapsule {
         // recoverBuilder drops Samsung semFlags). Chip/
         // nowbar extras already carry the same disc, so
         // pill/chip rendering is unchanged.
-        // F51: plain bitmap disc (enlarged for Samsung's
-        // badge inset), never adaptive/full-bleed square.
-        // Chip/nowbar extras keep the plain disc, so the
-        // proven lock pill and chip render exactly as
-        // before.
+        // F53 REA (SystemUI pa3q Android 16,
+        // OngoingActivityLayoutUtil): the expanded head
+        // is a 44dp NotificationRowIconView with 9dp
+        // padding, so the small-icon bitmap only ever
+        // fills the central 26dp; the ring is Samsung's
+        // own badge background. A non-grayscale bitmap
+        // forces that background white (tint overwritten
+        // to -1), whatever setColor says, and no bitmap
+        // geometry can cover the padding ring: the F51
+        // enlarged disc (r=0.60) was clipped by the 26dp
+        // box into the octagon Cường saw. Buds/Watch
+        // look full-size only because their white glyph
+        // is grayscale, so the 44dp background itself is
+        // tinted with the notification colour; the same
+        // branch would colour-filter this gradient disc
+        // to a flat #FAFAFA silhouette. So: plain disc
+        // at r=0.50, round and unclipped inside Samsung's
+        // white squircle — the native treatment for a
+        // colour small icon. Full-bleed round with no
+        // frame would need a custom expanded RemoteView
+        // replacing the proven Samsung head; not done
+        // without Cường choosing that trade. Chip/nowbar
+        // extras keep the same plain disc, so the proven
+        // lock pill and chip render exactly as before.
         val rebuilt = Notification.Builder
             .recoverBuilder(context, eligible)
             .setSmallIcon(
                 Icon.createWithBitmap(
-                    fallbackDiscBitmap(period, expandedBadge = true)
+                    fallbackDiscBitmap(period)
                 )
             )
             .build()
@@ -596,7 +624,7 @@ internal object NowBriefCapsule {
         val ex = finalNotification.extras
         Log.i(
             TAG,
-            "NowBrief F51 extras primary=" +
+            "NowBrief F53 extras primary=" +
                 ex.getCharSequence(KEY_PRIMARY_INFO) +
                 " secondary=" +
                 ex.getCharSequence(KEY_SECONDARY_INFO) +
@@ -889,8 +917,7 @@ internal object NowBriefCapsule {
      * lower bars at reduced white alpha as in the original.
      */
     private fun fallbackDiscBitmap(
-        period: NowBriefPeriod,
-        expandedBadge: Boolean = false
+        period: NowBriefPeriod
     ): Bitmap {
         val size = 228
         val scale = size / 114f
@@ -920,23 +947,10 @@ internal object NowBriefCapsule {
                 Shader.TileMode.CLAMP
             )
         }
-        if (expandedBadge) {
-            // F51 device evidence: Samsung insets the plain
-            // small-icon bitmap inside its white squircle
-            // badge (F50 square gradient sat small in the
-            // frame). Draw the disc larger than the canvas
-            // so the inset result is a large round disc
-            // like the lock pill/reference, not a square.
-            // Glyph scales with it below.
-            canvas.drawCircle(
-                size / 2f, size / 2f, size * 0.60f, disc
-            )
-            canvas.translate(size / 2f, size / 2f)
-            canvas.scale(1.18f, 1.18f)
-            canvas.translate(-size / 2f, -size / 2f)
-        } else {
-            canvas.drawCircle(size / 2f, size / 2f, size / 2f, disc)
-        }
+        // F53: r = size/2 exactly. Anything larger is
+        // clipped by Samsung's 26dp expanded-icon box
+        // into flat sides (the F51 octagon).
+        canvas.drawCircle(size / 2f, size / 2f, size / 2f, disc)
         val white = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFFFFFFFF.toInt()
         }
