@@ -18,6 +18,11 @@ void main() {
     expect(kotlin, contains('MUSIC_PLAYER'));
     expect(kotlin, contains('MediaBrowserService'));
     expect(kotlin, contains('"audio/*"'));
+    // Kotlin block comments nest: an unquoted audio/* in
+    // the KDoc above installedPlatforms opened a nested
+    // comment and swallowed installedPlatforms/appLabel/
+    // scaledPng/openApp (F83 Windows compile failure).
+    expect(kotlin, isNot(contains('for audio/*')));
     expect(kotlin, contains('NowBriefMusicDiscoveryPolicy.rank'));
     expect(manifest, contains('android.intent.category.APP_MUSIC'));
     expect(manifest, contains('android:mimeType="audio/*"'));

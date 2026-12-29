@@ -1271,7 +1271,7 @@ internal object NowBriefMusic {
      *  1 launcher app whose manifest category is AUDIO,
      *    a MediaBrowserService, or a known package;
      *  2 MEDIA_PLAY_FROM_SEARCH / MUSIC_PLAYER handlers;
-     *  3 VIEW handlers for audio/* content, accepted
+     *  3 VIEW handlers for audio content, accepted
      *    only with an audio category, known package, or
      *    a music/podcast/radio/player label signal.
      * QUERY_ALL_PACKAGES is already declared for
