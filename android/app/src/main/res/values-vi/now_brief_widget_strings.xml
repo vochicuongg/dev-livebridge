@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="now_brief_widget_title">Now brief</string>
+    <string name="now_brief_widget_subtitle">Tin nổi bật hôm nay</string>
+    <string name="now_brief_widget_subtitle_large">Nhận đề xuất cá nhân hóa thay đổi liên tục trong ngày.</string>
+    <string name="now_brief_widget_description">Nhận đề xuất cá nhân hóa với hành động và nội dung gợi ý thay đổi liên tục trong ngày.</string>
+    <string name="now_brief_widget_settings">Cài đặt widget</string>
+    <string name="now_brief_widget_background">Nền</string>
+    <string name="now_brief_widget_background_type">Kiểu nền</string>
+    <string name="now_brief_widget_background_basic">Cơ bản</string>
+    <string name="now_brief_widget_background_dynamic">Màu động</string>
+    <string name="now_brief_widget_opacity">Độ mờ</string>
+    <string name="now_brief_widget_colors">Màu sắc</string>
+    <string name="now_brief_widget_shape">Hình dạng</string>
+    <string name="now_brief_widget_save">Lưu</string>
+    <string name="now_brief_widget_cancel">Hủy</string>
+</resources>

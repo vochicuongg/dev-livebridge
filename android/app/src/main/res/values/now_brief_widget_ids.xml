@@ -5,4 +5,12 @@
     <item name="now_brief_widget_icon" type="id" />
     <item name="now_brief_widget_title" type="id" />
     <item name="now_brief_widget_subtitle" type="id" />
+    <item name="now_brief_widget_setting_preview" type="id" />
+    <item name="now_brief_widget_setting_background" type="id" />
+    <item name="now_brief_widget_setting_basic" type="id" />
+    <item name="now_brief_widget_setting_dynamic" type="id" />
+    <item name="now_brief_widget_setting_opacity" type="id" />
+    <item name="now_brief_widget_setting_shape_group" type="id" />
+    <item name="now_brief_widget_setting_cancel" type="id" />
+    <item name="now_brief_widget_setting_save" type="id" />
 </resources>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:background="?android:attr/colorBackground" android:orientation="vertical">
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:fontFamily="sec" android:padding="20dp" android:text="@string/now_brief_widget_settings" android:textSize="22sp" android:textStyle="bold" />
+    <FrameLayout android:layout_width="match_parent" android:layout_height="190dp" android:layout_marginHorizontal="20dp" android:background="#23808080">
+        <ImageView android:id="@+id/now_brief_widget_setting_preview" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="@null" />
+    </FrameLayout>
+    <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="20dp">
+            <Switch android:id="@+id/now_brief_widget_setting_background" android:layout_width="match_parent" android:layout_height="56dp" android:fontFamily="sec" android:text="@string/now_brief_widget_background" android:textSize="17sp" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp" android:fontFamily="sec" android:text="@string/now_brief_widget_background_type" android:textSize="17sp" android:textStyle="bold" />
+            <RadioGroup android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <RadioButton android:id="@+id/now_brief_widget_setting_basic" android:layout_width="match_parent" android:layout_height="52dp" android:fontFamily="sec" android:text="@string/now_brief_widget_background_basic" android:textSize="16sp" />
+                <RadioButton android:id="@+id/now_brief_widget_setting_dynamic" android:layout_width="match_parent" android:layout_height="52dp" android:fontFamily="sec" android:text="@string/now_brief_widget_background_dynamic" android:textSize="16sp" />
+            </RadioGroup>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp" android:fontFamily="sec" android:text="@string/now_brief_widget_opacity" android:textSize="17sp" android:textStyle="bold" />
+            <SeekBar android:id="@+id/now_brief_widget_setting_opacity" android:layout_width="match_parent" android:layout_height="52dp" android:max="2" android:progress="2" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp" android:fontFamily="sec" android:text="@string/now_brief_widget_shape" android:textSize="17sp" android:textStyle="bold" />
+            <RadioGroup android:id="@+id/now_brief_widget_setting_shape_group" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" />
+        </LinearLayout>
+    </ScrollView>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="end" android:orientation="horizontal" android:padding="16dp">
+        <Button android:id="@+id/now_brief_widget_setting_cancel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/now_brief_widget_cancel" />
+        <Button android:id="@+id/now_brief_widget_setting_save" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="@string/now_brief_widget_save" />
+    </LinearLayout>
+</LinearLayout>

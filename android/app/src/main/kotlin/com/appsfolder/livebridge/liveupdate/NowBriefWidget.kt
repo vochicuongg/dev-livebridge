@@ -1,5 +1,6 @@
 package com.kakao.taxi.liveupdate
 
+import android.app.Activity
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -12,9 +13,18 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.os.BatteryManager
+import android.os.Bundle
+import android.view.View
+import android.widget.Button
+import android.widget.ImageView
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.SeekBar
+import android.widget.Switch
 import android.widget.RemoteViews
 import com.kakao.taxi.MainActivity
 import com.kakao.taxi.R
@@ -24,18 +34,73 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * F63 Now Brief home widgets (2x1 / 2x2 / 4x2).
+ * F64 Now Brief home widgets (2x1 / 2x2 / 4x2).
  *
- * REA (FEATURE-REA sec. AH): native widget is a Glance
- * AiSuggestionAppWidget with policy-selected content;
- * picker sizes/layout from Cường's reference image.
- * Clone uses RemoteViews (no Glance dependency),
- * period gradient + measured sunrise disc, tap opens
- * the Brief page, highlight only from real cached
- * weather / Energy / next Samsung morning alarm /
- * phone battery. No data -> honest generic line.
+ * Deep REA (FEATURE-REA sec. AH/AI): native is one
+ * Samsung multi-size Glance widget; standard Android
+ * cannot reproduce that picker entry, so three
+ * RemoteViews providers carry the native layouts,
+ * vertical period gradients, typography, previews and
+ * background settings as exactly as the platform
+ * allows. Content remains real cached data only;
+ * Samsung policy ranking weights are not in the APK.
  */
+internal data class NowBriefWidgetSettings(
+    val background: Boolean = true,
+    val dynamic: Boolean = true,
+    val opacityStep: Int = 2,
+    val shape: Int = 0
+)
+
 internal object NowBriefWidget {
+    private const val PREFS = "now_brief_widget_settings"
+
+    fun settings(context: Context, id: Int): NowBriefWidgetSettings {
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return NowBriefWidgetSettings(
+            background = p.getBoolean("$id.background", true),
+            dynamic = p.getBoolean("$id.dynamic", true),
+            opacityStep = p.getInt("$id.opacity", 2).coerceIn(0, 2),
+            shape = p.getInt("$id.shape", 0).coerceIn(0, 4)
+        )
+    }
+
+    fun saveSettings(
+        context: Context, id: Int, value: NowBriefWidgetSettings
+    ) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean("$id.background", value.background)
+            .putBoolean("$id.dynamic", value.dynamic)
+            .putInt("$id.opacity", value.opacityStep.coerceIn(0, 2))
+            .putInt("$id.shape", value.shape.coerceIn(0, 4))
+            .apply()
+    }
+
+    fun deleteSettings(context: Context, ids: IntArray) {
+        val e = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        ids.forEach { id ->
+            e.remove("$id.background").remove("$id.dynamic")
+                .remove("$id.opacity").remove("$id.shape")
+        }
+        e.apply()
+    }
+
+    fun updateOne(context: Context, layout: Int, id: Int) {
+        AppWidgetManager.getInstance(context)
+            .updateAppWidget(id, build(context, layout, id))
+    }
+
+    fun layoutForId(context: Context, id: Int): Int {
+        val info = AppWidgetManager.getInstance(context)
+            .getAppWidgetInfo(id)
+        return when (info?.provider?.className) {
+            NowBriefWidget2x2::class.java.name ->
+                R.layout.now_brief_widget_2x2
+            NowBriefWidget4x2::class.java.name ->
+                R.layout.now_brief_widget_4x2
+            else -> R.layout.now_brief_widget_2x1
+        }
+    }
 
     fun updateAll(context: Context) {
         val manager = AppWidgetManager.getInstance(context)
@@ -49,43 +114,53 @@ internal object NowBriefWidget {
             )
             ids.forEach { id ->
                 manager.updateAppWidget(
-                    id, build(context, layout)
+                    id, build(context, layout, id)
                 )
             }
         }
     }
 
-    fun build(context: Context, layout: Int): RemoteViews {
+    fun build(
+        context: Context, layout: Int,
+        id: Int = AppWidgetManager.INVALID_APPWIDGET_ID
+    ): RemoteViews {
         val period = NowBriefPolicy.periodAt(LocalDateTime.now())
         val dark = (context.resources.configuration.uiMode and
             android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
             android.content.res.Configuration.UI_MODE_NIGHT_YES
         val views = RemoteViews(context.packageName, layout)
+        val cfg = settings(context, id)
         views.setImageViewBitmap(
             R.id.now_brief_widget_bg,
-            backgroundBitmap(period, dark, layout)
+            backgroundBitmap(period, dark, layout, cfg)
         )
         views.setImageViewBitmap(
             R.id.now_brief_widget_icon,
-            discBitmap(period)
+            NowBriefCapsule.widgetIconBitmap(context, period)
         )
+        val lang = language(context)
         views.setTextViewText(
-            R.id.now_brief_widget_title, "Now brief"
-        )
-        views.setTextColor(
             R.id.now_brief_widget_title,
-            if (dark) Color.WHITE else 0xFF1B1B2F.toInt()
+            if (lang == "ru") "Мой день" else "Now brief"
         )
+        val textColor = if (dark) {
+            0xFFFCFCFF.toInt()
+        } else {
+            0xFF010102.toInt()
+        }
+        views.setTextColor(R.id.now_brief_widget_title, textColor)
         // 2x1 has no subtitle view; RemoteViews ignores
         // unknown ids only if absent from layout, so guard.
         if (layout != R.layout.now_brief_widget_2x1) {
             views.setTextViewText(
                 R.id.now_brief_widget_subtitle,
-                highlight(context)
+                highlight(
+                    context,
+                    large = layout == R.layout.now_brief_widget_4x2
+                )
             )
             views.setTextColor(
-                R.id.now_brief_widget_subtitle,
-                if (dark) 0xFFD8D8E8.toInt() else 0xFF3D3D55.toInt()
+                R.id.now_brief_widget_subtitle, textColor
             )
         }
         val intent = Intent(context, MainActivity::class.java)
@@ -109,7 +184,7 @@ internal object NowBriefWidget {
         return views
     }
 
-    private fun highlight(context: Context): String {
+    private fun highlight(context: Context, large: Boolean): String {
         val lang = language(context)
         // Real cached weather (fresh within 3h).
         runCatching {
@@ -195,10 +270,20 @@ internal object NowBriefWidget {
                 }
             }
         }
+        if (large) {
+            return when (lang) {
+                "vi" -> "Nhận đề xuất cá nhân hóa thay đổi " +
+                    "liên tục trong ngày."
+                "ru" -> "Персонализированная в зависимости " +
+                    "от времени суток сводка."
+                else -> "Get a personalized briefing that " +
+                    "changes throughout the day."
+            }
+        }
         return when (lang) {
             "vi" -> "Tin nổi bật hôm nay"
             "ru" -> "Главное за сегодня"
-            else -> "Get today's highlights"
+            else -> "Get today's highlights."
         }
     }
 
@@ -222,95 +307,110 @@ internal object NowBriefWidget {
         period: NowBriefPeriod, dark: Boolean
     ): IntArray = when (period) {
         NowBriefPeriod.MORNING -> if (dark) {
-            intArrayOf(0xFF2B3A67.toInt(), 0xFF7A6A3A.toInt())
+            intArrayOf(0xFF26486B.toInt(), 0xFF385D6B.toInt())
         } else {
-            intArrayOf(0xFFBFE3F2.toInt(), 0xFFF7E7B4.toInt())
+            intArrayOf(0xFF9FC5FF.toInt(), 0xFFCDFFF4.toInt())
         }
         NowBriefPeriod.MIDDAY,
         NowBriefPeriod.AFTERNOON -> if (dark) {
-            intArrayOf(0xFF243B55.toInt(), 0xFF3E5C50.toInt())
+            intArrayOf(0xFF26486B.toInt(), 0xFF4B4837.toInt())
         } else {
-            intArrayOf(0xFFBFE0F5.toInt(), 0xFFDFF3E2.toInt())
+            intArrayOf(0xFFDCFFF0.toInt(), 0xFFFFE4C2.toInt())
         }
-        NowBriefPeriod.EVENING -> if (dark) {
-            intArrayOf(0xFF3A2B5C.toInt(), 0xFF6B3A5C.toInt())
-        } else {
-            intArrayOf(0xFFD9CFF5.toInt(), 0xFFF5D9C8.toInt())
-        }
+        NowBriefPeriod.EVENING,
         NowBriefPeriod.NIGHT -> if (dark) {
-            intArrayOf(0xFF141B33.toInt(), 0xFF2B2350.toInt())
+            intArrayOf(0xFF26486B.toInt(), 0xFF38386B.toInt())
         } else {
-            intArrayOf(0xFFC9D2F2.toInt(), 0xFFE2D9F5.toInt())
+            intArrayOf(0xFFBAC7FF.toInt(), 0xFFFFD3E8.toInt())
         }
     }
 
+    private fun withOpacity(color: Int, step: Int): Int {
+        val alpha = when (step) {
+            0 -> 179 // 70%
+            1 -> 217 // 85%
+            else -> 255
+        }
+        return (alpha shl 24) or (color and 0x00FFFFFF)
+    }
+
+    fun previewBitmap(
+        context: Context, layout: Int,
+        cfg: NowBriefWidgetSettings
+    ): Bitmap {
+        val period = NowBriefPolicy.periodAt(LocalDateTime.now())
+        val dark = (context.resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        return backgroundBitmap(period, dark, layout, cfg)
+    }
+
     private fun backgroundBitmap(
-        period: NowBriefPeriod, dark: Boolean, layout: Int
+        period: NowBriefPeriod, dark: Boolean, layout: Int,
+        cfg: NowBriefWidgetSettings
     ): Bitmap {
         val w = if (layout == R.layout.now_brief_widget_4x2) 800 else 440
         val h = if (layout == R.layout.now_brief_widget_2x1) 200 else 440
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        val colors = gradientColors(period, dark)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
-                0f, 0f, w.toFloat(), h.toFloat(),
-                colors[0], colors[1], Shader.TileMode.CLAMP
+        if (!cfg.background) return bitmap
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val large = layout == R.layout.now_brief_widget_4x2
+        if (!cfg.dynamic || large) {
+            // Native large preview/card is a translucent
+            // solid; Basic uses the same surface treatment.
+            val base = if (dark) 0xFF010102.toInt()
+                else 0xFFFCFCFF.toInt()
+            val alpha = when (cfg.opacityStep) {
+                0 -> 134 // 75% of native BF alpha
+                1 -> 162
+                else -> 191
+            }
+            paint.color = (alpha shl 24) or (base and 0x00FFFFFF)
+        } else {
+            val colors = gradientColors(period, dark)
+            paint.shader = LinearGradient(
+                0f, 0f, 0f, h.toFloat(),
+                withOpacity(colors[0], cfg.opacityStep),
+                withOpacity(colors[1], cfg.opacityStep),
+                Shader.TileMode.CLAMP
             )
         }
-        val radius = if (layout == R.layout.now_brief_widget_2x1) {
-            h / 2f
-        } else {
-            64f
+        // SESL preview radii scaled to actual widget:
+        // medium 20dp, large 24.9dp, small 16.7dp,
+        // capsule half-height. Shape order follows the
+        // five native choices: default, capsule, leaf
+        // bud 1/2, leaf sprout.
+        val density = w / 220f
+        val medium = 20f * density
+        val big = 24.9f * density
+        val small = 16.7f * density
+        val radii = when (cfg.shape) {
+            1 -> FloatArray(8) { h / 2f }
+            2 -> floatArrayOf(big, big, small, small,
+                small, small, big, big)
+            3 -> floatArrayOf(small, small, big, big,
+                big, big, small, small)
+            4 -> floatArrayOf(small, small, big, big,
+                small, small, small, small)
+            else -> FloatArray(8) {
+                if (layout == R.layout.now_brief_widget_2x1) {
+                    h / 2f
+                } else {
+                    medium
+                }
+            }
         }
-        canvas.drawRoundRect(
-            RectF(0f, 0f, w.toFloat(), h.toFloat()),
-            radius, radius, paint
-        )
+        val path = Path().apply {
+            addRoundRect(
+                RectF(0f, 0f, w.toFloat(), h.toFloat()),
+                radii, Path.Direction.CW
+            )
+        }
+        canvas.drawPath(path, paint)
         return bitmap
     }
 
-    /** Measured sunrise disc, same family as capsule. */
-    private fun discBitmap(period: NowBriefPeriod): Bitmap {
-        val size = 144
-        val bitmap = Bitmap.createBitmap(
-            size, size, Bitmap.Config.ARGB_8888
-        )
-        val canvas = Canvas(bitmap)
-        val colors = when (period) {
-            NowBriefPeriod.MORNING ->
-                0xFF7B61E8.toInt() to 0xFFF2A65A.toInt()
-            NowBriefPeriod.MIDDAY,
-            NowBriefPeriod.AFTERNOON ->
-                0xFF5B8DEF.toInt() to 0xFF7B61E8.toInt()
-            NowBriefPeriod.EVENING ->
-                0xFF6A4FD0.toInt() to 0xFFB45FD0.toInt()
-            NowBriefPeriod.NIGHT ->
-                0xFF3E3A8C.toInt() to 0xFF6A4FD0.toInt()
-        }
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
-                0f, 0f, size.toFloat(), size.toFloat(),
-                colors.first, colors.second, Shader.TileMode.CLAMP
-            )
-        }
-        canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
-        // White sunrise dome + base line.
-        val white = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-        }
-        canvas.drawArc(
-            RectF(size * 0.30f, size * 0.34f, size * 0.70f, size * 0.74f),
-            180f, 180f, true, white
-        )
-        white.strokeWidth = size * 0.055f
-        white.strokeCap = Paint.Cap.ROUND
-        canvas.drawLine(
-            size * 0.24f, size * 0.68f,
-            size * 0.76f, size * 0.68f, white
-        )
-        return bitmap
-    }
 }
 
 abstract class NowBriefWidgetProvider(
@@ -323,9 +423,13 @@ abstract class NowBriefWidgetProvider(
     ) {
         ids.forEach { id ->
             manager.updateAppWidget(
-                id, NowBriefWidget.build(context, layout)
+                id, NowBriefWidget.build(context, layout, id)
             )
         }
+    }
+
+    override fun onDeleted(context: Context, ids: IntArray) {
+        NowBriefWidget.deleteSettings(context, ids)
     }
 }
 
@@ -337,3 +441,101 @@ class NowBriefWidget2x2 :
 
 class NowBriefWidget4x2 :
     NowBriefWidgetProvider(R.layout.now_brief_widget_4x2)
+
+/**
+ * F64 native-style widget background settings.
+ * REA: NowBriefWidgetSettingActivity exposes background
+ * on/off, Basic/Dynamic color (Dynamic default),
+ * 70/85/100 opacity and five SESL shapes.
+ */
+class NowBriefWidgetSettingActivity : Activity() {
+    private var widgetId = AppWidgetManager.INVALID_APPWIDGET_ID
+    private var layout = R.layout.now_brief_widget_2x1
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setResult(RESULT_CANCELED)
+        widgetId = intent?.extras?.getInt(
+            AppWidgetManager.EXTRA_APPWIDGET_ID,
+            AppWidgetManager.INVALID_APPWIDGET_ID
+        ) ?: AppWidgetManager.INVALID_APPWIDGET_ID
+        if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
+            finish()
+            return
+        }
+        layout = NowBriefWidget.layoutForId(this, widgetId)
+        setContentView(R.layout.now_brief_widget_setting)
+        val initial = NowBriefWidget.settings(this, widgetId)
+        val background = findViewById<Switch>(
+            R.id.now_brief_widget_setting_background
+        )
+        val basic = findViewById<RadioButton>(
+            R.id.now_brief_widget_setting_basic
+        )
+        val dynamic = findViewById<RadioButton>(
+            R.id.now_brief_widget_setting_dynamic
+        )
+        val opacity = findViewById<SeekBar>(
+            R.id.now_brief_widget_setting_opacity
+        )
+        val shapes = findViewById<RadioGroup>(
+            R.id.now_brief_widget_setting_shape_group
+        )
+        val preview = findViewById<ImageView>(
+            R.id.now_brief_widget_setting_preview
+        )
+        background.isChecked = initial.background
+        basic.isChecked = !initial.dynamic
+        dynamic.isChecked = initial.dynamic
+        opacity.progress = initial.opacityStep
+        val shapeButtons = (0..4).map { index ->
+            RadioButton(this).apply {
+                id = View.generateViewId()
+                text = (index + 1).toString()
+                isChecked = index == initial.shape
+            }.also { shapes.addView(it) }
+        }
+        fun current() = NowBriefWidgetSettings(
+            background = background.isChecked,
+            dynamic = dynamic.isChecked,
+            opacityStep = opacity.progress,
+            shape = shapeButtons.indexOfFirst { it.isChecked }
+                .coerceAtLeast(0)
+        )
+        fun refresh() {
+            preview.setImageBitmap(
+                NowBriefWidget.previewBitmap(this, layout, current())
+            )
+        }
+        background.setOnCheckedChangeListener { _, _ -> refresh() }
+        basic.setOnCheckedChangeListener { _, _ -> refresh() }
+        dynamic.setOnCheckedChangeListener { _, _ -> refresh() }
+        opacity.setOnSeekBarChangeListener(
+            object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(
+                    bar: SeekBar?, value: Int, fromUser: Boolean
+                ) = refresh()
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            }
+        )
+        shapes.setOnCheckedChangeListener { _, _ -> refresh() }
+        findViewById<Button>(
+            R.id.now_brief_widget_setting_cancel
+        ).setOnClickListener { finish() }
+        findViewById<Button>(
+            R.id.now_brief_widget_setting_save
+        ).setOnClickListener {
+            NowBriefWidget.saveSettings(this, widgetId, current())
+            NowBriefWidget.updateOne(this, layout, widgetId)
+            setResult(
+                RESULT_OK,
+                Intent().putExtra(
+                    AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId
+                )
+            )
+            finish()
+        }
+        refresh()
+    }
+}

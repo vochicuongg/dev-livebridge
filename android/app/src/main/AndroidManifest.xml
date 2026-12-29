@@ -192,11 +192,20 @@
             android:exported="false"
         />
 
-        <!-- Feature F63: Now Brief home widgets -->
+        <!-- Feature F64: Now Brief home widgets + settings -->
+        <activity
+            android:name=".liveupdate.NowBriefWidgetSettingActivity"
+            android:exported="true"
+            android:label="@string/now_brief_widget_settings"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
         <receiver
             android:name=".liveupdate.NowBriefWidget2x1"
             android:exported="true"
-            android:label="Now brief">
+            android:label="@string/now_brief_widget_title">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -207,7 +216,7 @@
         <receiver
             android:name=".liveupdate.NowBriefWidget2x2"
             android:exported="true"
-            android:label="Now brief">
+            android:label="@string/now_brief_widget_title">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -218,7 +227,7 @@
         <receiver
             android:name=".liveupdate.NowBriefWidget4x2"
             android:exported="true"
-            android:label="Now brief">
+            android:label="@string/now_brief_widget_title">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

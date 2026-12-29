@@ -798,6 +798,13 @@ internal object NowBriefCapsule {
         val bitmap: Bitmap
     )
 
+    /** F64: widget reuses the same runtime native-icon
+     *  lookup / measured fallback as the capsule. */
+    internal fun widgetIconBitmap(
+        context: Context,
+        period: NowBriefPeriod
+    ): Bitmap = capsuleIcon(context, period).bitmap
+
     private fun capsuleIcon(
         context: Context,
         period: NowBriefPeriod
