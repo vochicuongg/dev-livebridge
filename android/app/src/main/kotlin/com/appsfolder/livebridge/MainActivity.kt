@@ -2879,6 +2879,9 @@ class MainActivity : FlutterActivity() {
                     call.argument<List<String>>("included"),
                     call.argument<List<String>>(
                         "prioritized"
+                    ),
+                    call.argument<List<String>>(
+                        "interactions"
                     )
                 )
                 res.success(true)

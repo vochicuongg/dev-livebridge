@@ -23,6 +23,9 @@ internal object NowBriefContentSettings {
     private const val KEY_INCLUDED = "included"
     private const val KEY_PRIORITIZED = "prioritized"
     private const val KEY_ALARM_MIGRATED = "alarm_migrated"
+    // F61: decayed interaction learning for the
+    // auto-promotion ranker, encoded "id|score|epochMs".
+    private const val KEY_INTERACTIONS = "interactions"
 
     val CARD_IDS = listOf(
         "weather",
@@ -43,7 +46,10 @@ internal object NowBriefContentSettings {
         if (!prefs.getBoolean(KEY_CONFIGURED, false)) {
             return mapOf(
                 "included" to CARD_IDS,
-                "prioritized" to emptyList<String>()
+                "prioritized" to emptyList<String>(),
+                "interactions" to sanitizeInteractions(
+                    prefs.getStringSet(KEY_INTERACTIONS, emptySet())
+                )
             )
         }
         var included = sanitize(
@@ -65,14 +71,18 @@ internal object NowBriefContentSettings {
         ).filter { it in included }
         return mapOf(
             "included" to included,
-            "prioritized" to prioritized
+            "prioritized" to prioritized,
+            "interactions" to sanitizeInteractions(
+                prefs.getStringSet(KEY_INTERACTIONS, emptySet())
+            )
         )
     }
 
     fun save(
         context: Context,
         included: Collection<String>?,
-        prioritized: Collection<String>?
+        prioritized: Collection<String>?,
+        interactions: Collection<String>? = null
     ) {
         val cleanIncluded = sanitize(included)
         val cleanPrioritized = sanitize(prioritized)
@@ -91,6 +101,16 @@ internal object NowBriefContentSettings {
                 KEY_PRIORITIZED,
                 cleanPrioritized.toSet()
             )
+            .apply {
+                // Null means "keep learned stats": a
+                // customize save must not erase them.
+                if (interactions != null) {
+                    putStringSet(
+                        KEY_INTERACTIONS,
+                        sanitizeInteractions(interactions).toSet()
+                    )
+                }
+            }
             .apply()
     }
 
@@ -101,5 +121,24 @@ internal object NowBriefContentSettings {
     ): List<String> {
         val wanted = ids?.toSet().orEmpty()
         return CARD_IDS.filter { it in wanted }
+    }
+
+    /** F61: only known card ids with numeric
+     * score/timestamp persist; anything else is dropped
+     * so a corrupt store can never rank a fake card. */
+    internal fun sanitizeInteractions(
+        raw: Collection<String>?
+    ): List<String> {
+        val byId = mutableMapOf<String, String>()
+        for (item in raw.orEmpty()) {
+            val parts = item.split("|")
+            if (parts.size != 3) continue
+            if (parts[0] !in CARD_IDS) continue
+            val score = parts[1].toDoubleOrNull() ?: continue
+            val atMs = parts[2].toLongOrNull() ?: continue
+            if (score <= 0.0 || atMs <= 0L) continue
+            byId[parts[0]] = item
+        }
+        return CARD_IDS.mapNotNull { byId[it] }
     }
 }

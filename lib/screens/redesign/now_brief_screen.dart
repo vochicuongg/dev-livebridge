@@ -17,6 +17,7 @@ import 'now_brief_content_settings.dart';
 import 'now_brief_greeting.dart';
 import 'now_brief_news_language.dart';
 import 'now_brief_period.dart';
+import 'now_brief_ranker.dart';
 import 'now_brief_weather_card.dart';
 
 export 'now_brief_period.dart' show NowBriefEntry;
@@ -88,6 +89,11 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   // first frame after reopening already honours the
   // user's included/prioritised cards.
   static NowBriefContentSettings? _lastContentSettings;
+  // F61: decayed interaction learning for the
+  // auto-promotion ranker; loaded with content
+  // settings, persisted on-device only.
+  static NowBriefInteractionStats _interactionStats =
+      NowBriefInteractionStats();
   static final Map<String, DateTime> _sectionAt = <String, DateTime>{};
   static DateTime? _lastWeatherAttemptAt;
   static const Duration _snapshotFreshFor = Duration(seconds: 60);
@@ -150,6 +156,16 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   ({List<Object?> signature, Widget widget})? _headerWidgetCache;
   ({List<Object?> signature, Widget widget})? _meshWidgetCache;
   bool _rebuildScheduled = false;
+  // F61: card order is frozen per settings state for
+  // the whole visit. Data merges (weather, Energy
+  // ticks, live battery) never reorder cards under
+  // the user's finger; the next entry re-ranks with
+  // fresh context, and a manual customize change
+  // re-ranks at once because the user asked for it.
+  String? _frozenOrderKey;
+  List<String> _frozenOrder = const <String>[];
+  final Set<String> _tappedThisVisit = <String>{};
+  Timer? _interactionPersistTimer;
   // F54: sanitised-news memo. Build used to re-run the
   // language filter (regex per item) on every rebuild,
   // including 5s Energy ticks; the source map identity
@@ -381,6 +397,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   @override
   void dispose() {
     _entrySettleTimer?.cancel();
+    _interactionPersistTimer?.cancel();
     final void Function(AnimationStatus)? listener =
         _routeStatusListener;
     if (listener != null) {
@@ -496,6 +513,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   /// screen, this only starts the refresh behind it.
   void _ensureCardLoaded(String id) {
     if (!mounted || !_sectionLoadsStarted.add(id)) return;
+    _recordInteraction(id, NowBriefInteractionStats.viewWeight);
     if (!_entrySettled) {
       _queuedSectionLoads.add(id);
       return;
@@ -563,6 +581,13 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         map,
       );
       _lastContentSettings = settings;
+      // Views/taps recorded before this read landed
+      // are newer than the stored copy; keep them.
+      if (_interactionStats.encode().isEmpty) {
+        _interactionStats = NowBriefInteractionStats.fromEncoded(
+          map['interactions'],
+        );
+      }
       setState(() => _contentSettings = settings);
     } catch (_) {}
   }
@@ -576,6 +601,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       final bool saved = await LiveBridgePlatform.setNowBriefContentSettings(
         included: map['included']!,
         prioritized: map['prioritized']!,
+        interactions: _interactionStats.encode(),
       );
       if (!saved && mounted) {
         _lastContentSettings = previous;
@@ -586,6 +612,107 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       _lastContentSettings = previous;
       setState(() => _contentSettings = previous);
     }
+  }
+
+  /// F61: learn from real interaction only. A tap is
+  /// recorded once per card per visit, a viewport
+  /// view once (the reveal trigger); recording never
+  /// reorders the current page.
+  void _recordInteraction(String id, double weight) {
+    _interactionStats.record(id, weight, DateTime.now());
+    _interactionPersistTimer?.cancel();
+    _interactionPersistTimer = Timer(
+      const Duration(milliseconds: 1500),
+      () {
+        final Map<String, List<String>> map = _contentSettings.toMap();
+        unawaited(
+          LiveBridgePlatform.setNowBriefContentSettings(
+            included: map['included']!,
+            prioritized: map['prioritized']!,
+            interactions: _interactionStats.encode(),
+          ),
+        );
+      },
+    );
+  }
+
+  /// F61: rank context from real data already on
+  /// screen (process cache at entry). Missing data
+  /// stays null and demotes its card in the ranker;
+  /// nothing is invented to promote a card.
+  NowBriefRankContext _rankContext(DateTime now) {
+    Map<dynamic, dynamic>? mapOf(String key) {
+      final Object? raw = _data?[key];
+      return raw is Map ? raw : null;
+    }
+
+    final Map<dynamic, dynamic>? weather = mapOf('weather');
+    final Map<dynamic, dynamic>? alarm = mapOf('alarm');
+    final Map<dynamic, dynamic>? energy = mapOf('energy');
+    final Map<dynamic, dynamic>? wellbeing = mapOf('wellbeing');
+    final Map<dynamic, dynamic>? music = mapOf('music');
+    final Map<dynamic, dynamic>? news = _sanitizeNewsCached(_data?['news']);
+    int? lowestDevice;
+    bool hasDevices = false;
+    final Object? devicesRaw = _data?['devices'];
+    if (devicesRaw is List) {
+      for (final Object? entry in devicesRaw) {
+        if (entry is! Map) continue;
+        hasDevices = true;
+        for (final String key in <String>[
+          'batteryLevel',
+          'budsBatteryLeft',
+          'budsBatteryRight',
+          'budsBatteryCase',
+        ]) {
+          final Object? level = entry[key];
+          if (level is num &&
+              (lowestDevice == null || level < lowestDevice)) {
+            lowestDevice = level.toInt();
+          }
+        }
+      }
+    }
+    final Object? triggerAt = alarm?['triggerAt'];
+    final Object? screenMs = wellbeing?['screenTimeMs'];
+    final Object? newsFetchedAt = news?['fetchedAt'];
+    final Object? phoneLevel = _data?['phoneBatteryLevel'];
+    return NowBriefRankContext(
+      period: nowBriefPeriodAt(now),
+      hasMorningAlarm: alarm?['state'] == 'morning_alarm',
+      alarmIn: triggerAt is num
+          ? DateTime.fromMillisecondsSinceEpoch(
+              triggerAt.toInt(),
+            ).difference(now)
+          : null,
+      weatherCode: weather?['weatherCode'] is num
+          ? (weather!['weatherCode'] as num).toInt()
+          : null,
+      temperature: weather?['temperature'] is num
+          ? (weather!['temperature'] as num).toDouble()
+          : null,
+      energyScore: energy?['score'] is num
+          ? (energy!['score'] as num).toInt()
+          : null,
+      lowestDeviceBattery: lowestDevice,
+      hasDevices: hasDevices,
+      phoneBattery: phoneLevel is num ? phoneLevel.toInt() : null,
+      phoneCharging: _data?['phoneCharging'] == true,
+      screenTime: screenMs is num
+          ? Duration(milliseconds: screenMs.toInt())
+          : null,
+      musicPlaying: music?['isPlaying'] == true,
+      musicPaused:
+          music != null &&
+          music['isPlaying'] != true &&
+          (music['title']?.toString().trim().isNotEmpty ?? false),
+      hasNews: news?['items'] is List && (news!['items'] as List).isNotEmpty,
+      newsAge: newsFetchedAt is num && newsFetchedAt > 0
+          ? now.difference(
+              DateTime.fromMillisecondsSinceEpoch(newsFetchedAt.toInt()),
+            )
+          : null,
+    );
   }
 
   bool _weatherNeedsLoad() {
@@ -3840,7 +3967,20 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       return built;
     }
 
-    final List<String> orderedCardIds = _contentSettings.orderedIncludedIds;
+    // F61: auto-promotion ranker, frozen per settings
+    // state (see _frozenOrder). Manual priority wins,
+    // excluded cards never render.
+    final String orderKey = '${_contentSettings.toMap()}';
+    if (_frozenOrderKey != orderKey) {
+      _frozenOrderKey = orderKey;
+      _frozenOrder = nowBriefRankedCardIds(
+        settings: _contentSettings,
+        context: _rankContext(now),
+        stats: _interactionStats,
+        now: now,
+      );
+    }
+    final List<String> orderedCardIds = _frozenOrder;
     // F49/F57: a section intro names its own card, so
     // it follows that card alone. Other cards staying
     // enabled must not resurrect it, and priority
@@ -4134,7 +4274,16 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                       itemCount: orderedCardIds.length,
                       itemBuilder: (BuildContext context, int i) {
                         final String id = orderedCardIds[i];
-                        return Padding(
+                        return Listener(
+                          onPointerDown: (_) {
+                            if (_tappedThisVisit.add(id)) {
+                              _recordInteraction(
+                                id,
+                                NowBriefInteractionStats.tapWeight,
+                              );
+                            }
+                          },
+                          child: Padding(
                           padding: const EdgeInsets.only(bottom: 16),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -4169,6 +4318,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                                 onVisible: () => _ensureCardLoaded(id),
                               ),
                             ],
+                          ),
                           ),
                         );
                       },

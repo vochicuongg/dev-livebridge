@@ -911,9 +911,13 @@ class LiveBridgePlatform {
   static Future<bool> setNowBriefContentSettings({
     required List<String> included,
     required List<String> prioritized,
+    // F61: decayed interaction stats for the ranker;
+    // null keeps the stored stats untouched.
+    List<String>? interactions,
   }) => _askBool('setNowBriefContentSettings', {
     'included': included,
     'prioritized': prioritized,
+    'interactions': interactions,
   });
   static Future<Map<dynamic, dynamic>?> getNowBriefData({
     bool includeWellbeing = true,
