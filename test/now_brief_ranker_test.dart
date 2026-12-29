@@ -40,14 +40,20 @@ void main() {
     final settings = NowBriefContentSettings.defaults()
         .withPrioritized('weather', true)
         .withVisibleOrder(dragged);
-    expect(rank(settings, ctx(phone: 5, playing: true)), dragged);
+    // F86: weather pinned first even though the drag
+    // claimed it last; movable order kept below it.
+    expect(
+      rank(settings, ctx(phone: 5, playing: true)),
+      <String>['weather', ...dragged.where((id) => id != 'weather')],
+    );
   });
 
   test('manual priority wins over urgent auto promotion', () {
     final settings = NowBriefContentSettings.defaults()
         .withPrioritized('news', true);
     final order = rank(settings, ctx(phone: 10, playing: true));
-    expect(order.first, 'news');
+    // F86: priority wins only below fixed weather.
+    expect(order.take(2), <String>['weather', 'news']);
   });
 
   test('excluded card never renders however urgent', () {
@@ -64,7 +70,7 @@ void main() {
       NowBriefContentSettings.defaults(),
       ctx(alarm: true, alarmIn: const Duration(hours: 10)),
     );
-    expect(order.first, 'alarm');
+    expect(order.take(2), <String>['weather', 'alarm']);
   });
 
   test('low phone battery and playing music promote', () {
@@ -72,7 +78,9 @@ void main() {
       NowBriefContentSettings.defaults(),
       ctx(period: NowBriefPeriod.afternoon, phone: 12, playing: true),
     );
-    expect(order.take(2), containsAll(<String>['phone', 'music']));
+    expect(order.first, 'weather');
+    expect(order.skip(1).take(2),
+        containsAll(<String>['phone', 'music']));
   });
 
   test('thunderstorm promotes weather to top', () {
@@ -119,5 +127,19 @@ void main() {
     );
     expect(order.toSet(), nowBriefContentCardIds.toSet());
     expect(order.length, nowBriefContentCardIds.length);
+  });
+
+  test('weather fixed first, cannot be hidden or displaced (F86)', () {
+    final settings = NowBriefContentSettings.defaults()
+        .withIncluded('weather', false)
+        .withPrioritized('news', true);
+    final order = rank(
+      settings,
+      ctx(alarm: true, alarmIn: const Duration(minutes: 30),
+          phone: 5, playing: true),
+    );
+    expect(order.first, 'weather');
+    expect(order, contains('weather'));
+    expect(order.toSet(), nowBriefContentCardIds.toSet());
   });
 }

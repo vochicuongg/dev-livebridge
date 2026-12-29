@@ -3255,10 +3255,12 @@ class AppStrings {
     ru: 'Содержимое сводки',
     vi: 'Nội dung muốn đưa vào',
   );
+  // F86: weather is fixed first and always shown, so
+  // it has no toggle below; the description says so.
   String get nowBriefContentToIncludeDescription => tr(
-    en: 'Selected cards appear in Now Brief. Cards you turn off do not appear.',
-    ru: 'Выбранные карточки появляются в Now Brief. Отключённые карточки не показываются.',
-    vi: 'Thẻ được chọn sẽ hiện trong Now Brief. Thẻ tắt sẽ không hiện.',
+    en: 'Weather always appears first. Selected cards appear in Now Brief; cards you turn off do not appear.',
+    ru: 'Погода всегда показывается первой. Выбранные карточки появляются в Now Brief; отключённые не показываются.',
+    vi: 'Thời tiết luôn hiện đầu tiên. Thẻ được chọn sẽ hiện trong Now Brief; thẻ tắt sẽ không hiện.',
   );
   // F77 drag order. Manual order is exact and stands
   // the auto-promotion ranker down for page order;
@@ -3269,9 +3271,9 @@ class AppStrings {
     vi: 'Thứ tự thẻ',
   );
   String get nowBriefCardOrderDescription => tr(
-    en: 'Long-press a card on the Now Brief page and drag it to arrange cards your way. Your order is kept exactly; automatic promotion no longer reorders the page.',
-    ru: 'Нажмите и удерживайте карточку на странице Now Brief и перетащите её. Порядок сохраняется точно; автоматическое продвижение больше не меняет страницу.',
-    vi: 'Ấn lâu vào một thẻ ngay trên trang Now Brief rồi kéo để sắp xếp theo ý bạn. Thứ tự của bạn được giữ nguyên; tính năng tự đẩy thẻ sẽ không đổi thứ tự trang nữa.',
+    en: 'Weather stays first. Long-press another card on the Now Brief page and drag it to arrange the rest your way. Your order is kept exactly; automatic promotion no longer reorders the page.',
+    ru: 'Погода остаётся первой. Нажмите и удерживайте другую карточку на странице Now Brief и перетащите её. Порядок сохраняется точно; автоматическое продвижение больше не меняет страницу.',
+    vi: 'Thời tiết luôn ở đầu. Ấn lâu vào một thẻ khác ngay trên trang Now Brief rồi kéo để sắp xếp các thẻ còn lại theo ý bạn. Thứ tự của bạn được giữ nguyên; tính năng tự đẩy thẻ sẽ không đổi thứ tự trang nữa.',
   );
   String get nowBriefCardOrderReset => tr(
     en: 'Reset to automatic order',

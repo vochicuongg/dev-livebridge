@@ -18,6 +18,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.os.BatteryManager
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.View
 import android.widget.Button
 import android.widget.ImageView
@@ -127,6 +128,17 @@ internal object NowBriefWidget {
      * reported span to one of the three layouts only:
      * one row -> 2x1, narrow two rows -> 2x2, wide
      * two rows -> 4x2. No fourth layout can render.
+     * F86: snapping the layout alone still stretched
+     * the 2x1 background/content across a physical
+     * 3x1/4x1 span. The 2x1 XML therefore caps the
+     * visible capsule at 148dp (the measured Flip5
+     * two-column background; 160dp with root inset),
+     * anchored to the start edge, leaving extra cells
+     * transparent. This is the strongest constraint
+     * Android allows while one provider must still
+     * reach both 2x2 and 4x2: provider metadata has
+     * no discrete size list and cannot forbid 3x1/4x1
+     * without also forbidding the 4-column width.
      */
     fun layoutForSize(
         widthDp: Int, heightDp: Int, fallback: Int
@@ -141,6 +153,19 @@ internal object NowBriefWidget {
             else -> R.layout.now_brief_widget_2x2
         }
     }
+
+    /**
+     * F86 visible 2x1 capsule width in dp. The XML
+     * default is the 148dp cap; this only narrows it
+     * when a launcher reports a span below the 160dp
+     * Flip5 two-column cell (148dp capsule + 6dp root
+     * inset on each side), so the fixed capsule is
+     * never clipped on a denser grid. Wider one-row
+     * spans (3x1/4x1) always return the same 148dp.
+     */
+    fun capsuleWidthDp(widthDp: Int): Int =
+        if (widthDp <= 0) 148
+        else minOf(widthDp - 12, 148).coerceAtLeast(1)
 
     fun layoutForId(
         context: Context, id: Int,
@@ -196,7 +221,8 @@ internal object NowBriefWidget {
 
     fun build(
         context: Context, layout: Int,
-        id: Int = AppWidgetManager.INVALID_APPWIDGET_ID
+        id: Int = AppWidgetManager.INVALID_APPWIDGET_ID,
+        reportedWidthDp: Int? = null
     ): RemoteViews {
         val period = NowBriefPolicy.periodAt(LocalDateTime.now())
         val dark = (context.resources.configuration.uiMode and
@@ -204,6 +230,27 @@ internal object NowBriefWidget {
             android.content.res.Configuration.UI_MODE_NIGHT_YES
         val views = RemoteViews(context.packageName, layout)
         val cfg = settings(context, id)
+        if (layout == R.layout.now_brief_widget_2x1) {
+            val reportedWidth = reportedWidthDp ?: if (
+                id != AppWidgetManager.INVALID_APPWIDGET_ID
+            ) {
+                runCatching {
+                    AppWidgetManager.getInstance(context)
+                        .getAppWidgetOptions(id)
+                        .getInt(
+                            AppWidgetManager
+                                .OPTION_APPWIDGET_MIN_WIDTH
+                        )
+                }.getOrDefault(0)
+            } else {
+                0
+            }
+            views.setViewLayoutWidth(
+                R.id.now_brief_widget_capsule,
+                capsuleWidthDp(reportedWidth).toFloat(),
+                TypedValue.COMPLEX_UNIT_DIP
+            )
+        }
         views.setImageViewBitmap(
             R.id.now_brief_widget_bg,
             backgroundBitmap(period, dark, layout, cfg)
@@ -257,7 +304,12 @@ internal object NowBriefWidget {
                 PendingIntent.FLAG_IMMUTABLE
         )
         views.setOnClickPendingIntent(
-            R.id.now_brief_widget_root, pending
+            if (layout == R.layout.now_brief_widget_2x1) {
+                R.id.now_brief_widget_capsule
+            } else {
+                R.id.now_brief_widget_root
+            },
+            pending
         )
         return views
     }
@@ -475,7 +527,8 @@ internal object NowBriefWidget {
         )
         if (chosen == null) {
             // No real highlight (or all disabled): the
-            // native period recap, never invented data.
+            // complementary period opener alone, never
+            // invented data and never a repeated recap.
             return sentence(
                 NowBriefWidgetText.periodSentence(period, lang)
             )
@@ -721,7 +774,14 @@ abstract class NowBriefWidgetProvider(
             layout
         )
         manager.updateAppWidget(
-            id, NowBriefWidget.build(context, resized, id)
+            id,
+            NowBriefWidget.build(
+                context, resized, id,
+                reportedWidthDp = newOptions.getInt(
+                    AppWidgetManager
+                        .OPTION_APPWIDGET_MIN_WIDTH
+                )
+            )
         )
     }
 

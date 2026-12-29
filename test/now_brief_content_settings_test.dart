@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:livebridge/screens/redesign/now_brief_content_settings.dart';
 
@@ -20,9 +22,13 @@ void main() {
         },
       );
 
-      expect(settings.included, <String>{'music', 'news'});
+      // F86 migration: weather was excluded/prioritised
+      // in the stored map; it re-enters fixed first and
+      // leaves the priority set.
+      expect(settings.included, <String>{'weather', 'music', 'news'});
       expect(settings.prioritized, <String>{'music'});
-      expect(settings.orderedIncludedIds, <String>['music', 'news']);
+      expect(settings.orderedIncludedIds,
+          <String>['weather', 'music', 'news']);
     });
 
     test('excluding a card also removes its priority', () {
@@ -51,11 +57,12 @@ void main() {
       expect(
         settings.orderedIncludedIds,
         <String>[
+          'weather',
           'music',
           'news',
-          'weather',
           'alarm',
           'energy',
+          'health',
           'devices',
           'phone',
           'wellbeing',
@@ -73,8 +80,8 @@ void main() {
 
       expect(settings.toMap()['included'],
           <String>['weather', 'music', 'news']);
-      expect(settings.toMap()['prioritized'],
-          <String>['weather', 'news']);
+      expect(settings.toMap()['prioritized'], <String>['news']);
+      expect(settings.toMap()['order']!.first, 'weather');
       expect(settings.customOrder, isTrue);
     });
     test('visible drag order is exact and survives toggles', () {
@@ -86,17 +93,22 @@ void main() {
           .withVisibleOrder(dragged)
           .withIncluded('alarm', false);
       expect(settings.customOrder, isTrue);
+      // F86: weather pinned first; the dragged relative
+      // order of the movable cards is kept below it.
       expect(settings.orderedIncludedIds, <String>[
-        'news', 'energy', 'weather', 'health',
+        'weather', 'news', 'energy', 'health',
         'devices', 'phone', 'wellbeing', 'music',
       ]);
-      // Widget boost derives from the top dragged cards.
+      // Widget boost derives from the top movable cards.
       expect(settings.prioritized,
-          <String>{'news', 'energy', 'weather'});
+          <String>{'news', 'energy', 'health'});
       // Re-enabling returns the card to its dragged slot.
       expect(
         settings.withIncluded('alarm', true).orderedIncludedIds,
-        dragged,
+        <String>[
+          'weather', 'news', 'energy', 'alarm', 'health',
+          'devices', 'phone', 'wellbeing', 'music',
+        ],
       );
       // Reset returns to automatic ordering, boost gone.
       final reset = settings.resetOrder();
@@ -111,8 +123,10 @@ void main() {
             'news', 'weather', 'energy', 'health',
             'devices', 'phone', 'wellbeing', 'music',
           ]);
+      expect(settings.order.first, 'weather');
       expect(settings.order[1], 'alarm');
-      expect(settings.orderedIncludedIds.first, 'news');
+      expect(settings.orderedIncludedIds.first, 'weather');
+      expect(settings.orderedIncludedIds[1], 'news');
     });
 
     test('pre-F81 priority migrates to manual order', () {
@@ -123,8 +137,8 @@ void main() {
         },
       );
       expect(settings.customOrder, isTrue);
-      expect(settings.orderedIncludedIds.take(2),
-          <String>['music', 'news']);
+      expect(settings.orderedIncludedIds.take(3),
+          <String>['weather', 'music', 'news']);
       expect(settings.prioritized, <String>{'music', 'news'});
     });
 
@@ -137,9 +151,81 @@ void main() {
           'customOrder': true,
         },
       );
-      expect(settings.order.first, 'news');
+      // F86: stored drag moved weather down; migration
+      // pins it back to the front.
+      expect(settings.order.first, 'weather');
+      expect(settings.order[1], 'news');
       expect(settings.order.toSet(), nowBriefContentCardIds.toSet());
       expect(settings.order.length, nowBriefContentCardIds.length);
+    });
+
+    test('weather cannot be hidden, prioritised, or dragged (F86)', () {
+      final settings = NowBriefContentSettings.defaults()
+          .withIncluded('weather', false)
+          .withPrioritized('weather', true);
+      expect(settings.includes('weather'), isTrue);
+      expect(settings.isPrioritized('weather'), isFalse);
+      expect(settings.orderedIncludedIds.first, 'weather');
+      // Dragging every movable card above it changes
+      // nothing: weather stays first.
+      final dragged = settings.withVisibleOrder(<String>[
+        'news', 'music', 'wellbeing', 'phone',
+        'devices', 'health', 'energy', 'alarm',
+      ]);
+      expect(dragged.orderedIncludedIds.first, 'weather');
+      expect(dragged.orderedIncludedIds[1], 'news');
+      expect(dragged.order.first, 'weather');
+      // Even a visible list claiming weather last is
+      // pinned back to the front.
+      final claimed = settings.withVisibleOrder(<String>[
+        'news', 'music', 'wellbeing', 'phone',
+        'devices', 'health', 'energy', 'alarm', 'weather',
+      ]);
+      expect(claimed.orderedIncludedIds.first, 'weather');
+    });
+
+    test('pre-F86 hidden/moved weather migrates back (F86)', () {
+      final settings = NowBriefContentSettings.fromMap(
+        <String, Object?>{
+          'included': <String>['alarm', 'news'],
+          'prioritized': <String>['weather', 'news'],
+          'order': <String>[
+            'news', 'alarm', 'energy', 'health',
+            'devices', 'phone', 'wellbeing', 'music', 'weather',
+          ],
+          'customOrder': true,
+        },
+      );
+      expect(settings.includes('weather'), isTrue);
+      expect(settings.isPrioritized('weather'), isFalse);
+      expect(settings.order.first, 'weather');
+      expect(settings.orderedIncludedIds,
+          <String>['weather', 'news', 'alarm']);
+      expect(settings.toMap()['included'],
+          contains('weather'));
+      expect(settings.toMap()['order']!.first, 'weather');
+    });
+
+    test('sheet has no weather toggle; page drag excludes it (F86)', () {
+      final String screen = File(
+        'lib/screens/redesign/now_brief_screen.dart',
+      ).readAsStringSync();
+      expect(
+        screen,
+        contains('if (id != nowBriefFixedFirstCardId)'),
+      );
+      expect(
+        screen,
+        contains('cardItem(nowBriefFixedFirstCardId, 0)'),
+      );
+      expect(screen, contains('itemCount: movableCardIds.length'));
+      // Weather is not wrapped in a drag listener: the
+      // only ReorderableDelayedDragStartListener in the
+      // card list wraps movable items.
+      expect(
+        'ReorderableDelayedDragStartListener'.allMatches(screen).length,
+        1,
+      );
     });
   });
 }

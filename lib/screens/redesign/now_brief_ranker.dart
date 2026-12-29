@@ -14,8 +14,13 @@ import 'now_brief_period.dart';
 /// below is a labelled clone choice, not Samsung's.
 ///
 /// Clone rules, in order:
-/// 0. F77: a user-dragged manual order renders exactly
-///    as dragged; auto-promotion does not reorder it.
+/// 0. F86: weather is fixed first — always included,
+///    never dragged, displaced, or promoted over.
+///    Manual order and ranking arrange only the cards
+///    below it.
+/// 0b. F77: a user-dragged manual order renders
+///    exactly as dragged below weather;
+///    auto-promotion does not reorder it.
 /// 1. A card the user excluded never renders, however
 ///    urgent its context or learned score.
 /// 2. Cards the user manually prioritised always come
@@ -269,6 +274,7 @@ List<String> nowBriefRankedCardIds({
   required DateTime now,
 }) {
   if (settings.customOrder) {
+    // orderedIncludedIds already pins weather first.
     return settings.orderedIncludedIds;
   }
   final List<String> manual = <String>[
@@ -277,7 +283,10 @@ List<String> nowBriefRankedCardIds({
   ];
   final List<String> auto = <String>[
     for (final String id in nowBriefContentCardIds)
-      if (settings.includes(id) && !settings.isPrioritized(id)) id,
+      if (id != nowBriefFixedFirstCardId &&
+          settings.includes(id) &&
+          !settings.isPrioritized(id))
+        id,
   ];
   final Map<String, double> scores = <String, double>{
     for (final String id in auto)
@@ -290,5 +299,7 @@ List<String> nowBriefRankedCardIds({
         .indexOf(a)
         .compareTo(nowBriefContentCardIds.indexOf(b));
   });
-  return <String>[...manual, ...auto];
+  // F86: weather fixed first whatever the scores say;
+  // urgent cards promote only within the movable list.
+  return <String>[nowBriefFixedFirstCardId, ...manual, ...auto];
 }

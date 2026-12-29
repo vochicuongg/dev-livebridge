@@ -8,10 +8,13 @@
      start/end margins below. This follows the supplied
      image proportions; Smart Suggestions placed-layout
      tokens are smaller (icon 34dp, title 14sp). -->
+<!-- F86: Android resize metadata is only a rectangular envelope, so a one-row span can physically become 3x1/4x1 while 4x2 remains reachable. The visible capsule is therefore capped at the measured Flip5 2x1 background width (148dp; 160dp including root inset) and anchored to the start edge. Extra allocated cells stay transparent instead of stretching the background/content. NowBriefWidget narrows this further on launchers whose reported span is under 160dp. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/now_brief_widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="6dp">
+  <FrameLayout android:id="@+id/now_brief_widget_capsule" android:layout_width="148dp" android:layout_height="match_parent" android:layout_gravity="start|center_vertical">
     <ImageView android:id="@+id/now_brief_widget_bg" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:contentDescription="@null" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center_vertical" android:orientation="horizontal">
         <ImageView android:id="@+id/now_brief_widget_icon" android:layout_width="53dp" android:layout_height="53dp" android:layout_marginStart="8dp" android:contentDescription="@null" />
         <TextView android:id="@+id/now_brief_widget_title" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="11dp" android:layout_marginEnd="6dp" android:autoSizeMaxTextSize="17sp" android:autoSizeMinTextSize="15sp" android:autoSizeStepGranularity="0.5sp" android:autoSizeTextType="uniform" android:ellipsize="end" android:fontFamily="sec" android:includeFontPadding="false" android:maxLines="1" android:text="Now brief" android:textColor="#010102" android:textSize="17sp" android:textFontWeight="600" />
     </LinearLayout>
+  </FrameLayout>
 </FrameLayout>

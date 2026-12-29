@@ -40,6 +40,63 @@ class NowBriefWidgetTextTest {
     }
 
     @Test
+    fun subtitleOpenerComplementsTitleNeverRepeatsRecap() {
+        // F86 regression (Cường, 30/12): title "Tổng kết
+        // đêm muộn" must not prefix a real headline with
+        // "Đây là tổng kết đêm muộn của bạn." Native
+        // pairs the late-night recap title with a
+        // peaceful-night opener instead.
+        val headline = "Tiêu đề bài báo | GIẢI MÃ"
+        val night = NowBriefWidgetText.briefing(
+            NowBriefPeriod.NIGHT, "vi", headline
+        )
+        assertEquals(
+            "Hãy tận hưởng một đêm thật bình yên và thư giãn nhé. " +
+                headline,
+            night
+        )
+        assertEquals(
+            false,
+            night.contains("tổng kết đêm muộn của bạn")
+        )
+        assertEquals(
+            "Enjoy a peaceful and restful night. $headline",
+            NowBriefWidgetText.briefing(
+                NowBriefPeriod.NIGHT, "en", headline
+            )
+        )
+        // Afternoon title is a greeting, so the opener
+        // wishes a great afternoon, not an afternoon
+        // briefing repeat.
+        assertEquals(
+            "Chúc bạn có một buổi chiều tuyệt vời! $headline",
+            NowBriefWidgetText.briefing(
+                NowBriefPeriod.AFTERNOON, "vi", headline
+            )
+        )
+        // Evening greeting title keeps the native recap
+        // opener; it complements, not repeats.
+        assertEquals(
+            "Sau đây là tổng kết về ngày của bạn. $headline",
+            NowBriefWidgetText.briefing(
+                NowBriefPeriod.EVENING, "vi", headline
+            )
+        )
+        // No real highlight: opener alone, no doubling.
+        assertEquals(
+            NowBriefWidgetText.periodSentence(
+                NowBriefPeriod.NIGHT, "vi"
+            ),
+            NowBriefWidgetText.briefing(
+                NowBriefPeriod.NIGHT, "vi",
+                NowBriefWidgetText.periodSentence(
+                    NowBriefPeriod.NIGHT, "vi"
+                )
+            )
+        )
+    }
+
+    @Test
     fun vietnameseWeatherSentenceUsesRange() {
         assertEquals(
             "Nhiều mây. Cao nhất 33°, thấp nhất 25°.",
@@ -253,8 +310,9 @@ class NowBriefWidgetTextTest {
             R.layout.now_brief_widget_2x1,
             NowBriefWidget.layoutForSize(160, 95, fallback)
         )
-        // A wide one-row span stays the capsule layout
-        // stretched, never the two-row 4x2 squeezed.
+        // A wide one-row span stays the capsule layout,
+        // never the two-row 4x2 squeezed. F86 caps the
+        // visible capsule width below.
         assertEquals(
             R.layout.now_brief_widget_2x1,
             NowBriefWidget.layoutForSize(332, 88, fallback)
@@ -305,5 +363,21 @@ class NowBriefWidgetTextTest {
         assertEquals(
             fallback, NowBriefWidget.layoutForSize(0, 0, fallback)
         )
+    }
+
+    @Test
+    fun oneRowCapsuleWidthNeverStretchesPastTwoColumns() {
+        // Flip5 two-column cell: 160dp span, 148dp
+        // visible capsule inside the 6dp root inset.
+        assertEquals(148, NowBriefWidget.capsuleWidthDp(160))
+        // F86 regression: dragging to 3x1 or 4x1 must
+        // not stretch background/content past 2x1.
+        assertEquals(148, NowBriefWidget.capsuleWidthDp(246))
+        assertEquals(148, NowBriefWidget.capsuleWidthDp(332))
+        assertEquals(148, NowBriefWidget.capsuleWidthDp(430))
+        // Denser grids narrow instead of clipping, and
+        // an unreported width keeps the XML cap.
+        assertEquals(98, NowBriefWidget.capsuleWidthDp(110))
+        assertEquals(148, NowBriefWidget.capsuleWidthDp(0))
     }
 }

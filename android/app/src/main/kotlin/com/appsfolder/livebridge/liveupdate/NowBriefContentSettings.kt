@@ -16,6 +16,13 @@ import android.content.Context
  * Once the user saves anything, the stored sets are
  * authoritative, including an intentionally empty
  * included set.
+ *
+ * F86: weather is the fixed first card — no toggle,
+ * cannot be hidden or dragged. A pre-F86 stored
+ * exclusion/order migrates on read and on save:
+ * weather re-enters included, moves to the front of
+ * the order, and leaves prioritized. Mirrors the
+ * Dart model invariant.
  */
 internal object NowBriefContentSettings {
     private const val PREFS = "livebridge_now_brief_content"
@@ -31,6 +38,8 @@ internal object NowBriefContentSettings {
     // one comma-joined string (StringSet loses order).
     private const val KEY_ORDER = "order"
     private const val KEY_CUSTOM_ORDER = "custom_order"
+
+    const val FIXED_FIRST_CARD_ID = "weather"
 
     val CARD_IDS = listOf(
         "weather",
@@ -83,9 +92,16 @@ internal object NowBriefContentSettings {
                 .putStringSet(KEY_INCLUDED, included.toSet())
                 .apply()
         }
+        // F86 migration: weather cannot be hidden.
+        if (FIXED_FIRST_CARD_ID !in included) {
+            included = sanitize(included + FIXED_FIRST_CARD_ID)
+            prefs.edit()
+                .putStringSet(KEY_INCLUDED, included.toSet())
+                .apply()
+        }
         val prioritized = sanitize(
             prefs.getStringSet(KEY_PRIORITIZED, emptySet())
-        ).filter { it in included }
+        ).filter { it in included && it != FIXED_FIRST_CARD_ID }
         return mapOf(
             "included" to included,
             "prioritized" to prioritized,
@@ -110,9 +126,13 @@ internal object NowBriefContentSettings {
         order: Collection<String>? = null,
         customOrder: Boolean = false
     ) {
-        val cleanIncluded = sanitize(included)
+        // F86: weather always persists included/first.
+        val cleanIncluded =
+            sanitize((included ?: emptyList()) + FIXED_FIRST_CARD_ID)
         val cleanPrioritized = sanitize(prioritized)
-            .filter { it in cleanIncluded }
+            .filter {
+                it in cleanIncluded && it != FIXED_FIRST_CARD_ID
+            }
         context.getSharedPreferences(
             PREFS,
             Context.MODE_PRIVATE
@@ -174,11 +194,13 @@ internal object NowBriefContentSettings {
     }
     /** F77: drag order sanitised to a permutation of
      * the real cards; missing cards append in base
-     * order, unknown/duplicate ids drop. */
+     * order, unknown/duplicate ids drop. F86: weather
+     * is pinned first whatever a pre-F86 drag stored;
+     * the rest keep their relative order. */
     internal fun sanitizeOrder(
         ids: Collection<String>?
     ): List<String> {
-        val out = mutableListOf<String>()
+        val out = mutableListOf(FIXED_FIRST_CARD_ID)
         for (id in ids.orEmpty()) {
             if (id in CARD_IDS && id !in out) out.add(id)
         }

@@ -411,6 +411,12 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   bool _routeIsTopPage = true;
   PageRoute<dynamic>? _subscribedRoute;
   int _entryConsumeGeneration = 0;
+  // F86: fail-safe watchdog for a pending entry token
+  // whose one-shot consume hop missed (see
+  // nowBriefEntryGateForceOpen). Without it a stale
+  // resumed/top-route flag leaves the gate closed and
+  // the whole page blank behind the mesh background.
+  Timer? _entryGateWatchdog;
   bool _energyLoadRunning = false;
   bool _energyLoadPending = false;
   bool _energyLoadPendingForce = false;
@@ -584,6 +590,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
 
   @override
   void dispose() {
+    _entryGateWatchdog?.cancel();
     _entrySettleTimer?.cancel();
     _interactionPersistTimer?.cancel();
     final void Function(AnimationStatus)? listener =
@@ -1579,6 +1586,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       }
     }
     _scheduleEntryConsume();
+    _armEntryGateWatchdog();
   }
 
   /// Consume the pending entry token on a visible
@@ -1604,9 +1612,68 @@ class _NowBriefScreenState extends State<NowBriefScreen>
           topPageRoute: _routeIsTopPage,
         );
         if (consumed != null) {
+          _entryGateWatchdog?.cancel();
           _entryRevealGate.value = true;
+        } else {
+          // F86: the hop missed — a cached flag said
+          // not-visible. Never leave the token pending
+          // with no retry: the watchdog re-checks with
+          // ground truth and opens the gate once Brief
+          // is provably on screen.
+          _armEntryGateWatchdog(
+            delay: const Duration(milliseconds: 400),
+          );
         }
       });
+    });
+  }
+
+  /// F86 fail-safe: while an entry token is pending,
+  /// poll ground truth (binding lifecycle + route
+  /// isCurrent, not the cached flags the one-shot hop
+  /// trusted) and force-consume as soon as Brief is
+  /// actually visible. The normal path consumes in
+  /// ~2 frames, so the 900ms first check only ever
+  /// fires on a stuck entry; the stagger then still
+  /// plays in full, just late. While genuinely
+  /// backgrounded or covered (sheet/dialog/page
+  /// above) it keeps waiting instead of burning the
+  /// animation off-screen.
+  void _armEntryGateWatchdog({
+    Duration delay = const Duration(milliseconds: 900),
+  }) {
+    if (!_entryGate.hasPending) return;
+    _entryGateWatchdog?.cancel();
+    _entryGateWatchdog = Timer(delay, () {
+      if (!mounted || !_entryGate.hasPending) return;
+      final AppLifecycleState? lifecycle =
+          WidgetsBinding.instance.lifecycleState;
+      final bool lifecycleResumed =
+          lifecycle == null ||
+          lifecycle == AppLifecycleState.resumed;
+      final ModalRoute<dynamic>? route = ModalRoute.of(context);
+      final bool routeCurrent = route == null || route.isCurrent;
+      if (!nowBriefEntryGateForceOpen(
+        hasPending: _entryGate.hasPending,
+        lifecycleResumed: lifecycleResumed,
+        routeCurrent: routeCurrent,
+      )) {
+        _armEntryGateWatchdog(
+          delay: const Duration(milliseconds: 400),
+        );
+        return;
+      }
+      // Ground truth says visible: repair the cached
+      // flags the missed hop trusted, then consume.
+      _appResumed = true;
+      _routeIsTopPage = true;
+      final int? consumed = _entryGate.consume(
+        resumed: true,
+        topPageRoute: true,
+      );
+      if (consumed != null) {
+        _entryRevealGate.value = true;
+      }
     });
   }
 
@@ -1888,6 +1955,11 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     Widget child, {
     String? id,
     VoidCallback? onVisible,
+    // F86: card-section index for the first-two gate;
+    // header/intros default to an always-shown slot,
+    // cardItem passes its section so a card and its
+    // heading appear together.
+    int sectionIndex = 0,
   }) {
     final String revealKey = '${id ?? index}';
     return _NowBriefReveal(
@@ -1898,6 +1970,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         'now-brief-reveal-$_revealEpoch-$revealKey',
       ),
       index: index,
+      sectionIndex: sectionIndex,
       direction: _scrollDirection,
       entryGate: _entryRevealGate,
       alreadyRevealed: _revealedCardKeys.contains(revealKey),
@@ -3865,19 +3938,23 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                       strings.nowBriefContentToIncludeTitle,
                       strings.nowBriefContentToIncludeDescription,
                     ),
+                    // F86: weather is fixed first and
+                    // always shown, so it has no toggle
+                    // row here at all.
                     for (final String id in nowBriefContentCardIds)
-                      row(
-                        id: id,
-                        value: _contentSettings.includes(id),
-                        enabled: true,
-                        onChanged: (bool next) {
-                          unawaited(
-                            _saveContentSettings(
-                              _contentSettings.withIncluded(id, next),
-                            ),
-                          );
-                        },
-                      ),
+                      if (id != nowBriefFixedFirstCardId)
+                        row(
+                          id: id,
+                          value: _contentSettings.includes(id),
+                          enabled: true,
+                          onChanged: (bool next) {
+                            unawaited(
+                              _saveContentSettings(
+                                _contentSettings.withIncluded(id, next),
+                              ),
+                            );
+                          },
+                        ),
                     // F81: no drag-order list and no
                     // Interests section here any more.
                     // Long-press drag on the page itself
@@ -5281,6 +5358,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         // prioritised card and its intro reveal together.
         _stagger(
           index + 1,
+          sectionIndex: index,
           NowBriefGradientHeading(
             prefix: prefix,
             topic: topic,
@@ -5306,6 +5384,68 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         ),
         const SizedBox(height: 12),
       ],
+    );
+
+    // F86: weather is fixed first and not draggable.
+    // It renders in its own sliver above the
+    // reorderable list, so no drag can move or
+    // displace it; only the movable cards below
+    // reorder. Reveal indices keep weather at slot 0
+    // (stagger index 1) and movable cards after it.
+    final List<String> movableCardIds = <String>[
+      for (final String id in orderedCardIds)
+        if (id != nowBriefFixedFirstCardId) id,
+    ];
+    Widget cardItem(String id, int i) => Listener(
+      onPointerDown: (_) {
+        if (_tappedThisVisit.add(id)) {
+          _recordInteraction(
+            id,
+            NowBriefInteractionStats.tapWeight,
+          );
+        }
+      },
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            if (showAlarmIntro && id == 'alarm')
+              sectionIntro(
+                i,
+                revealId: 'alarm-intro',
+                prefix: strings.nowBriefAlarmIntroPrefix,
+                topic: strings.nowBriefAlarmIntroTopic,
+                kind: NowBriefHeadingKind.alarm,
+                suffix: strings.nowBriefAlarmIntroSuffix,
+              ),
+            if (showEnergyIntro && id == 'energy')
+              sectionIntro(
+                i,
+                revealId: 'energy-intro',
+                prefix: strings.nowBriefEnergyIntroPrefix,
+                topic: strings.nowBriefEnergyIntroTopic,
+                kind: NowBriefHeadingKind.energy,
+                suffix: strings.nowBriefEnergyIntroSuffix,
+              ),
+            if (showDeviceIntro && id == 'devices')
+              sectionIntro(
+                i,
+                revealId: 'device-intro',
+                prefix: strings.nowBriefSectionIntroPrefix,
+                topic: strings.nowBriefSectionIntroTopic,
+                kind: NowBriefHeadingKind.devices,
+              ),
+            _stagger(
+              i + 1,
+              sectionIndex: i,
+              cardFor(id),
+              id: id,
+              onVisible: () => _ensureCardLoaded(id),
+            ),
+          ],
+        ),
+      ),
     );
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -5532,19 +5672,30 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                       ),
                     ),
                   ),
+                  // F86: weather fixed first, outside
+                  // the reorderable list — long-press
+                  // cannot drag it and no other card
+                  // can be dropped above it.
                   SliverPadding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
-                    // F81: long-press a card and drag it
-                    // directly on the page. The delayed
-                    // drag listener wraps the whole card;
-                    // inner long-presses (Energy title
-                    // simulation, news dismiss) join the
-                    // gesture arena first and keep theirs.
+                    sliver: SliverToBoxAdapter(
+                      child: cardItem(nowBriefFixedFirstCardId, 0),
+                    ),
+                  ),
+                  SliverPadding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    // F81: long-press a movable card and
+                    // drag it directly on the page. The
+                    // delayed drag listener wraps the
+                    // whole card; inner long-presses
+                    // (Energy title simulation, news
+                    // dismiss) join the gesture arena
+                    // first and keep theirs.
                     sliver: SliverReorderableList(
-                      itemCount: orderedCardIds.length,
+                      itemCount: movableCardIds.length,
                       onReorder: (int oldIndex, int newIndex) {
                         final List<String> next = <String>[
-                          ...orderedCardIds,
+                          ...movableCardIds,
                         ];
                         if (newIndex > oldIndex) newIndex--;
                         final String moved = next.removeAt(oldIndex);
@@ -5568,60 +5719,12 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                             child: child,
                           ),
                       itemBuilder: (BuildContext context, int i) {
-                        final String id = orderedCardIds[i];
+                        final String id = movableCardIds[i];
                         return ReorderableDelayedDragStartListener(
                           key: ValueKey<String>('card-$id'),
                           index: i,
-                          child: Listener(
-                          onPointerDown: (_) {
-                            if (_tappedThisVisit.add(id)) {
-                              _recordInteraction(
-                                id,
-                                NowBriefInteractionStats.tapWeight,
-                              );
-                            }
-                          },
-                          child: Padding(
-                          padding: const EdgeInsets.only(bottom: 16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              if (showAlarmIntro && id == 'alarm')
-                                sectionIntro(
-                                  i,
-                                  revealId: 'alarm-intro',
-                                  prefix: strings.nowBriefAlarmIntroPrefix,
-                                  topic: strings.nowBriefAlarmIntroTopic,
-                                  kind: NowBriefHeadingKind.alarm,
-                                  suffix: strings.nowBriefAlarmIntroSuffix,
-                                ),
-                              if (showEnergyIntro && id == 'energy')
-                                sectionIntro(
-                                  i,
-                                  revealId: 'energy-intro',
-                                  prefix: strings.nowBriefEnergyIntroPrefix,
-                                  topic: strings.nowBriefEnergyIntroTopic,
-                                  kind: NowBriefHeadingKind.energy,
-                                  suffix: strings.nowBriefEnergyIntroSuffix,
-                                ),
-                              if (showDeviceIntro && id == 'devices')
-                                sectionIntro(
-                                  i,
-                                  revealId: 'device-intro',
-                                  prefix: strings.nowBriefSectionIntroPrefix,
-                                  topic: strings.nowBriefSectionIntroTopic,
-                                  kind: NowBriefHeadingKind.devices,
-                                ),
-                              _stagger(
-                                i + 1,
-                                cardFor(id),
-                                id: id,
-                                onVisible: () => _ensureCardLoaded(id),
-                              ),
-                            ],
-                          ),
-                          ),
-                          ),
+                          // +1: weather holds slot 0.
+                          child: cardItem(id, i + 1),
                         );
                       },
                     ),
@@ -5960,6 +6063,7 @@ class _NowBriefReveal extends StatefulWidget {
   const _NowBriefReveal({
     super.key,
     required this.index,
+    this.sectionIndex = 0,
     required this.direction,
     required this.entryGate,
     required this.child,
@@ -5970,6 +6074,10 @@ class _NowBriefReveal extends StatefulWidget {
   });
 
   final int index;
+
+  /// F86 first-two-sections gate (see
+  /// nowBriefSectionRevealAllowed).
+  final int sectionIndex;
 
   /// Page-level scroll direction gate.
   final ValueListenable<NowBriefScrollDirection> direction;
@@ -6078,8 +6186,15 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
   /// stay armed; if the user turns back down before
   /// reaching them, they still animate on entry.
   void _onDirectionChanged() {
-    if (!mounted ||
-        widget.direction.value != NowBriefScrollDirection.up) {
+    if (!mounted) return;
+    if (widget.direction.value ==
+        NowBriefScrollDirection.down) {
+      // F86: scrolling releases sections past the
+      // first two.
+      if (!_started) _checkVisible();
+      return;
+    }
+    if (widget.direction.value != NowBriefScrollDirection.up) {
       return;
     }
     if (_started) {
@@ -6134,6 +6249,23 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
     final bool firstCheck = _firstCheck;
     _firstCheck = false;
     if (!visible) return;
+    // F86: exactly the first two card sections (with
+    // their headings) appear on entry; later sections
+    // stay hidden even if their top fits the first
+    // screenful, until the user scrolls.
+    if (!nowBriefSectionRevealAllowed(
+      sectionIndex: widget.sectionIndex,
+      pixels: _position?.pixels ?? 0,
+      // No dimensions yet must not read as unscrollable.
+      maxScrollExtent:
+          (_position?.hasContentDimensions ?? false)
+              ? _position!.maxScrollExtent
+              : double.infinity,
+      alreadyRevealed: widget.alreadyRevealed,
+      passComplete: widget.passComplete?.value ?? false,
+    )) {
+      return;
+    }
     _started = true;
     _position?.removeListener(_checkVisible);
     widget.onRevealStarted?.call();
@@ -6155,7 +6287,7 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
     }
     // Only the first screenful keeps the native
     // container stagger; scroll-reached cards start now.
-    final int delayMs = firstCheck
+    final int delayMs = firstCheck && widget.sectionIndex <= 1
         ? (widget.index == 0
               ? 0
               : widget.index == 1

@@ -72,33 +72,54 @@ internal object NowBriefWidgetText {
             }
         }
 
-    /** Native-style recap line when no real highlight is cached. */
+    /**
+     * F86 subtitle topic logic, native REA: the title
+     * carries the period and this opener complements
+     * it, never repeats it. Native pairs are "Good
+     * evening" -> "Here's a recap of your day." and
+     * "Late night recap" -> "Enjoy a peaceful and
+     * restful night."; the clone previously prefixed
+     * a real highlight with "Đây là tổng kết đêm
+     * muộn của bạn." under the title "Tổng kết đêm
+     * muộn", repeating the recap before the document.
+     * Strings are the verbatim native
+     * insight_description_* lines (early_morning_1,
+     * early_afternoon_3, evening_1, night_1) with
+     * their vi/ru resource translations.
+     */
     fun periodSentence(period: NowBriefPeriod, lang: String): String =
         when (period) {
             NowBriefPeriod.MORNING -> when (lang) {
-                "vi" -> "Bắt đầu ngày mới với bản tóm tắt này."
-                "ru" -> "Начните день с этой сводки."
+                "vi" -> "Khởi đầu ngày mới với đề xuất này."
+                "ru" -> "Начинайте день с просмотра сводки."
                 else -> "Start your day with this briefing."
             }
             NowBriefPeriod.MIDDAY,
             NowBriefPeriod.AFTERNOON -> when (lang) {
-                "vi" -> "Đây là tóm tắt buổi chiều của bạn."
-                "ru" -> "Вот ваша сводка на вторую половину дня."
-                else -> "Here's your afternoon briefing."
+                "vi" -> "Chúc bạn có một buổi chiều tuyệt vời!"
+                "ru" -> "Надеемся, у вас отличный день!"
+                else -> "Hope you're having a great afternoon!"
             }
             NowBriefPeriod.EVENING -> when (lang) {
-                "vi" -> "Đây là tổng kết ngày của bạn."
-                "ru" -> "Вот итоги вашего дня."
+                "vi" -> "Sau đây là tổng kết về ngày của bạn."
+                "ru" -> "Вот сводка за день."
                 else -> "Here's a recap of your day."
             }
             NowBriefPeriod.NIGHT -> when (lang) {
-                "vi" -> "Đây là tổng kết đêm muộn của bạn."
-                "ru" -> "Вот итоги поздней ночи."
-                else -> "Here's your late night recap."
+                "vi" ->
+                    "Hãy tận hưởng một đêm thật bình yên và thư giãn nhé."
+                "ru" ->
+                    "Желаем спокойного и приятного ночного отдыха."
+                else -> "Enjoy a peaceful and restful night."
             }
         }
 
-    /** 4x2: period intro sentence + real highlight sentence. */
+    /**
+     * 4x2 subtitle: complementary period opener + the
+     * real highlight document. 2x2 shows the document
+     * only; with no real highlight both sizes show
+     * the opener alone (the dedupe below).
+     */
     fun briefing(
         period: NowBriefPeriod, lang: String, highlight: String
     ): String {

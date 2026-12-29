@@ -157,6 +157,70 @@ void main() {
       expect(gate.consume(resumed: true, topPageRoute: true), third);
     });
 
+    // F86 blank-page fail-safe: a pending token whose
+    // one-shot consume hop missed must still open the
+    // gate once Brief is provably visible, and must
+    // keep waiting while genuinely hidden so the
+    // stagger is not burned off-screen.
+    test('watchdog force-opens only on ground-truth visible', () {
+      expect(
+        nowBriefEntryGateForceOpen(
+          hasPending: true,
+          lifecycleResumed: true,
+          routeCurrent: true,
+        ),
+        isTrue,
+      );
+      expect(
+        nowBriefEntryGateForceOpen(
+          hasPending: true,
+          lifecycleResumed: false,
+          routeCurrent: true,
+        ),
+        isFalse,
+      );
+      expect(
+        nowBriefEntryGateForceOpen(
+          hasPending: true,
+          lifecycleResumed: true,
+          routeCurrent: false,
+        ),
+        isFalse,
+      );
+      expect(
+        nowBriefEntryGateForceOpen(
+          hasPending: false,
+          lifecycleResumed: true,
+          routeCurrent: true,
+        ),
+        isFalse,
+      );
+    });
+
+    test('stuck pending token still consumes via watchdog path', () {
+      final NowBriefEntryTokenGate gate = NowBriefEntryTokenGate();
+      final int token = gate.issue();
+      gate.queue(token);
+      // The missed hop: cached flags said not visible.
+      expect(
+        gate.consume(resumed: false, topPageRoute: true),
+        isNull,
+      );
+      expect(gate.hasPending, isTrue);
+      // Watchdog ground truth says visible: force path
+      // consumes the same token, animation plays once.
+      expect(
+        nowBriefEntryGateForceOpen(
+          hasPending: gate.hasPending,
+          lifecycleResumed: true,
+          routeCurrent: true,
+        ),
+        isTrue,
+      );
+      expect(gate.consume(resumed: true, topPageRoute: true), token);
+      expect(gate.hasPending, isFalse);
+    });
+
     test('duplicate signals for one entry merge into one pass', () {
       final NowBriefEntryTokenGate gate = NowBriefEntryTokenGate();
       final int destination = gate.issue();
@@ -224,10 +288,62 @@ void main() {
       expect(screen, isNot(contains('didPushNext(Route')));
       expect(screen, isNot(contains('didPopNext(Route')));
       expect(screen, contains('_backgroundedSinceEntry'));
+      // F86 blank-page fail-safe: pending token arms a
+      // watchdog that re-checks ground truth (binding
+      // lifecycle + route isCurrent), force-opens the
+      // gate, and is cancelled on consume/dispose so
+      // content can never stay hidden behind the gate.
+      expect(screen, contains('_armEntryGateWatchdog'));
+      expect(screen, contains('nowBriefEntryGateForceOpen'));
+      expect(
+        screen,
+        contains('WidgetsBinding.instance.lifecycleState'),
+      );
+      expect(screen, contains('route.isCurrent'));
+      expect(screen, contains('_entryGateWatchdog?.cancel()'));
       // Reduced motion still settles instantly once the
       // entry gate opens; cards never stay hidden.
       expect(screen, contains('disableAnimations'));
       expect(screen, contains('entryGate: _entryRevealGate'));
+    });
+
+    test('exactly first two sections reveal on entry (F86)', () {
+      bool allowed(int section, {double pixels = 0}) =>
+          nowBriefSectionRevealAllowed(
+            sectionIndex: section,
+            pixels: pixels,
+            maxScrollExtent: 1200,
+            alreadyRevealed: false,
+            passComplete: false,
+          );
+      // Weather + first movable card on entry; the
+      // third section waits for a scroll even if its
+      // top fits the first screenful.
+      expect(allowed(0), isTrue);
+      expect(allowed(1), isTrue);
+      expect(allowed(2), isFalse);
+      expect(allowed(8), isFalse);
+      expect(allowed(2, pixels: 40), isTrue);
+      // Unscrollable page releases so nothing is
+      // unreachable; revealed/pass-complete settle.
+      expect(
+        nowBriefSectionRevealAllowed(
+          sectionIndex: 2,
+          pixels: 0,
+          maxScrollExtent: 0,
+          alreadyRevealed: false,
+          passComplete: false,
+        ),
+        isTrue,
+      );
+      // Wiring: card and its intro heading share the
+      // section index, so they appear together.
+      final String screen = read(
+        'lib/screens/redesign/now_brief_screen.dart',
+      );
+      expect(screen, contains('sectionIndex: i,'));
+      expect(screen, contains('sectionIndex: index,'));
+      expect(screen, contains('nowBriefSectionRevealAllowed'));
     });
 
     test('native destination clears only after Dart receipt', () {

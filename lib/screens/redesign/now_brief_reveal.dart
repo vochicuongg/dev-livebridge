@@ -158,3 +158,60 @@ class NowBriefEntryTokenGate {
     return pending;
   }
 }
+
+/// F86 fail-safe for the entry gate.
+///
+/// Device evidence (30/12/2026, widget entry): Brief
+/// painted only the mesh background with back/settings
+/// — header and every card held at alpha 0 because the
+/// entry token stayed pending. The consume attempt is
+/// a one-shot two-post-frame hop gated on cached
+/// resumed/top-route flags; if that hop lands while
+/// bring-forward has not yet delivered the resumed
+/// callback (or a flag is stale), consume returns null
+/// and nothing retries until the next lifecycle/route
+/// event, which may never come for a page already on
+/// screen. Content must never stay hidden behind an
+/// animation gate, so a watchdog re-checks with
+/// ground truth — the binding's lifecycle state and
+/// the route's own isCurrent — instead of the cached
+/// flags, and force-consumes once Brief is provably
+/// visible. While genuinely covered/backgrounded it
+/// keeps waiting, so the stagger is not burned
+/// off-screen; once visible it still plays in full.
+bool nowBriefEntryGateForceOpen({
+  required bool hasPending,
+  required bool lifecycleResumed,
+  required bool routeCurrent,
+}) => hasPending && lifecycleResumed && routeCurrent;
+
+/// F86: exactly the first two card sections appear on
+/// entry, with their headings/intros; the rest reveal
+/// only once the user scrolls. Cường confirmed this
+/// on device (30/12/2026) and REA matches:
+/// MomentsListWidgetView FIRST_AI_BRIEF_DATA_INDEX_MAX
+/// = 0 and FIRST_AI_BRIEF_DATA_INDEX_STAGGERED_MAX = 1
+/// bound the initial stagger to indices 0 and 1. The
+/// clone's reveal is viewport-triggered, so without
+/// this gate a small third card (alarm/phone) whose
+/// top fits the first screenful would also appear on
+/// entry. [sectionIndex] counts card sections only:
+/// weather 0, first movable card 1, the rest 2+; a
+/// section's intro heading carries its card's index
+/// so heading and card appear together. The page
+/// header is not a card section and always shows.
+/// A page too short to scroll at all
+/// ([maxScrollExtent] ~0, e.g. most cards disabled)
+/// releases the gate so no card is unreachable.
+bool nowBriefSectionRevealAllowed({
+  required int sectionIndex,
+  required double pixels,
+  required double maxScrollExtent,
+  required bool alreadyRevealed,
+  required bool passComplete,
+}) =>
+    sectionIndex <= 1 ||
+    pixels > 1 ||
+    maxScrollExtent <= 1 ||
+    alreadyRevealed ||
+    passComplete;
