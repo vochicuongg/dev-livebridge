@@ -1,6 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="32dp" android:height="32dp" android:viewportWidth="114" android:viewportHeight="114">
-    <path android:fillColor="#4B5FE0" android:pathData="M57,0a57,57 0,1 1,0 114a57,57 0,1 1,0 -114" />
-    <path android:fillColor="#FFFFFF" android:pathData="M35,58a22,26 0,0 1,44 0z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M29,58h56v5h-56zM39,70h36v5h-36zM50,82h14v5h-14z" />
-</vector>
+<!-- F71: evening gradient disc matching the placed
+     widget icon (fallback stops F5CC99/ED69DD/9554F4),
+     not the old solid blue disc. Preview layouts are
+     static, so the evening disc is the representative
+     period shown in the picker at night. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="oval">
+            <gradient android:angle="270" android:startColor="#F5CC99" android:centerColor="#ED69DD" android:endColor="#9554F4" android:type="linear" />
+        </shape>
+    </item>
+    <item android:drawable="@drawable/now_brief_widget_preview_icon_glyph" />
+</layer-list>
