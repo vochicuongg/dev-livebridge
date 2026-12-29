@@ -109,9 +109,12 @@ class NowBriefScreen extends StatefulWidget {
   /// route covered by another page knows when it is
   /// returned to (didPopNext) and replays then, while
   /// sheets/dialogs opened inside Brief do not count
-  /// as leaving and re-entering.
-  static final RouteObserver<ModalRoute<dynamic>> routeObserver =
-      RouteObserver<ModalRoute<dynamic>>();
+  /// as leaving and re-entering. RouteAware callbacks
+  /// take no route argument, so the PageRoute type
+  /// filter is what keeps popup routes (sheets and
+  /// dialogs) from reaching didPushNext/didPopNext.
+  static final RouteObserver<PageRoute<dynamic>> routeObserver =
+      RouteObserver<PageRoute<dynamic>>();
 
   static int issueEntryToken() => _entryTokens.issue();
 
@@ -406,7 +409,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   bool _appResumed = true;
   bool _backgroundedSinceEntry = false;
   bool _routeIsTopPage = true;
-  ModalRoute<dynamic>? _subscribedRoute;
+  PageRoute<dynamic>? _subscribedRoute;
   int _entryConsumeGeneration = 0;
   bool _energyLoadRunning = false;
   bool _energyLoadPending = false;
@@ -544,7 +547,9 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final ModalRoute<dynamic>? route = ModalRoute.of(context);
+    final ModalRoute<dynamic>? modalRoute = ModalRoute.of(context);
+    final PageRoute<dynamic>? route =
+        modalRoute is PageRoute<dynamic> ? modalRoute : null;
     if (route != _subscribedRoute) {
       if (_subscribedRoute != null) {
         NowBriefScreen.routeObserver.unsubscribe(this);
@@ -1612,18 +1617,16 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   }
 
   @override
-  void didPushNext(Route<dynamic> nextRoute) {
-    // Only a page route covers Brief; sheets and
-    // dialogs opened inside Brief are part of the
-    // same entry and must not re-arm the animation.
-    if (nextRoute is PageRoute<dynamic>) {
-      _routeIsTopPage = false;
-    }
+  void didPushNext() {
+    // The observer only reports PageRoutes, so only a
+    // page covers Brief here; sheets and dialogs
+    // opened inside Brief are part of the same entry
+    // and must not re-arm the animation.
+    _routeIsTopPage = false;
   }
 
   @override
-  void didPopNext(Route<dynamic> nextRoute) {
-    if (nextRoute is! PageRoute<dynamic>) return;
+  void didPopNext() {
     _routeIsTopPage = true;
     // Returning to Brief from a page above it (or a
     // destination popUntil uncovering it) is a new

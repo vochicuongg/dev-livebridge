@@ -211,8 +211,18 @@ void main() {
       expect(screen, contains('_revealedCardKeys.clear()'));
       expect(screen, contains('_scrollController.jumpTo(0)'));
       expect(screen, contains('_revealEpoch++'));
-      expect(screen, contains('void didPopNext'));
-      expect(screen, contains('nextRoute is! PageRoute<dynamic>'));
+      // F84: RouteAware callbacks take no arguments;
+      // the PageRoute-typed observer is the filter
+      // that keeps sheets/dialogs from re-arming the
+      // entry animation.
+      expect(screen, contains('void didPushNext()'));
+      expect(screen, contains('void didPopNext()'));
+      expect(
+        screen,
+        contains('RouteObserver<PageRoute<dynamic>> routeObserver'),
+      );
+      expect(screen, isNot(contains('didPushNext(Route')));
+      expect(screen, isNot(contains('didPopNext(Route')));
       expect(screen, contains('_backgroundedSinceEntry'));
       // Reduced motion still settles instantly once the
       // entry gate opens; cards never stay hidden.
