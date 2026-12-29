@@ -247,4 +247,54 @@ void main() {
       );
     });
   });
+
+  group('F67 sun insight is the next solar event', () {
+    final List<DateTime> sunrises = <DateTime>[
+      DateTime(2026, 12, 30, 6, 12),
+      DateTime(2026, 12, 31, 6, 13),
+    ];
+    final List<DateTime> sunsets = <DateTime>[
+      DateTime(2026, 12, 30, 17, 40),
+      DateTime(2026, 12, 31, 17, 41),
+    ];
+
+    test('00:53 names sunrise, not today sunset', () {
+      final NowBriefWeatherStripSlot? next = nowBriefNextSunEvent(
+        now: DateTime(2026, 12, 30, 0, 53),
+        sunrises: sunrises,
+        sunsets: sunsets,
+      );
+      expect(next?.sunEvent, NowBriefSunEventKind.sunrise);
+      expect(next?.at, DateTime(2026, 12, 30, 6, 12));
+    });
+
+    test('daytime names sunset; after sunset tomorrow sunrise', () {
+      expect(
+        nowBriefNextSunEvent(
+          now: DateTime(2026, 12, 30, 10),
+          sunrises: sunrises,
+          sunsets: sunsets,
+        )?.sunEvent,
+        NowBriefSunEventKind.sunset,
+      );
+      final NowBriefWeatherStripSlot? night = nowBriefNextSunEvent(
+        now: DateTime(2026, 12, 30, 21),
+        sunrises: sunrises,
+        sunsets: sunsets,
+      );
+      expect(night?.sunEvent, NowBriefSunEventKind.sunrise);
+      expect(night?.at, DateTime(2026, 12, 31, 6, 13));
+    });
+
+    test('no future event is null, never invented', () {
+      expect(
+        nowBriefNextSunEvent(
+          now: DateTime(2027),
+          sunrises: sunrises,
+          sunsets: sunsets,
+        ),
+        isNull,
+      );
+    });
+  });
 }

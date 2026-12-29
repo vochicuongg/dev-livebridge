@@ -266,3 +266,32 @@ List<NowBriefWeatherStripSlot> nowBriefWeatherStrip({
       });
   return slots;
 }
+
+/// F67: the sun insight names the NEXT solar event,
+/// not always today's sunset. At 00:53 today's sunset
+/// (17:40) is still ahead, so the old sunset-only row
+/// read "don't miss sunset" all night; the next event
+/// then is sunrise. Before sunrise -> sunrise, daytime
+/// -> sunset, after sunset -> tomorrow's sunrise.
+/// Only real Open-Meteo times; null when none is ahead.
+NowBriefWeatherStripSlot? nowBriefNextSunEvent({
+  required DateTime now,
+  required Iterable<DateTime> sunrises,
+  required Iterable<DateTime> sunsets,
+}) {
+  NowBriefWeatherStripSlot? next;
+  void consider(DateTime at, NowBriefSunEventKind kind) {
+    if (!at.isAfter(now)) return;
+    if (next == null || at.isBefore(next!.at)) {
+      next = NowBriefWeatherStripSlot.sun(at, kind);
+    }
+  }
+
+  for (final DateTime at in sunrises) {
+    consider(at, NowBriefSunEventKind.sunrise);
+  }
+  for (final DateTime at in sunsets) {
+    consider(at, NowBriefSunEventKind.sunset);
+  }
+  return next;
+}

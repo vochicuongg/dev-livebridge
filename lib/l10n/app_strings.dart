@@ -3035,6 +3035,11 @@ class AppStrings {
     ru: 'Закат в $time',
     vi: 'Hoàng hôn lúc $time',
   );
+  String nowBriefSunriseAt(String time) => tr(
+    en: 'Sunrise at $time',
+    ru: 'Восход в $time',
+    vi: 'Bình minh lúc $time',
+  );
   String nowBriefTomorrowRange(int high, int low) => tr(
     en: 'Tomorrow ↑$high° / ↓$low°',
     ru: 'Завтра ↑$high° / ↓$low°',
@@ -3081,6 +3086,11 @@ class AppStrings {
     en: "Don't miss sunset",
     ru: 'Не пропустите закат',
     vi: 'Đừng bỏ lỡ hoàng hôn',
+  );
+  String get nowBriefDontMissSunrise => tr(
+    en: "Don't miss sunrise",
+    ru: 'Не пропустите восход',
+    vi: 'Đừng bỏ lỡ bình minh',
   );
 
   String get nowBriefCaseLabel => tr(

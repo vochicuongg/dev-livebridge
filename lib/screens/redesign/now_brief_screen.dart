@@ -1800,11 +1800,29 @@ class _NowBriefScreenState extends State<NowBriefScreen>
           hasSunset: sunsetAt != null,
           sunsetAhead: sunsetTime.isNotEmpty,
         );
+    // F67: the sun row names the next solar event
+    // (sunrise before dawn, sunset in daytime,
+    // tomorrow's sunrise after sunset), never
+    // "don't miss sunset" at 00:53.
+    final NowBriefWeatherStripSlot? nextSun =
+        nowBriefNextSunEvent(
+          now: DateTime.now(),
+          sunrises: sunTimes(
+            <String>['sunrise', 'tomorrowSunrise'],
+          ),
+          sunsets: sunTimes(
+            <String>['sunset', 'tomorrowSunset'],
+          ),
+        );
+    final String nextSunTime = nextSun == null
+        ? ''
+        : '${nextSun.at.hour.toString().padLeft(2, '0')}:'
+              '${nextSun.at.minute.toString().padLeft(2, '0')}';
     // F56: at most two native-style insight rows
     // (filterInsightsForDayCard cap), built only from
     // real Open-Meteo values: today's temperature
-    // comparison, don't-miss-sunset while sunset is
-    // still ahead, then UV/AQI fill any free row.
+    // comparison, don't-miss-next-sun-event, then
+    // UV/AQI fill any free row.
     final List<Widget> insights = <Widget>[
       if (high is num && yesterdayHigh is num)
         _weatherInsightRow(
@@ -1814,10 +1832,14 @@ class _NowBriefScreenState extends State<NowBriefScreen>
             nowBriefTempComparison(high, yesterdayHigh),
           ),
         ),
-      if (sunsetTime.isNotEmpty)
+      if (nextSun != null)
         _weatherInsightRow(
-          strings.nowBriefDontMissSunset,
-          strings.nowBriefSunsetAt(sunsetTime),
+          nextSun.sunEvent == NowBriefSunEventKind.sunrise
+              ? strings.nowBriefDontMissSunrise
+              : strings.nowBriefDontMissSunset,
+          nextSun.sunEvent == NowBriefSunEventKind.sunrise
+              ? strings.nowBriefSunriseAt(nextSunTime)
+              : strings.nowBriefSunsetAt(nextSunTime),
         ),
       if (showUv)
         _weatherInsightRow(strings.nowBriefUvLabel, uv.toStringAsFixed(0)),
