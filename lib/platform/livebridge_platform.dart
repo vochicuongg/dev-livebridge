@@ -898,6 +898,23 @@ class LiveBridgePlatform {
       _askBool('getNowBriefEnabled');
   static Future<bool> setNowBriefEnabled(bool value) =>
       _askBool('setNowBriefEnabled', {'value': value});
+  // F47: content selection lives inside Open Now Brief
+  // (page gear), mirroring the native Content to
+  // include + interests/priority settings. Native
+  // stores the choice; defaults include every existing
+  // card, music included.
+  static Future<Map<dynamic, dynamic>?>
+  getNowBriefContentSettings() =>
+      _channel.invokeMapMethod<dynamic, dynamic>(
+        'getNowBriefContentSettings',
+      );
+  static Future<bool> setNowBriefContentSettings({
+    required List<String> included,
+    required List<String> prioritized,
+  }) => _askBool('setNowBriefContentSettings', {
+    'included': included,
+    'prioritized': prioritized,
+  });
   static Future<Map<dynamic, dynamic>?> getNowBriefData() =>
       _channel.invokeMapMethod<dynamic, dynamic>('getNowBriefData');
   // F16: device scan runs on its own channel/thread so the
@@ -934,9 +951,12 @@ class LiveBridgePlatform {
 
   // F24: news cache first, RSS refresh merges over it;
   // a failed fetch returns the same cache. Music rides
-  // the F19 live stream as a 'music' patch (null hides
-  // the card); these two only open the original article
-  // / the playing app.
+  // the F19 live stream as a 'music' patch. F47: the
+  // patch always carries a state (real session, or an
+  // honest no-playback state with the installed music
+  // app to open), so a selected music card never
+  // silently disappears. These two only open the
+  // original article / the music app.
   static Future<Map<dynamic, dynamic>?> getNowBriefNews(
     String language,
   ) =>

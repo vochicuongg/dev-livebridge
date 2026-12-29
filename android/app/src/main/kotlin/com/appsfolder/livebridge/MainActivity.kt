@@ -68,6 +68,7 @@ import com.kakao.taxi.liveupdate.LiveUpdateNotifier
 import com.kakao.taxi.liveupdate.LiveUpdateNotificationListenerService
 import com.kakao.taxi.liveupdate.NetworkSpeedForegroundService
 import com.kakao.taxi.liveupdate.NowBriefCapsule
+import com.kakao.taxi.liveupdate.NowBriefContentSettings
 import com.kakao.taxi.liveupdate.NowBriefEnergy
 import com.kakao.taxi.liveupdate.EnergyVideoViewFactory
 import com.kakao.taxi.liveupdate.NowBriefMusic
@@ -909,25 +910,25 @@ class MainActivity : FlutterActivity() {
             // without registering a callback per session,
             // so the existing 15s tick re-reads it; the
             // signature excludes the cover bytes, so an
-            // unchanged track is never re-emitted. A null
-            // map is a real state (nothing playing) and
-            // hides the card.
+            // unchanged track is never re-emitted. F47:
+            // nothing playing is still a real state map
+            // (hasSession=false plus the installed music
+            // app to open), so a selected music card
+            // stays visible with an honest empty state
+            // instead of disappearing.
             private fun refreshMusic() {
                 deviceExecutor.execute {
                     if (activeSink == null) return@execute
                     val music = NowBriefMusic.statusMap(
                         applicationContext
                     )
-                    val signature = if (music == null) {
-                        "none"
-                    } else {
-                        listOf(
-                            music["packageName"],
-                            music["title"],
-                            music["artist"],
-                            music["isPlaying"]
-                        ).joinToString("|")
-                    }
+                    val signature = listOf(
+                        music["hasSession"],
+                        music["packageName"],
+                        music["title"],
+                        music["artist"],
+                        music["isPlaying"]
+                    ).joinToString("|")
                     if (signature == lastMusicSignature) {
                         return@execute
                     }
@@ -2843,6 +2844,26 @@ class MainActivity : FlutterActivity() {
                     call.argument<Boolean>("value") ?: false
                 )
                 NowBriefCapsule.sync(applicationContext)
+                res.success(true)
+            }
+            // F47: content selection from the gear inside
+            // Open Now Brief. No new settings row outside
+            // the Brief page (F2/F5 rule).
+            "getNowBriefContentSettings" -> {
+                res.success(
+                    NowBriefContentSettings.statusMap(
+                        applicationContext
+                    )
+                )
+            }
+            "setNowBriefContentSettings" -> {
+                NowBriefContentSettings.save(
+                    applicationContext,
+                    call.argument<List<String>>("included"),
+                    call.argument<List<String>>(
+                        "prioritized"
+                    )
+                )
                 res.success(true)
             }
             // F16: instant snapshot (phone/usage/cached

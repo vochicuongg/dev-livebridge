@@ -58,7 +58,6 @@ internal object NowBriefCapsule {
     private const val ONGOING_PREFIX = "android.ongoingActivityNoti."
     private const val KEY_STYLE = "${ONGOING_PREFIX}style"
     private const val KEY_PRIMARY_INFO = "${ONGOING_PREFIX}primaryInfo"
-    private const val KEY_SECONDARY_INFO = "${ONGOING_PREFIX}secondaryInfo"
     private const val KEY_CHIP_BG_COLOR =
         "${ONGOING_PREFIX}chipBgColor"
     private const val KEY_CHIP_ICON = "${ONGOING_PREFIX}chipIcon"
@@ -87,7 +86,7 @@ internal object NowBriefCapsule {
      * cancel() never fires deleteIntent, and the consumed
      * key is untouched, so the period is not consumed.
      */
-    private const val CAPSULE_STYLE_VERSION = 44
+    private const val CAPSULE_STYLE_VERSION = 47
 
     /** Post, refresh or cancel the capsule to match prefs + policy. */
     fun sync(context: Context) {
@@ -472,9 +471,13 @@ internal object NowBriefCapsule {
         val chipIcon = capsuleIcon(context, period)
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_now_brief_sunrise)
-            .setContentTitle(title)
+            .setContentTitle(pillText)
             .setColor(chipColor(period))
-            .setContentText(subtitle)
+            // F45: no framework content text. Device
+            // evidence: Samsung's lock plugin fell back
+            // to it (and to secondaryInfo) as pill line
+            // two even with nowbarSecondaryInfo="".
+            .setContentText("")
             .setContentIntent(contentIntent)
             // Feature F5b: swipe-dismiss consumes this
             // period. The period key rides the intent so a
@@ -525,6 +528,7 @@ internal object NowBriefCapsule {
             // build() with the framework Icon.
             notification.extras.putAll(
                 buildSamsungExtras(
+                    context = context,
                     pillText = pillText,
                     title = title,
                     subtitle = subtitle,
@@ -579,6 +583,7 @@ internal object NowBriefCapsule {
     }
 
     private fun buildSamsungExtras(
+        context: Context,
         pillText: String,
         title: String,
         subtitle: String,
@@ -587,27 +592,25 @@ internal object NowBriefCapsule {
     ): Bundle {
         return Bundle().apply {
             putInt(KEY_STYLE, STYLE_DEFAULT)
-            // F42/F44: expanded card = Now Brief /
-            // highlight (primaryInfo/secondaryInfo);
-            // lock pill + standby chip = ONE period line
-            // (chipExpandedText + nowbarPrimaryInfo, all
-            // four periods morning/afternoon/evening/
-            // late-night, per app language).
-            // Device evidence 29/12 17:36: with
-            // nowbarSecondaryInfo ABSENT, Samsung fell
-            // back to secondaryInfo under the lock pill
-            // ("Tóm tắt buổi tối" + "Tin nổi bật hôm
-            // nay", two lines). An explicitly EMPTY
-            // nowbarSecondaryInfo blocks that fallback
-            // so the pill stays one line like the native
-            // image, while the expanded card keeps its
-            // subtitle from secondaryInfo. No gradient
-            // RemoteView (F5 double-render dead end).
-            putCharSequence(KEY_PRIMARY_INFO, title)
-            putCharSequence(KEY_SECONDARY_INFO, subtitle)
+            // F47 slot split, following the Buds route
+            // proven on device (LiveUpdateNotifier rounds
+            // 158/201): primaryInfo/chip/framework title
+            // are the UNEXPANDED pill Title, while
+            // nowbarPrimaryInfo/nowbarSecondaryInfo are
+            // the EXPANDED card title/subtitle. F45 had
+            // primaryInfo and nowbarPrimaryInfo swapped.
+            // Unexpanded pill: period Title only, with
+            // secondaryInfo and framework content text
+            // absent so no second line can fall back.
+            // Expanded card: Now Brief / localised
+            // "Get today's highlight".
+            putCharSequence(KEY_PRIMARY_INFO, pillText)
             putCharSequence(KEY_CHIP_EXPANDED_TEXT, pillText)
-            putCharSequence(KEY_NOWBAR_PRIMARY_INFO, pillText)
-            putCharSequence(KEY_NOWBAR_SECONDARY_INFO, "")
+            putCharSequence(KEY_NOWBAR_PRIMARY_INFO, title)
+            putCharSequence(
+                KEY_NOWBAR_SECONDARY_INFO,
+                subtitle
+            )
             putInt(KEY_CHIP_BG_COLOR, chipBackgroundColor)
             // F14 device evidence (29/12 04:35): with
             // showSmallIcon=false Samsung fell back to the

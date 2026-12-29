@@ -13,6 +13,7 @@ import '../../theme/livebridge_tokens.dart';
 import '../../utils/livebridge_haptics.dart';
 import '../../widgets/redesign/lb_icon.dart';
 import '../../widgets/redesign/lb_swipe_dismiss_detail.dart';
+import 'now_brief_content_settings.dart';
 import 'now_brief_news_language.dart';
 import 'now_brief_period.dart';
 
@@ -85,6 +86,11 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   // entrance animation is presentation, not data, so it
   // replays on every entry again.
   static Map<dynamic, dynamic>? _lastData;
+  // F47: content selection survives page visits in
+  // this process and is persisted natively, so the
+  // first frame after reopening already honours the
+  // user's included/prioritised cards.
+  static NowBriefContentSettings? _lastContentSettings;
   static final Map<String, DateTime> _sectionAt =
       <String, DateTime>{};
   static DateTime? _lastWeatherAttemptAt;
@@ -108,10 +114,16 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   // every page open and every return to the foreground,
   // plus this light check while the page is watched;
   // the read is a local SDK query, no network.
+  // F45: 60s read as "not immediate" on device. Five
+  // seconds while watched; open/resume still read at
+  // once, background still stops the timer.
   static const Duration _energyWatchCheck =
-      Duration(seconds: 60);
+      Duration(seconds: 5);
 
   Map<dynamic, dynamic>? _data = _lastData;
+  NowBriefContentSettings _contentSettings =
+      _lastContentSettings ??
+          NowBriefContentSettings.defaults();
   // F34: Energy Score simulation for previewing the
   // mascot/animation. Display-only state: it never
   // writes _data, the real score, or any cache, and
@@ -274,6 +286,13 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       _liveSub = null;
       return;
     }
+    if (state == AppLifecycleState.inactive && mounted) {
+      // F45: returning from Samsung Health passes
+      // through inactive; start the re-read there so
+      // the revised score is already landing on resume.
+      unawaited(_loadEnergy());
+      return;
+    }
     if (state != AppLifecycleState.resumed || !mounted) return;
     // F19: re-listening re-emits phone/devices/wellbeing
     // at once, so returning from Usage Access settings or
@@ -323,6 +342,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     if (nowBriefShouldConsume(widget.entry)) {
       unawaited(LiveBridgePlatform.markNowBriefOpened());
     }
+    unawaited(_loadContentSettings());
     // F21: each section refreshes only past its
     // threshold; a seconds-later reopen loads nothing
     // and the cached numbers simply stay on screen.
@@ -353,6 +373,49 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     // open re-reads: Health may have revised today's
     // score since the last look (64 -> 70, 29/12).
     unawaited(_loadEnergy());
+  }
+
+  /// F47: persisted Content to include + priority.
+  /// Defaults already render every existing card, so a
+  /// slow or failed read never hides music (or any
+  /// other selected-by-default card) on first paint.
+  Future<void> _loadContentSettings() async {
+    try {
+      final Map<dynamic, dynamic>? map =
+          await LiveBridgePlatform
+              .getNowBriefContentSettings();
+      if (!mounted || map == null) return;
+      final NowBriefContentSettings settings =
+          NowBriefContentSettings.fromMap(map);
+      _lastContentSettings = settings;
+      setState(() => _contentSettings = settings);
+    } catch (_) {}
+  }
+
+  Future<void> _saveContentSettings(
+    NowBriefContentSettings next,
+  ) async {
+    final NowBriefContentSettings previous =
+        _contentSettings;
+    _lastContentSettings = next;
+    setState(() => _contentSettings = next);
+    try {
+      final Map<String, List<String>> map = next.toMap();
+      final bool saved =
+          await LiveBridgePlatform
+              .setNowBriefContentSettings(
+        included: map['included']!,
+        prioritized: map['prioritized']!,
+      );
+      if (!saved && mounted) {
+        _lastContentSettings = previous;
+        setState(() => _contentSettings = previous);
+      }
+    } catch (_) {
+      if (!mounted) return;
+      _lastContentSettings = previous;
+      setState(() => _contentSettings = previous);
+    }
   }
 
   bool _weatherNeedsLoad() {
@@ -413,7 +476,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       }
     }
     // F40: incoming news is sanitised before it can
-    // render or feed the summary; wrong-language items
+    // render; wrong-language items
     // are dropped here even if a cache labelled them
     // with the current language.
     if (patch.containsKey('news')) {
@@ -689,10 +752,23 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   /// topping glow colour, light and dark configs.
   ({Color a, Color b, Color topping}) _background(
     NowBriefPeriod period,
-    bool dark,
-  ) {
+    bool dark, {
+    bool weekend = false,
+  }) {
     switch (period) {
       case NowBriefPeriod.morning:
+        // F45 REA: meshGradientMorningWeekend exists
+        // for light weekend mornings (a #FFD9DC,
+        // b #C1EDFF, topping #FFF2C5); dark keeps
+        // meshGradientMorningDark (no weekend dark
+        // array in the APK).
+        if (!dark && weekend) {
+          return (
+            a: const Color(0xFFFFD9DC),
+            b: const Color(0xFFC1EDFF),
+            topping: const Color(0xFFFFF2C5),
+          );
+        }
         return dark
             ? (
                 a: const Color(0xFF2B374D),
@@ -731,6 +807,41 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                 topping: const Color(0xFFFFEDCD),
               );
     }
+  }
+
+  /// F45 mesh approximation of SESL MeshGradientView:
+  /// three full-screen radial fields in the exact REA
+  /// colours — a top-left, topping top-right, b
+  /// bottom — blended, no alpha dimming of the fields
+  /// themselves.
+  Widget _meshBackground(
+    ({Color a, Color b, Color topping}) bg,
+  ) {
+    Widget field(Color color, Alignment center) {
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: RadialGradient(
+            center: center,
+            radius: 1.35,
+            colors: <Color>[
+              color,
+              color.withValues(alpha: 0),
+            ],
+            stops: const <double>[0, 1],
+          ),
+        ),
+      );
+    }
+
+    return Stack(
+      fit: StackFit.expand,
+      children: <Widget>[
+        ColoredBox(color: bg.b),
+        field(bg.a, const Alignment(-0.9, -1)),
+        field(bg.topping, const Alignment(0.95, -0.85)),
+        field(bg.b, const Alignment(0.2, 1.05)),
+      ],
+    );
   }
 
   /// Staggered fade + rise, the native card entrance.
@@ -2208,6 +2319,179 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     );
   }
 
+  /// F47 content settings, opened from the gear inside
+  /// Open Now Brief. Native Smart Suggestions keeps
+  /// these as preference screens: "Content to include"
+  /// is a hard include/exclude choice and "Interests"
+  /// is the priority semantic (FEATURE-REA sec. E/M/AA).
+  /// Only the seven cards LiveBridge can really render
+  /// are listed; the other native items have no real
+  /// data source here and get no fake switch.
+  void _showContentSettingsSheet(
+    AppStrings strings,
+    bool dark,
+  ) {
+    unawaited(LiveBridgeHaptics.selection());
+    final Color text = _cardText(dark);
+    final Color subText = dark
+        ? const Color(0xFFB7B7BB)
+        : const Color(0xFF636368);
+    IconData iconFor(String id) => switch (id) {
+          'weather' => Icons.wb_sunny_outlined,
+          'energy' => Icons.favorite_border,
+          'devices' => Icons.watch_outlined,
+          'phone' => Icons.phone_android_outlined,
+          'wellbeing' => Icons.hourglass_empty,
+          'music' => Icons.music_note_outlined,
+          'news' => Icons.newspaper_outlined,
+          _ => Icons.article_outlined,
+        };
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (BuildContext sheetContext) {
+        return StatefulBuilder(
+          builder: (BuildContext context, StateSetter setSheet) {
+            Widget sectionTitle(
+              String title,
+              String description,
+            ) =>
+                Padding(
+                  padding:
+                      const EdgeInsets.fromLTRB(20, 20, 20, 4),
+                  child: Column(
+                    crossAxisAlignment:
+                        CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        title,
+                        style: _briefStyle(
+                          17,
+                          FontWeight.w600,
+                          text,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        description,
+                        style: _briefStyle(
+                          13,
+                          FontWeight.w400,
+                          subText,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+            Widget row({
+              required String id,
+              required bool value,
+              required bool enabled,
+              required ValueChanged<bool> onChanged,
+            }) =>
+                Opacity(
+                  opacity: enabled ? 1 : 0.45,
+                  child: SwitchListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                    ),
+                    secondary: Icon(
+                      iconFor(id),
+                      size: 22,
+                      color: text,
+                    ),
+                    title: Text(
+                      strings.nowBriefContentCardTitle(id),
+                      style: _briefStyle(
+                        16,
+                        FontWeight.w400,
+                        text,
+                      ),
+                    ),
+                    value: value,
+                    onChanged: enabled
+                        ? (bool next) {
+                            unawaited(
+                              LiveBridgeHaptics.toggle(next),
+                            );
+                            onChanged(next);
+                            setSheet(() {});
+                          }
+                        : null,
+                  ),
+                );
+            return SafeArea(
+              child: FractionallySizedBox(
+                heightFactor: 0.88,
+                child: ListView(
+                  padding: const EdgeInsets.only(bottom: 24),
+                  children: <Widget>[
+                    Padding(
+                      padding:
+                          const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                      child: Text(
+                        strings.nowBriefContentSettingsTitle,
+                        style: _briefStyle(
+                          20,
+                          FontWeight.w600,
+                          text,
+                        ),
+                      ),
+                    ),
+                    sectionTitle(
+                      strings.nowBriefContentToIncludeTitle,
+                      strings
+                          .nowBriefContentToIncludeDescription,
+                    ),
+                    for (final String id
+                        in nowBriefContentCardIds)
+                      row(
+                        id: id,
+                        value: _contentSettings.includes(id),
+                        enabled: true,
+                        onChanged: (bool next) {
+                          unawaited(
+                            _saveContentSettings(
+                              _contentSettings.withIncluded(
+                                id,
+                                next,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    sectionTitle(
+                      strings.nowBriefInterestsTitle,
+                      strings.nowBriefInterestsDescription,
+                    ),
+                    for (final String id
+                        in nowBriefContentCardIds)
+                      row(
+                        id: id,
+                        value:
+                            _contentSettings.isPrioritized(id),
+                        enabled: _contentSettings.includes(id),
+                        onChanged: (bool next) {
+                          unawaited(
+                            _saveContentSettings(
+                              _contentSettings.withPrioritized(
+                                id,
+                                next,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   /// F27 Energy Score card. Native layout REA sec. Y
   /// (suggestion_ui_view_energy_score_detail): frosted
   /// card padding 16, title 17 w600, score row with the
@@ -2568,29 +2852,45 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   /// name 17 w600 + 20dp logo slot, cover 110, title 14
   /// w600 max2, subtitle 12 subtext #636368/#B7B7BB,
   /// button minHeight 31 text 13 w600 "Open <app>".
-  /// Content is the real now-playing session; the card
-  /// only builds when native reports one.
+  /// F47: a selected music card always builds. With a
+  /// real session it shows that track; without one it
+  /// says nothing is playing and offers to open the
+  /// installed music app native found (or says no music
+  /// app was found). No track is ever invented.
   Widget _musicCard({
     required bool dark,
     required AppStrings strings,
-    required Map<dynamic, dynamic> music,
+    required Map<dynamic, dynamic>? music,
   }) {
     final Color text = _cardText(dark);
     final Color subText = dark
         ? const Color(0xFFB7B7BB)
         : const Color(0xFF636368);
-    final String title = music['title']?.toString() ?? '';
-    final String artist = music['artist']?.toString() ?? '';
-    final String appName = music['appName']?.toString() ?? '';
+    final String sessionTitle =
+        music?['title']?.toString() ?? '';
+    final bool hasSession =
+        music?['hasSession'] == true ||
+            sessionTitle.isNotEmpty;
+    final String title = hasSession
+        ? sessionTitle
+        : strings.nowBriefMusicNothingPlaying;
+    final String artist = music?['artist']?.toString() ?? '';
+    final String appName =
+        music?['appName']?.toString() ?? '';
     final String packageName =
-        music['packageName']?.toString() ?? '';
-    final bool isPlaying = music['isPlaying'] == true;
-    final Object? artRaw = music['artPng'];
-    final Uint8List? art = artRaw is Uint8List ? artRaw : null;
-    final String subtitle = <String>[
-      if (artist.isNotEmpty) artist,
-      if (!isPlaying) strings.nowBriefMusicPaused,
-    ].join(' · ');
+        music?['packageName']?.toString() ?? '';
+    final bool isPlaying = music?['isPlaying'] == true;
+    final Object? artRaw = music?['artPng'];
+    final Uint8List? art =
+        hasSession && artRaw is Uint8List ? artRaw : null;
+    final String subtitle = hasSession
+        ? <String>[
+            if (artist.isNotEmpty) artist,
+            if (!isPlaying) strings.nowBriefMusicPaused,
+          ].join(' · ')
+        : (packageName.isEmpty
+            ? strings.nowBriefMusicNoApp
+            : '');
     void open() {
       if (packageName.isEmpty) return;
       unawaited(LiveBridgeHaptics.selection());
@@ -2694,36 +2994,52 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                               ],
                             ),
                           ),
-                          GestureDetector(
-                            onTap: open,
-                            behavior: HitTestBehavior.opaque,
-                            child: Container(
-                              width: double.infinity,
-                              constraints: const BoxConstraints(
-                                minHeight: 31,
-                              ),
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color: text,
-                                borderRadius:
-                                    BorderRadius.circular(16),
-                              ),
-                              child: Text(
-                                strings.nowBriefMusicOpenApp(
-                                  appName,
+                          if (packageName.isNotEmpty)
+                            GestureDetector(
+                              onTap: open,
+                              behavior:
+                                  HitTestBehavior.opaque,
+                              child: Container(
+                                width: double.infinity,
+                                constraints:
+                                    const BoxConstraints(
+                                  minHeight: 31,
                                 ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: _briefStyle(
-                                  13,
-                                  FontWeight.w600,
-                                  dark
-                                      ? const Color(0xFF010102)
-                                      : const Color(0xFFFAFAFF),
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: text,
+                                  borderRadius:
+                                      BorderRadius.circular(
+                                    16,
+                                  ),
+                                ),
+                                child: Text(
+                                  strings
+                                      .nowBriefMusicOpenApp(
+                                    appName.isNotEmpty
+                                        ? appName
+                                        : strings
+                                            .nowBriefMusicTitle,
+                                  ),
+                                  maxLines: 1,
+                                  overflow:
+                                      TextOverflow.ellipsis,
+                                  style: _briefStyle(
+                                    13,
+                                    FontWeight.w600,
+                                    dark
+                                        ? const Color(
+                                            0xFF010102,
+                                          )
+                                        : const Color(
+                                            0xFFFAFAFF,
+                                          ),
+                                  ),
                                 ),
                               ),
-                            ),
-                          ),
+                            )
+                          else
+                            const SizedBox(height: 31),
                         ],
                       ),
                     ),
@@ -3064,8 +3380,11 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     final bool dark = Theme.of(context).brightness == Brightness.dark;
     final DateTime now = DateTime.now();
     final NowBriefPeriod period = nowBriefPeriodAt(now);
-    final ({Color a, Color b, Color topping}) bg =
-        _background(period, dark);
+    final ({Color a, Color b, Color topping}) bg = _background(
+      period,
+      dark,
+      weekend: now.weekday >= DateTime.saturday,
+    );
     final Color headerPrimary =
         dark ? const Color(0xFFFCFCFF) : const Color(0xFF010102);
 
@@ -3084,9 +3403,9 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     final bool hasWeather = weatherTemp is num;
     final Object? weatherHigh = weather?['high'];
     final Object? weatherLow = weather?['low'];
-    // F40: render + summary only ever see sanitised
-    // news, including process-cached data from before
-    // a language switch or an older build.
+    // F40: render only ever sees sanitised news,
+    // including process-cached data from before a
+    // language switch or an older build.
     final Map<dynamic, dynamic>? news =
         nowBriefSanitizeNews(
       _appNewsLanguage,
@@ -3098,36 +3417,131 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     final Object? musicRaw = _data?['music'];
     final Map<dynamic, dynamic>? music =
         musicRaw is Map ? musicRaw : null;
-    // Summary under the sub-headline: condition + high/low
-    // in the APK listen-brief pattern, real values only.
-    // F24 rule summary (on-device, no AI): the top story
-    // title and the now-playing track join the same line,
-    // each only when that data is really present.
-    final List<String> summaryParts = <String>[
-      if (hasWeather && weatherHigh is num && weatherLow is num)
-        '${_weatherDescription(strings, weather?['weatherCode'])}. '
-            '${strings.nowBriefSummaryHighLow(weatherHigh.round(), weatherLow.round())}',
-      if (newsItems.isNotEmpty &&
-          newsItems.first is Map &&
-          (newsItems.first as Map)['title']
-                  ?.toString()
-                  .isNotEmpty ==
-              true)
-        strings.nowBriefSummaryNews(
-          (newsItems.first as Map)['title'].toString(),
-        ),
-      if (music != null &&
-          music['isPlaying'] == true &&
-          (music['title']?.toString().isNotEmpty ?? false))
-        strings.nowBriefSummaryMusic(
-          music['title'].toString(),
-          music['artist']?.toString() ?? '',
-        ),
-    ];
-    final String summary = summaryParts.join(' ');
+    // F46: the line under the sub-headline is weather
+    // only (condition + high/low, real values only).
+    // No top-story or now-playing text joins it; the
+    // news and music cards below are unchanged.
+    final String summary =
+        hasWeather && weatherHigh is num && weatherLow is num
+            ? '${_weatherDescription(strings, weather?['weatherCode'])}. '
+                '${strings.nowBriefSummaryHighLow(weatherHigh.round(), weatherLow.round())}'
+            : '';
 
     final double topInset = MediaQuery.paddingOf(context).top;
     final double bottomInset = MediaQuery.paddingOf(context).bottom;
+
+    // F47: render exactly the included cards, with
+    // prioritised cards first (base order preserved
+    // inside each group). Music is included by default
+    // and builds its honest no-playback state when
+    // there is no session, instead of vanishing.
+    Widget cardFor(String id) => switch (id) {
+          'weather' => _weatherCard(
+              strings: strings,
+              dark: dark,
+              period: period,
+              weather: weather,
+            ),
+          'energy' => _energyCard(
+              dark: dark,
+              strings: strings,
+              energy: energy,
+            ),
+          'devices' =>
+            _devicesCard(dark: dark, strings: strings),
+          'phone' => _phoneCard(
+              dark: dark,
+              strings: strings,
+              level: phoneLevel is num ? phoneLevel : null,
+              charging: phoneCharging,
+            ),
+          'wellbeing' => _wellbeingCard(
+              dark: dark,
+              strings: strings,
+              wellbeing: wellbeing,
+            ),
+          'music' => _musicCard(
+              dark: dark,
+              strings: strings,
+              music: music,
+            ),
+          _ => _newsCard(
+              dark: dark,
+              strings: strings,
+              items: newsItems,
+              selectedTopics: <String>[
+                if (news?['selectedTopics'] is List)
+                  for (final Object? t
+                      in news!['selectedTopics'] as List)
+                    if (t is String &&
+                        _newsTopicIds.contains(t))
+                      t,
+              ],
+            ),
+        };
+    final List<String> orderedCardIds =
+        _contentSettings.orderedIncludedIds;
+    final bool showDeviceIntro =
+        orderedCardIds.any(
+      (String id) =>
+          id == 'devices' ||
+          id == 'phone' ||
+          id == 'wellbeing',
+    );
+    final List<Widget> cardChildren = <Widget>[];
+    bool deviceIntroShown = false;
+    for (int i = 0; i < orderedCardIds.length; i++) {
+      final String id = orderedCardIds[i];
+      final bool isDeviceSection = id == 'devices' ||
+          id == 'phone' ||
+          id == 'wellbeing';
+      if (showDeviceIntro &&
+          isDeviceSection &&
+          !deviceIntroShown) {
+        deviceIntroShown = true;
+        cardChildren.add(
+          SizedBox(height: cardChildren.isEmpty ? 0 : 28),
+        );
+        cardChildren.add(
+          _stagger(
+            2,
+            RichText(
+              text: TextSpan(
+                style: LbTextStyles.body.copyWith(
+                  fontFamily: _briefFontFamily,
+                  fontFamilyFallback: _briefFontFallback,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w400,
+                  height: 1.25,
+                  letterSpacing: 0,
+                  color: headerPrimary,
+                ),
+                children: <TextSpan>[
+                  TextSpan(
+                    text: strings.nowBriefSectionIntroPrefix,
+                  ),
+                  TextSpan(
+                    text: strings.nowBriefSectionIntroTopic,
+                    // description highlight start
+                    // #3E85FB / night #86C1C2.
+                    style: TextStyle(
+                      color: dark
+                          ? const Color(0xFF86C1C2)
+                          : const Color(0xFF3E85FB),
+                    ),
+                  ),
+                  const TextSpan(text: '.'),
+                ],
+              ),
+            ),
+          ),
+        );
+        cardChildren.add(const SizedBox(height: 16));
+      } else if (cardChildren.isNotEmpty) {
+        cardChildren.add(const SizedBox(height: 16));
+      }
+      cardChildren.add(_stagger(i + 1, cardFor(id)));
+    }
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: LbAppTheme.overlayStyle(
@@ -3136,33 +3550,22 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       child: Scaffold(
         backgroundColor: Colors.transparent,
         body: LbSwipeDismissDetail(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: <Color>[bg.a, bg.b],
-              ),
-            ),
-            child: Stack(
-              children: <Widget>[
-                // Topping glow at the top, evidenced colour.
-                Positioned(
-                  top: -140,
-                  left: -60,
-                  right: -60,
-                  height: 320,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: RadialGradient(
-                        colors: <Color>[
-                          bg.topping.withValues(alpha: dark ? 0.55 : 0.7),
-                          bg.topping.withValues(alpha: 0),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
+          child: Stack(
+            children: <Widget>[
+              // F45 REA mesh background: native is
+              // SESL MeshGradientView over the 3-colour
+              // meshGradient<Period>[Dark] array
+              // [a, b, topping], not a vertical linear
+              // gradient with a dimmed topping band
+              // (that read muddy/dark in Light and
+              // washed in Dark). Light stays bright
+              // period colours, Dark deep period
+              // colours; cards/text already follow
+              // [dark] (white frosted + black text in
+              // Light, dark frosted + white text in
+              // Dark). Geometry is the clone mesh
+              // approximation, labelled as such.
+              Positioned.fill(child: _meshBackground(bg)),
                 SingleChildScrollView(
                   physics: const BouncingScrollPhysics(),
                   // Card margin 16 (now_brief_card_default_
@@ -3178,26 +3581,59 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: GestureDetector(
-                          onTap: () {
-                            unawaited(LiveBridgeHaptics.selection());
-                            Navigator.of(context).maybePop();
-                          },
-                          behavior: HitTestBehavior.opaque,
-                          child: SizedBox(
-                            width: 36,
-                            height: 36,
-                            child: Center(
-                              child: LbIcon(
-                                symbol: LbIconSymbol.back,
-                                size: 24,
-                                color: headerPrimary,
+                      Row(
+                        mainAxisAlignment:
+                            MainAxisAlignment.spaceBetween,
+                        children: <Widget>[
+                          GestureDetector(
+                            onTap: () {
+                              unawaited(
+                                LiveBridgeHaptics.selection(),
+                              );
+                              Navigator.of(context).maybePop();
+                            },
+                            behavior: HitTestBehavior.opaque,
+                            child: SizedBox(
+                              width: 36,
+                              height: 36,
+                              child: Center(
+                                child: LbIcon(
+                                  symbol: LbIconSymbol.back,
+                                  size: 24,
+                                  color: headerPrimary,
+                                ),
                               ),
                             ),
                           ),
-                        ),
+                          // F47: native content settings
+                          // live inside Brief, behind this
+                          // gear; no extra row is added to
+                          // Experimental settings.
+                          Tooltip(
+                            message: strings
+                                .nowBriefContentSettingsTitle,
+                            child: GestureDetector(
+                              onTap: () =>
+                                  _showContentSettingsSheet(
+                                strings,
+                                dark,
+                              ),
+                              behavior:
+                                  HitTestBehavior.opaque,
+                              child: SizedBox(
+                                width: 36,
+                                height: 36,
+                                child: Center(
+                                  child: Icon(
+                                    Icons.settings_outlined,
+                                    size: 24,
+                                    color: headerPrimary,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 20),
                       _stagger(
@@ -3254,122 +3690,11 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                         ),
                       ),
                       const SizedBox(height: 24),
-                      _stagger(
-                        1,
-                        _weatherCard(
-                          strings: strings,
-                          dark: dark,
-                          period: period,
-                          weather: weather,
-                        ),
-                      ),
-                      // F36: native order is ranker-driven,
-                      // not fixed (FEATURE-REA sec. M); the
-                      // reference page puts weather first,
-                      // then the health section (sleep /
-                      // Energy Score), so Energy sits here.
-                      const SizedBox(height: 16),
-                      _stagger(
-                        2,
-                        _energyCard(
-                          dark: dark,
-                          strings: strings,
-                          energy: energy,
-                        ),
-                      ),
-                      const SizedBox(height: 28),
-                      _stagger(
-                        2,
-                        RichText(
-                          text: TextSpan(
-                            style: LbTextStyles.body.copyWith(fontFamily: _briefFontFamily, fontFamilyFallback: _briefFontFallback,
-                              fontSize: 18,
-                              fontWeight: FontWeight.w400,
-                              height: 1.25,
-                              letterSpacing: 0,
-                              color: headerPrimary,
-                            ),
-                            children: <TextSpan>[
-                              TextSpan(
-                                text: strings.nowBriefSectionIntroPrefix,
-                              ),
-                              TextSpan(
-                                text: strings.nowBriefSectionIntroTopic,
-                                // description highlight start
-                                // #3E85FB / night #86C1C2.
-                                style: TextStyle(
-                                  color: dark
-                                      ? const Color(0xFF86C1C2)
-                                      : const Color(0xFF3E85FB),
-                                ),
-                              ),
-                              const TextSpan(text: '.'),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      _stagger(
-                        3,
-                        _devicesCard(dark: dark, strings: strings),
-                      ),
-                      const SizedBox(height: 16),
-                      _stagger(
-                        4,
-                        _phoneCard(
-                          dark: dark,
-                          strings: strings,
-                          level: phoneLevel is num ? phoneLevel : null,
-                          charging: phoneCharging,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      _stagger(
-                        5,
-                        _wellbeingCard(
-                          dark: dark,
-                          strings: strings,
-                          wellbeing: wellbeing,
-                        ),
-                      ),
-                      // F24: music only while a real
-                      // session exists; news always, with
-                      // an honest empty state offline.
-                      if (music != null) ...<Widget>[
-                        const SizedBox(height: 16),
-                        _stagger(
-                          6,
-                          _musicCard(
-                            dark: dark,
-                            strings: strings,
-                            music: music,
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 16),
-                      _stagger(
-                        7,
-                        _newsCard(
-                          dark: dark,
-                          strings: strings,
-                          items: newsItems,
-                          selectedTopics: <String>[
-                            if (news?['selectedTopics']
-                                is List)
-                              for (final Object? t
-                                  in news!['selectedTopics']
-                                      as List)
-                                if (t is String &&
-                                    _newsTopicIds.contains(t))
-                                  t,
-                          ],
-                        ),
-                      ),
+                      ...cardChildren,
                     ],
                   ),
                 ),
-              ],
-            ),
+            ],
           ),
         ),
       ),

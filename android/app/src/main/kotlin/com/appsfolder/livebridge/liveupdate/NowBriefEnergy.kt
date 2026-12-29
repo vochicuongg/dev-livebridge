@@ -363,7 +363,7 @@ object NowBriefEnergy {
         // day anyway. The probe proves on device whether
         // an intraday revision (64 -> 70) arrives as an
         // UPSERT for today.
-        probeChanges(store, energyType, context)
+        val changedScores = probeChanges(store, energyType, context)
 
         // Last 7 days, newest first: today's score plus
         // the previous recorded day for the detail card's
@@ -400,36 +400,98 @@ object NowBriefEnergy {
                 ".DataType\$EnergyScoreType",
             "ENERGY_SCORE"
         )
-        val scored = points.mapNotNull { point ->
+        // F45: a same-day revision can return BOTH the
+        // superseded and revised point with the same
+        // start time. Sorting by start alone + distinct
+        // kept whichever came first (device: stale 64
+        // while Health showed 70). HealthDataPoint
+        // carries getUpdateTime (dex evidence in Smart
+        // Suggestions SDK classes): newest update wins
+        // per local date.
+        data class Scored(
+            val score: Int,
+            val startMs: Long,
+            val start: Instant?,
+            val updateMs: Long
+        )
+        val byDate = points.mapNotNull { point ->
             val value = runCatching {
                 call(point, "getValue", field)
             }.getOrNull() as? Number ?: return@mapNotNull null
             val start = runCatching {
                 call(point, "getStartTime")
             }.getOrNull() as? Instant
-            Triple(
+            val update = runCatching {
+                call(point, "getUpdateTime")
+            }.getOrNull() as? Instant
+            Scored(
                 value.toInt(),
                 start?.toEpochMilli() ?: 0L,
-                start
+                start,
+                update?.toEpochMilli()
+                    ?: start?.toEpochMilli() ?: 0L
             )
-        }.sortedByDescending { it.second }
-            // F43: one point per local date. If Health
-            // revises today and the SDK returns both the
-            // old and revised point for the same day, the
-            // delta must compare against the previous day,
-            // never against today's superseded score.
-            .distinctBy {
-                it.third
-                    ?.atZone(java.time.ZoneId.systemDefault())
-                    ?.toLocalDate()
+        }.groupBy {
+            it.start
+                ?.atZone(java.time.ZoneId.systemDefault())
+                ?.toLocalDate()
+        }.values.map { sameDay ->
+            sameDay.maxWithOrNull(
+                compareBy<Scored> { it.updateMs }
+                    .thenBy { it.startMs }
+            )!!
+        }.sortedByDescending { it.startMs }
+        // F45: readChanges UPSERT is the revision signal
+        // itself; if the full read still returns the
+        // superseded same-day point (SDK cache), the
+        // changed score for that date wins.
+        val scored = byDate.map { entry ->
+            val date = entry.start
+                ?.atZone(java.time.ZoneId.systemDefault())
+                ?.toLocalDate()
+            val changed = date?.let { changedScores[it] }
+            if (changed != null && changed != entry.score) {
+                Log.i(
+                    TAG,
+                    "NowBrief energy revision override " +
+                        "date=$date ${entry.score} -> $changed"
+                )
+                entry.copy(score = changed)
+            } else {
+                entry
             }
+        }.toMutableList()
+        val newestChanged = changedScores.entries
+            .maxByOrNull { it.key }
+        if (newestChanged != null &&
+            scored.none {
+                it.start
+                    ?.atZone(
+                        java.time.ZoneId.systemDefault()
+                    )?.toLocalDate() == newestChanged.key
+            }
+        ) {
+            val start = newestChanged.key
+                .atStartOfDay(
+                    java.time.ZoneId.systemDefault()
+                ).toInstant()
+            scored.add(
+                0,
+                Scored(
+                    newestChanged.value,
+                    start.toEpochMilli(),
+                    start,
+                    System.currentTimeMillis()
+                )
+            )
+        }
         if (scored.isEmpty()) {
             saveState(context, "no_data")
             return
         }
         val latest = scored.first()
         val prev = scored.getOrNull(1)
-        val date = latest.third
+        val date = latest.start
             ?.atZone(java.time.ZoneId.systemDefault())
             ?.toLocalDate()?.toString()
         // F43: score, previous score and date are one
@@ -439,8 +501,8 @@ object NowBriefEnergy {
         // read a torn pair (new score, old prev).
         synchronized(refreshLock) {
             prefs(context).edit()
-                .putInt(KEY_SCORE, latest.first)
-                .putInt(KEY_PREV_SCORE, prev?.first ?: -1)
+                .putInt(KEY_SCORE, latest.score)
+                .putInt(KEY_PREV_SCORE, prev?.score ?: -1)
                 .putString(KEY_SCORE_DATE, date)
                 .putString(KEY_STATE, "ok")
                 .putLong(
@@ -452,8 +514,8 @@ object NowBriefEnergy {
         Log.i(
             TAG,
             "NowBrief energy score read ok " +
-                "score=${latest.first} date=$date " +
-                "prev=${prev?.first}"
+                "score=${latest.score} date=$date " +
+                "prev=${prev?.score}"
         )
     }
 
@@ -461,14 +523,14 @@ object NowBriefEnergy {
         store: Any,
         energyType: Any?,
         context: Context
-    ) {
+    ): Map<LocalDate, Int> {
         try {
             val lastFetch = prefs(context)
                 .getLong(KEY_FETCHED_AT, 0L)
-            if (lastFetch <= 0L) return
+            if (lastFetch <= 0L) return emptyMap()
             val builder = call(
                 energyType!!, "getChangedDataRequestBuilder"
-            ) ?: return
+            ) ?: return emptyMap()
             val zone = java.time.ZoneId.systemDefault()
             // Small overlap so a revision stamped just
             // before the last read is not missed.
@@ -512,6 +574,40 @@ object NowBriefEnergy {
                 "NowBrief energy changes since last read: " +
                     "${changes.size} $summary"
             )
+            // F45: newest UPSERT per local date, applied
+            // over the full read in readScore.
+            val zoneId = java.time.ZoneId.systemDefault()
+            return changes.mapNotNull { change ->
+                val type = runCatching {
+                    call(change, "getChangeType")
+                }.getOrNull()?.toString().orEmpty()
+                if (!type.contains("UPSERT", true)) {
+                    return@mapNotNull null
+                }
+                val point = runCatching {
+                    call(change, "getUpsertDataPoint")
+                }.getOrNull() ?: return@mapNotNull null
+                val value = runCatching {
+                    call(point, "getValue", field)
+                }.getOrNull() as? Number
+                    ?: return@mapNotNull null
+                val start = runCatching {
+                    call(point, "getStartTime")
+                }.getOrNull() as? Instant
+                    ?: return@mapNotNull null
+                val update = runCatching {
+                    call(point, "getUpdateTime")
+                }.getOrNull() as? Instant
+                Triple(
+                    start.atZone(zoneId).toLocalDate(),
+                    value.toInt(),
+                    update?.toEpochMilli()
+                        ?: start.toEpochMilli()
+                )
+            }.groupBy { it.first }
+                .mapValues { (_, sameDay) ->
+                    sameDay.maxByOrNull { it.third }!!.second
+                }
         } catch (t: Throwable) {
             val cause =
                 (t as? InvocationTargetException)
@@ -522,6 +618,7 @@ object NowBriefEnergy {
                     cause.javaClass.simpleName + " " +
                     (cause.message ?: "")
             )
+            return emptyMap()
         }
     }
 

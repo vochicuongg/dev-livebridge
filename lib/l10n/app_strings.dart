@@ -3130,11 +3130,6 @@ class AppStrings {
             en: 'World', ru: 'Мир', vi: 'Thế giới'),
         _ => id,
       };
-  String nowBriefSummaryNews(String title) => tr(
-    en: 'Top story: $title.',
-    ru: 'Главная новость: $title.',
-    vi: 'Tin nổi bật: $title.',
-  );
   String get nowBriefMusicTitle => tr(
     en: 'Music and podcasts',
     ru: 'Музыка и подкасты',
@@ -3150,18 +3145,63 @@ class AppStrings {
     ru: 'Пауза',
     vi: 'Đang tạm dừng',
   );
-  String nowBriefSummaryMusic(String title, String artist) => tr(
-    en: artist.isEmpty
-        ? 'Now playing $title.'
-        : 'Now playing $title by $artist.',
-    ru: artist.isEmpty
-        ? 'Сейчас играет $title.'
-        : 'Сейчас играет $title — $artist.',
-    vi: artist.isEmpty
-        ? 'Đang phát $title.'
-        : 'Đang phát $title của $artist.',
+  // F47 content settings. Titles follow the native
+  // brief_settings strings evidenced in FEATURE-REA
+  // sec. E/M ("Content to include", "Interests");
+  // descriptions state the clone's exact behaviour.
+  String get nowBriefContentSettingsTitle => tr(
+    en: 'Now Brief settings',
+    ru: 'Настройки Now Brief',
+    vi: 'Cài đặt Now Brief',
   );
-
+  String get nowBriefContentToIncludeTitle => tr(
+    en: 'Content to include',
+    ru: 'Содержимое сводки',
+    vi: 'Nội dung muốn đưa vào',
+  );
+  String get nowBriefContentToIncludeDescription => tr(
+    en: 'Selected cards appear in Now Brief. Cards you turn off do not appear.',
+    ru: 'Выбранные карточки появляются в Now Brief. Отключённые карточки не показываются.',
+    vi: 'Thẻ được chọn sẽ hiện trong Now Brief. Thẻ tắt sẽ không hiện.',
+  );
+  String get nowBriefInterestsTitle => tr(
+    en: 'Interests',
+    ru: 'Интересы',
+    vi: 'Sở thích',
+  );
+  String get nowBriefInterestsDescription => tr(
+    en: 'Prioritised cards appear first in Now Brief.',
+    ru: 'Приоритетные карточки показываются первыми в Now Brief.',
+    vi: 'Thẻ ưu tiên sẽ hiện trước trong Now Brief.',
+  );
+  String nowBriefContentCardTitle(String id) => switch (id) {
+        'weather' => nowBriefWeatherTitle,
+        'energy' => nowBriefEnergyTitle,
+        'devices' => tr(
+            en: 'Device management',
+            ru: 'Управление устройствами',
+            vi: 'Quản lý thiết bị',
+          ),
+        'phone' => nowBriefPhoneTitle,
+        'wellbeing' => nowBriefWellbeingTitle,
+        'music' => nowBriefMusicTitle,
+        'news' => tr(
+            en: 'News',
+            ru: 'Новости',
+            vi: 'Tin tức',
+          ),
+        _ => id,
+      };
+  String get nowBriefMusicNothingPlaying => tr(
+    en: 'Nothing is playing right now.',
+    ru: 'Сейчас ничего не воспроизводится.',
+    vi: 'Hiện chưa có nhạc đang phát.',
+  );
+  String get nowBriefMusicNoApp => tr(
+    en: 'No music app was found on this phone.',
+    ru: 'На этом телефоне не найдено музыкальное приложение.',
+    vi: 'Chưa tìm thấy ứng dụng nhạc trên máy này.',
+  );
   // F27 Energy Score. Title/no-data are the native APK
   // strings verbatim (custom_card_chip_health_energy_
   // score / ..._no_information, vi+en; ru ours). Level

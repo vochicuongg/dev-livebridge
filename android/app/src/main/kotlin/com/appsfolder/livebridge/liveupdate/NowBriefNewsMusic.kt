@@ -982,12 +982,41 @@ internal object NowBriefNews {
  * LiveUpdateNotificationListenerService component
  * (needs notification access, which LiveBridge's Now
  * Bar already requires; no new permission, no settings
- * row). Nothing playing/paused with a title = null =
- * the card hides, honestly.
+ * row).
+ *
+ * F47: this is why the card was absent — the old code
+ * returned null whenever nothing was playing/paused
+ * with a title, and Dart only built the card for a
+ * non-null map. Native Now Brief instead lets the user
+ * select "Music and podcasts" in Content to include.
+ * The status is therefore always a map now: a real
+ * session when one exists, otherwise hasSession=false
+ * plus the installed music app the card can open. No
+ * track, artist or app name is invented.
  */
 internal object NowBriefMusic {
-    fun statusMap(context: Context): Map<String, Any?>? {
-        val controller = activeController(context) ?: return null
+    fun statusMap(context: Context): Map<String, Any?> {
+        for (controller in activeControllers(context)) {
+            sessionMap(context, controller)?.let {
+                return it
+            }
+        }
+        val fallback = fallbackMusicApp(context)
+        return mapOf(
+            "hasSession" to false,
+            "title" to null,
+            "artist" to null,
+            "appName" to fallback?.second,
+            "packageName" to fallback?.first,
+            "isPlaying" to false,
+            "artPng" to null
+        )
+    }
+
+    private fun sessionMap(
+        context: Context,
+        controller: MediaController
+    ): Map<String, Any?>? {
         val state = controller.playbackState?.state
         val metadata = controller.metadata
         val description = metadata?.description
@@ -1013,6 +1042,7 @@ internal object NowBriefMusic {
             ?: description?.iconBitmap
         val packageName = controller.packageName
         return mapOf(
+            "hasSession" to true,
             "title" to title,
             "artist" to artist,
             "appName" to appLabel(context, packageName),
@@ -1023,14 +1053,16 @@ internal object NowBriefMusic {
         )
     }
 
-    /** Playing session first, then a paused/buffering
-     * one with metadata; stopped/none never shows. */
-    private fun activeController(
+    /** Playing sessions first, then paused/buffering;
+     * stopped/none never count. Every candidate is
+     * tried, so a title-less first session cannot hide
+     * a real second one. */
+    private fun activeControllers(
         context: Context
-    ): MediaController? {
+    ): List<MediaController> {
         val manager = context.getSystemService(
             Context.MEDIA_SESSION_SERVICE
-        ) as? MediaSessionManager ?: return null
+        ) as? MediaSessionManager ?: return emptyList()
         val controllers = runCatching {
             manager.getActiveSessions(
                 ComponentName(
@@ -1046,11 +1078,59 @@ internal object NowBriefMusic {
                 state != PlaybackState.STATE_STOPPED &&
                 controller.packageName != context.packageName
         }
-        return controllers.firstOrNull {
-            usable(it) &&
-                it.playbackState?.state ==
+        val usableControllers = controllers.filter(::usable)
+        return usableControllers.filter {
+            it.playbackState?.state ==
                 PlaybackState.STATE_PLAYING
-        } ?: controllers.firstOrNull { usable(it) }
+        } + usableControllers.filter {
+            it.playbackState?.state !=
+                PlaybackState.STATE_PLAYING
+        }
+    }
+
+    /**
+     * Installed app that declares itself a music app
+     * (ACTION_MAIN + CATEGORY_APP_MUSIC), preferring the
+     * system default handler. Returns package to label,
+     * or null when the phone has no such app; the card
+     * then says so instead of offering a dead button.
+     */
+    private fun fallbackMusicApp(
+        context: Context
+    ): Pair<String, String>? {
+        val pm = context.packageManager
+        val intent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_APP_MUSIC)
+        fun candidate(packageName: String?): Pair<String, String>? {
+            val pkg = packageName?.takeIf {
+                it.isNotBlank() &&
+                    it != context.packageName &&
+                    it != "android"
+            } ?: return null
+            if (pm.getLaunchIntentForPackage(pkg) == null) {
+                return null
+            }
+            return pkg to appLabel(context, pkg)
+        }
+        val preferred = runCatching {
+            pm.resolveActivity(
+                intent,
+                android.content.pm.PackageManager
+                    .MATCH_DEFAULT_ONLY
+            )?.activityInfo?.packageName
+        }.getOrNull()
+        candidate(preferred)?.let { return it }
+        val resolved = runCatching {
+            pm.queryIntentActivities(
+                intent,
+                android.content.pm.PackageManager.MATCH_ALL
+            )
+        }.getOrDefault(emptyList())
+        for (info in resolved) {
+            candidate(info.activityInfo?.packageName)
+                ?.let { return it }
+        }
+        return null
     }
 
     private fun appLabel(
