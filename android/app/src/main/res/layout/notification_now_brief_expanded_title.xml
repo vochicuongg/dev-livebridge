@@ -6,6 +6,6 @@
     android:ellipsize="end"
     android:fontFamily="sec"
     android:maxLines="1"
-    android:textColor="?android:attr/textColorPrimary"
+    android:textColor="@color/now_brief_expanded_title"
     android:textFontWeight="600"
-    android:textSize="16sp" />
+    android:textSize="15sp" />

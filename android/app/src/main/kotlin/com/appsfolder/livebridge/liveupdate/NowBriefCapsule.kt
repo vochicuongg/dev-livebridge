@@ -99,7 +99,7 @@ internal object NowBriefCapsule {
      * cancel() never fires deleteIntent, and the consumed
      * key is untouched, so the period is not consumed.
      */
-    private const val CAPSULE_STYLE_VERSION = 49
+    private const val CAPSULE_STYLE_VERSION = 50
 
     /** Post, refresh or cancel the capsule to match prefs + policy. */
     fun sync(context: Context) {
@@ -536,7 +536,7 @@ internal object NowBriefCapsule {
         // decode, or measured fallback) — never absent, so
         // Samsung cannot fall back to the small-icon glyph
         // squircle at the expanded-card head.
-        builder.setLargeIcon(chipIcon.bitmap)
+        builder.setLargeIcon(fallbackDiscBitmap(period, fullBleed = true))
         val notification = builder.build()
         if (SamsungLiveUpdateReparser.isSamsungDevice()) {
             // Samsung reads the ongoing-activity slots from
@@ -573,20 +573,23 @@ internal object NowBriefCapsule {
         // recoverBuilder drops Samsung semFlags). Chip/
         // nowbar extras already carry the same disc, so
         // pill/chip rendering is unchanged.
-        // F16 (device evidence 29/12 04:53): the disc
-        // bitmap's transparent corners let Samsung draw it
-        // inside a white squircle frame at the card head.
-        // An adaptive bitmap of the full-bleed gradient
-        // (same measured stops/dome/bars, square instead
-        // of disc) is masked by the system to the frame
-        // shape, so the gradient fills the frame with no
-        // white showing — the Watch adaptive-icon route.
+        // F50 (device evidence 29/12 19:26): F16's
+        // adaptive bitmap did NOT fill the expanded-card
+        // badge. Samsung treated it as an adaptive-icon
+        // foreground, scaled it into the safe zone and
+        // left a white squircle around a smaller gradient
+        // squircle. Normal Now Bars (Buds/Watch) swap in
+        // a plain bitmap small icon. Use that route with
+        // the full-bleed square gradient: no transparent
+        // corners and no adaptive safe-zone inset, so
+        // Samsung's badge mask crops the gradient itself.
         // Chip/nowbar extras keep the plain disc, so the
-        // pill and chip render exactly as before.
+        // proven lock pill and chip render exactly as
+        // before.
         val rebuilt = Notification.Builder
             .recoverBuilder(context, eligible)
             .setSmallIcon(
-                Icon.createWithAdaptiveBitmap(
+                Icon.createWithBitmap(
                     fallbackDiscBitmap(period, fullBleed = true)
                 )
             )
@@ -601,7 +604,7 @@ internal object NowBriefCapsule {
         val ex = finalNotification.extras
         Log.i(
             TAG,
-            "NowBrief F49 extras primary=" +
+            "NowBrief F50 extras primary=" +
                 ex.getCharSequence(KEY_PRIMARY_INFO) +
                 " secondary=" +
                 ex.getCharSequence(KEY_SECONDARY_INFO) +
