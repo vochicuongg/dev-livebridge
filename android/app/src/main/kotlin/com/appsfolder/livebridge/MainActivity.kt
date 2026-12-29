@@ -927,7 +927,10 @@ class MainActivity : FlutterActivity() {
                         music["packageName"],
                         music["title"],
                         music["artist"],
-                        music["isPlaying"]
+                        music["isPlaying"],
+                        music["preferredPackageName"],
+                        music["selectedPackageName"],
+                        music["platforms"].toString()
                     ).joinToString("|")
                     if (signature == lastMusicSignature) {
                         return@execute
@@ -2994,6 +2997,18 @@ class MainActivity : FlutterActivity() {
                         call.argument<String>("url") ?: ""
                     )
                 )
+            }
+            "setNowBriefMusicPlatform" -> {
+                Thread {
+                    val music =
+                        NowBriefMusic.setPreferredPackage(
+                            applicationContext,
+                            call.argument<String>(
+                                "packageName"
+                            ) ?: ""
+                        )
+                    runOnUiThread { res.success(music) }
+                }.start()
             }
             "openNowBriefMusicApp" -> {
                 res.success(

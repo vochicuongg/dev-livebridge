@@ -991,27 +991,106 @@ internal object NowBriefNews {
  * select "Music and podcasts" in Content to include.
  * The status is therefore always a map now: a real
  * session when one exists, otherwise hasSession=false
- * plus the installed music app the card can open. No
- * track, artist or app name is invented.
+ * plus the user's selected installed music platform
+ * the card can open (F58). No track, artist or app
+ * name is invented.
  */
 internal object NowBriefMusic {
+    private const val PREFS = "livebridge_now_brief_music"
+    private const val KEY_PREFERRED_PACKAGE =
+        "preferred_package"
+
+    // F58: known platforms are probed even when an OEM
+    // build does not declare CATEGORY_APP_MUSIC. Every
+    // other installed app declaring that category is
+    // included too, so this is not a Samsung-only list.
+    private val KNOWN_PACKAGES = listOf(
+        "com.google.android.apps.youtube.music",
+        "com.spotify.music",
+        "com.soundcloud.android",
+        "com.sec.android.app.music",
+        "com.apple.android.music",
+        "com.amazon.mp3",
+        "deezer.android.app",
+        "com.aspiro.tidal",
+        "com.qobuz.music"
+    )
+
     fun statusMap(context: Context): Map<String, Any?> {
+        val platforms = installedPlatforms(context)
+        val preferred = preferredPackage(context)
+        val selected = platforms.firstOrNull {
+            it.first == preferred
+        } ?: platforms.firstOrNull()
+        val platformMaps = platforms.map { platform ->
+            mapOf<String, Any?>(
+                "packageName" to platform.first,
+                "appName" to platform.second,
+                "selected" to
+                    (platform.first == selected?.first)
+            )
+        }
         for (controller in activeControllers(context)) {
-            sessionMap(context, controller)?.let {
-                return it
+            sessionMap(context, controller)?.let { session ->
+                return session + mapOf(
+                    "platforms" to platformMaps,
+                    "preferredPackageName" to preferred,
+                    "selectedPackageName" to selected?.first,
+                    "selectedAppName" to selected?.second
+                )
             }
         }
-        val fallback = fallbackMusicApp(context)
         return mapOf(
             "hasSession" to false,
             "title" to null,
             "artist" to null,
-            "appName" to fallback?.second,
-            "packageName" to fallback?.first,
+            "appName" to selected?.second,
+            "packageName" to selected?.first,
             "isPlaying" to false,
-            "artPng" to null
+            "artPng" to null,
+            "platforms" to platformMaps,
+            "preferredPackageName" to preferred,
+            "selectedPackageName" to selected?.first,
+            "selectedAppName" to selected?.second
         )
     }
+
+    /**
+     * Persist the user's empty-state platform. An empty
+     * package means Automatic (system default first).
+     * A non-empty package is accepted only when it is a
+     * currently installed, launchable music platform;
+     * arbitrary package names from Dart are never stored
+     * or launched through this preference.
+     */
+    fun setPreferredPackage(
+        context: Context,
+        packageName: String
+    ): Map<String, Any?>? {
+        val clean = packageName.trim()
+        if (clean.isNotEmpty() &&
+            installedPlatforms(context).none {
+                it.first == clean
+            }
+        ) {
+            return null
+        }
+        context.getSharedPreferences(
+            PREFS,
+            Context.MODE_PRIVATE
+        ).edit()
+            .putString(KEY_PREFERRED_PACKAGE, clean)
+            .apply()
+        return statusMap(context)
+    }
+
+    private fun preferredPackage(context: Context): String =
+        context.getSharedPreferences(
+            PREFS,
+            Context.MODE_PRIVATE
+        ).getString(KEY_PREFERRED_PACKAGE, "")
+            ?.trim()
+            .orEmpty()
 
     private fun sessionMap(
         context: Context,
@@ -1056,7 +1135,9 @@ internal object NowBriefMusic {
     /** Playing sessions first, then paused/buffering;
      * stopped/none never count. Every candidate is
      * tried, so a title-less first session cannot hide
-     * a real second one. */
+     * a real second one. Now-playing is deliberately
+     * not filtered by the selected platform: whatever
+     * app is really playing is what the card reports. */
     private fun activeControllers(
         context: Context
     ): List<MediaController> {
@@ -1089,48 +1170,55 @@ internal object NowBriefMusic {
     }
 
     /**
-     * Installed app that declares itself a music app
-     * (ACTION_MAIN + CATEGORY_APP_MUSIC), preferring the
-     * system default handler. Returns package to label,
-     * or null when the phone has no such app; the card
-     * then says so instead of offering a dead button.
+     * Every installed, launchable music platform:
+     * ACTION_MAIN + CATEGORY_APP_MUSIC declarations,
+     * plus the known-platform probes above. The system
+     * default handler sorts first (Automatic's choice),
+     * then labels alphabetically. QUERY_ALL_PACKAGES is
+     * already declared for LiveBridge's device features;
+     * no new permission is introduced.
      */
-    private fun fallbackMusicApp(
+    private fun installedPlatforms(
         context: Context
-    ): Pair<String, String>? {
+    ): List<Pair<String, String>> {
         val pm = context.packageManager
         val intent = Intent(Intent.ACTION_MAIN)
             .addCategory(Intent.CATEGORY_APP_MUSIC)
-        fun candidate(packageName: String?): Pair<String, String>? {
-            val pkg = packageName?.takeIf {
-                it.isNotBlank() &&
-                    it != context.packageName &&
-                    it != "android"
-            } ?: return null
-            if (pm.getLaunchIntentForPackage(pkg) == null) {
-                return null
-            }
-            return pkg to appLabel(context, pkg)
+        val packages = linkedSetOf<String>()
+        runCatching {
+            pm.queryIntentActivities(
+                intent,
+                android.content.pm.PackageManager.MATCH_ALL
+            )
+        }.getOrDefault(emptyList()).forEach { info ->
+            info.activityInfo?.packageName
+                ?.takeIf { it.isNotBlank() }
+                ?.let(packages::add)
         }
-        val preferred = runCatching {
+        packages.addAll(KNOWN_PACKAGES)
+        val defaultPackage = runCatching {
             pm.resolveActivity(
                 intent,
                 android.content.pm.PackageManager
                     .MATCH_DEFAULT_ONLY
             )?.activityInfo?.packageName
         }.getOrNull()
-        candidate(preferred)?.let { return it }
-        val resolved = runCatching {
-            pm.queryIntentActivities(
-                intent,
-                android.content.pm.PackageManager.MATCH_ALL
+        return packages.asSequence()
+            .filter {
+                it != context.packageName && it != "android"
+            }
+            .filter {
+                pm.getLaunchIntentForPackage(it) != null
+            }
+            .map { it to appLabel(context, it) }
+            .sortedWith(
+                compareBy<Pair<String, String>> {
+                    if (it.first == defaultPackage) 0 else 1
+                }.thenBy(String.CASE_INSENSITIVE_ORDER) {
+                    it.second
+                }.thenBy { it.first }
             )
-        }.getOrDefault(emptyList())
-        for (info in resolved) {
-            candidate(info.activityInfo?.packageName)
-                ?.let { return it }
-        }
-        return null
+            .toList()
     }
 
     private fun appLabel(

@@ -2931,6 +2931,26 @@ class AppStrings {
     ru: 'устройствах',
     vi: 'thiết bị của bạn',
   );
+  // F57: intro line above the Energy card. Vietnamese
+  // wording is Cường's verbatim: "Đây là điểm năng
+  // lượng hôm nay của bạn." Only the words "điểm năng
+  // lượng" take the blue accent; prefix and suffix stay
+  // in the normal header colour.
+  String get nowBriefEnergyIntroPrefix => tr(
+    en: 'Here is your ',
+    ru: 'Вот ваш ',
+    vi: 'Đây là ',
+  );
+  String get nowBriefEnergyIntroTopic => tr(
+    en: 'energy score',
+    ru: 'показатель энергии',
+    vi: 'điểm năng lượng',
+  );
+  String get nowBriefEnergyIntroSuffix => tr(
+    en: ' for today.',
+    ru: ' на сегодня.',
+    vi: ' hôm nay của bạn.',
+  );
   String get nowBriefUvLabel => tr(
     en: 'UV index',
     ru: 'Индекс УФ',
@@ -2979,6 +2999,48 @@ class AppStrings {
     en: 'Tomorrow ↑$high° / ↓$low°',
     ru: 'Завтра ↑$high° / ↓$low°',
     vi: 'Ngày mai ↑$high° / ↓$low°',
+  );
+
+  // Feature F56: weather insight rows. The header is
+  // the verbatim native todays_temperature resource
+  // (en/vi/ru, Smart Suggestions 7.3.31.4). Native
+  // insight title/text come from the Samsung Weather
+  // Insight API, so the comparison and sunset wording
+  // below is ours, from real Open-Meteo values only.
+  String get nowBriefTodayTemperature => tr(
+    en: "Today's temperature",
+    ru: 'Температура сегодня',
+    vi: 'Nhiệt độ hôm nay',
+  );
+  String get nowBriefTempHigher => tr(
+    en: 'Higher than yesterday',
+    ru: 'Выше, чем вчера',
+    vi: 'Cao hơn hôm qua',
+  );
+  String get nowBriefTempALittleHigher => tr(
+    en: 'A little higher than yesterday',
+    ru: 'Немного выше, чем вчера',
+    vi: 'Cao hơn hôm qua một chút',
+  );
+  String get nowBriefTempSimilar => tr(
+    en: 'About the same as yesterday',
+    ru: 'Примерно как вчера',
+    vi: 'Tương đương hôm qua',
+  );
+  String get nowBriefTempALittleLower => tr(
+    en: 'A little lower than yesterday',
+    ru: 'Немного ниже, чем вчера',
+    vi: 'Thấp hơn hôm qua một chút',
+  );
+  String get nowBriefTempLower => tr(
+    en: 'Lower than yesterday',
+    ru: 'Ниже, чем вчера',
+    vi: 'Thấp hơn hôm qua',
+  );
+  String get nowBriefDontMissSunset => tr(
+    en: "Don't miss sunset",
+    ru: 'Не пропустите закат',
+    vi: 'Đừng bỏ lỡ hoàng hôn',
   );
 
   String get nowBriefCaseLabel => tr(
@@ -3140,6 +3202,24 @@ class AppStrings {
     en: 'Loading music...',
     ru: 'Загрузка музыки...',
     vi: 'Đang tải nhạc...',
+  );
+  // F58: user-selected installed platform for the
+  // empty state. Now-playing still reports whichever
+  // app is really playing, selected or not.
+  String get nowBriefMusicChooseApp => tr(
+    en: 'Choose music app',
+    ru: 'Выбрать музыкальное приложение',
+    vi: 'Chọn ứng dụng nhạc',
+  );
+  String get nowBriefMusicChooseAppHint => tr(
+    en: 'Used when nothing is playing. Music playing in another app is still shown.',
+    ru: 'Используется, когда ничего не играет. Музыка из другого приложения всё равно покажется.',
+    vi: 'Dùng khi chưa có nhạc đang phát. Nhạc phát từ ứng dụng khác vẫn được hiển thị.',
+  );
+  String get nowBriefMusicAutomatic => tr(
+    en: 'Automatic',
+    ru: 'Автоматически',
+    vi: 'Tự động',
   );
   // F27 Energy Score. Title/no-data are the native APK
   // strings verbatim (custom_card_chip_health_energy_

@@ -29,6 +29,11 @@ import kotlin.concurrent.thread
  * first (aliased) F35 videos after every update.
  * F42: good/fair re-exported softer; version bump
  * forces the new files past the v38 cache.
+ * F59: all four mascots re-exported with smoother fur
+ * and the existing light outline removed entirely
+ * (edge colour decontaminated inward + alpha eroded,
+ * no border added); alpha, orange Attention, no
+ * stars, loops and 120 fps preserved.
  */
 class EnergyVideoViewFactory(
     private val context: Context
@@ -129,7 +134,7 @@ private class EnergyVideoView(
     override fun getView(): View = webView
 
     companion object {
-        private const val VIDEO_VERSION = 44
+        private const val VIDEO_VERSION = 59
     }
 
     override fun dispose() {

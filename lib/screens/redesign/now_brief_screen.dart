@@ -17,6 +17,7 @@ import 'now_brief_content_settings.dart';
 import 'now_brief_greeting.dart';
 import 'now_brief_news_language.dart';
 import 'now_brief_period.dart';
+import 'now_brief_weather_card.dart';
 
 export 'now_brief_period.dart' show NowBriefEntry;
 
@@ -486,11 +487,12 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   bool _weatherNeedsLoad() {
     final Object? weather = _data?['weather'];
     if (weather is! Map) return true;
-    // F36: a city-level place name (placeLevel 2) is not
-    // fresh: re-resolve the ward on open instead of
-    // keeping 'Thành phố Hồ Chí Minh' for 30 minutes.
+    // F59: only a ward-level name (placeLevel 0) counts.
+    // Missing/district/city place means re-resolve the
+    // current ward on open; never keep a cached city.
     final Object? placeLevel = weather['placeLevel'];
-    if (placeLevel is num && placeLevel >= 2) return true;
+    final String place = (weather['placeName']?.toString() ?? '').trim();
+    if (place.isEmpty || placeLevel != 0) return true;
     if (_isFresh('weather', _weatherFreshFor)) return false;
     // No permission yet: the open-embedded request runs
     // once per visit, but not again seconds later.
@@ -975,81 +977,78 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     return strings.nowBriefAqiUnhealthy;
   }
 
-  /// Weather card colours (F15/F55 REA).
-  ///
-  /// Two native sources, kept separate:
-  /// - Smart Suggestions weather card
-  ///   (EditableCardContainerView): DEFAULT background
-  ///   is weather_background_1 in a day brief and
-  ///   weather_background_9 in an evening brief
-  ///   (isDayBriefType = brief type != EVENING), in
-  ///   both light and dark UI mode; PRECIPITATION
-  ///   background is a TOP_BOTTOM gradient #E63B7FDB ->
-  ///   #994691D3 by day and #998D75A3 -> #E58484C5 by
-  ///   evening (alpha kept: the card sits on the page
-  ///   mesh). weather_background_1 = #B36B92F9 ->
-  ///   #B351B6FA, weather_background_9 = #E58484C5 ->
-  ///   #998D75A3 (angle 270, top to bottom here). This
-  ///   is the morning-blue / afternoon-evening-purple
-  ///   split in Cường's reference images.
-  /// - Samsung Weather widget gradients
-  ///   (com.sec.android.daemonapp 1.7.30.61,
-  ///   FEATURE-REA sec. P) for condition identity:
-  ///   thunderstorm #2B4766->#536498->#576C8F, snow
-  ///   #547F9C->#8AC2D6, rain day #528E8C->#4AB6C1,
-  ///   rain night #313B6A->#5F6A9F, cloudy/fog
-  ///   #3662A4->#838CB7, clear night
-  ///   #172B62->#294B79->#17458E.
-  ///
-  /// Mapping (clone composition of the two proven
-  /// sets): precipitation conditions use the native
-  /// precipitation gradient by day-part; thunder/snow
-  /// keep their condition gradients; cloudy/fog keep
-  /// cloudy; clear/partly use the native DEFAULT
-  /// day/evening gradients. Text stays the native
-  /// dest_weather_card_text_color #FCFCFF; contrast
-  /// against the lightest stops is 2.6-3.9:1, the same
-  /// range Samsung ships on these cards (large temp +
-  /// semibold labels), so no scrim is added over the
-  /// proven colours.
-  List<Color> _weatherCardGradient(
-    int code,
-    bool isDay,
-    NowBriefPeriod period,
+  /// Weather card colours (F56 REA, see
+  /// now_brief_weather_card.dart): native background
+  /// is weather_background_1 (blue) in a day brief and
+  /// weather_background_9 (purple) in an evening
+  /// brief, regardless of condition or dark mode. The
+  /// PRECIPITATION background is chosen by card schema,
+  /// not by rain, and the clone has no precipitation
+  /// card. F55 composed Samsung Weather widget
+  /// condition gradients over this, so an evening
+  /// cloudy card stayed blue; that composition is gone.
+  List<Color> _weatherCardGradient(NowBriefPeriod period) {
+    return nowBriefWeatherBlueBackground(period)
+        ? const <Color>[Color(0xB36B92F9), Color(0xB351B6FA)]
+        : const <Color>[Color(0xE58484C5), Color(0x998D75A3)];
+  }
+
+  /// F56 native insight row
+  /// (suggestion_ui_view_weather_insight): title 13sp
+  /// w400 #CCFCFCFF, description 13sp w600 #FCFCFF,
+  /// description marginTop 1dp, row marginBottom 12dp.
+  Widget _weatherInsightRow(String title, String description) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            title,
+            style: LbTextStyles.body.copyWith(
+              fontFamily: _briefFontFamily,
+              fontFamilyFallback: _briefFontFallback,
+              fontSize: 13,
+              fontWeight: FontWeight.w400,
+              letterSpacing: 0,
+              height: 1.25,
+              color: const Color(0xCCFCFCFF),
+            ),
+          ),
+          const SizedBox(height: 1),
+          Text(
+            description,
+            style: LbTextStyles.body.copyWith(
+              fontFamily: _briefFontFamily,
+              fontFamilyFallback: _briefFontFallback,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0,
+              height: 1.25,
+              color: const Color(0xFFFCFCFF),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _tempComparisonText(
+    AppStrings strings,
+    NowBriefTempComparison comparison,
   ) {
-    final bool eveningBrief =
-        period == NowBriefPeriod.evening || period == NowBriefPeriod.night;
-    if (code >= 95) {
-      return const <Color>[
-        Color(0xFF2B4766),
-        Color(0xFF536498),
-        Color(0xFF576C8F),
-      ];
+    switch (comparison) {
+      case NowBriefTempComparison.higher:
+        return strings.nowBriefTempHigher;
+      case NowBriefTempComparison.aLittleHigher:
+        return strings.nowBriefTempALittleHigher;
+      case NowBriefTempComparison.similar:
+        return strings.nowBriefTempSimilar;
+      case NowBriefTempComparison.aLittleLower:
+        return strings.nowBriefTempALittleLower;
+      case NowBriefTempComparison.lower:
+        return strings.nowBriefTempLower;
     }
-    if ((code >= 71 && code <= 77) || code == 85 || code == 86) {
-      return const <Color>[Color(0xFF547F9C), Color(0xFF8AC2D6)];
-    }
-    if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) {
-      // Native PRECIPITATION gradient, alpha included.
-      return eveningBrief
-          ? const <Color>[Color(0x998D75A3), Color(0xE58484C5)]
-          : const <Color>[Color(0xE63B7FDB), Color(0x994691D3)];
-    }
-    if (code == 3 || code == 45 || code == 48) {
-      return const <Color>[Color(0xFF3662A4), Color(0xFF838CB7)];
-    }
-    if (!isDay && eveningBrief) {
-      return const <Color>[
-        Color(0xFF172B62),
-        Color(0xFF294B79),
-        Color(0xFF17458E),
-      ];
-    }
-    // Clear/partly (and unknown code): native DEFAULT
-    // weather_background_1 by day, _9 by evening.
-    return eveningBrief
-        ? const <Color>[Color(0xE58484C5), Color(0x998D75A3)]
-        : const <Color>[Color(0xB36B92F9), Color(0xB351B6FA)];
   }
 
   /// Fallback glyph drawn only when the Samsung Weather
@@ -1207,9 +1206,11 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     final Object? low = weather?['low'];
     final Object? uv = weather?['uvIndex'];
     final Object? aqi = weather?['usAqi'];
-    // F6: blank/whitespace place hid the name but left
-    // the pin; trim and treat blank as absent.
-    final String place = (weather?['placeName']?.toString() ?? '').trim();
+    // F59: render ward only. Any non-ward level (legacy
+    // district/city snapshot) is treated as absent.
+    final String place = weather?['placeLevel'] == 0
+        ? (weather?['placeName']?.toString() ?? '').trim()
+        : '';
     final int code = weather?['weatherCode'] is num
         ? (weather!['weatherCode'] as num).toInt()
         : -1;
@@ -1220,7 +1221,11 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         : period == NowBriefPeriod.morning ||
               period == NowBriefPeriod.midday ||
               period == NowBriefPeriod.afternoon;
-    final List<Color> gradient = _weatherCardGradient(code, isDay, period);
+    final List<Color> gradient = _weatherCardGradient(period);
+    // F56/F58: Cường chose the detailed hourly design
+    // for every period; the compact DAY variant REA
+    // found is deliberately not rendered. Period still
+    // controls only the blue/purple background.
     const Color white = Color(0xFFFCFCFF);
     final Widget glyph = _weatherIcon(weather?['iconPng'], code, isDay);
     // F18: the strip slides with the clock — entries from
@@ -1254,37 +1259,34 @@ class _NowBriefScreenState extends State<NowBriefScreen>
             sunset.length >= 16
         ? sunset.substring(11, 16)
         : '';
-    final Object? tomorrowHigh = weather?['tomorrowHigh'];
-    final Object? tomorrowLow = weather?['tomorrowLow'];
-    final List<Widget> advice = <Widget>[
+    final Object? yesterdayHigh = weather?['yesterdayHigh'];
+    // F56: at most two native-style insight rows
+    // (filterInsightsForDayCard cap), built only from
+    // real Open-Meteo values: today's temperature
+    // comparison, don't-miss-sunset while sunset is
+    // still ahead, then UV/AQI fill any free row.
+    final List<Widget> insights = <Widget>[
+      if (high is num && yesterdayHigh is num)
+        _weatherInsightRow(
+          strings.nowBriefTodayTemperature,
+          _tempComparisonText(
+            strings,
+            nowBriefTempComparison(high, yesterdayHigh),
+          ),
+        ),
+      if (sunsetTime.isNotEmpty)
+        _weatherInsightRow(
+          strings.nowBriefDontMissSunset,
+          strings.nowBriefSunsetAt(sunsetTime),
+        ),
       if (uv is num)
-        Text(
-          '${strings.nowBriefUvLabel}: ${uv.toStringAsFixed(0)}',
-          style: LbTextStyles.body.copyWith(
-            fontFamily: _briefFontFamily,
-            fontFamilyFallback: _briefFontFallback,
-            fontSize: 14,
-            color: white,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 0,
-            height: 1.25,
-          ),
-        ),
+        _weatherInsightRow(strings.nowBriefUvLabel, uv.toStringAsFixed(0)),
       if (aqi is num)
-        Text(
-          '${strings.nowBriefAqiLabel}: '
+        _weatherInsightRow(
+          strings.nowBriefAqiLabel,
           '${_aqiLabel(strings, aqi.toInt())} (${aqi.toInt()})',
-          style: LbTextStyles.body.copyWith(
-            fontFamily: _briefFontFamily,
-            fontFamilyFallback: _briefFontFallback,
-            fontSize: 14,
-            color: white,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 0,
-            height: 1.25,
-          ),
         ),
-    ];
+    ].take(2).toList();
     final Widget card = Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),
@@ -1299,19 +1301,17 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
+          // F56/F58 detailed header for every period:
+          // F15/F25 merged header (icon left, temp 28sp
+          // w600, condition + high/low right-aligned
+          // maxWidth 107dp).
+          // Place name wraps in full, never ellipsis
+          // (F11: native 91dp cap cut real ward names).
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               glyph,
               const SizedBox(width: 10),
-              // F6 (native layout suggestion_ui_view_weather_
-              // as_day): temp never wraps (F5 let the AQI
-              // label squeeze '23°' vertical); right block
-              // caps at native maxWidth 107dp. F11: the
-              // native location maxWidth 91dp cut real names
-              // ('Thành phố Hồ C…'), so the temp/place column
-              // takes the remaining width and the place name
-              // wraps in full, never ellipsis.
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1320,12 +1320,6 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                       hasWeather ? '${temp.round()}°' : '—',
                       maxLines: 1,
                       softWrap: false,
-                      // F25: Cường's native image is the
-                      // GenUI card (temp small semibold),
-                      // not the 120dp weather_as_day layout
-                      // (48sp w300). Native current-temp
-                      // style is sec-num w600; size from
-                      // image ratio vs 34sp headline.
                       style: LbTextStyles.display.copyWith(
                         fontFamily: _briefNumFontFamily,
                         fontFamilyFallback: _briefNumFontFallback,
@@ -1427,10 +1421,10 @@ class _NowBriefScreenState extends State<NowBriefScreen>
               ),
             ),
           ],
-          // F15 reference layout: divider, hourly strip
-          // (hour, small icon, temp) with sunset as the
-          // last column; sunset/tomorrow lines when there
-          // is no strip. Real Open-Meteo values only.
+          // F56 hourly detailed: divider + hourly strip
+          // (hour, small icon, temp). Sunset moved to
+          // the insight rows below, so the strip no
+          // longer duplicates it as a last column.
           if (hasWeather && hourly.isNotEmpty) ...<Widget>[
             const SizedBox(height: 14),
             const Divider(color: Color(0x59FFFFFF), height: 1),
@@ -1440,100 +1434,17 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                 for (final dynamic item in hourly)
                   if (item is Map)
                     Expanded(child: _hourlyColumn(strings, item)),
-                if (sunsetTime.isNotEmpty)
-                  Expanded(
-                    child: Column(
-                      children: <Widget>[
-                        Text(
-                          sunsetTime,
-                          style: LbTextStyles.body.copyWith(
-                            fontFamily: _briefFontFamily,
-                            fontFamilyFallback: _briefFontFallback,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w400,
-                            letterSpacing: 0,
-                            height: 1.2,
-                            color: white,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        _weatherIcon(
-                          weather?['sunsetIconPng'],
-                          -1,
-                          true,
-                          size: 26,
-                        ),
-                        const SizedBox(height: 6),
-                        // F18: 'Hoàng hôn' was cut to
-                        // 'Hoàng …' in the equal-width
-                        // column (device 29/12 05:04); the
-                        // full label scales down to fit
-                        // instead of ellipsising.
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            strings.nowBriefSunsetLabel,
-                            maxLines: 1,
-                            softWrap: false,
-                            style: LbTextStyles.body.copyWith(
-                              fontFamily: _briefFontFamily,
-                              fontFamilyFallback: _briefFontFallback,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                              letterSpacing: 0,
-                              height: 1.2,
-                              color: white,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
               ],
             ),
-          ] else if (hasWeather && sunsetTime.isNotEmpty) ...<Widget>[
+          ],
+          // F56 insight section:
+          // divider, container marginTop 16dp, at most
+          // two rows (comparison / sunset / UV / AQI).
+          if (hasWeather && insights.isNotEmpty) ...<Widget>[
             const SizedBox(height: 14),
             const Divider(color: Color(0x59FFFFFF), height: 1),
-            const SizedBox(height: 12),
-            Text(
-              strings.nowBriefSunsetAt(sunsetTime),
-              style: LbTextStyles.body.copyWith(
-                fontFamily: _briefFontFamily,
-                fontFamilyFallback: _briefFontFallback,
-                fontSize: 14,
-                color: white,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 0,
-                height: 1.25,
-              ),
-            ),
-          ],
-          if (hasWeather &&
-              tomorrowHigh is num &&
-              tomorrowLow is num) ...<Widget>[
-            const SizedBox(height: 10),
-            Text(
-              strings.nowBriefTomorrowRange(
-                tomorrowHigh.round(),
-                tomorrowLow.round(),
-              ),
-              style: LbTextStyles.body.copyWith(
-                fontFamily: _briefFontFamily,
-                fontFamilyFallback: _briefFontFallback,
-                fontSize: 14,
-                color: white,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 0,
-                height: 1.25,
-              ),
-            ),
-          ],
-          if (advice.isNotEmpty) ...<Widget>[
             const SizedBox(height: 16),
-            for (int i = 0; i < advice.length; i++) ...<Widget>[
-              if (i > 0) const SizedBox(height: 10),
-              advice[i],
-            ],
+            ...insights,
           ],
         ],
       ),
@@ -2780,6 +2691,129 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     );
   }
 
+  /// F58: installed-platform picker. The choice only
+  /// decides which app the empty state opens; a real
+  /// session from any app still wins on the card.
+  void _showMusicPlatformPicker({
+    required bool dark,
+    required AppStrings strings,
+    required Map<dynamic, dynamic>? music,
+  }) {
+    unawaited(LiveBridgeHaptics.selection());
+    final Color text = _cardText(dark);
+    final Color subText = dark
+        ? const Color(0xFFB7B7BB)
+        : const Color(0xFF636368);
+    final Object? rawPlatforms = music?['platforms'];
+    final List<({String packageName, String appName})> platforms =
+        <({String packageName, String appName})>[
+          if (rawPlatforms is List)
+            for (final Object? raw in rawPlatforms)
+              if (raw is Map &&
+                  (raw['packageName']?.toString() ?? '').isNotEmpty)
+                (
+                  packageName: raw['packageName'].toString(),
+                  appName: (raw['appName']?.toString() ?? '').isNotEmpty
+                      ? raw['appName'].toString()
+                      : raw['packageName'].toString(),
+                ),
+        ];
+    final String preferred = music?['preferredPackageName']?.toString() ?? '';
+    final String selected = music?['selectedPackageName']?.toString() ?? '';
+    final String selectedName = music?['selectedAppName']?.toString() ?? '';
+    Future<void> choose(BuildContext sheetContext, String packageName) async {
+      unawaited(LiveBridgeHaptics.selection());
+      final Map<dynamic, dynamic>? next =
+          await LiveBridgePlatform.setNowBriefMusicPlatform(packageName);
+      if (next != null) {
+        _merge(<dynamic, dynamic>{'music': next});
+      }
+      if (sheetContext.mounted) {
+        Navigator.of(sheetContext).pop();
+      }
+    }
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (BuildContext sheetContext) {
+        Widget row({
+          required String title,
+          required String subtitle,
+          required bool checked,
+          required VoidCallback onTap,
+        }) => ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+          leading: Icon(Icons.music_note_outlined, color: text),
+          title: Text(title, style: _briefStyle(16, FontWeight.w400, text)),
+          subtitle: subtitle.isEmpty
+              ? null
+              : Text(
+                  subtitle,
+                  style: _briefStyle(13, FontWeight.w400, subText),
+                ),
+          trailing: checked ? Icon(Icons.check, color: text) : null,
+          onTap: onTap,
+        );
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.82,
+            ),
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.only(bottom: 16),
+              children: <Widget>[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+                  child: Text(
+                    strings.nowBriefMusicChooseApp,
+                    style: _briefStyle(20, FontWeight.w600, text),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                  child: Text(
+                    strings.nowBriefMusicChooseAppHint,
+                    style: _briefStyle(13, FontWeight.w400, subText),
+                  ),
+                ),
+                row(
+                  title: strings.nowBriefMusicAutomatic,
+                  subtitle: selectedName,
+                  checked: preferred.isEmpty,
+                  onTap: () => unawaited(choose(sheetContext, '')),
+                ),
+                for (final platform in platforms)
+                  row(
+                    title: platform.appName,
+                    subtitle: '',
+                    checked:
+                        preferred == platform.packageName ||
+                        (preferred.isNotEmpty &&
+                            selected == platform.packageName &&
+                            !platforms.any(
+                              (item) => item.packageName == preferred,
+                            )),
+                    onTap: () =>
+                        unawaited(choose(sheetContext, platform.packageName)),
+                  ),
+                if (platforms.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+                    child: Text(
+                      strings.nowBriefMusicNoApp,
+                      style: _briefStyle(14, FontWeight.w400, subText),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   /// F24 music card: native suggestion_ui_view_music_
   /// single geometry (FEATURE-REA sec. T2) — header app
   /// name 17 w600 + 20dp logo slot, cover 110, title 14
@@ -2788,8 +2822,10 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   /// F47: a selected music card always builds. With a
   /// real session it shows that track; without one it
   /// says nothing is playing and offers to open the
-  /// installed music app native found (or says no music
-  /// app was found). No track is ever invented.
+  /// selected installed platform (F58: YouTube Music,
+  /// Spotify, SoundCloud, Samsung Music or any other
+  /// CATEGORY_APP_MUSIC app), or says no music app was
+  /// found. No track is ever invented.
   /// F48: music == null is UNKNOWN (first frame, before
   /// the first patch) — native always sends a map once
   /// it has looked, so only a non-null map with an
@@ -2851,7 +2887,22 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                       style: _briefStyle(17, FontWeight.w600, text),
                     ),
                   ),
-                  Icon(Icons.music_note, size: 20, color: text),
+                  GestureDetector(
+                    onTap: () => _showMusicPlatformPicker(
+                      dark: dark,
+                      strings: strings,
+                      music: music,
+                    ),
+                    behavior: HitTestBehavior.opaque,
+                    child: Semantics(
+                      button: true,
+                      label: strings.nowBriefMusicChooseApp,
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Icon(Icons.tune, size: 20, color: text),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -3356,22 +3407,30 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       },
     );
     final List<String> orderedCardIds = _contentSettings.orderedIncludedIds;
-    // F49: the only section intro names the devices
-    // themselves, so it follows the devices card alone.
-    // Phone/wellbeing staying enabled must not resurrect
-    // it, and priority ordering must not move it ahead
-    // of another section. No other section has an intro.
+    // F49/F57: a section intro names its own card, so
+    // it follows that card alone. Other cards staying
+    // enabled must not resurrect it, and priority
+    // ordering moves intro and card together.
     final bool showDeviceIntro = orderedCardIds.contains('devices');
-    // F54: device intro rides inside the devices item
-    // so the sliver list can build items lazily; spacing
+    final bool showEnergyIntro = orderedCardIds.contains('energy');
+    // F54: the intro rides inside its card's item so
+    // the sliver list can build items lazily; spacing
     // matches the old Column (28 before intro counting
     // the previous item's 16 bottom padding, 16 after).
-    Widget deviceIntro(int index) => Column(
+    Widget sectionIntro(
+      int index, {
+      required String revealId,
+      required String prefix,
+      required String topic,
+      String suffix = '.',
+    }) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         SizedBox(height: index == 0 ? 0 : 12),
+        // Same stagger slot as its card below, so a
+        // prioritised card and its intro reveal together.
         _stagger(
-          2,
+          index + 1,
           RichText(
             text: TextSpan(
               style: LbTextStyles.body.copyWith(
@@ -3384,19 +3443,20 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                 color: headerPrimary,
               ),
               children: <TextSpan>[
-                TextSpan(text: strings.nowBriefSectionIntroPrefix),
+                TextSpan(text: prefix),
                 TextSpan(
-                  text: strings.nowBriefSectionIntroTopic,
+                  text: topic,
                   style: TextStyle(
                     color: dark
                         ? const Color(0xFF86C1C2)
                         : const Color(0xFF3E85FB),
                   ),
                 ),
-                const TextSpan(text: '.'),
+                TextSpan(text: suffix),
               ],
             ),
           ),
+          id: revealId,
         ),
         const SizedBox(height: 16),
       ],
@@ -3585,8 +3645,21 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: <Widget>[
+                              if (showEnergyIntro && id == 'energy')
+                                sectionIntro(
+                                  i,
+                                  revealId: 'energy-intro',
+                                  prefix: strings.nowBriefEnergyIntroPrefix,
+                                  topic: strings.nowBriefEnergyIntroTopic,
+                                  suffix: strings.nowBriefEnergyIntroSuffix,
+                                ),
                               if (showDeviceIntro && id == 'devices')
-                                deviceIntro(i),
+                                sectionIntro(
+                                  i,
+                                  revealId: 'device-intro',
+                                  prefix: strings.nowBriefSectionIntroPrefix,
+                                  topic: strings.nowBriefSectionIntroTopic,
+                                ),
                               _stagger(
                                 i + 1,
                                 cardFor(id),

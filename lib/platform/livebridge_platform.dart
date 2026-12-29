@@ -1006,6 +1006,15 @@ class LiveBridgePlatform {
       _askBool('openNowBriefNewsLink', {'url': url});
   static Future<bool> openNowBriefMusicApp(String packageName) =>
       _askBool('openNowBriefMusicApp', {'packageName': packageName});
+  // F58: empty package = Automatic. Native validates a
+  // non-empty choice against installed music platforms,
+  // persists it, and returns the refreshed music state.
+  static Future<Map<dynamic, dynamic>?>
+  setNowBriefMusicPlatform(String packageName) =>
+      _channel.invokeMapMethod<dynamic, dynamic>(
+        'setNowBriefMusicPlatform',
+        <String, String>{'packageName': packageName},
+      );
 
   // F19: Usage Access is granted in system settings; the
   // wellbeing card tap is the entry point, inside Open
