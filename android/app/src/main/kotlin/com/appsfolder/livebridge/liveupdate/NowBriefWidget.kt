@@ -313,7 +313,7 @@ internal object NowBriefWidget {
     }
 }
 
-internal abstract class NowBriefWidgetProvider(
+abstract class NowBriefWidgetProvider(
     private val layout: Int
 ) : AppWidgetProvider() {
     override fun onUpdate(
