@@ -45,6 +45,12 @@ import java.util.concurrent.TimeUnit
  * English stories can never render in a Vietnamese app
  * from cache, fallback or offline state. The Dart page
  * applies the same check before rendering/summary.
+ * F42: personalisation is on-device and explicit —
+ * user-chosen topics select section feeds and boost
+ * matching stories; opening/dismissing a story nudges
+ * topic weights (decaying, capped). No interest is
+ * baked in for any person; native weights/signals are
+ * server/Moneta-side and unknown (FEATURE-REA sec. AA).
  */
 internal object NowBriefNews {
     private const val TAG = "LiveUpdateListener"
@@ -67,62 +73,115 @@ internal object NowBriefNews {
     private const val MAX_PER_SOURCE = 3
     private const val MAX_PER_FEED = 12
 
+    // F42 topics. Ids are stable storage keys; labels
+    // live in Dart strings. ai/security have no section
+    // feed of their own in vi/en/ru sources below: they
+    // are classified from technology/general items by
+    // the keyword sets further down.
+    val TOPICS = listOf(
+        "technology", "ai", "security", "markets",
+        "business", "sports", "entertainment", "world"
+    )
+
     private data class Feed(
         val source: String,
         val url: String,
-        val boostMs: Long
+        val topic: String? = null
     )
 
-    // F38: one language per app language. Tech/market
-    // feeds get a small recency boost; watchlist titles
-    // a bigger one. The rule is ours and transparent,
-    // not Samsung's ranker (weights unknown, sec. M).
+    // Section RSS URLs verified live 29/12/2026
+    // (HTTP 200, real items) for every vi/en feed and
+    // the Lenta section feeds; RBC/Interfax stay
+    // general. topic=null is the general feed.
     private val feedsVi = listOf(
-        Feed(
-            "VnExpress",
-            "https://vnexpress.net/rss/tin-moi-nhat.rss",
-            0L
-        ),
-        Feed(
-            "VnExpress Số hóa",
+        Feed("VnExpress",
+            "https://vnexpress.net/rss/tin-moi-nhat.rss"),
+        Feed("Tuổi Trẻ",
+            "https://tuoitre.vn/rss/tin-moi-nhat.rss"),
+        Feed("Thanh Niên",
+            "https://thanhnien.vn/rss/home.rss"),
+        Feed("VnExpress Số hóa",
             "https://vnexpress.net/rss/so-hoa.rss",
-            2L * 60L * 60L * 1000L
-        ),
-        Feed(
-            "Tuổi Trẻ",
-            "https://tuoitre.vn/rss/tin-moi-nhat.rss",
-            0L
-        ),
-        Feed(
-            "Thanh Niên",
-            "https://thanhnien.vn/rss/home.rss",
-            0L
-        ),
+            "technology"),
+        Feed("Tuổi Trẻ Công nghệ",
+            "https://tuoitre.vn/rss/cong-nghe.rss",
+            "technology"),
+        Feed("Thanh Niên Công nghệ",
+            "https://thanhnien.vn/rss/cong-nghe.rss",
+            "technology"),
+        Feed("VnExpress Kinh doanh",
+            "https://vnexpress.net/rss/kinh-doanh.rss",
+            "markets"),
+        Feed("Tuổi Trẻ Kinh doanh",
+            "https://tuoitre.vn/rss/kinh-doanh.rss",
+            "business"),
+        Feed("Thanh Niên Kinh tế",
+            "https://thanhnien.vn/rss/kinh-te.rss",
+            "business"),
+        Feed("VnExpress Thể thao",
+            "https://vnexpress.net/rss/the-thao.rss",
+            "sports"),
+        Feed("Tuổi Trẻ Thể thao",
+            "https://tuoitre.vn/rss/the-thao.rss",
+            "sports"),
+        Feed("Thanh Niên Thể thao",
+            "https://thanhnien.vn/rss/the-thao.rss",
+            "sports"),
+        Feed("VnExpress Giải trí",
+            "https://vnexpress.net/rss/giai-tri.rss",
+            "entertainment"),
+        Feed("Tuổi Trẻ Giải trí",
+            "https://tuoitre.vn/rss/giai-tri.rss",
+            "entertainment"),
+        Feed("Thanh Niên Giải trí",
+            "https://thanhnien.vn/rss/giai-tri.rss",
+            "entertainment"),
+        Feed("VnExpress Thế giới",
+            "https://vnexpress.net/rss/the-gioi.rss",
+            "world"),
+        Feed("Tuổi Trẻ Thế giới",
+            "https://tuoitre.vn/rss/the-gioi.rss",
+            "world"),
+        Feed("Thanh Niên Thế giới",
+            "https://thanhnien.vn/rss/the-gioi.rss",
+            "world")
     )
     private val feedsEn = listOf(
-        Feed(
-            "CNBC Tech",
+        Feed("CNBC Top News",
+            "https://www.cnbc.com/id/100003114/device/rss/rss.html"),
+        Feed("CNBC Tech",
             "https://www.cnbc.com/id/19854910/device/rss/rss.html",
-            2L * 60L * 60L * 1000L
-        ),
-        Feed(
-            "CNBC Investing",
+            "technology"),
+        Feed("CNBC Investing",
             "https://www.cnbc.com/id/15839069/device/rss/rss.html",
-            2L * 60L * 60L * 1000L
-        )
+            "markets"),
+        Feed("CNBC Business",
+            "https://www.cnbc.com/id/10001147/device/rss/rss.html",
+            "business"),
+        Feed("CNBC World",
+            "https://www.cnbc.com/id/100727362/device/rss/rss.html",
+            "world")
     )
     private val feedsRu = listOf(
-        Feed("Lenta.ru", "https://lenta.ru/rss/news", 0L),
-        Feed(
-            "РБК",
-            "https://rssexport.rbc.ru/rbcnews/news/30/full.rss",
-            0L
-        ),
-        Feed(
-            "Интерфакс",
-            "https://www.interfax.ru/rss.asp",
-            0L
-        )
+        Feed("Lenta.ru", "https://lenta.ru/rss/news"),
+        Feed("РБК",
+            "https://rssexport.rbc.ru/rbcnews/news/30/full.rss"),
+        Feed("Интерфакс", "https://www.interfax.ru/rss.asp"),
+        Feed("Lenta.ru Наука",
+            "https://lenta.ru/rss/articles/science",
+            "technology"),
+        Feed("Lenta.ru Экономика",
+            "https://lenta.ru/rss/articles/economics",
+            "markets"),
+        Feed("Lenta.ru Спорт",
+            "https://lenta.ru/rss/articles/sport",
+            "sports"),
+        Feed("Lenta.ru Мир",
+            "https://lenta.ru/rss/articles/world",
+            "world"),
+        Feed("Lenta.ru Культура",
+            "https://lenta.ru/rss/articles/culture",
+            "entertainment")
     )
 
     private fun feedsFor(language: String): List<Feed> =
@@ -147,6 +206,190 @@ internal object NowBriefNews {
             )
             else -> setOf("cnbc.com")
         }
+
+    // ---- F42 personalisation state (on-device) ----
+    private const val KEY_SELECTED_TOPICS = "selected_topics"
+    private const val KEY_TOPIC_WEIGHTS = "topic_weights"
+    private const val KEY_DISMISSED = "dismissed_links"
+    private const val SELECTED_BOOST_MS =
+        12L * 60L * 60L * 1000L
+    private const val LEARNED_STEP_MS =
+        2L * 60L * 60L * 1000L
+
+    fun selectedTopics(context: Context): List<String> =
+        prefs(context)
+            .getStringSet(KEY_SELECTED_TOPICS, emptySet())
+            .orEmpty().filter { it in TOPICS }
+            .sortedBy { TOPICS.indexOf(it) }
+
+    /** Saving topics invalidates freshness so the next
+     * refresh really refetches the chosen sections. */
+    fun setSelectedTopics(
+        context: Context,
+        topics: List<String>
+    ) {
+        val clean = topics.filter { it in TOPICS }.toSet()
+        val edit = prefs(context).edit()
+            .putStringSet(KEY_SELECTED_TOPICS, clean)
+        for (lang in listOf("vi", "en", "ru")) {
+            edit.remove(keyFetchedAt(lang))
+        }
+        edit.apply()
+        Log.i(TAG, "NowBrief news topics=$clean")
+    }
+
+    private fun dismissedLinks(
+        context: Context
+    ): Set<String> = prefs(context)
+        .getStringSet(KEY_DISMISSED, emptySet()).orEmpty()
+
+    /** Learned topic weights in [-3, 5], decaying with
+     * a 14-day half-life so old taps fade. Stored as
+     * JSON {topic: [weight, updatedAtMs]}. */
+    internal fun topicWeights(
+        context: Context,
+        now: Long = System.currentTimeMillis()
+    ): Map<String, Double> {
+        val raw = prefs(context)
+            .getString(KEY_TOPIC_WEIGHTS, null)
+            ?: return emptyMap()
+        val out = mutableMapOf<String, Double>()
+        runCatching {
+            val obj = JSONObject(raw)
+            for (topic in TOPICS) {
+                val arr = obj.optJSONArray(topic)
+                    ?: continue
+                val weight = arr.optDouble(0, 0.0)
+                val at = arr.optLong(1, now)
+                val ageDays =
+                    (now - at).coerceAtLeast(0L) /
+                        86_400_000.0
+                val decayed = weight *
+                    Math.pow(0.5, ageDays / 14.0)
+                if (kotlin.math.abs(decayed) > 0.01) {
+                    out[topic] = decayed
+                }
+            }
+        }
+        return out
+    }
+
+    /** open: +0.35 per story topic; dismiss: -0.6 and
+     * the story itself never shows again. */
+    fun recordSignal(
+        context: Context,
+        link: String,
+        topics: List<String>,
+        action: String
+    ) {
+        val now = System.currentTimeMillis()
+        val weights = topicWeights(context, now)
+            .toMutableMap()
+        val delta = if (action == "dismiss") -0.6 else 0.35
+        for (topic in topics.filter { it in TOPICS }) {
+            weights[topic] = ((weights[topic] ?: 0.0) +
+                delta).coerceIn(-3.0, 5.0)
+        }
+        val obj = JSONObject()
+        weights.forEach { (topic, weight) ->
+            obj.put(topic, JSONArray()
+                .put(weight).put(now))
+        }
+        val edit = prefs(context).edit()
+            .putString(KEY_TOPIC_WEIGHTS, obj.toString())
+        if (action == "dismiss" && link.isNotBlank()) {
+            val dismissed =
+                (dismissedLinks(context) + link)
+                    .toList().takeLast(200).toSet()
+            edit.putStringSet(KEY_DISMISSED, dismissed)
+        }
+        edit.apply()
+        Log.i(
+            TAG,
+            "NowBrief news signal=$action topics=$topics"
+        )
+    }
+
+    // Generic topic vocabulary (vi/en/ru), not any
+    // person's watchlist: classification only.
+    private val topicKeywords: Map<String, List<String>> =
+        mapOf(
+            "ai" to listOf(
+                "trí tuệ nhân tạo", "artificial intelligence",
+                "chatgpt", "openai", "gemini", "claude",
+                "mô hình ngôn ngữ", "llm", "ai tạo sinh",
+                "generative ai", "нейросет",
+                "искусственный интеллект"
+            ),
+            "security" to listOf(
+                "an ninh mạng", "bảo mật", "mã độc",
+                "ransomware", "phishing", "lừa đảo trực tuyến",
+                "lỗ hổng", "hacker", "cybersecurity",
+                "malware", "data breach", "кибер",
+                "мошенник"
+            ),
+            "technology" to listOf(
+                "công nghệ", "điện thoại", "iphone",
+                "samsung", "galaxy", "chip", "bán dẫn",
+                "phần mềm", "ứng dụng", "android", "ios",
+                "semiconductor", "smartphone", "software",
+                "технолог", "смартфон"
+            ),
+            "markets" to listOf(
+                "chứng khoán", "cổ phiếu", "vn-index",
+                "s&p", "nasdaq", "dow jones", "nvidia",
+                "amd", "micron", "broadcom", "tesla",
+                "stock", "shares", "акци", "бирж"
+            ),
+            "business" to listOf(
+                "kinh doanh", "doanh nghiệp", "thương mại",
+                "xuất khẩu", "lãi suất", "ngân hàng",
+                "business", "economy", "trade", "банк",
+                "экономик"
+            ),
+            "sports" to listOf(
+                "bóng đá", "thể thao", "v-league",
+                "ngoại hạng", "football", "soccer",
+                "спорт", "футбол"
+            ),
+            "entertainment" to listOf(
+                "giải trí", "phim", "âm nhạc", "ca sĩ",
+                "movie", "music", "celebrity", "кино",
+                "музык"
+            ),
+            "world" to listOf(
+                "thế giới", "quốc tế", "ukraine",
+                "trung đông", "world", "global", "мир",
+                "международ"
+            )
+        )
+
+    /** Feed section + RSS <category> + keywords. */
+    internal fun classify(
+        feedTopic: String?,
+        categories: List<String>,
+        title: String,
+        summary: String
+    ): List<String> {
+        val found = linkedSetOf<String>()
+        if (feedTopic != null) found.add(feedTopic)
+        val haystack = (title + " " + summary + " " +
+            categories.joinToString(" "))
+            .lowercase(Locale.ROOT)
+        for ((topic, words) in topicKeywords) {
+            if (words.any { haystack.contains(it) }) {
+                found.add(topic)
+            }
+        }
+        // Standalone "AI" token (keyword list cannot
+        // carry it without matching inside words).
+        if (Regex("(^|[^a-z])ai([^a-z]|$)")
+                .containsMatchIn(haystack)
+        ) {
+            found.add("ai")
+        }
+        return found.sortedBy { TOPICS.indexOf(it) }
+    }
 
     private val vietnameseMarks = Regex(
         "[àáâãèéêìíòóôõùúýăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉị" +
@@ -219,14 +462,6 @@ internal object NowBriefNews {
         return true
     }
 
-    private val watchlist = listOf(
-        "nvidia", "amd", "micron", "broadcom", "tesla",
-        "s&p", "nasdaq", "dow jones", "meta platforms",
-        "ai chip", "semiconductor"
-    )
-    private const val WATCHLIST_BOOST_MS =
-        6L * 60L * 60L * 1000L
-
     private data class Item(
         val title: String,
         val summary: String,
@@ -234,7 +469,7 @@ internal object NowBriefNews {
         val imageUrl: String?,
         val source: String,
         val publishedAt: Long,
-        val score: Long
+        val topics: List<String>
     )
 
     fun statusMap(
@@ -263,6 +498,21 @@ internal object NowBriefNews {
                         poisoned = true
                         continue
                     }
+                    if (o.optString("link") in
+                        dismissedLinks(context)
+                    ) {
+                        continue
+                    }
+                    val topics = mutableListOf<String>()
+                    val rawTopics =
+                        o.optJSONArray("topics")
+                    if (rawTopics != null) {
+                        for (j in 0 until rawTopics.length()) {
+                            rawTopics.optString(j)
+                                .takeIf { it in TOPICS }
+                                ?.let { topics.add(it) }
+                        }
+                    }
                     items.add(
                         mapOf(
                             "title" to o.optString("title"),
@@ -272,7 +522,8 @@ internal object NowBriefNews {
                                 .ifBlank { null },
                             "source" to o.optString("source"),
                             "publishedAt" to
-                                o.optLong("publishedAt")
+                                o.optLong("publishedAt"),
+                            "topics" to topics
                         )
                     )
                 }
@@ -294,14 +545,16 @@ internal object NowBriefNews {
             return mapOf(
                 "items" to emptyList<Map<String, Any?>>(),
                 "language" to language,
-                "fetchedAt" to 0L
+                "fetchedAt" to 0L,
+                "selectedTopics" to selectedTopics(context)
             )
         }
         return mapOf(
             "items" to items,
             "language" to language,
             "fetchedAt" to
-                prefs.getLong(keyFetchedAt(language), 0L)
+                prefs.getLong(keyFetchedAt(language), 0L),
+            "selectedTopics" to selectedTopics(context)
         )
     }
 
@@ -359,7 +612,23 @@ internal object NowBriefNews {
         context: Context,
         language: String
     ): Boolean {
-        val feeds = feedsFor(language)
+        val selected = selectedTopics(context)
+        // Chosen topics: their section feeds + general.
+        // ai/security ride the technology sections.
+        // Nothing chosen yet: every section, ranked by
+        // recency + learned weights with topic caps, so
+        // the card is broad until the user picks.
+        val wanted = selected.flatMap { topic ->
+            when (topic) {
+                "ai", "security" ->
+                    listOf(topic, "technology")
+                else -> listOf(topic)
+            }
+        }.toSet()
+        val feeds = feedsFor(language).filter { feed ->
+            selected.isEmpty() || feed.topic == null ||
+                feed.topic in wanted
+        }
         val collected = mutableListOf<Item>()
         val latch = CountDownLatch(feeds.size)
         feeds.forEach { feed ->
@@ -386,7 +655,13 @@ internal object NowBriefNews {
             )
         }
         if (allowed.isEmpty()) return false
-        val ranked = rank(allowed)
+        val ranked = rank(
+            allowed.filter {
+                it.link !in dismissedLinks(context)
+            },
+            selected,
+            topicWeights(context)
+        )
         if (ranked.isEmpty()) return false
         val array = JSONArray()
         ranked.forEach { item ->
@@ -398,6 +673,7 @@ internal object NowBriefNews {
                     .put("imageUrl", item.imageUrl ?: "")
                     .put("source", item.source)
                     .put("publishedAt", item.publishedAt)
+                    .put("topics", JSONArray(item.topics))
             )
         }
         prefs(context).edit()
@@ -410,16 +686,45 @@ internal object NowBriefNews {
         return true
     }
 
-    /** Dedupe by link then normalised title, newest
-     * first with the transparent boosts above, at most
-     * [MAX_PER_SOURCE] per source. The hero slot needs
-     * an image: the first imaged item moves to front. */
-    private fun rank(items: List<Item>): List<Item> {
+    /** Dedupe by link then normalised title. Score is
+     * recency plus transparent personalisation: a
+     * chosen-topic match is worth 12h, each learned
+     * weight point 2h (weights decay, capped). Caps
+     * per source and per primary topic keep one section
+     * from flooding the card. The hero slot needs an
+     * image and, when topics are chosen, a match. */
+    internal fun scoreOf(
+        publishedAt: Long,
+        topics: List<String>,
+        selected: List<String>,
+        weights: Map<String, Double>
+    ): Long {
+        var score = publishedAt
+        val matched = topics.count { it in selected }
+        score += matched.coerceAtMost(2) *
+            SELECTED_BOOST_MS
+        for (topic in topics) {
+            score += ((weights[topic] ?: 0.0) *
+                LEARNED_STEP_MS).toLong()
+        }
+        return score
+    }
+
+    private fun rank(
+        items: List<Item>,
+        selected: List<String>,
+        weights: Map<String, Double>
+    ): List<Item> {
         val seenLinks = mutableSetOf<String>()
         val seenTitles = mutableSetOf<String>()
         val perSource = mutableMapOf<String, Int>()
+        val perTopic = mutableMapOf<String, Int>()
         val out = mutableListOf<Item>()
-        items.sortedByDescending { it.score }.forEach { item ->
+        items.sortedByDescending {
+            scoreOf(
+                it.publishedAt, it.topics, selected, weights
+            )
+        }.forEach { item ->
             if (out.size >= MAX_ITEMS) return@forEach
             val linkKey = item.link.trim().lowercase(Locale.US)
                 .substringBefore('?').trimEnd('/')
@@ -430,12 +735,22 @@ internal object NowBriefNews {
             }
             val count = perSource[item.source] ?: 0
             if (count >= MAX_PER_SOURCE) return@forEach
+            val primary = item.topics.firstOrNull()
+            if (primary != null) {
+                val topicCount = perTopic[primary] ?: 0
+                if (topicCount >= 3) return@forEach
+                perTopic[primary] = topicCount + 1
+            }
             seenLinks.add(linkKey)
             seenTitles.add(titleKey)
             perSource[item.source] = count + 1
             out.add(item)
         }
         val heroIndex = out.indexOfFirst {
+            !it.imageUrl.isNullOrBlank() &&
+                (selected.isEmpty() ||
+                    it.topics.any { t -> t in selected })
+        }.takeIf { it >= 0 } ?: out.indexOfFirst {
             !it.imageUrl.isNullOrBlank()
         }
         if (heroIndex > 0) {
@@ -485,6 +800,7 @@ internal object NowBriefNews {
         var description = ""
         var pubDate = ""
         var imageUrl: String? = null
+        var categories = mutableListOf<String>()
         var event = parser.eventType
         while (event != XmlPullParser.END_DOCUMENT &&
             out.size < MAX_PER_FEED
@@ -498,6 +814,7 @@ internal object NowBriefNews {
                         description = ""
                         pubDate = ""
                         imageUrl = null
+                        categories = mutableListOf()
                     }
                     "title" -> if (inItem) {
                         title = readElementText(parser).trim()
@@ -510,6 +827,11 @@ internal object NowBriefNews {
                     }
                     "pubDate", "dc:date" -> if (inItem) {
                         pubDate = readElementText(parser).trim()
+                    }
+                    "category" -> if (inItem) {
+                        categories.add(
+                            readElementText(parser).trim()
+                        )
                     }
                     "enclosure", "media:content",
                     "media:thumbnail" -> if (inItem &&
@@ -528,23 +850,14 @@ internal object NowBriefNews {
                         ) {
                             val publishedAt =
                                 parseDate(pubDate)
-                            val lower =
-                                title.lowercase(Locale.US)
-                            val boost = feed.boostMs +
-                                if (watchlist.any {
-                                        lower.contains(it)
-                                    }
-                                ) {
-                                    WATCHLIST_BOOST_MS
-                                } else {
-                                    0L
-                                }
+                            val cleanTitle = cleanText(title)
+                            val cleanSummary =
+                                cleanText(description)
+                                    .take(220)
                             out.add(
                                 Item(
-                                    title = cleanText(title),
-                                    summary = cleanText(
-                                        description
-                                    ).take(220),
+                                    title = cleanTitle,
+                                    summary = cleanSummary,
                                     link = link,
                                     imageUrl = imageUrl
                                         ?: imageFromHtml(
@@ -552,7 +865,12 @@ internal object NowBriefNews {
                                         ),
                                     source = feed.source,
                                     publishedAt = publishedAt,
-                                    score = publishedAt + boost
+                                    topics = classify(
+                                        feed.topic,
+                                        categories,
+                                        cleanTitle,
+                                        cleanSummary
+                                    )
                                 )
                             )
                         }

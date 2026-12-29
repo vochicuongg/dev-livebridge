@@ -59,4 +59,42 @@ class NowBriefNewsLanguageTest {
             )
         )
     }
+
+    @Test
+    fun classifyAiSecurityFromTechFeed() {
+        val topics = NowBriefNews.classify(
+            "technology", emptyList(),
+            "OpenAI vá lỗ hổng bảo mật trong ChatGPT",
+            "An ninh mạng và trí tuệ nhân tạo"
+        )
+        assertTrue("technology" in topics)
+        assertTrue("ai" in topics)
+        assertTrue("security" in topics)
+    }
+
+    @Test
+    fun selectedTopicOutranksNewerGeneric() {
+        val now = 1_700_000_000_000L
+        val generic = NowBriefNews.scoreOf(
+            now, listOf("world"), listOf("ai"), emptyMap()
+        )
+        val chosen = NowBriefNews.scoreOf(
+            now - 6L * 60 * 60 * 1000,
+            listOf("ai"), listOf("ai"), emptyMap()
+        )
+        assertTrue(chosen > generic)
+    }
+
+    @Test
+    fun dismissedWeightLowersScore() {
+        val now = 1_700_000_000_000L
+        val plain = NowBriefNews.scoreOf(
+            now, listOf("sports"), emptyList(), emptyMap()
+        )
+        val learned = NowBriefNews.scoreOf(
+            now, listOf("sports"), emptyList(),
+            mapOf("sports" to -2.0)
+        )
+        assertTrue(learned < plain)
+    }
 }

@@ -945,12 +945,30 @@ class LiveBridgePlatform {
         <String, String>{'language': language},
       );
   static Future<Map<dynamic, dynamic>?> refreshNowBriefNews(
-    String language,
-  ) =>
+    String language, {
+    bool force = false,
+  }) =>
       _channel.invokeMapMethod<dynamic, dynamic>(
         'refreshNowBriefNews',
-        <String, String>{'language': language},
+        <String, Object>{'language': language, 'force': force},
       );
+
+  // F42: explicit topic choice + on-device learning
+  // signals (open/dismiss). Nothing leaves the phone.
+  static Future<bool> setNowBriefNewsTopics(
+    List<String> topics,
+  ) =>
+      _askBool('setNowBriefNewsTopics', {'topics': topics});
+  static Future<bool> recordNowBriefNewsSignal({
+    required String link,
+    required List<String> topics,
+    required String action,
+  }) =>
+      _askBool('recordNowBriefNewsSignal', {
+        'link': link,
+        'topics': topics,
+        'action': action,
+      });
   static Future<bool> openNowBriefNewsLink(String url) =>
       _askBool('openNowBriefNewsLink', {'url': url});
   static Future<bool> openNowBriefMusicApp(String packageName) =>

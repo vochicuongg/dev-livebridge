@@ -26,6 +26,8 @@ import java.io.File
  * name. F38: the old unversioned cache file survived
  * overlay installs, so the phone kept playing the
  * first (aliased) F35 videos after every update.
+ * F42: good/fair re-exported softer; version bump
+ * forces the new files past the v38 cache.
  */
 class EnergyVideoViewFactory(
     private val context: Context
@@ -113,7 +115,7 @@ private class EnergyVideoView(
     override fun getView(): View = webView
 
     companion object {
-        private const val VIDEO_VERSION = 38
+        private const val VIDEO_VERSION = 42
     }
 
     override fun dispose() {

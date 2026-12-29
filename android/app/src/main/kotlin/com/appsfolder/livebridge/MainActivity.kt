@@ -2902,7 +2902,9 @@ class MainActivity : FlutterActivity() {
             "refreshNowBriefNews" -> {
                 val language =
                     call.argument<String>("language")
-                if (!NowBriefNews.isStale(
+                val force =
+                    call.argument<Boolean>("force") == true
+                if (!force && !NowBriefNews.isStale(
                         applicationContext, language
                     )
                 ) {
@@ -2924,6 +2926,25 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                 }
+            }
+            "setNowBriefNewsTopics" -> {
+                val topics =
+                    call.argument<List<String>>("topics")
+                        ?: emptyList()
+                NowBriefNews.setSelectedTopics(
+                    applicationContext, topics
+                )
+                res.success(true)
+            }
+            "recordNowBriefNewsSignal" -> {
+                NowBriefNews.recordSignal(
+                    applicationContext,
+                    call.argument<String>("link") ?: "",
+                    call.argument<List<String>>("topics")
+                        ?: emptyList(),
+                    call.argument<String>("action") ?: "open"
+                )
+                res.success(true)
             }
             "openNowBriefNewsLink" -> {
                 res.success(

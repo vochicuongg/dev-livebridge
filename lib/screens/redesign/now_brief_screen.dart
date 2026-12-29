@@ -562,7 +562,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   /// F24: cached stories first (instant), then the RSS
   /// refresh merges over them; neither step blocks the
   /// other cards, and a failed refresh keeps the cache.
-  Future<void> _loadNews() async {
+  Future<void> _loadNews({bool force = false}) async {
     final String language = _appNewsLanguage;
     try {
       final Map<dynamic, dynamic>? cached =
@@ -575,7 +575,10 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     } catch (_) {}
     try {
       final Map<dynamic, dynamic>? fresh =
-          await LiveBridgePlatform.refreshNowBriefNews(language);
+          await LiveBridgePlatform.refreshNowBriefNews(
+            language,
+            force: force,
+          );
       if (fresh != null &&
           mounted &&
           _appNewsLanguage == language) {
@@ -1937,10 +1940,198 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         '${two(at.day)}/${two(at.month)}';
   }
 
-  void _openNewsLink(String link) {
+  static const List<String> _newsTopicIds = <String>[
+    'technology', 'ai', 'security', 'markets',
+    'business', 'sports', 'entertainment', 'world',
+  ];
+
+  List<String> _itemTopics(Map<dynamic, dynamic> item) {
+    final Object? raw = item['topics'];
+    if (raw is! List) return const <String>[];
+    return <String>[
+      for (final Object? t in raw)
+        if (t is String && _newsTopicIds.contains(t)) t,
+    ];
+  }
+
+  void _openNewsItem(Map<dynamic, dynamic> item) {
+    final String link = item['link']?.toString() ?? '';
     if (link.isEmpty) return;
     unawaited(LiveBridgeHaptics.selection());
+    // F42 learning signal, on-device only.
+    unawaited(LiveBridgePlatform.recordNowBriefNewsSignal(
+      link: link,
+      topics: _itemTopics(item),
+      action: 'open',
+    ));
     unawaited(LiveBridgePlatform.openNowBriefNewsLink(link));
+  }
+
+  /// Long-press a story: hide it and teach the ranker
+  /// to show less of its topics.
+  void _dismissNewsItem(
+    AppStrings strings,
+    Map<dynamic, dynamic> item,
+  ) {
+    final String link = item['link']?.toString() ?? '';
+    if (link.isEmpty) return;
+    unawaited(LiveBridgeHaptics.selection());
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (BuildContext sheetContext) {
+        return SafeArea(
+          child: ListTile(
+            leading: const Icon(Icons.visibility_off_outlined),
+            title: Text(strings.nowBriefNewsLessLikeThis),
+            onTap: () {
+              Navigator.of(sheetContext).pop();
+              unawaited(
+                LiveBridgePlatform.recordNowBriefNewsSignal(
+                  link: link,
+                  topics: _itemTopics(item),
+                  action: 'dismiss',
+                ),
+              );
+              final Map<dynamic, dynamic>? data = _data;
+              final Object? news = data?['news'];
+              if (data != null && news is Map) {
+                final Object? rawItems = news['items'];
+                final List<dynamic> kept = <dynamic>[
+                  if (rawItems is List)
+                    for (final Object? it in rawItems)
+                      if (it is Map &&
+                          it['link']?.toString() != link)
+                        it,
+                ];
+                _merge(<dynamic, dynamic>{
+                  'news': <dynamic, dynamic>{
+                    ...news,
+                    'items': kept,
+                  },
+                });
+              }
+            },
+          ),
+        );
+      },
+    );
+  }
+
+  /// F42 topic picker (native Manage content /
+  /// interests spirit, FEATURE-REA sec. AA). Choice
+  /// is stored natively; saving refetches sections.
+  Future<void> _showNewsTopicsSheet(
+    AppStrings strings,
+    bool dark,
+    List<String> selected,
+  ) async {
+    unawaited(LiveBridgeHaptics.selection());
+    // Process cache from before F42 has no
+    // selectedTopics; ask native so saving the sheet
+    // can never wipe a real choice.
+    List<String> current = selected;
+    try {
+      final Map<dynamic, dynamic>? status =
+          await LiveBridgePlatform.getNowBriefNews(
+        _appNewsLanguage,
+      );
+      final Object? raw = status?['selectedTopics'];
+      if (raw is List) {
+        current = <String>[
+          for (final Object? t in raw)
+            if (t is String && _newsTopicIds.contains(t)) t,
+        ];
+      }
+      if (status != null && mounted) {
+        _merge(<dynamic, dynamic>{'news': status});
+      }
+    } catch (_) {}
+    if (!mounted) return;
+    final Set<String> draft = <String>{...current};
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (BuildContext sheetContext) {
+        return StatefulBuilder(
+          builder: (BuildContext context, StateSetter setSheet) {
+            return SafeArea(
+              child: Padding(
+                padding:
+                    const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      strings.nowBriefNewsTopicsTitle,
+                      style: _briefStyle(
+                        17,
+                        FontWeight.w600,
+                        _cardText(dark),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      strings.nowBriefNewsTopicsHint,
+                      style: _briefStyle(
+                        13,
+                        FontWeight.w400,
+                        dark
+                            ? const Color(0xFFB7B7BB)
+                            : const Color(0xFF636368),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: <Widget>[
+                        for (final String id in _newsTopicIds)
+                          FilterChip(
+                            label: Text(
+                              strings.nowBriefNewsTopic(id),
+                            ),
+                            selected: draft.contains(id),
+                            onSelected: (bool on) {
+                              setSheet(() {
+                                if (on) {
+                                  draft.add(id);
+                                } else {
+                                  draft.remove(id);
+                                }
+                              });
+                            },
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: FilledButton(
+                        onPressed: () async {
+                          Navigator.of(sheetContext).pop();
+                          final List<String> topics = <String>[
+                            for (final String id
+                                in _newsTopicIds)
+                              if (draft.contains(id)) id,
+                          ];
+                          await LiveBridgePlatform
+                              .setNowBriefNewsTopics(topics);
+                          _sectionAt.remove(
+                            'news_$_appNewsLanguage',
+                          );
+                          unawaited(_loadNews(force: true));
+                        },
+                        child: Text(strings.nowBriefNewsDone),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   /// F27 Energy Score card. Native layout REA sec. Y
@@ -2496,6 +2687,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     required bool dark,
     required AppStrings strings,
     required List<dynamic> items,
+    required List<String> selectedTopics,
   }) {
     final Color text = _cardText(dark);
     final Color subText = dark
@@ -2509,9 +2701,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Text(
-              strings.nowBriefNewsTitle,
-              style: _briefStyle(17, FontWeight.w600, text),
+            _newsCardHeader(
+              strings, dark, text, selectedTopics,
             ),
             const SizedBox(height: 8),
             Text(
@@ -2532,6 +2723,13 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
+          Padding(
+            padding:
+                const EdgeInsets.fromLTRB(16, 14, 16, 12),
+            child: _newsCardHeader(
+              strings, dark, text, selectedTopics,
+            ),
+          ),
           _newsHero(strings, hero),
           if (rows.isNotEmpty) const SizedBox(height: 14),
           for (final dynamic raw in rows)
@@ -2545,6 +2743,65 @@ class _NowBriefScreenState extends State<NowBriefScreen>
           if (rows.isEmpty) const SizedBox(height: 4),
         ],
       ),
+    );
+  }
+
+  Widget _newsCardHeader(
+    AppStrings strings,
+    bool dark,
+    Color text,
+    List<String> selectedTopics,
+  ) {
+    final Color subText = dark
+        ? const Color(0xFFB7B7BB)
+        : const Color(0xFF636368);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                strings.nowBriefNewsTitle,
+                style: _briefStyle(17, FontWeight.w600, text),
+              ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.tune, size: 20),
+              color: subText,
+              tooltip: strings.nowBriefNewsTopicsTitle,
+              onPressed: () => _showNewsTopicsSheet(
+                strings, dark, selectedTopics,
+              ),
+            ),
+          ],
+        ),
+        if (selectedTopics.isEmpty)
+          GestureDetector(
+            onTap: () => _showNewsTopicsSheet(
+              strings, dark, selectedTopics,
+            ),
+            child: Text(
+              strings.nowBriefNewsTopicsHint,
+              style: _briefStyle(13, FontWeight.w400, subText),
+            ),
+          )
+        else
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: <Widget>[
+              for (final String id in selectedTopics)
+                Chip(
+                  label: Text(
+                    strings.nowBriefNewsTopic(id),
+                    style: _briefStyle(12, FontWeight.w600, text),
+                  ),
+                  visualDensity: VisualDensity.compact,
+                ),
+            ],
+          ),
+      ],
     );
   }
 
@@ -2585,8 +2842,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       ),
     );
     return GestureDetector(
-      onTap: () =>
-          _openNewsLink(item['link']?.toString() ?? ''),
+      onTap: () => _openNewsItem(item),
+      onLongPress: () => _dismissNewsItem(strings, item),
       behavior: HitTestBehavior.opaque,
       child: AspectRatio(
         aspectRatio: 16 / 9,
@@ -2642,8 +2899,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       if (time.isNotEmpty) time,
     ].join(' · ');
     return GestureDetector(
-      onTap: () =>
-          _openNewsLink(item['link']?.toString() ?? ''),
+      onTap: () => _openNewsItem(item),
+      onLongPress: () => _dismissNewsItem(strings, item),
       behavior: HitTestBehavior.opaque,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
@@ -3022,6 +3279,16 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                           dark: dark,
                           strings: strings,
                           items: newsItems,
+                          selectedTopics: <String>[
+                            if (news?['selectedTopics']
+                                is List)
+                              for (final Object? t
+                                  in news!['selectedTopics']
+                                      as List)
+                                if (t is String &&
+                                    _newsTopicIds.contains(t))
+                                  t,
+                          ],
                         ),
                       ),
                     ],

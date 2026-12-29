@@ -3085,6 +3085,51 @@ class AppStrings {
     ru: 'Только что',
     vi: 'Vừa xong',
   );
+  // F42: topic personalisation (own wording; native
+  // has Manage content / interests, FEATURE-REA AA).
+  String get nowBriefNewsTopicsTitle => tr(
+    en: 'Topics you follow',
+    ru: 'Ваши темы',
+    vi: 'Chủ đề bạn quan tâm',
+  );
+  String get nowBriefNewsTopicsHint => tr(
+    en: 'Pick topics so News for you matches your interests.',
+    ru: 'Выберите темы, чтобы новости совпадали с вашими интересами.',
+    vi: 'Chọn chủ đề để tin tức đúng mối quan tâm của bạn.',
+  );
+  String get nowBriefNewsLessLikeThis => tr(
+    en: 'Show less like this',
+    ru: 'Показывать меньше такого',
+    vi: 'Ít tin như này hơn',
+  );
+  String get nowBriefNewsDone => tr(
+    en: 'Done',
+    ru: 'Готово',
+    vi: 'Xong',
+  );
+  String nowBriefNewsTopic(String id) => switch (id) {
+        'technology' => tr(
+            en: 'Technology', ru: 'Технологии',
+            vi: 'Công nghệ'),
+        'ai' => tr(en: 'AI', ru: 'ИИ', vi: 'AI'),
+        'security' => tr(
+            en: 'Cybersecurity', ru: 'Кибербезопасность',
+            vi: 'An ninh mạng'),
+        'markets' => tr(
+            en: 'Stocks', ru: 'Акции',
+            vi: 'Chứng khoán'),
+        'business' => tr(
+            en: 'Business', ru: 'Бизнес',
+            vi: 'Kinh doanh'),
+        'sports' => tr(
+            en: 'Sports', ru: 'Спорт', vi: 'Thể thao'),
+        'entertainment' => tr(
+            en: 'Entertainment', ru: 'Развлечения',
+            vi: 'Giải trí'),
+        'world' => tr(
+            en: 'World', ru: 'Мир', vi: 'Thế giới'),
+        _ => id,
+      };
   String nowBriefSummaryNews(String title) => tr(
     en: 'Top story: $title.',
     ru: 'Главная новость: $title.',

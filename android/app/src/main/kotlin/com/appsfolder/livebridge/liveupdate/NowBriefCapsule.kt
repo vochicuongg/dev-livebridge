@@ -87,7 +87,7 @@ internal object NowBriefCapsule {
      * cancel() never fires deleteIntent, and the consumed
      * key is untouched, so the period is not consumed.
      */
-    private const val CAPSULE_STYLE_VERSION = 39
+    private const val CAPSULE_STYLE_VERSION = 42
 
     /** Post, refresh or cancel the capsule to match prefs + policy. */
     fun sync(context: Context) {
@@ -445,13 +445,17 @@ internal object NowBriefCapsule {
 
     private fun build(context: Context, now: LocalDateTime): Notification {
         val period = NowBriefPolicy.periodAt(now)
-        // Feature F9: Cường asked for the F4 (6673531) Now
-        // Bar back — period greeting title, period subtitle,
-        // per-period chip colour. F5-F8 system-colour pill
-        // read plainer on his Flip5. Dismiss-consume,
-        // clean repost and the F7 page stay as they are.
-        val title = greeting(context, period)
-        val subtitle = subtitle(context, period)
+        // F42 (Cường's reference image): the pill is ONE
+        // line per period — Morning brief / Good
+        // Afternoon / Evening brief / Late night recap
+        // (vi REA strings) with the period disc; the
+        // expanded card reads Now Brief / Get today's
+        // highlight. Colour stays system/F4 chip colour:
+        // the F5 gradient RemoteView double-rendered on
+        // device and is not revived.
+        val pillText = pillText(context, period)
+        val title = "Now Brief"
+        val subtitle = highlightText(context)
         val contentIntent = PendingIntent.getActivity(
             context,
             REQUEST_CODE_OPEN,
@@ -498,7 +502,7 @@ internal object NowBriefCapsule {
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setSortKey(SORT_KEY)
-            .setShortCriticalText("Now Brief")
+            .setShortCriticalText(pillText)
             .setRequestPromotedOngoing(true)
             // No custom RemoteView: the F5 gradient pill
             // double-rendered on device and stays removed.
@@ -521,6 +525,7 @@ internal object NowBriefCapsule {
             // build() with the framework Icon.
             notification.extras.putAll(
                 buildSamsungExtras(
+                    pillText = pillText,
                     title = title,
                     subtitle = subtitle,
                     icon = chipIcon.icon,
@@ -574,6 +579,7 @@ internal object NowBriefCapsule {
     }
 
     private fun buildSamsungExtras(
+        pillText: String,
         title: String,
         subtitle: String,
         icon: Icon,
@@ -581,13 +587,13 @@ internal object NowBriefCapsule {
     ): Bundle {
         return Bundle().apply {
             putInt(KEY_STYLE, STYLE_DEFAULT)
-            // F4 head restored: greeting + period subtitle,
-            // per-period chip background colour.
+            // F42: expanded card = Now Brief / highlight;
+            // lock pill + standby chip = one period line,
+            // no nowbar secondary (image has one line).
             putCharSequence(KEY_PRIMARY_INFO, title)
             putCharSequence(KEY_SECONDARY_INFO, subtitle)
-            putCharSequence(KEY_CHIP_EXPANDED_TEXT, "Now Brief")
-            putCharSequence(KEY_NOWBAR_PRIMARY_INFO, title)
-            putCharSequence(KEY_NOWBAR_SECONDARY_INFO, subtitle)
+            putCharSequence(KEY_CHIP_EXPANDED_TEXT, pillText)
+            putCharSequence(KEY_NOWBAR_PRIMARY_INFO, pillText)
             putInt(KEY_CHIP_BG_COLOR, chipBackgroundColor)
             // F14 device evidence (29/12 04:35): with
             // showSmallIcon=false Samsung fell back to the
@@ -875,45 +881,65 @@ internal object NowBriefCapsule {
             ?.startsWith("vi") == true
     }
 
-    /** F4 greeting title, restored in F9. */
-    private fun greeting(context: Context, period: NowBriefPeriod): String {
-        val vi = isVietnamese(context)
+    /** F42 pill line. English is the reference image
+     * verbatim; Vietnamese is the REA greeting strings
+     * (greeting_morning_1 / early_afternoon_1 /
+     * evening_2 / night_1). Midday shares the afternoon
+     * line — the image has four periods, clone has
+     * five. Russian is our translation. */
+    private fun pillText(
+        context: Context,
+        period: NowBriefPeriod
+    ): String {
+        val lang = appLanguage(context)
         return when (period) {
-            NowBriefPeriod.MORNING ->
-                if (vi) "Chào buổi sáng" else "Good morning"
-            NowBriefPeriod.MIDDAY ->
-                if (vi) "Chào buổi trưa" else "Good afternoon"
-            NowBriefPeriod.AFTERNOON ->
-                if (vi) "Chào buổi chiều" else "Good afternoon"
-            NowBriefPeriod.EVENING ->
-                if (vi) "Bản tin buổi tối" else "Evening brief"
-            NowBriefPeriod.NIGHT ->
-                if (vi) "Chúc ngủ ngon" else "Good night"
+            NowBriefPeriod.MORNING -> when (lang) {
+                "vi" -> "Tóm tắt buổi sáng"
+                "ru" -> "Утренний брифинг"
+                else -> "Morning brief"
+            }
+            NowBriefPeriod.MIDDAY,
+            NowBriefPeriod.AFTERNOON -> when (lang) {
+                "vi" -> "Chiều vui vẻ"
+                "ru" -> "Добрый день"
+                else -> "Good Afternoon"
+            }
+            NowBriefPeriod.EVENING -> when (lang) {
+                "vi" -> "Tóm tắt buổi tối"
+                "ru" -> "Вечерний брифинг"
+                else -> "Evening brief"
+            }
+            NowBriefPeriod.NIGHT -> when (lang) {
+                "vi" -> "Tổng kết đêm muộn"
+                "ru" -> "Итоги поздней ночи"
+                else -> "Late night recap"
+            }
         }
     }
 
-    /** F4 period subtitle, restored in F9. */
-    private fun subtitle(context: Context, period: NowBriefPeriod): String {
-        val vi = isVietnamese(context)
-        return when (period) {
-            NowBriefPeriod.MORNING ->
-                if (vi) {
-                    "Điểm nổi bật hôm nay"
-                } else {
-                    "Get today's highlights"
-                }
-            NowBriefPeriod.MIDDAY ->
-                if (vi) "Cập nhật giữa ngày" else "Midday update"
-            NowBriefPeriod.AFTERNOON ->
-                if (vi) {
-                    "Cập nhật buổi chiều"
-                } else {
-                    "Afternoon update"
-                }
-            NowBriefPeriod.EVENING ->
-                if (vi) "Tổng kết ngày của bạn" else "Here's your day recap"
-            NowBriefPeriod.NIGHT ->
-                if (vi) "Hẹn gặp bạn sáng mai" else "See you tomorrow"
+    /** Expanded-card subtitle: REA greeting_sub_title
+     * vi "Tin nổi bật hôm nay", image en "Get today's
+     * highlight". */
+    private fun highlightText(context: Context): String =
+        when (appLanguage(context)) {
+            "vi" -> "Tin nổi bật hôm nay"
+            "ru" -> "Главное за сегодня"
+            else -> "Get today's highlight"
+        }
+
+    private fun appLanguage(context: Context): String {
+        val tag = ConverterPrefs(context).getAppLanguageTag()
+            ?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        val code = if (tag.isNotBlank() && tag != "system") {
+            tag
+        } else {
+            context.resources.configuration.locales.get(0)
+                ?.language?.lowercase(Locale.ROOT).orEmpty()
+        }
+        return when {
+            code.startsWith("vi") -> "vi"
+            code.startsWith("ru") -> "ru"
+            else -> "en"
         }
     }
 
