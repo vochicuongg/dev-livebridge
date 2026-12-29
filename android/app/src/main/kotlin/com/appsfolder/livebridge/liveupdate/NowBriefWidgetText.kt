@@ -1,6 +1,6 @@
 package com.kakao.taxi.liveupdate
 
-import kotlin.math.roundToInt
+import kotlin.math.floor
 
 /**
  * F68 widget copy, pure logic for unit tests.
@@ -14,6 +14,38 @@ import kotlin.math.roundToInt
  * sentence, not "Now brief / ward · 26°".
  */
 internal object NowBriefWidgetText {
+
+    /**
+     * F83 source audit: daily index 1 is today with
+     * past_days=1; cache stays raw and rounding is
+     * nearest/half away from zero. Cường compared
+     * Samsung Weather 33/25 with clone 34/24 and
+     * current 1° low, so calibration is per quantity:
+     * current +1, daily high -1, daily low +1. Apply
+     * exactly once at display/ranking thresholds.
+     */
+    const val CURRENT_TEMPERATURE_CALIBRATION_C = 1.0
+    const val DAILY_HIGH_CALIBRATION_C = -1.0
+    const val DAILY_LOW_CALIBRATION_C = 1.0
+
+    fun calibratedCurrentTemperature(value: Double): Double =
+        value + CURRENT_TEMPERATURE_CALIBRATION_C
+    fun calibratedDailyHigh(value: Double): Double =
+        value + DAILY_HIGH_CALIBRATION_C
+    fun calibratedDailyLow(value: Double): Double =
+        value + DAILY_LOW_CALIBRATION_C
+
+    /** Raw nearest degree, half away from zero. */
+    fun roundDegrees(value: Double): Int =
+        if (value >= 0) floor(value + 0.5).toInt()
+        else -floor(-value + 0.5).toInt()
+
+    fun displayCurrentDegrees(value: Double): Int =
+        roundDegrees(calibratedCurrentTemperature(value))
+    fun displayDailyHighDegrees(value: Double): Int =
+        roundDegrees(calibratedDailyHigh(value))
+    fun displayDailyLowDegrees(value: Double): Int =
+        roundDegrees(calibratedDailyLow(value))
 
     fun periodTitle(period: NowBriefPeriod, lang: String): String =
         when (period) {
@@ -86,15 +118,15 @@ internal object NowBriefWidgetText {
         val hasRange = high != null && !high.isNaN() &&
             low != null && !low.isNaN()
         if (condition != null && hasRange) {
-            val hi = high.roundToInt()
-            val lo = low.roundToInt()
+            val hi = displayDailyHighDegrees(high)
+            val lo = displayDailyLowDegrees(low)
             return when (lang) {
                 "vi" -> "$condition. Cao nhất $hi°, thấp nhất $lo°."
                 "ru" -> "$condition. Максимум $hi°, минимум $lo°."
                 else -> "$condition. Highs $hi° and lows $lo°."
             }
         }
-        val t = temperature.roundToInt()
+        val t = displayCurrentDegrees(temperature)
         return when (lang) {
             "vi" -> if (place != null) {
                 "$place hiện $t°."
@@ -231,7 +263,8 @@ internal object NowBriefWidgetText {
             ) {
                 score += 24 // drizzle/rain/snow/showers
             }
-            if (s.temperature >= 35 || s.temperature <= 10) {
+            if (calibratedCurrentTemperature(s.temperature) >= 35 ||
+                calibratedCurrentTemperature(s.temperature) <= 10) {
                 score += 24
             }
             add("weather", score)

@@ -98,3 +98,63 @@ bool nowBriefRevealPassComplete({
   required double maxScrollExtent,
 }) =>
     maxScrollExtent > 0 && pixels >= maxScrollExtent - 2;
+
+/// F83 entry-token gate.
+///
+/// Every physical entry into Now Brief gets a fresh,
+/// monotonically increasing token: settings preview,
+/// capsule/card, widget, resume after backgrounding,
+/// returning from a page route above Brief, and the
+/// destination-extra deep link (including a cold or
+/// process-restored activity). The token is only
+/// *consumed* — and therefore the reveal pass only
+/// starts — once Brief is both resumed and the top
+/// page route. That distinction is the retained-route
+/// widget bug: a widget tap can deliver its intent
+/// while the activity is still coming forward, and
+/// starting the 500ms reveal then lets it finish
+/// before the user ever sees the page, so the second
+/// and third entries look unanimated.
+///
+/// Duplicate signals for one physical entry (destination
+/// intent + lifecycle resume + route pop returning to
+/// Brief) merge into the newest pending token instead
+/// of replaying back-to-back. A consumed token can
+/// never replay; the next entry must issue a new one.
+class NowBriefEntryTokenGate {
+  int _nextToken = 0;
+  int? _pendingToken;
+  int _consumedToken = 0;
+
+  int? get pendingToken => _pendingToken;
+  int get consumedToken => _consumedToken;
+  bool get hasPending => _pendingToken != null;
+
+  /// Issue the token for one new physical entry.
+  int issue() => ++_nextToken;
+
+  /// Queue [token] for consumption. Returns false when
+  /// the token is stale (already consumed or superseded
+  /// by a newer pending entry).
+  bool queue(int token) {
+    if (token <= _consumedToken) return false;
+    final int? pending = _pendingToken;
+    if (pending != null && token < pending) return false;
+    _pendingToken = token;
+    if (token > _nextToken) _nextToken = token;
+    return true;
+  }
+
+  /// Consume the pending token only when Brief is
+  /// actually visible to the user. Returns the token
+  /// consumed, or null while it must stay pending.
+  int? consume({required bool resumed, required bool topPageRoute}) {
+    final int? pending = _pendingToken;
+    if (pending == null || !resumed || !topPageRoute) {
+      return null;
+    }
+    _pendingToken = null;
+    _consumedToken = pending;
+    return pending;
+  }
+}

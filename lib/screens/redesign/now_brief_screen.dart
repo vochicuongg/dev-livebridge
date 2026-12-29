@@ -16,6 +16,7 @@ import '../../widgets/redesign/lb_icon.dart';
 import '../../widgets/redesign/lb_swipe_dismiss_detail.dart';
 import 'now_brief_content_settings.dart';
 import 'now_brief_greeting.dart';
+import 'now_brief_heading.dart';
 import 'now_brief_health_insights.dart';
 import 'now_brief_news_language.dart';
 import 'now_brief_period.dart';
@@ -65,29 +66,57 @@ const List<String> _briefNumFontFallback = <String>['sec', 'sans-serif'];
 /// Every number is real data; a source with nothing to report
 /// renders an honest empty state instead of invented values.
 class NowBriefScreen extends StatefulWidget {
-  const NowBriefScreen({super.key, this.entry = NowBriefEntry.preview});
+  const NowBriefScreen({
+    super.key,
+    this.entry = NowBriefEntry.preview,
+    this.entryToken,
+  });
 
   /// Capsule taps consume the period; preview opens do not.
   final NowBriefEntry entry;
 
-  // F69: widget-entry entrance replay. Diagnosis: a
-  // widget tap with the Brief route already in the
-  // stack (app left with Brief open, CLEAR_TOP +
-  // SINGLE_TOP brings it forward) took the popUntil
-  // path in main.dart, reusing this State whose
-  // _NowBriefReveal children had all completed — so no
-  // entrance animation at all, unlike in-app Open Now
-  // Brief, which always pushes a fresh route with fresh
-  // reveal state. Fresh pushes (cold start, or Brief
-  // not in the stack) already animate identically.
-  // Bumping this signal re-keys every reveal wrapper,
-  // replaying the exact in-app motion: 500ms alpha +
-  // 15dp rise, first-screenful stagger 0/200/300ms.
+  /// F83: unique token for this physical entry. Every
+  /// route in — settings preview, capsule/card, widget,
+  /// destination deep link, cold/process-restored start
+  /// — issues one; a route constructed without one
+  /// (any future caller) issues its own in initState,
+  /// so no entry can silently reuse a consumed pass.
+  final int? entryToken;
+
+  // F69/F83: entrance replay for a retained Brief
+  // route. Diagnosis: a widget/capsule tap with the
+  // Brief route already in the stack (app left with
+  // Brief open, CLEAR_TOP + SINGLE_TOP brings it
+  // forward) took the popUntil path in main.dart,
+  // reusing this State whose _NowBriefReveal children
+  // had all completed — so no entrance animation at
+  // all, unlike in-app Open Now Brief. Worse, the
+  // intent can land before the activity is resumed,
+  // so an immediate replay finished off-screen and
+  // the 2nd/3rd widget entries looked unanimated.
+  // Each replay therefore carries a fresh entry token
+  // that the visible Brief state only consumes once
+  // it is resumed and the top page route, replaying
+  // the exact established motion: 500ms alpha + 15dp
+  // rise, first-screenful stagger 0/200/300ms, then
+  // the one downward scroll-reveal pass for the entry.
+  static final NowBriefEntryTokenGate _entryTokens =
+      NowBriefEntryTokenGate();
   static final ValueNotifier<int> _entranceReplaySignal =
       ValueNotifier<int>(0);
 
+  /// Route observer shared with MaterialApp so a Brief
+  /// route covered by another page knows when it is
+  /// returned to (didPopNext) and replays then, while
+  /// sheets/dialogs opened inside Brief do not count
+  /// as leaving and re-entering.
+  static final RouteObserver<ModalRoute<dynamic>> routeObserver =
+      RouteObserver<ModalRoute<dynamic>>();
+
+  static int issueEntryToken() => _entryTokens.issue();
+
   static void replayEntrance() {
-    _entranceReplaySignal.value++;
+    _entranceReplaySignal.value = issueEntryToken();
   }
 
   @override
@@ -95,7 +124,7 @@ class NowBriefScreen extends StatefulWidget {
 }
 
 class _NowBriefScreenState extends State<NowBriefScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, RouteAware {
   // F16: last data this process rendered, shown instantly
   // on reopen while fresh sections load in parallel.
   // F21: section timestamps live beside it, so leaving
@@ -362,6 +391,23 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   final Set<String> _revealedCardKeys = <String>{};
   final ValueNotifier<bool> _revealPassComplete =
       ValueNotifier<bool>(false);
+  // F83: per-State entry-token gate. The reveal gate
+  // stays closed (cards held at alpha 0, section loads
+  // not yet triggered by reveal) until the pending
+  // entry token is consumed on a frame where Brief is
+  // resumed and the top page route; only then does
+  // the established stagger/scroll pass start, so a
+  // retained route can never burn the animation
+  // off-screen or reuse a completed pass.
+  final NowBriefEntryTokenGate _entryGate =
+      NowBriefEntryTokenGate();
+  final ValueNotifier<bool> _entryRevealGate =
+      ValueNotifier<bool>(false);
+  bool _appResumed = true;
+  bool _backgroundedSinceEntry = false;
+  bool _routeIsTopPage = true;
+  ModalRoute<dynamic>? _subscribedRoute;
+  int _entryConsumeGeneration = 0;
   bool _energyLoadRunning = false;
   bool _energyLoadPending = false;
   bool _energyLoadPendingForce = false;
@@ -395,6 +441,18 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final AppLifecycleState? lifecycle =
+        WidgetsBinding.instance.lifecycleState;
+    _appResumed =
+        lifecycle == null || lifecycle == AppLifecycleState.resumed;
+    _backgroundedSinceEntry = !_appResumed;
+    // Fresh push (settings preview, capsule, widget,
+    // deep link, process restore): queue this entry's
+    // token; consumption waits for a visible frame.
+    _queueEntrance(
+      widget.entryToken ?? NowBriefScreen.issueEntryToken(),
+      resetReveal: false,
+    );
     // F69: process-cached Energy from yesterday never
     // paints as today's on entry; the SDK re-read on
     // card reveal fills today's real point when ready.
@@ -424,8 +482,9 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         _entrySettleTimer?.cancel();
         _preloadMascotFor(_data?['energy']);
         _startLive();
-    // F79: returning from Health Connect permission
-    // management re-reads at once.
+    // F79/F83: entry re-reads health at once; the
+    // resumed handler does the same on return from
+    // Samsung Health.
     if (_sectionLoadsStarted.contains('health')) {
       unawaited(_loadHealth());
     }
@@ -485,6 +544,16 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final ModalRoute<dynamic>? route = ModalRoute.of(context);
+    if (route != _subscribedRoute) {
+      if (_subscribedRoute != null) {
+        NowBriefScreen.routeObserver.unsubscribe(this);
+      }
+      _subscribedRoute = route;
+      if (route != null) {
+        NowBriefScreen.routeObserver.subscribe(this, route);
+      }
+    }
     final String language = _appNewsLanguage;
     if (_newsLanguage == null) {
       _newsLanguage = language;
@@ -530,6 +599,11 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     _scrollController.dispose();
     _scrollDirection.dispose();
     _revealPassComplete.dispose();
+    _entryRevealGate.dispose();
+    if (_subscribedRoute != null) {
+      NowBriefScreen.routeObserver.unsubscribe(this);
+      _subscribedRoute = null;
+    }
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -542,6 +616,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
+      _appResumed = false;
+      _backgroundedSinceEntry = true;
       _weatherHourTimer?.cancel();
       _weatherHourTimer = null;
       _weatherAutoTimer?.cancel();
@@ -555,6 +631,12 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       return;
     }
     if (state == AppLifecycleState.inactive && mounted) {
+      // A pending entry token must not be consumed
+      // while the window is not yet interactive; the
+      // resumed handler below releases it. Inactive
+      // alone (shade, permission sheet) is not treated
+      // as leaving Brief, so it does not queue a replay.
+      _appResumed = false;
       // F45: returning from Samsung Health passes
       // through inactive; start the re-read there so
       // the revised score is already landing on resume.
@@ -571,6 +653,23 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       return;
     }
     if (state != AppLifecycleState.resumed || !mounted) return;
+    _appResumed = true;
+    if (_backgroundedSinceEntry) {
+      _backgroundedSinceEntry = false;
+      // F83: returning to a retained Brief (launcher,
+      // recents, widget/capsule intent, back from an
+      // external app) is a new entry. Queue a fresh
+      // token; if the destination intent already queued
+      // one for this same return, the gate merges them
+      // into a single replay. A Brief covered by
+      // another page does not replay hidden — its
+      // didPopNext queues the entry when uncovered.
+      if (_routeIsTopPage) {
+        _queueEntrance(NowBriefScreen.issueEntryToken());
+      }
+    } else {
+      _scheduleEntryConsume();
+    }
     // F69: a midnight crossed in the background resets
     // Energy before anything repaints; the re-read below
     // (card already seen) or on reveal (not yet seen)
@@ -602,6 +701,13 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     // the alarm re-reads the next alarm at once.
     if (_sectionLoadsStarted.contains('alarm')) {
       unawaited(_loadAlarm());
+    }
+    // F83: returning from Samsung Health (where the
+    // Kết nối sức khỏe permission was just granted)
+    // re-reads health at once, so the card fills in
+    // without leaving Now Brief.
+    if (_sectionLoadsStarted.contains('health')) {
+      unawaited(_loadHealth());
     }
     // F66: returning to Brief/app foreground is an
     // entry for location purposes: check the current
@@ -775,8 +881,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   }
 
   /// F79: Health Connect read, started when the card
-  /// reaches the viewport; permission is only opened
-  /// from the card tap (inside Open Now Brief).
+  /// reaches the viewport; permission is granted in
+  /// Samsung Health (guide on card tap), never here.
   Future<void> _loadHealth() async {
     try {
       final Map<dynamic, dynamic>? health =
@@ -912,7 +1018,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
           ? (weather!['weatherCode'] as num).toInt()
           : null,
       temperature: weather?['temperature'] is num
-          ? (weather!['temperature'] as num).toDouble()
+          ? nowBriefCalibratedCurrentTemperature(weather!['temperature'] as num).toDouble()
           : null,
       // F69: yesterday's score must not promote the
       // card in the new day either.
@@ -1424,29 +1530,110 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     }
   }
 
-  /// F69: widget tap over an already-open Brief.
-  /// Return to the top first (a fresh entry starts
-  /// there, and the 0/200/300ms stagger belongs to the
-  /// first screenful), then re-key the reveals so the
-  /// entrance replays with the same duration/stagger
-  /// as in-app Open Now Brief. Simulation, data and
-  /// section loads are unaffected.
+  /// F69/F83: capsule/widget tap over an already-open
+  /// Brief. Only the top page route queues the token:
+  /// a Brief covered by another page is uncovered by
+  /// the destination popUntil, and its didPopNext
+  /// queues the entry then; a duplicate Brief lower in
+  /// the stack must not burn or later replay a stale
+  /// token. Sheets/dialogs above Brief keep it the
+  /// top *page* route, so the tap still replays.
   void _onEntranceReplay() {
-    if (!mounted) return;
-    // The jump to the top is not an upward scroll:
-    // reset the gate first so the replayed entrance
-    // stagger animates instead of settling.
-    _scrollDirectionTracker.reset();
-    _scrollDirection.value = NowBriefScrollDirection.none;
-    // Widget re-entry is a new entry: re-arm the pass.
-    _revealedCardKeys.clear();
-    _revealPassComplete.value = false;
-    if (_scrollController.hasClients) {
-      _scrollController.jumpTo(0);
+    if (!mounted || !_routeIsTopPage) return;
+    _queueEntrance(NowBriefScreen._entranceReplaySignal.value);
+  }
+
+  /// Queue one physical entry and reset the reveal
+  /// pass for it. Duplicate signals for the same entry
+  /// merge into the pending token without resetting
+  /// twice. Data, section loads, frozen card order and
+  /// simulation are untouched — presentation only, so
+  /// replaying never reloads or janks on data work.
+  void _queueEntrance(int token, {bool resetReveal = true}) {
+    final bool hadPending = _entryGate.hasPending;
+    if (!_entryGate.queue(token)) return;
+    if (resetReveal && !hadPending) {
+      _entryRevealGate.value = false;
+      // The jump to the top is not an upward scroll:
+      // reset the direction gate first so the replayed
+      // entrance stagger animates instead of settling.
+      _scrollDirectionTracker.reset();
+      _scrollDirection.value = NowBriefScrollDirection.none;
+      // A new entry re-arms the one reveal pass.
+      _revealedCardKeys.clear();
+      _revealPassComplete.value = false;
+      if (_scrollController.hasClients) {
+        _scrollController.jumpTo(0);
+      }
+      if (mounted) {
+        setState(() {
+          _revealEpoch++;
+        });
+      } else {
+        _revealEpoch++;
+      }
     }
-    setState(() {
-      _revealEpoch++;
+    _scheduleEntryConsume();
+  }
+
+  /// Consume the pending entry token on a visible
+  /// frame. Two post-frame hops: the first lets the
+  /// reset (epoch re-key + scroll to top) paint with
+  /// cards held hidden, the second lets the resumed
+  /// activity/route transition present that frame, so
+  /// the 0/200/300ms stagger is seen from its start
+  /// instead of finishing during bring-forward.
+  void _scheduleEntryConsume() {
+    if (!_entryGate.hasPending) return;
+    final int generation = ++_entryConsumeGeneration;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || generation != _entryConsumeGeneration) {
+        return;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || generation != _entryConsumeGeneration) {
+          return;
+        }
+        final int? consumed = _entryGate.consume(
+          resumed: _appResumed,
+          topPageRoute: _routeIsTopPage,
+        );
+        if (consumed != null) {
+          _entryRevealGate.value = true;
+        }
+      });
     });
+  }
+
+  @override
+  void didPush() {
+    _routeIsTopPage = true;
+    _scheduleEntryConsume();
+  }
+
+  @override
+  void didPushNext(Route<dynamic> nextRoute) {
+    // Only a page route covers Brief; sheets and
+    // dialogs opened inside Brief are part of the
+    // same entry and must not re-arm the animation.
+    if (nextRoute is PageRoute<dynamic>) {
+      _routeIsTopPage = false;
+    }
+  }
+
+  @override
+  void didPopNext(Route<dynamic> nextRoute) {
+    if (nextRoute is! PageRoute<dynamic>) return;
+    _routeIsTopPage = true;
+    // Returning to Brief from a page above it (or a
+    // destination popUntil uncovering it) is a new
+    // entry with the full established animation.
+    _queueEntrance(NowBriefScreen.issueEntryToken());
+  }
+
+  @override
+  void didPop() {
+    _routeIsTopPage = false;
   }
 
   /// F69: drop a stale-day Energy map from the process
@@ -1709,6 +1896,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       ),
       index: index,
       direction: _scrollDirection,
+      entryGate: _entryRevealGate,
       alreadyRevealed: _revealedCardKeys.contains(revealKey),
       passComplete: _revealPassComplete,
       onRevealStarted: () => _revealedCardKeys.add(revealKey),
@@ -1950,7 +2138,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         _weatherIcon(item['iconPng'], code, isDay, size: 26),
         const SizedBox(height: 6),
         Text(
-          temp is num ? '${temp.round()}°' : '—',
+          temp is num ? '${nowBriefDisplayCurrentDegrees(temp)}°' : '—',
           style: LbTextStyles.body.copyWith(
             fontFamily: _briefNumFontFamily,
             fontFamilyFallback: _briefNumFontFallback,
@@ -2357,7 +2545,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     Text(
-                      hasWeather ? '${temp.round()}°' : '—',
+                      hasWeather ? '${nowBriefDisplayCurrentDegrees(temp)}°' : '—',
                       maxLines: 1,
                       softWrap: false,
                       style: LbTextStyles.display.copyWith(
@@ -2428,7 +2616,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                       ),
                       if (high is num && low is num)
                         Text(
-                          '↑${high.round()}° / ↓${low.round()}°',
+                          '↑${nowBriefDisplayDailyHighDegrees(high)}° / ↓${nowBriefDisplayDailyLowDegrees(low)}°',
                           maxLines: 1,
                           softWrap: false,
                           style: LbTextStyles.body.copyWith(
@@ -2958,8 +3146,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   /// F79 Health & Wellness card: real Health Connect
   /// sleep/activity/hydration lines (selector in
   /// now_brief_health_insights.dart). Permission and
-  /// empty states are honest; tap opens Health Connect
-  /// permission management inside Open Now Brief.
+  /// empty states are honest; tap shows the Samsung
+  /// Health connect guide (F83 route).
   Widget _healthCard({
     required bool dark,
     required AppStrings strings,
@@ -3103,11 +3291,12 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         ),
         GestureDetector(
           behavior: HitTestBehavior.opaque,
-          // F81: a tap must always do something visible.
-          // With real data it opens Samsung Health;
-          // every other state (permission, no data,
-          // unavailable, error, still loading) opens the
-          // connect guide instead of silently reloading.
+          // F81/F83 REA: native health documents carry a
+          // card tap action/deep link into Samsung Health,
+          // but no proven visible "Tap to open" button once
+          // data is shared. Keep the whole-card tap; every
+          // other state opens the connect guide instead of
+          // silently reloading.
           onTap: () {
             _recordInteraction(
               'health',
@@ -3144,32 +3333,37 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                 ),
                 const SizedBox(height: 16),
                 body,
-                const SizedBox(height: 16),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: text,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      state == 'ok'
-                          ? strings.nowBriefHealthTapHint
-                          : strings.nowBriefHealthGuideTitle,
-                      style: _briefStyle(
-                        13,
-                        FontWeight.w600,
-                        dark
-                            ? const Color(0xFF010102)
-                            : const Color(0xFFFAFAFF),
+                // Once data is shared there is no visible
+                // open button/hint, matching the native
+                // health layouts/resources. The guide pill
+                // remains only for states that still need
+                // the Samsung Health connection steps.
+                if (state != 'ok') ...<Widget>[
+                  const SizedBox(height: 16),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: text,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        strings.nowBriefHealthGuideTitle,
+                        style: _briefStyle(
+                          13,
+                          FontWeight.w600,
+                          dark
+                              ? const Color(0xFF010102)
+                              : const Color(0xFFFAFAFF),
+                        ),
                       ),
                     ),
                   ),
-                ),
+                ],
               ],
             ),
           ),
@@ -3178,10 +3372,13 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     );
   }
 
-  /// F81: visible Health Connect connect guide. The
-  /// permission screen alone was a dead end when the
-  /// intent failed or Samsung Health sync was off, so
-  /// the steps and both destinations are shown here.
+  /// F81/F83: visible Samsung Health connect guide.
+  /// Cường proved the working route on his Flip5:
+  /// Samsung Health → Cài đặt → Kết nối sức khỏe
+  /// → LiveBridge → cho phép tất cả. There is no
+  /// Health Connect button; the only destination is
+  /// Samsung Health, and returning reloads the card
+  /// (resumed handler in didChangeAppLifecycleState).
   void _showHealthGuide(AppStrings strings, bool dark) {
     final Color text = _cardText(dark);
     unawaited(LiveBridgeHaptics.selection());
@@ -3201,23 +3398,12 @@ class _NowBriefScreenState extends State<NowBriefScreen>
             onPressed: () => Navigator.of(dialogContext).pop(),
             child: Text(strings.cancel),
           ),
-          TextButton(
+          FilledButton(
             onPressed: () {
               Navigator.of(dialogContext).pop();
               unawaited(LiveBridgePlatform.openSamsungHealth());
             },
             child: Text(strings.nowBriefEnergyOpenHealth),
-          ),
-          FilledButton(
-            onPressed: () {
-              Navigator.of(dialogContext).pop();
-              unawaited(() async {
-                await LiveBridgePlatform
-                    .openNowBriefHealthPermissions();
-                await _loadHealth();
-              }());
-            },
-            child: Text(strings.nowBriefHealthOpenConnect),
           ),
         ],
       ),
@@ -3230,9 +3416,6 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     required Map<dynamic, dynamic>? wellbeing,
   }) {
     final Color text = _cardText(dark);
-    final Color accent = dark
-        ? const Color(0xFF86C1C2)
-        : const Color(0xFF3E85FB);
     final bool granted = wellbeing?['permissionGranted'] == true;
     final Object? screenMs = wellbeing?['screenTimeMs'];
     final Object? topMs = wellbeing?['topAppMs'];
@@ -3268,17 +3451,21 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       highlight = strings.nowBriefWellbeingAdviceLowHighlight;
     }
     final int highlightAt = advice.indexOf(highlight);
-    final TextSpan adviceSpan = highlightAt < 0
-        ? TextSpan(text: advice)
-        : TextSpan(
-            children: <TextSpan>[
-              TextSpan(text: advice.substring(0, highlightAt)),
-              TextSpan(
-                text: highlight,
-                style: TextStyle(color: accent),
-              ),
-              TextSpan(text: advice.substring(highlightAt + highlight.length)),
-            ],
+    // F83: this advice line is a section intro too, so
+    // its highlighted phrase carries the REA native
+    // blue gradient shader instead of flat blue/teal.
+    final Widget adviceHeading = highlightAt < 0
+        ? Text(
+            advice,
+            style: _briefStyle(18, FontWeight.w600, text, height: 1.25),
+          )
+        : NowBriefGradientHeading(
+            prefix: advice.substring(0, highlightAt),
+            topic: highlight,
+            suffix: advice.substring(highlightAt + highlight.length),
+            kind: NowBriefHeadingKind.wellbeing,
+            dark: dark,
+            style: _briefStyle(18, FontWeight.w600, text, height: 1.25),
           );
 
     final Widget card = Container(
@@ -3356,16 +3543,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       children: <Widget>[
         Padding(
           padding: const EdgeInsets.fromLTRB(2, 0, 2, 12),
-          child: RichText(
-            text: TextSpan(
-              // F69 audit: same size/weight/line height
-              // as the other section intros (F60: 18sp
-              // w600 / 1.25); this advice line is the
-              // card's intro and was left at w400.
-              style: _briefStyle(18, FontWeight.w600, text, height: 1.25),
-              children: <TextSpan>[adviceSpan],
-            ),
-          ),
+          child: adviceHeading,
         ),
         card,
       ],
@@ -4963,7 +5141,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     // news and music cards below are unchanged.
     final String summary = hasWeather && weatherHigh is num && weatherLow is num
         ? '${_weatherDescription(strings, weather?['weatherCode'])}. '
-              '${strings.nowBriefSummaryHighLow(weatherHigh.round(), weatherLow.round())}'
+              '${strings.nowBriefSummaryHighLow(nowBriefDisplayDailyHighDegrees(weatherHigh), nowBriefDisplayDailyLowDegrees(weatherLow))}'
         : '';
 
     final double topInset = MediaQuery.paddingOf(context).top;
@@ -5090,6 +5268,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       required String revealId,
       required String prefix,
       required String topic,
+      required NowBriefHeadingKind kind,
       String suffix = '.',
     }) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -5099,40 +5278,25 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         // prioritised card and its intro reveal together.
         _stagger(
           index + 1,
-          RichText(
-            text: TextSpan(
-              style: LbTextStyles.body.copyWith(
-                fontFamily: _briefFontFamily,
-                fontFamilyFallback: _briefFontFallback,
-                // One UI 8.5 reference: narrative
-                // heading, regular weight, keyword in
-                // the period accent.
-                fontSize: 21,
-                fontWeight: FontWeight.w400,
-                height: 1.28,
-                letterSpacing: 0,
-                color: headerPrimary,
-              ),
-              children: <TextSpan>[
-                TextSpan(text: prefix),
-                TextSpan(
-                  text: topic,
-                  style: TextStyle(
-                    color: switch (period) {
-                      NowBriefPeriod.evening ||
-                      NowBriefPeriod.night =>
-                        dark
-                            ? const Color(0xFFE8D98A)
-                            : const Color(0xFF8A6D00),
-                      _ =>
-                        dark
-                            ? const Color(0xFF86C1C2)
-                            : const Color(0xFF3E85FB),
-                    },
-                  ),
-                ),
-                TextSpan(text: suffix),
-              ],
+          NowBriefGradientHeading(
+            prefix: prefix,
+            topic: topic,
+            suffix: suffix,
+            kind: kind,
+            dark: dark,
+            style: LbTextStyles.body.copyWith(
+              fontFamily: _briefFontFamily,
+              fontFamilyFallback: _briefFontFallback,
+              // One UI 8.5 reference: narrative
+              // heading, regular weight. F83: the
+              // keyword carries the REA native blue
+              // gradient shader in every period,
+              // never one flat accent colour.
+              fontSize: 21,
+              fontWeight: FontWeight.w400,
+              height: 1.28,
+              letterSpacing: 0,
+              color: headerPrimary,
             ),
           ),
           id: revealId,
@@ -5293,7 +5457,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                                                 .toInt()
                                           : -1,
                                       temperature: weatherTemp is num
-                                          ? weatherTemp.toDouble()
+                                          ? nowBriefCalibratedCurrentTemperature(weatherTemp).toDouble()
                                           : null,
                                     ),
                                   ),
@@ -5320,7 +5484,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                                                 .toInt()
                                           : -1,
                                       temperature: weatherTemp is num
-                                          ? weatherTemp.toDouble()
+                                          ? nowBriefCalibratedCurrentTemperature(weatherTemp).toDouble()
                                           : null,
                                     ),
                                   ),
@@ -5425,6 +5589,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                                   revealId: 'alarm-intro',
                                   prefix: strings.nowBriefAlarmIntroPrefix,
                                   topic: strings.nowBriefAlarmIntroTopic,
+                                  kind: NowBriefHeadingKind.alarm,
                                   suffix: strings.nowBriefAlarmIntroSuffix,
                                 ),
                               if (showEnergyIntro && id == 'energy')
@@ -5433,6 +5598,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                                   revealId: 'energy-intro',
                                   prefix: strings.nowBriefEnergyIntroPrefix,
                                   topic: strings.nowBriefEnergyIntroTopic,
+                                  kind: NowBriefHeadingKind.energy,
                                   suffix: strings.nowBriefEnergyIntroSuffix,
                                 ),
                               if (showDeviceIntro && id == 'devices')
@@ -5441,6 +5607,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                                   revealId: 'device-intro',
                                   prefix: strings.nowBriefSectionIntroPrefix,
                                   topic: strings.nowBriefSectionIntroTopic,
+                                  kind: NowBriefHeadingKind.devices,
                                 ),
                               _stagger(
                                 i + 1,
@@ -5791,6 +5958,7 @@ class _NowBriefReveal extends StatefulWidget {
     super.key,
     required this.index,
     required this.direction,
+    required this.entryGate,
     required this.child,
     this.alreadyRevealed = false,
     this.passComplete,
@@ -5802,6 +5970,10 @@ class _NowBriefReveal extends StatefulWidget {
 
   /// Page-level scroll direction gate.
   final ValueListenable<NowBriefScrollDirection> direction;
+
+  /// F83 entry gate: closed until this entry's token
+  /// is consumed on a resumed, top-route frame.
+  final ValueListenable<bool> entryGate;
 
   /// F77 one-pass gate: this card already revealed
   /// this entry, or the pass completed at the bottom.
@@ -5842,6 +6014,7 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
       }
     });
     widget.direction.addListener(_onDirectionChanged);
+    widget.entryGate.addListener(_onEntryGateChanged);
     widget.passComplete?.addListener(_onPassComplete);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -5857,6 +6030,10 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
     if (oldWidget.direction != widget.direction) {
       oldWidget.direction.removeListener(_onDirectionChanged);
       widget.direction.addListener(_onDirectionChanged);
+    }
+    if (oldWidget.entryGate != widget.entryGate) {
+      oldWidget.entryGate.removeListener(_onEntryGateChanged);
+      widget.entryGate.addListener(_onEntryGateChanged);
     }
     if (oldWidget.passComplete != widget.passComplete) {
       oldWidget.passComplete?.removeListener(_onPassComplete);
@@ -5874,10 +6051,20 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
   void dispose() {
     _delayTimer?.cancel();
     widget.direction.removeListener(_onDirectionChanged);
+    widget.entryGate.removeListener(_onEntryGateChanged);
     widget.passComplete?.removeListener(_onPassComplete);
     _position?.removeListener(_checkVisible);
     _controller.dispose();
     super.dispose();
+  }
+
+  /// F83: the entry token was consumed on a visible
+  /// frame; cards already in the first screenful now
+  /// start their stagger, below-fold cards stay armed
+  /// for the downward scroll pass.
+  void _onEntryGateChanged() {
+    if (!mounted || !widget.entryGate.value) return;
+    _checkVisible();
   }
 
   /// F69 amendment: flipping to an upward scroll
@@ -5924,6 +6111,10 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
 
   void _checkVisible() {
     if (_started || !mounted) return;
+    // F83: held hidden until the entry token is
+    // consumed; do not spend the first-check stagger
+    // or mark the card revealed while off-screen.
+    if (!widget.entryGate.value) return;
     final RenderObject? renderObject = context.findRenderObject();
     if (renderObject is! RenderBox || !renderObject.hasSize) {
       return;

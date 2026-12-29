@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:livebridge/screens/redesign/now_brief_reveal.dart';
 
@@ -102,6 +104,131 @@ void main() {
       expect(
         nowBriefRevealPassComplete(pixels: 0, maxScrollExtent: 0),
         isFalse,
+      );
+    });
+  });
+
+  group('entry token gate (F83)', () {
+    test('each entry issues a fresh monotonic token', () {
+      final NowBriefEntryTokenGate gate = NowBriefEntryTokenGate();
+      final int first = gate.issue();
+      final int second = gate.issue();
+      final int third = gate.issue();
+      expect(second, greaterThan(first));
+      expect(third, greaterThan(second));
+    });
+
+    test(
+      'retained-route widget token waits for resumed top route',
+      () {
+        final NowBriefEntryTokenGate gate = NowBriefEntryTokenGate();
+        final int token = gate.issue();
+        expect(gate.queue(token), isTrue);
+        // Intent landed during bring-forward: not consumed
+        // off-screen, so the animation cannot burn unseen.
+        expect(
+          gate.consume(resumed: false, topPageRoute: true),
+          isNull,
+        );
+        expect(
+          gate.consume(resumed: true, topPageRoute: false),
+          isNull,
+        );
+        expect(gate.hasPending, isTrue);
+        expect(
+          gate.consume(resumed: true, topPageRoute: true),
+          token,
+        );
+        expect(gate.hasPending, isFalse);
+      },
+    );
+
+    test('consumed token never replays; next entry does', () {
+      final NowBriefEntryTokenGate gate = NowBriefEntryTokenGate();
+      final int first = gate.issue();
+      gate.queue(first);
+      expect(gate.consume(resumed: true, topPageRoute: true), first);
+      expect(gate.queue(first), isFalse);
+      final int second = gate.issue();
+      expect(gate.queue(second), isTrue);
+      expect(gate.consume(resumed: true, topPageRoute: true), second);
+      final int third = gate.issue();
+      expect(gate.queue(third), isTrue);
+      expect(gate.consume(resumed: true, topPageRoute: true), third);
+    });
+
+    test('duplicate signals for one entry merge into one pass', () {
+      final NowBriefEntryTokenGate gate = NowBriefEntryTokenGate();
+      final int destination = gate.issue();
+      final int resume = gate.issue();
+      final int popReturn = gate.issue();
+      expect(gate.queue(destination), isTrue);
+      expect(gate.queue(resume), isTrue);
+      expect(gate.queue(popReturn), isTrue);
+      expect(gate.pendingToken, popReturn);
+      expect(
+        gate.consume(resumed: true, topPageRoute: true),
+        popReturn,
+      );
+      expect(gate.hasPending, isFalse);
+      // The merged-away signals cannot replay afterwards.
+      expect(gate.queue(destination), isFalse);
+      expect(gate.queue(resume), isFalse);
+    });
+  });
+
+  group('every entry route carries a token (F83)', () {
+    String read(String path) => File(path).readAsStringSync();
+
+    test('capsule and widget retained routes both replay', () {
+      final String main = read('lib/main.dart');
+      expect(main, contains('NowBriefScreen.replayEntrance();'));
+      expect(
+        main,
+        isNot(contains("if (destination == 'now_brief_widget')")),
+      );
+      expect(main, contains('entryToken: entryToken'));
+      expect(main, contains('NowBriefScreen.routeObserver'));
+      // Destination pending natively is consumed on resume.
+      expect(main, contains('didChangeAppLifecycleState'));
+      expect(main, contains('_consumeInitialDestination()'));
+    });
+
+    test('settings preview issues its own entry token', () {
+      final String settings = read(
+        'lib/screens/redesign/settings_experimental_screen.dart',
+      );
+      expect(settings, contains('NowBriefScreen.issueEntryToken()'));
+      expect(settings, contains('entryToken: entryToken'));
+    });
+
+    test('screen resets reveal per token without data reload', () {
+      final String screen = read(
+        'lib/screens/redesign/now_brief_screen.dart',
+      );
+      expect(screen, contains('NowBriefEntryTokenGate _entryGate'));
+      expect(screen, contains('_entryRevealGate.value = false'));
+      expect(screen, contains('_revealedCardKeys.clear()'));
+      expect(screen, contains('_scrollController.jumpTo(0)'));
+      expect(screen, contains('_revealEpoch++'));
+      expect(screen, contains('void didPopNext'));
+      expect(screen, contains('nextRoute is! PageRoute<dynamic>'));
+      expect(screen, contains('_backgroundedSinceEntry'));
+      // Reduced motion still settles instantly once the
+      // entry gate opens; cards never stay hidden.
+      expect(screen, contains('disableAnimations'));
+      expect(screen, contains('entryGate: _entryRevealGate'));
+    });
+
+    test('native destination clears only after Dart receipt', () {
+      final String activity = read(
+        'android/app/src/main/kotlin/com/appsfolder/livebridge/'
+        'MainActivity.kt',
+      );
+      expect(activity, contains('object : MethodChannel.Result'));
+      expect(
+        activity,
+        contains('if (pendingDestination == destination)'),
       );
     });
   });

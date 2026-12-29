@@ -116,6 +116,17 @@ internal object NowBriefWidget {
      * Flip5) and two rows tall. Missing/zero options
      * fall back to the provider default, keeping
      * picker/first placement stable.
+     * F83 size constraint: Android/One UI provider
+     * metadata only supports a rectangular resize
+     * envelope, not a discrete size list. All three
+     * providers therefore declare the exact nominal
+     * envelope minResize 110x40dp (2x1) to maxResize
+     * 250x110dp (4x2), with target cells 2x1/2x2/4x2.
+     * A launcher may still stop on an intermediate
+     * cell (3x1/3x2/4x1); this function snaps every
+     * reported span to one of the three layouts only:
+     * one row -> 2x1, narrow two rows -> 2x2, wide
+     * two rows -> 4x2. No fourth layout can render.
      */
     fun layoutForSize(
         widthDp: Int, heightDp: Int, fallback: Int

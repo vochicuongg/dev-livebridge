@@ -681,11 +681,33 @@ class MainActivity : FlutterActivity() {
         setIntent(intent)
         captureDestination(intent)
         // Warm start: Dart is already running, route immediately.
+        // F83: keep the destination pending until Dart
+        // confirms receipt; if the engine/handler is not
+        // ready during bring-forward, the resume-time
+        // consumeInitialDestination still delivers this
+        // entry instead of dropping its animation token.
         val channel = platformChannel
         if (channel != null) {
             pendingDestination?.let { destination ->
-                pendingDestination = null
-                channel.invokeMethod("openDestination", destination)
+                channel.invokeMethod(
+                    "openDestination",
+                    destination,
+                    object : MethodChannel.Result {
+                        override fun success(result: Any?) {
+                            if (pendingDestination == destination) {
+                                pendingDestination = null
+                            }
+                        }
+
+                        override fun error(
+                            errorCode: String,
+                            errorMessage: String?,
+                            errorDetails: Any?
+                        ) = Unit
+
+                        override fun notImplemented() = Unit
+                    }
+                )
             }
         }
     }
@@ -3147,9 +3169,6 @@ class MainActivity : FlutterActivity() {
                     )
                     runOnUiThread { res.success(status) }
                 }.start()
-            }
-            "openNowBriefHealthPermissions" -> {
-                res.success(NowBriefHealth.openPermissions(this))
             }
             "openSamsungHealth" -> {
                 res.success(

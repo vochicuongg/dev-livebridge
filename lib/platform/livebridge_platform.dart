@@ -1080,15 +1080,14 @@ class LiveBridgePlatform {
         'getNowBriefEnergyIcon',
         <String, String>{'level': level},
       );
-  // F79: Health Connect sleep/steps/calories/hydration.
-  // Permission entry is the health card tap inside Open
-  // Now Brief, like Usage Access; no settings row.
+  // F79/F83: Health Connect sleep/steps/calories/
+  // hydration. Permission is granted inside Samsung
+  // Health (Cài đặt → Kết nối sức khỏe → LiveBridge);
+  // there is no Health Connect open call.
   static Future<Map<dynamic, dynamic>?> getNowBriefHealth() =>
       _channel.invokeMapMethod<dynamic, dynamic>(
         'getNowBriefHealth',
       );
-  static Future<bool> openNowBriefHealthPermissions() =>
-      _askBool('openNowBriefHealthPermissions');
   static Future<bool> openSamsungHealth() =>
       _askBool('openSamsungHealth');
   static Future<bool> openNowBriefUsageAccess() =>

@@ -69,14 +69,17 @@ class LiveBridgeApp extends StatefulWidget {
   State<LiveBridgeApp> createState() => _LiveBridgeAppState();
 }
 
-class _LiveBridgeAppState extends State<LiveBridgeApp> {
+class _LiveBridgeAppState extends State<LiveBridgeApp>
+    with WidgetsBindingObserver {
   final GlobalKey<NavigatorState> _navigatorKey =
       GlobalKey<NavigatorState>();
   final _RouteNameTracker _routeTracker = _RouteNameTracker();
+  bool _consumingInitialDestination = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // Warm start: Buds Now Bar tap while LiveBridge is running.
     LiveBridgePlatform.setDestinationHandler(_openDestination);
     // Cold start: Buds Now Bar tap launched LiveBridge.
@@ -85,11 +88,33 @@ class _LiveBridgeAppState extends State<LiveBridgeApp> {
     });
   }
 
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    // F83: a destination intent delivered while the
+    // activity/engine was not ready stays pending
+    // natively; consume it on resume instead of losing
+    // the entry (and its animation token) entirely.
+    unawaited(_consumeInitialDestination());
+  }
+
   Future<void> _consumeInitialDestination() async {
-    final String? destination =
-        await LiveBridgePlatform.consumeInitialDestination();
-    if (destination != null) {
-      await _openDestination(destination);
+    if (_consumingInitialDestination) return;
+    _consumingInitialDestination = true;
+    try {
+      final String? destination =
+          await LiveBridgePlatform.consumeInitialDestination();
+      if (destination != null) {
+        await _openDestination(destination);
+      }
+    } finally {
+      _consumingInitialDestination = false;
     }
   }
 
@@ -105,22 +130,26 @@ class _LiveBridgeAppState extends State<LiveBridgeApp> {
         navigator.popUntil(
           (Route<dynamic> route) => route.settings.name == '/now-brief',
         );
-        // F69: popUntil reuses the open Brief's State,
-        // whose card reveals already completed, so a
-        // widget entry skipped the entrance animation
-        // that in-app Open Now Brief (fresh push) plays.
-        // Replay it with the same duration/stagger.
-        // Capsule behaviour is unchanged.
-        if (destination == 'now_brief_widget') {
-          NowBriefScreen.replayEntrance();
-        }
+        // F69/F83: popUntil reuses the open Brief's
+        // State, whose card reveals already completed,
+        // so a retained-route entry skipped the entrance
+        // animation that in-app Open Now Brief (fresh
+        // push) plays. Every capsule/card and widget
+        // tap issues a fresh entry token and replays
+        // with the same duration/stagger; the token is
+        // only consumed once Brief is resumed and the
+        // top page route, so bring-forward cannot burn
+        // it off-screen on the 2nd/3rd entry.
+        NowBriefScreen.replayEntrance();
         return;
       }
+      final int entryToken = NowBriefScreen.issueEntryToken();
       await navigator.push<void>(
         MaterialPageRoute<void>(
           settings: const RouteSettings(name: '/now-brief'),
-          builder: (BuildContext context) => const NowBriefScreen(
+          builder: (BuildContext context) => NowBriefScreen(
             entry: NowBriefEntry.capsule,
+            entryToken: entryToken,
           ),
         ),
       );
@@ -150,7 +179,10 @@ class _LiveBridgeAppState extends State<LiveBridgeApp> {
           title: 'LiveBridge',
           debugShowCheckedModeBanner: false,
           navigatorKey: _navigatorKey,
-          navigatorObservers: <NavigatorObserver>[_routeTracker],
+          navigatorObservers: <NavigatorObserver>[
+            _routeTracker,
+            NowBriefScreen.routeObserver,
+          ],
           locale: locale,
           supportedLocales: supportedAppLocales(),
           localizationsDelegates: const <LocalizationsDelegate<dynamic>>[

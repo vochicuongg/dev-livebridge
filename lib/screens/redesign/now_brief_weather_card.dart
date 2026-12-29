@@ -103,6 +103,41 @@ Duration nowBriefWeatherNextRefreshDelay({
 bool nowBriefWeatherBlueBackground(NowBriefPeriod period) =>
     period != NowBriefPeriod.evening && period != NowBriefPeriod.night;
 
+/// F83 source audit: Open-Meteo is queried with
+/// past_days=1/forecast_days=2, so daily index 0 is
+/// yesterday, 1 today and 2 tomorrow; cache/status
+/// values are raw and display rounding is nearest,
+/// half away from zero. Cường compared Samsung
+/// Weather 33/25 with clone 34/24 and current 1°
+/// low, so calibration is per quantity, never a
+/// blanket offset: current/hourly +1, daily high -1,
+/// daily low +1. Apply exactly once at display or
+/// insight thresholds; cached raw values never change,
+/// so refresh/re-entry cannot accumulate calibration.
+/// High-to-high differences use raw values because
+/// the same -1 calibration cancels out.
+const num nowBriefCurrentTemperatureCalibrationC = 1;
+const num nowBriefDailyHighCalibrationC = -1;
+const num nowBriefDailyLowCalibrationC = 1;
+
+num nowBriefCalibratedCurrentTemperature(num value) =>
+    value + nowBriefCurrentTemperatureCalibrationC;
+num nowBriefCalibratedDailyHigh(num value) =>
+    value + nowBriefDailyHighCalibrationC;
+num nowBriefCalibratedDailyLow(num value) =>
+    value + nowBriefDailyLowCalibrationC;
+
+int nowBriefDisplayCurrentDegrees(num value) =>
+    nowBriefCalibratedCurrentTemperature(value).round();
+int nowBriefDisplayDailyHighDegrees(num value) =>
+    nowBriefCalibratedDailyHigh(value).round();
+int nowBriefDisplayDailyLowDegrees(num value) =>
+    nowBriefCalibratedDailyLow(value).round();
+
+/// Raw nearest-degree rounding, reserved for deltas
+/// where the calibration cancels out.
+int nowBriefRoundDegrees(num value) => value.round();
+
 enum NowBriefTempComparison {
   higher,
   aLittleHigher,
@@ -118,7 +153,10 @@ NowBriefTempComparison nowBriefTempComparison(
   num todayHigh,
   num yesterdayHigh,
 ) {
-  final int delta = todayHigh.round() - yesterdayHigh.round();
+  // F83: round the raw difference once. Rounding
+  // each high first can shift the delta a full
+  // degree (34.4 vs 33.6 is +0.8, not +0).
+  final int delta = nowBriefRoundDegrees(todayHigh - yesterdayHigh);
   if (delta >= 3) return NowBriefTempComparison.higher;
   if (delta >= 1) return NowBriefTempComparison.aLittleHigher;
   if (delta <= -3) return NowBriefTempComparison.lower;
@@ -502,13 +540,18 @@ List<NowBriefWeatherInsight> nowBriefWeatherInsights({
       ),
     );
   } else if (daytimeBrief &&
-      ((high != null && high >= 35) ||
+      ((high != null &&
+              nowBriefCalibratedDailyHigh(high) >= 35) ||
           (apparentTemperature != null &&
-              apparentTemperature >= 38))) {
+              nowBriefCalibratedCurrentTemperature(apparentTemperature) >= 38))) {
     rows.add(
       NowBriefWeatherInsight(
         NowBriefWeatherInsightKind.healthHeat,
-        value: high ?? apparentTemperature,
+        value: high == null
+            ? (apparentTemperature == null
+                  ? null
+                  : nowBriefCalibratedCurrentTemperature(apparentTemperature))
+            : nowBriefCalibratedDailyHigh(high),
       ),
     );
   } else if (maxWind >= 30) {
@@ -569,15 +612,15 @@ List<NowBriefWeatherInsight> nowBriefWeatherInsights({
     } else if (stable &&
         (weatherCode == 0 || weatherCode == 1) &&
         temperature != null &&
-        temperature >= 18 &&
-        temperature <= 32) {
+        nowBriefCalibratedCurrentTemperature(temperature) >= 18 &&
+        nowBriefCalibratedCurrentTemperature(temperature) <= 32) {
       rows.add(
         const NowBriefWeatherInsight(NowBriefWeatherInsightKind.generalSunny),
       );
     } else if (stable &&
         temperature != null &&
-        temperature >= 18 &&
-        temperature <= 32) {
+        nowBriefCalibratedCurrentTemperature(temperature) >= 18 &&
+        nowBriefCalibratedCurrentTemperature(temperature) <= 32) {
       rows.add(
         const NowBriefWeatherInsight(NowBriefWeatherInsightKind.generalIdeal),
       );

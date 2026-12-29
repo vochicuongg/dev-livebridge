@@ -3314,34 +3314,28 @@ class AppStrings {
     vi: 'Đây là tổng kết sức khỏe của bạn.',
   );
   String get nowBriefHealthPermission => tr(
-    en: 'Tap to allow Now Brief to read sleep, steps, active calories and hydration from Health Connect. Samsung Health data appears after you enable sync to Health Connect.',
-    ru: 'Нажмите, чтобы разрешить Now Brief читать сон, шаги, активные калории и воду из Health Connect. Данные Samsung Health появятся после включения синхронизации с Health Connect.',
-    vi: 'Chạm để cho phép Now Brief đọc giấc ngủ, bước chân, calo vận động và lượng nước từ Health Connect. Dữ liệu Samsung Health sẽ hiện sau khi bạn bật đồng bộ sang Health Connect.',
+    en: 'Now Brief is not allowed to read your sleep, steps, active calories and hydration yet. Tap for the Samsung Health connection steps.',
+    ru: 'Now Brief пока не разрешено читать сон, шаги, активные калории и воду. Нажмите, чтобы увидеть шаги подключения в Samsung Health.',
+    vi: 'Now Brief chưa được phép đọc giấc ngủ, bước chân, calo vận động và lượng nước của bạn. Chạm để xem các bước kết nối trong Samsung Health.',
   );
   String get nowBriefHealthNoData => tr(
     en: 'No sleep, activity or hydration data has been recorded in Health Connect yet.',
     ru: 'В Health Connect пока нет данных о сне, активности или воде.',
     vi: 'Chưa có dữ liệu giấc ngủ, vận động hoặc lượng nước nào được ghi trong Health Connect.',
   );
-  String get nowBriefHealthTapHint => tr(
-    en: 'Tap to open Samsung Health',
-    ru: 'Нажмите, чтобы открыть Samsung Health',
-    vi: 'Chạm để mở Samsung Health',
-  );
+  // F83 (Cường, device-proven route): permission is
+  // granted inside Samsung Health itself, not from a
+  // separate Health Connect screen, so the guide has
+  // no Health Connect button at all.
   String get nowBriefHealthGuideTitle => tr(
-    en: 'Connect Health Connect',
-    ru: 'Подключение Health Connect',
-    vi: 'Kết nối Health Connect',
+    en: 'Connect Samsung Health',
+    ru: 'Подключение Samsung Health',
+    vi: 'Kết nối Samsung Health',
   );
   String get nowBriefHealthGuideBody => tr(
-    en: '1. Open Health Connect and allow Now Brief to read sleep, steps, active calories and hydration.\n2. In Samsung Health, enable sync to Health Connect so your Watch data appears here.\n3. Come back to Now Brief; the card reloads by itself.',
-    ru: '1. Откройте Health Connect и разрешите Now Brief читать сон, шаги, активные калории и воду.\n2. В Samsung Health включите синхронизацию с Health Connect, чтобы данные часов появились здесь.\n3. Вернитесь в Now Brief; карточка обновится сама.',
-    vi: '1. Mở Health Connect và cho phép Now Brief đọc giấc ngủ, bước chân, calo vận động và lượng nước.\n2. Trong Samsung Health, bật đồng bộ sang Health Connect để dữ liệu đồng hồ hiện ở đây.\n3. Quay lại Now Brief, thẻ sẽ tự tải lại.',
-  );
-  String get nowBriefHealthOpenConnect => tr(
-    en: 'Open Health Connect',
-    ru: 'Открыть Health Connect',
-    vi: 'Mở Health Connect',
+    en: '1. Open Samsung Health and go to Settings \u2192 Health Connect.\n2. Choose LiveBridge and allow all.\n3. Come back to Now Brief; the card reloads by itself.',
+    ru: '1. Откройте Samsung Health и перейдите в Настройки \u2192 Health Connect.\n2. Выберите LiveBridge и разрешите всё.\n3. Вернитесь в Now Brief; карточка обновится сама.',
+    vi: '1. Mở Samsung Health, vào Cài đặt \u2192 Kết nối sức khỏe.\n2. Chọn LiveBridge và cho phép tất cả.\n3. Quay lại Now Brief, thẻ sẽ tự tải lại.',
   );
   String get nowBriefHealthUnavailable => tr(
     en: 'Health Connect is not available on this device.',
@@ -3431,9 +3425,9 @@ class AppStrings {
     vi: 'Đang đọc Samsung Clock...',
   );
   String get nowBriefAlarmNone => tr(
-    en: 'No morning alarm is set in Samsung Clock. Tap to open Samsung Clock.',
-    ru: 'В Samsung Clock нет утреннего будильника. Нажмите, чтобы открыть Samsung Clock.',
-    vi: 'Chưa có chuông báo buổi sáng trong Samsung Clock. Chạm để mở Samsung Clock.',
+    en: 'No morning alarm is set in Samsung Clock. Tap to open.',
+    ru: 'В Samsung Clock нет утреннего будильника. Нажмите, чтобы открыть.',
+    vi: 'Chưa có chuông báo buổi sáng trong Samsung Clock. Chạm để mở.',
   );
   String get nowBriefAlarmOtherApp => tr(
     en: 'The next alarm belongs to another app, so Now Brief does not show it as Samsung Clock data. Tap to open Samsung Clock.',

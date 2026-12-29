@@ -29,10 +29,10 @@ class NowBriefWidgetTextTest {
             lang = "en", weatherCode = 3, temperature = 8.0,
             high = 9.0, low = 1.0, place = null
         )
-        assertEquals("Cloudy. Highs 9° and lows 1°.", weather)
+        assertEquals("Cloudy. Highs 8° and lows 2°.", weather)
         assertEquals(
             "Start your day with this briefing. " +
-                "Cloudy. Highs 9° and lows 1°.",
+                "Cloudy. Highs 8° and lows 2°.",
             NowBriefWidgetText.briefing(
                 NowBriefPeriod.MORNING, "en", weather
             )
@@ -42,7 +42,7 @@ class NowBriefWidgetTextTest {
     @Test
     fun vietnameseWeatherSentenceUsesRange() {
         assertEquals(
-            "Nhiều mây. Cao nhất 34°, thấp nhất 24°.",
+            "Nhiều mây. Cao nhất 33°, thấp nhất 25°.",
             NowBriefWidgetText.weatherSentence(
                 lang = "vi", weatherCode = 3, temperature = 26.0,
                 high = 34.0, low = 24.0, place = "Tân Thới Hoà"
@@ -54,10 +54,34 @@ class NowBriefWidgetTextTest {
     fun unknownCodeFallsBackToCurrentTemperature() {
         assertNull(NowBriefWidgetText.conditionName("en", -1))
         assertEquals(
-            "Currently 26°.",
+            "Currently 27°.",
             NowBriefWidgetText.weatherSentence(
                 lang = "en", weatherCode = -1, temperature = 26.0,
                 high = 34.0, low = 24.0, place = null
+            )
+        )
+    }
+
+    @Test
+    fun displayDegreesCalibratesPerQuantityAndMatchesDart() {
+        // F83: widget and Brief page must agree; the
+        // old roundToInt() gave -1 for -1.5.
+        assertEquals(26, NowBriefWidgetText.roundDegrees(26.4))
+        assertEquals(27, NowBriefWidgetText.roundDegrees(26.5))
+        assertEquals(-1, NowBriefWidgetText.roundDegrees(-1.4))
+        assertEquals(-2, NowBriefWidgetText.roundDegrees(-1.5))
+        assertEquals(27, NowBriefWidgetText.displayCurrentDegrees(26.4))
+        assertEquals(28, NowBriefWidgetText.displayCurrentDegrees(26.5))
+        assertEquals(-1, NowBriefWidgetText.displayCurrentDegrees(-1.5))
+        // Clone 34/24 displays Samsung Weather 33/25.
+        assertEquals(33, NowBriefWidgetText.displayDailyHighDegrees(34.0))
+        assertEquals(25, NowBriefWidgetText.displayDailyLowDegrees(24.0))
+        assertEquals(
+            "Currently 28°.",
+            NowBriefWidgetText.weatherSentence(
+                lang = "en", weatherCode = -1,
+                temperature = 26.5,
+                high = null, low = null, place = null
             )
         )
     }
@@ -250,6 +274,32 @@ class NowBriefWidgetTextTest {
         assertEquals(
             R.layout.now_brief_widget_4x2,
             NowBriefWidget.layoutForSize(332, 183, fallback)
+        )
+        // F83: intermediate launcher spans snap to
+        // one of the three allowed layouts only.
+        // 3x1 and 4x1 are one-row capsule spans.
+        assertEquals(
+            R.layout.now_brief_widget_2x1,
+            NowBriefWidget.layoutForSize(246, 95, fallback)
+        )
+        assertEquals(
+            R.layout.now_brief_widget_2x1,
+            NowBriefWidget.layoutForSize(332, 95, fallback)
+        )
+        // 3x2 snaps wide; a legacy 2x3/4x3 span
+        // placed before the maxResize cap snaps by
+        // width instead of inventing a taller layout.
+        assertEquals(
+            R.layout.now_brief_widget_4x2,
+            NowBriefWidget.layoutForSize(246, 183, fallback)
+        )
+        assertEquals(
+            R.layout.now_brief_widget_2x2,
+            NowBriefWidget.layoutForSize(160, 278, fallback)
+        )
+        assertEquals(
+            R.layout.now_brief_widget_4x2,
+            NowBriefWidget.layoutForSize(332, 278, fallback)
         )
         // No size reported yet: provider default stands.
         assertEquals(

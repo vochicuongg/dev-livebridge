@@ -1,6 +1,8 @@
 package com.kakao.taxi.liveupdate
 
 import android.content.ComponentName
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -1078,20 +1080,32 @@ internal object NowBriefMusic {
     private const val KEY_PREFERRED_PACKAGE =
         "preferred_package"
 
-    // F58: known platforms are probed even when an OEM
-    // build does not declare CATEGORY_APP_MUSIC. Every
-    // other installed app declaring that category is
-    // included too, so this is not a Samsung-only list.
+    // F58/F83: known platforms are only a fallback probe
+    // for apps that declare neither CATEGORY_APP_MUSIC
+    // nor ApplicationInfo.CATEGORY_AUDIO. Discovery below
+    // scans the device, including third-party players and
+    // podcast apps, so this list is not the picker limit.
     private val KNOWN_PACKAGES = listOf(
         "com.google.android.apps.youtube.music",
         "com.spotify.music",
+        "com.spotify.lite",
         "com.soundcloud.android",
         "com.sec.android.app.music",
         "com.apple.android.music",
         "com.amazon.mp3",
+        "com.amazon.music",
         "deezer.android.app",
         "com.aspiro.tidal",
-        "com.qobuz.music"
+        "com.qobuz.music",
+        "vng.mp3",
+        "com.nct.nhaccuatui",
+        "com.zing.mp3",
+        "au.com.shiftyjelly.pocketcasts",
+        "com.bambuna.podcastaddict",
+        "fm.player",
+        "com.podcast.podcasts",
+        "org.antennapod",
+        "com.google.android.apps.podcasts"
     )
 
     fun statusMap(context: Context): Map<String, Any?> {
@@ -1248,55 +1262,130 @@ internal object NowBriefMusic {
     }
 
     /**
-     * Every installed, launchable music platform:
-     * ACTION_MAIN + CATEGORY_APP_MUSIC declarations,
-     * plus the known-platform probes above. The system
-     * default handler sorts first (Automatic's choice),
-     * then labels alphabetically. QUERY_ALL_PACKAGES is
-     * already declared for LiveBridge's device features;
-     * no new permission is introduced.
+     * F83 device scan for installed music/audio apps.
+     *
+     * Android has no single "list every music app" API,
+     * so legitimate PackageManager signals are combined
+     * and ranked by confidence:
+     *  0 MAIN + CATEGORY_APP_MUSIC;
+     *  1 launcher app whose manifest category is AUDIO,
+     *    a MediaBrowserService, or a known package;
+     *  2 MEDIA_PLAY_FROM_SEARCH / MUSIC_PLAYER handlers;
+     *  3 VIEW handlers for audio/* content, accepted
+     *    only with an audio category, known package, or
+     *    a music/podcast/radio/player label signal.
+     * QUERY_ALL_PACKAGES is already declared for
+     * LiveBridge's device features and no new permission
+     * is introduced. Matching <queries> intents are also
+     * declared, so the intent routes remain visible if
+     * broad package visibility is ever removed. An app
+     * that declares none of these signals and is not a
+     * known package cannot honestly be classified as a
+     * music app from PackageManager alone.
      */
     private fun installedPlatforms(
         context: Context
     ): List<Pair<String, String>> {
         val pm = context.packageManager
-        val intent = Intent(Intent.ACTION_MAIN)
+        val tiers = linkedMapOf<String, Int>()
+        fun add(packageName: String?, tier: Int) {
+            val clean = packageName?.trim().orEmpty()
+            if (clean.isEmpty()) return
+            val old = tiers[clean]
+            if (old == null || tier < old) tiers[clean] = tier
+        }
+        fun addIntent(intent: Intent, tier: Int) {
+            runCatching {
+                pm.queryIntentActivities(
+                    intent,
+                    PackageManager.MATCH_ALL
+                )
+            }.getOrDefault(emptyList()).forEach { info ->
+                add(info.activityInfo?.packageName, tier)
+            }
+        }
+
+        val appMusicIntent = Intent(Intent.ACTION_MAIN)
             .addCategory(Intent.CATEGORY_APP_MUSIC)
-        val packages = linkedSetOf<String>()
-        runCatching {
+        addIntent(appMusicIntent, 0)
+
+        // Third-party players often omit APP_MUSIC but do
+        // declare android:appCategory="audio".
+        val launcherPackages = runCatching {
             pm.queryIntentActivities(
-                intent,
-                android.content.pm.PackageManager.MATCH_ALL
+                Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_LAUNCHER),
+                PackageManager.MATCH_ALL
+            )
+        }.getOrDefault(emptyList()).mapNotNull {
+            it.activityInfo?.packageName
+        }.distinct()
+        launcherPackages.forEach { packageName ->
+            val category = runCatching {
+                pm.getApplicationInfo(packageName, 0).category
+            }.getOrDefault(ApplicationInfo.CATEGORY_UNDEFINED)
+            if (category == ApplicationInfo.CATEGORY_AUDIO) {
+                add(packageName, 1)
+            }
+        }
+        KNOWN_PACKAGES.forEach { add(it, 1) }
+        // MediaBrowserService is the Android Auto / media
+        // browsing contract used by real music and podcast
+        // apps. It catches third-party players that omit
+        // both APP_MUSIC and appCategory="audio".
+        runCatching {
+            pm.queryIntentServices(
+                Intent(
+                    "android.media.browse.MediaBrowserService"
+                ),
+                PackageManager.MATCH_ALL
             )
         }.getOrDefault(emptyList()).forEach { info ->
-            info.activityInfo?.packageName
-                ?.takeIf { it.isNotBlank() }
-                ?.let(packages::add)
+            add(info.serviceInfo?.packageName, 1)
         }
-        packages.addAll(KNOWN_PACKAGES)
+        addIntent(
+            Intent("android.media.action.MEDIA_PLAY_FROM_SEARCH"),
+            2
+        )
+        addIntent(Intent("android.intent.action.MUSIC_PLAYER"), 2)
+        addIntent(
+            Intent(Intent.ACTION_VIEW)
+                .setDataAndType(
+                    Uri.parse(
+                        "content://media/external/audio/media"
+                    ),
+                    "audio/*"
+                )
+                .addCategory(Intent.CATEGORY_DEFAULT),
+            3
+        )
+
         val defaultPackage = runCatching {
             pm.resolveActivity(
-                intent,
-                android.content.pm.PackageManager
-                    .MATCH_DEFAULT_ONLY
+                appMusicIntent,
+                PackageManager.MATCH_DEFAULT_ONLY
             )?.activityInfo?.packageName
         }.getOrNull()
-        return packages.asSequence()
-            .filter {
-                it != context.packageName && it != "android"
-            }
-            .filter {
-                pm.getLaunchIntentForPackage(it) != null
-            }
-            .map { it to appLabel(context, it) }
-            .sortedWith(
-                compareBy<Pair<String, String>> {
-                    if (it.first == defaultPackage) 0 else 1
-                }.thenBy(String.CASE_INSENSITIVE_ORDER) {
-                    it.second
-                }.thenBy { it.first }
+        val candidates = tiers.mapNotNull { (packageName, tier) ->
+            val info = runCatching {
+                pm.getApplicationInfo(packageName, 0)
+            }.getOrNull() ?: return@mapNotNull null
+            NowBriefMusicDiscoveryPolicy.Candidate(
+                packageName = packageName,
+                label = appLabel(context, packageName),
+                tier = tier,
+                launchable =
+                    pm.getLaunchIntentForPackage(packageName) != null,
+                enabled = info.enabled,
+                appCategory = info.category,
+                known = packageName in KNOWN_PACKAGES
             )
-            .toList()
+        }
+        return NowBriefMusicDiscoveryPolicy.rank(
+            candidates = candidates,
+            ownPackage = context.packageName,
+            defaultPackage = defaultPackage
+        ).map { it.packageName to it.label }
     }
 
     private fun appLabel(
@@ -1346,5 +1435,125 @@ internal object NowBriefMusic {
             )
             true
         }.getOrDefault(false)
+    }
+}
+
+/**
+ * Pure F83 ranking/filtering for music-app discovery.
+ * Kept Android-free apart from category constants so
+ * dedupe and generic-handler exclusion are unit-testable.
+ */
+internal object NowBriefMusicDiscoveryPolicy {
+    data class Candidate(
+        val packageName: String,
+        val label: String,
+        val tier: Int,
+        val launchable: Boolean,
+        val enabled: Boolean,
+        val appCategory: Int,
+        val known: Boolean
+    )
+
+    // Apps that can open an audio file but are not music
+    // players. Only weak intent tiers need this guard;
+    // an explicit APP_MUSIC declaration still wins.
+    private val GENERIC_AUDIO_HANDLERS = setOf(
+        "android",
+        "com.android.documentsui",
+        "com.google.android.documentsui",
+        "com.sec.android.app.myfiles",
+        "com.google.android.apps.docs",
+        "com.google.android.apps.drive",
+        "com.android.chrome",
+        "com.sec.android.app.sbrowser",
+        "com.sec.android.gallery3d",
+        "com.google.android.apps.photos",
+        "com.sec.android.app.videoplayer",
+        "com.android.providers.media.module",
+        "com.google.android.providers.media.module"
+    )
+
+    private val MUSIC_LABEL_SIGNALS = listOf(
+        "music", "nhạc", "nhac", "podcast", "radio",
+        "audio player", "mp3 player", "music player",
+        "streaming music", "музык", "подкаст", "радио"
+    )
+    private val NON_MUSIC_LABEL_SIGNALS = listOf(
+        "video", "files", "file manager", "gallery",
+        "social", "browser", "drive", "documents"
+    )
+
+    private fun normalized(candidate: Candidate): String =
+        (candidate.label + " " + candidate.packageName)
+            .lowercase()
+            .replace('.', ' ')
+            .replace('_', ' ')
+            .replace('-', ' ')
+
+    private fun hasMusicLabelSignal(
+        candidate: Candidate
+    ): Boolean {
+        val text = normalized(candidate)
+        return MUSIC_LABEL_SIGNALS.any { it in text } ||
+            text.split(' ').any {
+                it in setOf("player", "audio", "mp3", "fm")
+            }
+    }
+
+    private fun hasNonMusicLabelSignal(
+        candidate: Candidate
+    ): Boolean {
+        val text = normalized(candidate)
+        return NON_MUSIC_LABEL_SIGNALS.any { it in text }
+    }
+
+    fun rank(
+        candidates: List<Candidate>,
+        ownPackage: String,
+        defaultPackage: String?
+    ): List<Candidate> {
+        val bestByPackage = linkedMapOf<String, Candidate>()
+        candidates.forEach { candidate ->
+            val old = bestByPackage[candidate.packageName]
+            if (old == null || candidate.tier < old.tier) {
+                bestByPackage[candidate.packageName] = candidate
+            }
+        }
+        return bestByPackage.values
+            .filter { candidate ->
+                candidate.packageName.isNotBlank() &&
+                    candidate.packageName != ownPackage &&
+                    candidate.launchable &&
+                    candidate.enabled &&
+                    candidate.tier in 0..3 &&
+                    !(candidate.tier >= 1 &&
+                        candidate.packageName in
+                        GENERIC_AUDIO_HANDLERS) &&
+                    !(candidate.tier >= 3 &&
+                        !candidate.known &&
+                        candidate.appCategory !=
+                        ApplicationInfo.CATEGORY_AUDIO &&
+                        !hasMusicLabelSignal(candidate)) &&
+                    !(candidate.tier >= 2 &&
+                        !candidate.known &&
+                        candidate.appCategory !=
+                        ApplicationInfo.CATEGORY_AUDIO &&
+                        hasNonMusicLabelSignal(candidate)) &&
+                    !(candidate.tier >= 2 &&
+                        !candidate.known &&
+                        candidate.appCategory !=
+                        ApplicationInfo.CATEGORY_UNDEFINED &&
+                        candidate.appCategory !=
+                        ApplicationInfo.CATEGORY_AUDIO)
+            }
+            .sortedWith(
+                compareBy<Candidate> {
+                    if (it.packageName == defaultPackage) 0 else 1
+                }.thenBy { it.tier }
+                    .thenBy(String.CASE_INSENSITIVE_ORDER) {
+                        it.label
+                    }
+                    .thenBy { it.packageName }
+            )
     }
 }

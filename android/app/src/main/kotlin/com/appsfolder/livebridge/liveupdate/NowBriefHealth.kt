@@ -2,7 +2,6 @@ package com.kakao.taxi.liveupdate
 
 import android.app.Activity
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.health.connect.AggregateRecordsRequest
 import android.health.connect.HealthConnectManager
@@ -81,21 +80,6 @@ object NowBriefHealth {
                 "granted" to granted
             )
         }
-    }
-
-    fun openPermissions(context: Context): Boolean = try {
-        val intent = Intent(
-            HealthConnectManager
-                .ACTION_MANAGE_HEALTH_PERMISSIONS
-        ).putExtra(Intent.EXTRA_PACKAGE_NAME, context.packageName)
-        if (context !is Activity) {
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(intent)
-        true
-    } catch (t: Throwable) {
-        Log.w(TAG, "NowBrief health permissions open failed", t)
-        false
     }
 
     private fun manager(context: Context): HealthConnectManager? =

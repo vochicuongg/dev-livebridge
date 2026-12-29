@@ -124,11 +124,13 @@ class _SettingsExperimentalScreenState
         await LiveBridgePlatform.reshowNowBriefPill();
       }
       if (!mounted) return;
+      final int entryToken = NowBriefScreen.issueEntryToken();
       await Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
           settings: const RouteSettings(name: '/now-brief'),
-          builder: (BuildContext context) =>
-              const NowBriefScreen(),
+          builder: (BuildContext context) => NowBriefScreen(
+            entryToken: entryToken,
+          ),
         ),
       );
     } finally {

@@ -145,6 +145,59 @@ void main() {
     });
   });
 
+  group('F83 per-quantity temperature calibration', () {
+    test('current +1, high -1, low +1 exactly once; delta raw', () {
+      expect(nowBriefCurrentTemperatureCalibrationC, 1);
+      expect(nowBriefDailyHighCalibrationC, -1);
+      expect(nowBriefDailyLowCalibrationC, 1);
+      expect(nowBriefCalibratedCurrentTemperature(26.4), 27.4);
+      expect(nowBriefDisplayCurrentDegrees(26.4), 27);
+      expect(nowBriefDisplayCurrentDegrees(26.5), 28);
+      expect(nowBriefDisplayCurrentDegrees(-1.5), -1);
+      // Cường's device comparison: clone 34/24 must
+      // display Samsung Weather's 33/25.
+      expect(nowBriefDisplayDailyHighDegrees(34), 33);
+      expect(nowBriefDisplayDailyLowDegrees(24), 25);
+      expect(nowBriefRoundDegrees(26.4), 26);
+      expect(nowBriefRoundDegrees(26.5), 27);
+      expect(nowBriefRoundDegrees(26.9), 27);
+      expect(nowBriefRoundDegrees(-1.4), -1);
+      expect(nowBriefRoundDegrees(-1.5), -2);
+      expect(nowBriefRoundDegrees(0.5), 1);
+    });
+
+    test('insight heat threshold uses calibrated high', () {
+      final rows = nowBriefWeatherInsights(
+        now: DateTime(2026, 12, 30, 13),
+        period: NowBriefPeriod.afternoon,
+        hourly: const <dynamic>[],
+        weatherCode: 1,
+        temperature: 30,
+        high: 36,
+        yesterdayHigh: 36,
+      );
+      expect(rows.first.kind, NowBriefWeatherInsightKind.healthHeat);
+      expect(rows.first.value, 35);
+    });
+
+    test('comparison rounds the raw difference once', () {
+      // +0.8 raw is a little higher; rounding each
+      // high first (34 vs 34) wrongly read similar.
+      expect(
+        nowBriefTempComparison(34.4, 33.6),
+        NowBriefTempComparison.aLittleHigher,
+      );
+      expect(
+        nowBriefTempComparison(33.6, 34.4),
+        NowBriefTempComparison.aLittleLower,
+      );
+      expect(
+        nowBriefTempComparison(34.4, 34.0),
+        NowBriefTempComparison.similar,
+      );
+    });
+  });
+
   group('F66 automatic 30-minute refresh cadence', () {
     final DateTime now = DateTime(2026, 12, 30, 0, 30);
     test('no prior activity and 30-minute-old activity are due', () {
@@ -326,7 +379,7 @@ void main() {
         ],
         weatherCode: 2,
         temperature: 31,
-        high: 34,
+        high: 33.9,
         yesterdayHigh: 30,
         nextSun: NowBriefWeatherStripSlot.sun(
           DateTime(2026, 12, 30, 17, 40),

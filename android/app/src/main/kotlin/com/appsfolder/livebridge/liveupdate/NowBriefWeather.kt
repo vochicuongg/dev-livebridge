@@ -997,15 +997,20 @@ internal object NowBriefWeather {
         keepWard: String?,
         wardProvider: () -> Pair<String?, String?>
     ): Boolean {
-        // F59: exact coordinates are memory-only for
-        // on-device reverse geocoding. Open-Meteo gets
-        // 2 decimals; coordinates are not stored at all.
-        val lat = round(exactLat * 100.0) / 100.0
-        val lon = round(exactLon * 100.0) / 100.0
+        // F59/F83: exact coordinates are memory-only
+        // for on-device reverse geocoding and are not
+        // stored at all. Open-Meteo gets 3 decimals
+        // (~110 m, the same precision the ward
+        // fallback already receives): the old 2dp
+        // point sat up to ~0.8 km away, in another
+        // model cell than Samsung Weather's precise
+        // fix, which alone can read 1 degree lower.
+        val lat = round(exactLat * 1000.0) / 1000.0
+        val lon = round(exactLon * 1000.0) / 1000.0
         val url = URL(
             "https://api.open-meteo.com/v1/forecast" +
-                "?latitude=" + String.format(Locale.US, "%.2f", lat) +
-                "&longitude=" + String.format(Locale.US, "%.2f", lon) +
+                "?latitude=" + String.format(Locale.US, "%.3f", lat) +
+                "&longitude=" + String.format(Locale.US, "%.3f", lon) +
                 "&current=temperature_2m,weather_code,is_day," +
                 "relative_humidity_2m,apparent_temperature," +
                 "wind_speed_10m" +
@@ -1204,9 +1209,9 @@ internal object NowBriefWeather {
         runCatching {
             val url = URL(
                 "https://air-quality-api.open-meteo.com/v1/air-quality" +
-                    "?latitude=" + String.format(Locale.US, "%.2f", lat) +
+                    "?latitude=" + String.format(Locale.US, "%.3f", lat) +
                     "&longitude=" +
-                    String.format(Locale.US, "%.2f", lon) +
+                    String.format(Locale.US, "%.3f", lon) +
                     "&current=us_aqi"
             )
             val connection = url.openConnection() as HttpURLConnection
