@@ -192,6 +192,41 @@
             android:exported="false"
         />
 
+        <!-- Feature F63: Now Brief home widgets -->
+        <receiver
+            android:name=".liveupdate.NowBriefWidget2x1"
+            android:exported="true"
+            android:label="Now brief">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/now_brief_widget_2x1_info" />
+        </receiver>
+        <receiver
+            android:name=".liveupdate.NowBriefWidget2x2"
+            android:exported="true"
+            android:label="Now brief">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/now_brief_widget_2x2_info" />
+        </receiver>
+        <receiver
+            android:name=".liveupdate.NowBriefWidget4x2"
+            android:exported="true"
+            android:label="Now brief">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/now_brief_widget_4x2_info" />
+        </receiver>
+
         <meta-data android:name="flutterEmbedding" android:value="2" />
     </application>
 

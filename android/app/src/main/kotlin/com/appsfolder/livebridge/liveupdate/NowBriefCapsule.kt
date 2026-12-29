@@ -104,6 +104,8 @@ internal object NowBriefCapsule {
     /** Post, refresh or cancel the capsule to match prefs + policy. */
     fun sync(context: Context) {
         val appContext = context.applicationContext
+        // F63: home widgets follow period/highlight too.
+        runCatching { NowBriefWidget.updateAll(appContext) }
         val prefs = ConverterPrefs(appContext)
         val now = LocalDateTime.now()
         if (!NowBriefPolicy.shouldPost(
