@@ -937,6 +937,8 @@ class LiveBridgePlatform {
       );
   static Future<bool> openNowBriefAlarm() =>
       _askBool('openNowBriefAlarm');
+  static Future<bool> openNowBriefWeather() =>
+      _askBool('openNowBriefWeather');
   static Future<Map<dynamic, dynamic>?> getNowBriefMusic() =>
       _channel.invokeMapMethod<dynamic, dynamic>(
         'getNowBriefMusic',
@@ -1051,6 +1053,13 @@ class LiveBridgePlatform {
           'requestPermission': requestPermission,
           'force': force,
         },
+      );
+  /// F62: decode the mascot video cache file in the
+  /// background ahead of platform-view creation.
+  static Future<bool> preloadNowBriefEnergyVideo(String level) =>
+      _askBool(
+        'preloadNowBriefEnergyVideo',
+        <String, String>{'level': level},
       );
   static Future<Uint8List?> getNowBriefEnergyIcon(
     String level,

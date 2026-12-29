@@ -303,13 +303,28 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   bool _energyLoadRunning = false;
   bool _energyLoadPending = false;
   bool _energyLoadPendingForce = false;
+  // F62 amendment: set only by the unauthorized-card
+  // guide button; returning from Samsung Health then
+  // force re-checks and asks read consent, separate
+  // from the generic permission sequence.
+  bool _energyRecheckOnResume = false;
 
   // F18: hourly weather refresh while the page is open.
   Timer? _weatherHourTimer;
   DateTime? _nextWeatherBoundary;
-  bool _weatherRefreshRunning = false;
   bool _weatherRefreshPending = false;
   DateTime? _weatherRefreshStartedAt;
+  Future<Map<dynamic, dynamic>?>? _weatherRefreshFuture;
+  // F62: tap-to-grant feedback. The phase flips in
+  // the tap frame (spinner + status line on the card)
+  // and walks permission -> locating -> idle/denied/
+  // error; a tap landing while the entry load is
+  // already asking queues one follow-up instead of
+  // hitting the native permission_in_progress error.
+  NowBriefWeatherTapPhase _weatherTapPhase =
+      NowBriefWeatherTapPhase.idle;
+  bool _weatherLoadRunning = false;
+  bool _weatherTapQueued = false;
 
   @override
   void initState() {
@@ -332,6 +347,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         if (!mounted || _entrySettled) return;
         _entrySettled = true;
         _entrySettleTimer?.cancel();
+        _preloadMascotFor(_data?['energy']);
         _startLive();
         unawaited(_load());
         final List<String> queued = _queuedSectionLoads.toList();
@@ -433,7 +449,9 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       // the revised score is already landing on resume.
       // F54: only once the Energy card has been seen.
       if (_sectionLoadsStarted.contains('energy')) {
-        unawaited(_loadEnergy());
+        unawaited(
+          _loadEnergy(force: _energyRecheckOnResume),
+        );
       }
       return;
     }
@@ -447,7 +465,9 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     // re-reads Energy at once; the watch timer resumes.
     // F54: only once the Energy card has been seen.
     if (_sectionLoadsStarted.contains('energy')) {
-      unawaited(_loadEnergy());
+      final bool forceEnergy = _energyRecheckOnResume;
+      _energyRecheckOnResume = false;
+      unawaited(_loadEnergy(force: forceEnergy));
       _startEnergyWatch();
     }
     // F60: returning from Samsung Clock after editing
@@ -915,22 +935,87 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     } catch (_) {}
   }
 
+  void _setWeatherTapPhase(NowBriefWeatherTapPhase phase) {
+    if (!mounted || _weatherTapPhase == phase) return;
+    setState(() => _weatherTapPhase = phase);
+  }
+
+  bool get _weatherTapStillNeeded {
+    final Object? weather = _data?['weather'];
+    if (weather is! Map) return true;
+    if (weather['temperature'] is! num) return true;
+    final String place = weather['placeLevel'] == 0
+        ? (weather['placeName']?.toString() ?? '').trim()
+        : '';
+    return place.isEmpty;
+  }
+
   /// Permission flow returns the cached weather at once
   /// (F16); the network refresh then completes on its own
   /// and merges over the cache. Render never blocks on
   /// either step, and a permanent denial never nags.
-  Future<void> _loadWeather({bool forceFine = false}) async {
+  /// F62: a card tap ([tap]) drives the on-card loading
+  /// phase through permission and locating so the card
+  /// reacts in the tap frame; the entry load stays
+  /// silent unless a tap queues behind it.
+  Future<void> _loadWeather({
+    bool forceFine = false,
+    bool tap = false,
+  }) async {
+    if (_weatherLoadRunning) {
+      if (tap) {
+        _weatherTapQueued = true;
+        _setWeatherTapPhase(NowBriefWeatherTapPhase.permission);
+      }
+      return;
+    }
+    _weatherLoadRunning = true;
+    if (tap) {
+      final Object? weather = _data?['weather'];
+      _setWeatherTapPhase(
+        weather is Map && weather['permissionGranted'] == true
+            ? NowBriefWeatherTapPhase.locating
+            : NowBriefWeatherTapPhase.permission,
+      );
+    }
     _lastWeatherAttemptAt = DateTime.now();
     try {
-      final Map<dynamic, dynamic>? cached =
-          await LiveBridgePlatform.requestNowBriefPermissions(
-            forceFine: forceFine,
-          );
-      if (cached != null) {
-        _merge(<dynamic, dynamic>{'weather': cached});
+      Map<dynamic, dynamic>? cached;
+      bool permissionFailed = false;
+      try {
+        cached = await LiveBridgePlatform.requestNowBriefPermissions(
+          forceFine: forceFine,
+        );
+        if (cached != null) {
+          _merge(<dynamic, dynamic>{'weather': cached});
+        }
+      } catch (_) {
+        permissionFailed = true;
       }
-    } catch (_) {}
-    await _refreshWeatherOnly();
+      if (tap) {
+        final NowBriefWeatherTapPhase phase = permissionFailed
+            ? NowBriefWeatherTapPhase.error
+            : nowBriefWeatherPhaseAfterPermission(cached);
+        _setWeatherTapPhase(phase);
+        if (phase != NowBriefWeatherTapPhase.locating) return;
+      }
+      final Map<dynamic, dynamic>? fresh = await _refreshWeatherOnly();
+      if (tap) {
+        _setWeatherTapPhase(
+          nowBriefWeatherPhaseAfterRefresh(fresh ?? cached),
+        );
+      }
+    } finally {
+      _weatherLoadRunning = false;
+      if (_weatherTapQueued) {
+        _weatherTapQueued = false;
+        if (mounted && _weatherTapStillNeeded) {
+          unawaited(_loadWeather(forceFine: true, tap: true));
+        } else {
+          _setWeatherTapPhase(NowBriefWeatherTapPhase.idle);
+        }
+      }
+    }
   }
 
   /// F18: weather-only refresh, no permission request (the
@@ -939,12 +1024,16 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   /// hourly tick landing mid-fetch that started before the
   /// boundary queues exactly one follow-up so the new
   /// hour's numbers still arrive.
-  Future<void> _refreshWeatherOnly({bool hourly = false}) async {
+  Future<Map<dynamic, dynamic>?> _refreshWeatherOnly({
+    bool hourly = false,
+  }) {
     final Object? weather = _data?['weather'];
     if (hourly && weather is Map && weather['permissionGranted'] == false) {
-      return;
+      return Future<Map<dynamic, dynamic>?>.value();
     }
-    if (_weatherRefreshRunning) {
+    final Future<Map<dynamic, dynamic>?>? running =
+        _weatherRefreshFuture;
+    if (running != null) {
       final DateTime? started = _weatherRefreshStartedAt;
       final DateTime? boundary = _nextWeatherBoundary;
       if (hourly &&
@@ -953,25 +1042,38 @@ class _NowBriefScreenState extends State<NowBriefScreen>
           started.isBefore(boundary)) {
         _weatherRefreshPending = true;
       }
-      return;
+      // F62: a tap waiting on locating shares the
+      // in-flight fetch instead of reading a null
+      // result as an error.
+      return running;
     }
-    _weatherRefreshRunning = true;
     _weatherRefreshStartedAt = DateTime.now();
-    try {
-      final Map<dynamic, dynamic>? fresh =
-          await LiveBridgePlatform.refreshNowBriefWeather();
-      if (fresh != null) {
-        _merge(<dynamic, dynamic>{'weather': fresh});
+    final Future<Map<dynamic, dynamic>?> future = () async {
+      try {
+        final Map<dynamic, dynamic>? fresh =
+            await LiveBridgePlatform.refreshNowBriefWeather();
+        if (fresh != null) {
+          _merge(<dynamic, dynamic>{'weather': fresh});
+        }
+        return fresh;
+      } catch (_) {
+        return null;
       }
-    } catch (_) {
-    } finally {
-      _weatherRefreshRunning = false;
-      _weatherRefreshStartedAt = null;
-      if (_weatherRefreshPending && mounted) {
-        _weatherRefreshPending = false;
-        unawaited(_refreshWeatherOnly(hourly: true));
-      }
-    }
+    }();
+    _weatherRefreshFuture = future;
+    unawaited(
+      future.whenComplete(() {
+        if (identical(_weatherRefreshFuture, future)) {
+          _weatherRefreshFuture = null;
+        }
+        _weatherRefreshStartedAt = null;
+        if (_weatherRefreshPending && mounted) {
+          _weatherRefreshPending = false;
+          unawaited(_refreshWeatherOnly(hourly: true));
+        }
+      }),
+    );
+    return future;
   }
 
   /// F24: cached stories first (instant), then the RSS
@@ -1007,6 +1109,18 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     });
   }
 
+  /// F62: warm the mascot poster + native video cache
+  /// for the level a known score maps to, ahead of
+  /// the card building, so the mascot paints with the
+  /// score instead of trailing the other cards.
+  void _preloadMascotFor(Object? energy) {
+    if (energy is Map && energy['score'] is num) {
+      _EnergyMascotState.preload(
+        _energyLevel((energy['score'] as num).toInt()),
+      );
+    }
+  }
+
   /// F27/F43: cached Energy Score first (instant paint,
   /// only when it is not older than what is already on
   /// screen), then the SDK refresh merges over it, so a
@@ -1035,6 +1149,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
               ? (current['fetchedAt'] as num?)?.toInt() ?? 0
               : 0;
           if (cachedAt >= currentAt) {
+            _preloadMascotFor(cached);
             _merge(<dynamic, dynamic>{'energy': cached});
           }
         }
@@ -1046,6 +1161,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
               force: force,
             );
         if (fresh != null && mounted) {
+          _preloadMascotFor(fresh);
           _merge(<dynamic, dynamic>{'energy': fresh});
         }
       } catch (_) {}
@@ -1200,10 +1316,14 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   }
 
   Future<void> _requestWeather() async {
+    // F62: repeat taps while permission/locating is
+    // already running are ignored; the spinner on the
+    // card is the feedback, not stacked dialogs.
+    if (nowBriefWeatherTapBusy(_weatherTapPhase)) return;
     // F60: tapping a weather card with no ward is the
     // explicit precise-location request, even if the
     // user previously kept approximate permission.
-    await _loadWeather(forceFine: true);
+    await _loadWeather(forceFine: true, tap: true);
   }
 
   // F55: page title/subtitle come from
@@ -1644,6 +1764,58 @@ class _NowBriefScreenState extends State<NowBriefScreen>
           '↑${tomorrowHigh.round()}° / ↓${tomorrowLow.round()}°',
         ),
     ].take(2).toList();
+    // F62: tap feedback row. Busy phases show a small
+    // spinner with the current step; denied/error
+    // phases name what happened and stay tappable.
+    final NowBriefWeatherTapPhase tapPhase = _weatherTapPhase;
+    final String? tapStatusText = switch (tapPhase) {
+      NowBriefWeatherTapPhase.idle => null,
+      NowBriefWeatherTapPhase.permission =>
+        strings.nowBriefWeatherRequestingPermission,
+      NowBriefWeatherTapPhase.locating =>
+        strings.nowBriefWeatherLocating,
+      NowBriefWeatherTapPhase.denied => strings.nowBriefWeatherDenied,
+      NowBriefWeatherTapPhase.permanentDenied =>
+        strings.nowBriefWeatherPermanentDenied,
+      NowBriefWeatherTapPhase.error => strings.nowBriefWeatherLoadError,
+      NowBriefWeatherTapPhase.openFailed =>
+        strings.nowBriefWeatherOpenFailed,
+    };
+    final Widget? tapStatusRow = tapStatusText == null
+        ? null
+        : Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              if (nowBriefWeatherTapBusy(tapPhase)) ...<Widget>[
+                const Padding(
+                  padding: EdgeInsets.only(top: 2),
+                  child: SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: white,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+              ],
+              Expanded(
+                child: Text(
+                  tapStatusText,
+                  style: LbTextStyles.body.copyWith(
+                    fontFamily: _briefFontFamily,
+                    fontFamilyFallback: _briefFontFallback,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w400,
+                    letterSpacing: 0,
+                    height: 1.25,
+                    color: white,
+                  ),
+                ),
+              ),
+            ],
+          );
     final Widget card = Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),
@@ -1763,7 +1935,16 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                 ),
             ],
           ),
-          if (!hasWeather) ...<Widget>[
+          if (tapStatusRow != null) ...<Widget>[
+            const SizedBox(height: 12),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 180),
+              child: KeyedSubtree(
+                key: ValueKey<NowBriefWeatherTapPhase>(tapPhase),
+                child: tapStatusRow,
+              ),
+            ),
+          ] else if (!hasWeather) ...<Widget>[
             const SizedBox(height: 12),
             Text(
               strings.nowBriefWeatherTapToGrant,
@@ -1817,11 +1998,28 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         ],
       ),
     );
-    if (hasWeather && place.isNotEmpty) return card;
+    // F62 amendment: real weather data + location
+    // permission present -> tap opens Samsung Weather.
+    // Missing permission (even with cached weather) or
+    // no data keeps the F62 permission/loading flow.
+    final bool openWeatherApp =
+        hasWeather && weather?['permissionGranted'] != false;
     return GestureDetector(
       onTap: () {
         unawaited(LiveBridgeHaptics.selection());
-        unawaited(_requestWeather());
+        if (!openWeatherApp) {
+          unawaited(_requestWeather());
+          return;
+        }
+        unawaited(() async {
+          final bool opened =
+              await LiveBridgePlatform.openNowBriefWeather();
+          if (!opened && mounted) {
+            _setWeatherTapPhase(
+              NowBriefWeatherTapPhase.openFailed,
+            );
+          }
+        }());
       },
       behavior: HitTestBehavior.opaque,
       child: card,
@@ -2632,7 +2830,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         : const Color(0xFF636368);
     IconData iconFor(String id) => switch (id) {
       'weather' => Icons.wb_sunny_outlined,
-      'alarm' => Icons.alarm_outlined,
+      'alarm' => Icons.alarm,
       'energy' => Icons.favorite_border,
       'devices' => Icons.watch_outlined,
       'phone' => Icons.phone_android_outlined,
@@ -2988,6 +3186,42 @@ class _NowBriefScreenState extends State<NowBriefScreen>
             Text('—', style: _briefStyle(34, FontWeight.w700, text)),
             const SizedBox(height: 4),
             Text(emptyText, style: _briefStyle(14, FontWeight.w400, subText)),
+            if (state == 'unauthorized') ...<Widget>[
+              const SizedBox(height: 16),
+              const Divider(height: 1),
+              const SizedBox(height: 14),
+              Text(
+                strings.nowBriefEnergyGuideTitle,
+                style: _briefStyle(15, FontWeight.w600, text),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                strings.nowBriefEnergyGuideSteps,
+                style: _briefStyle(
+                  14,
+                  FontWeight.w400,
+                  subText,
+                  height: 1.45,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: FilledButton(
+                  onPressed: () async {
+                    unawaited(LiveBridgeHaptics.selection());
+                    _energyRecheckOnResume = true;
+                    final bool opened = await LiveBridgePlatform
+                        .openSamsungHealth();
+                    if (!opened) {
+                      _energyRecheckOnResume = false;
+                      unawaited(_loadEnergy(force: true));
+                    }
+                  },
+                  child: Text(strings.nowBriefEnergyOpenHealth),
+                ),
+              ),
+            ],
           ],
         ],
       ),
@@ -3226,8 +3460,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   /// SleepScheduleAlarmView, alarm list item with a
   /// fixed 40dp alarm icon, title + time text column
   /// (FEATURE-REA sec. AG). Reference geometry
-  /// (Cường 29/12): white frosted card, purple alarm
-  /// glyph in a ring, "Chuông báo buổi sáng", large
+  /// (Cường 29/12): white frosted card, solid purple
+  /// alarm disc, "Chuông báo buổi sáng", large
   /// time under it. Data is Samsung Clock only: the
   /// native side package-checks the public next-alarm
   /// API, so another app's alarm renders an honest
@@ -3283,17 +3517,14 @@ class _NowBriefScreenState extends State<NowBriefScreen>
             Container(
               width: 40,
               height: 40,
-              decoration: BoxDecoration(
+              decoration: const BoxDecoration(
                 shape: BoxShape.circle,
-                border: Border.all(
-                  color: const Color(0xFF7C6BD9),
-                  width: 2,
-                ),
+                color: Color(0xFF7C6BD9),
               ),
               child: const Icon(
                 Icons.alarm,
-                size: 22,
-                color: Color(0xFF7C6BD9),
+                size: 24,
+                color: Colors.white,
               ),
             ),
             const SizedBox(width: 12),
@@ -3913,7 +4144,11 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         dark,
         strings.locale.languageCode,
         switch (id) {
-          'weather' => (period, weather),
+          // F62: tap phase is part of the weather
+          // card's identity, else the F60 widget cache
+          // would keep serving the pre-tap card and the
+          // loading row would never paint.
+          'weather' => (period, weather, _weatherTapPhase),
           'alarm' => alarm,
           'energy' => (energy, _energySimOn, _energySimScore),
           'devices' => _data?['devices'],
@@ -4447,39 +4682,126 @@ class _EnergyMascot extends StatefulWidget {
 }
 
 class _EnergyMascotState extends State<_EnergyMascot> {
-  // F54: AndroidView + WebView creation is the single
-  // heaviest first-frame cost on this page. The card
-  // (score, level, reveal) paints first; the platform
-  // view joins a beat later in the same 96dp box, so
-  // layout never moves and no fake mascot is shown.
-  // A level change moments later (score revision)
-  // recreates at once instead of blanking again.
-  static DateTime? _lastVideoCreatedAt;
+  // F62: the mascot used to trail every other card —
+  // a fixed 850ms Dart delay, then WebView/Chromium
+  // creation, then (first install) a multi-MB base64
+  // decode, then video first frame, all behind a
+  // blank 96dp box. Now: the real first frame of the
+  // level's video (poster asset, alpha kept) paints
+  // in the same frame as the score, the video file
+  // is pre-decoded in the background when Brief opens
+  // with a known score, a warm process creates the
+  // platform view at once, and only the first-ever
+  // creation waits a short beat past first frame so
+  // entry raster/reveal is not competing with
+  // Chromium init. The poster fades only when native
+  // reports the video's first frame on screen, so
+  // there is never a blank gap and never a static
+  // mascot standing in for the animation.
+  static bool _videoEverCreated = false;
+  static final Map<String, Uint8List> _posterBytes =
+      <String, Uint8List>{};
+  static final Map<String, Future<Uint8List?>> _posterFutures =
+      <String, Future<Uint8List?>>{};
+  static final Set<String> _preloadedLevels = <String>{};
+  static bool _readyHandlerRegistered = false;
+  static final ValueNotifier<int> _readyGeneration =
+      ValueNotifier<int>(0);
+  static String? _readyLevel;
+
   bool _showVideo = false;
+  bool _videoReady = false;
   Timer? _delayTimer;
+
+  static String _safeLevel(String level) =>
+      switch (level) {
+        'excellent' || 'good' || 'fair' => level,
+        _ => 'attention',
+      };
+
+  /// Warm poster bytes + native video cache for
+  /// [level]; idempotent per level per process.
+  static void preload(String level) {
+    final String safe = _safeLevel(level);
+    _posterFuture(safe);
+    if (_preloadedLevels.add(safe)) {
+      unawaited(
+        LiveBridgePlatform.preloadNowBriefEnergyVideo(safe)
+            .catchError((Object _) => false),
+      );
+    }
+    if (!_readyHandlerRegistered) {
+      _readyHandlerRegistered = true;
+      const MethodChannel('livebridge/energy_video_events')
+          .setMethodCallHandler((MethodCall call) async {
+        if (call.method == 'energyVideoReady') {
+          _readyLevel = call.arguments?.toString();
+          _readyGeneration.value++;
+        }
+        return null;
+      });
+    }
+  }
+
+  static Future<Uint8List?> _posterFuture(String level) {
+    return _posterFutures.putIfAbsent(level, () async {
+      try {
+        final String encoded = await rootBundle.loadString(
+          'assets/energy/energy-$level-poster.png.b64',
+        );
+        final Uint8List bytes = base64Decode(
+          encoded.replaceAll(RegExp(r'\s'), ''),
+        );
+        _posterBytes[level] = bytes;
+        return bytes;
+      } catch (_) {
+        return null;
+      }
+    });
+  }
 
   @override
   void initState() {
     super.initState();
-    final DateTime? last = _lastVideoCreatedAt;
-    final bool recent =
-        last != null &&
-        DateTime.now().difference(last) < const Duration(seconds: 2);
-    if (recent) {
+    preload(widget.level);
+    _readyGeneration.addListener(_onVideoReady);
+    if (_videoEverCreated) {
       _showVideo = true;
-      _lastVideoCreatedAt = DateTime.now();
     } else {
-      _delayTimer = Timer(const Duration(milliseconds: 850), () {
+      // First-ever Chromium/WebView creation only:
+      // let the entry frame + reveal paint, poster
+      // already on screen, then join.
+      _delayTimer = Timer(const Duration(milliseconds: 250), () {
         if (!mounted) return;
-        _lastVideoCreatedAt = DateTime.now();
+        _videoEverCreated = true;
         setState(() => _showVideo = true);
       });
     }
   }
 
   @override
+  void didUpdateWidget(_EnergyMascot oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.level != widget.level) {
+      preload(widget.level);
+      _videoReady = false;
+      _showVideo = true;
+      _videoEverCreated = true;
+      _delayTimer?.cancel();
+    }
+  }
+
+  void _onVideoReady() {
+    if (!mounted || _videoReady) return;
+    if (_readyLevel == _safeLevel(widget.level)) {
+      setState(() => _videoReady = true);
+    }
+  }
+
+  @override
   void dispose() {
     _delayTimer?.cancel();
+    _readyGeneration.removeListener(_onVideoReady);
     super.dispose();
   }
 
@@ -4487,22 +4809,66 @@ class _EnergyMascotState extends State<_EnergyMascot> {
   Widget build(BuildContext context) {
     final bool reduceMotion =
         MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    final String level = _safeLevel(widget.level);
+    final Uint8List? poster = _posterBytes[level];
     // F38: ~13% smaller than the F35-F37 110dp box,
     // still balanced against the score column.
     return SizedBox(
       width: 96,
       height: 96,
-      child: _showVideo
-          ? AndroidView(
-              key: ValueKey<String>('energy-video-${widget.level}'),
+      child: Stack(
+        fit: StackFit.expand,
+        children: <Widget>[
+          if (_showVideo)
+            AndroidView(
+              key: ValueKey<String>('energy-video-$level'),
               viewType: 'livebridge/energy_video',
               creationParams: <String, Object?>{
-                'level': widget.level,
+                'level': level,
                 'paused': reduceMotion,
               },
               creationParamsCodec: const StandardMessageCodec(),
-            )
-          : const SizedBox.shrink(),
+            ),
+          IgnorePointer(
+            child: AnimatedOpacity(
+              opacity: _videoReady ? 0 : 1,
+              duration: const Duration(milliseconds: 200),
+              child: poster != null
+                  ? Image.memory(
+                      poster,
+                      width: 96,
+                      height: 96,
+                      cacheWidth: 288,
+                      cacheHeight: 288,
+                      fit: BoxFit.contain,
+                      gaplessPlayback: true,
+                    )
+                  : FutureBuilder<Uint8List?>(
+                      future: _posterFuture(level),
+                      builder:
+                          (
+                            BuildContext context,
+                            AsyncSnapshot<Uint8List?> snapshot,
+                          ) {
+                            final Uint8List? bytes = snapshot.data;
+                            if (bytes == null) {
+                              return const SizedBox.shrink();
+                            }
+                            return Image.memory(
+                              bytes,
+                              width: 96,
+                              height: 96,
+                              cacheWidth: 288,
+                              cacheHeight: 288,
+                              fit: BoxFit.contain,
+                              gaplessPlayback: true,
+                            );
+                          },
+                    ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -2760,9 +2760,39 @@ class AppStrings {
     vi: 'Chưa thiết lập vị trí nên chưa có thời tiết để hiển thị.',
   );
   String get nowBriefWeatherTapToGrant => tr(
-    en: 'Allow approximate location in Settings to see real weather.',
-    ru: 'Разрешите приблизительное местоположение в настройках, чтобы видеть погоду.',
-    vi: 'Cho phép vị trí gần đúng trong Cài đặt để xem thời tiết thật.',
+    en: 'Tap to allow location and see real weather.',
+    ru: 'Нажмите, чтобы разрешить местоположение и видеть погоду.',
+    vi: 'Chạm để cấp quyền vị trí và xem thời tiết thật.',
+  );
+  String get nowBriefWeatherRequestingPermission => tr(
+    en: 'Requesting location permission…',
+    ru: 'Запрашиваем разрешение на местоположение…',
+    vi: 'Đang xin quyền vị trí…',
+  );
+  String get nowBriefWeatherLocating => tr(
+    en: 'Finding your location and loading weather…',
+    ru: 'Определяем местоположение и загружаем погоду…',
+    vi: 'Đang xác định vị trí và tải thời tiết…',
+  );
+  String get nowBriefWeatherDenied => tr(
+    en: 'Location permission was not granted. Tap to try again.',
+    ru: 'Разрешение на местоположение не выдано. Нажмите, чтобы повторить.',
+    vi: 'Chưa cấp quyền vị trí. Chạm để thử lại.',
+  );
+  String get nowBriefWeatherPermanentDenied => tr(
+    en: 'Location permission is blocked. Allow it again in the app settings, then tap to retry.',
+    ru: 'Разрешение на местоположение заблокировано. Разрешите его снова в настройках приложения и нажмите, чтобы повторить.',
+    vi: 'Quyền vị trí đang bị chặn. Bật lại trong Cài đặt của ứng dụng rồi chạm để thử lại.',
+  );
+  String get nowBriefWeatherLoadError => tr(
+    en: 'Weather could not be loaded yet. Tap to try again.',
+    ru: 'Погоду пока не удалось загрузить. Нажмите, чтобы повторить.',
+    vi: 'Chưa lấy được thời tiết. Chạm để thử lại.',
+  );
+  String get nowBriefWeatherOpenFailed => tr(
+    en: 'Samsung Weather could not be opened on this phone. Tap to try again.',
+    ru: 'Не удалось открыть Samsung Weather на этом телефоне. Нажмите, чтобы повторить.',
+    vi: 'Chưa mở được Samsung Weather trên máy này. Chạm để thử lại.',
   );
   String get nowBriefWeatherClear => tr(
     en: 'Clear sky',
@@ -3405,9 +3435,24 @@ class AppStrings {
     vi: 'Bản dựng này chưa kèm Samsung Health Data SDK.',
   );
   String get nowBriefEnergyUnauthorized => tr(
-    en: 'Samsung Health refused this app. On your own phone, turn on Developer Mode for Data Read in Samsung Health, then tap to retry.',
-    ru: 'Samsung Health отклонил это приложение. Включите Developer Mode for Data Read и нажмите ещё раз.',
-    vi: 'Samsung Health chưa cho ứng dụng này đọc. Trên máy của bạn, bật Developer Mode for Data Read trong Samsung Health rồi chạm để thử lại.',
+    en: 'Samsung Health has not allowed this app to read your Energy Score yet.',
+    ru: 'Samsung Health ещё не разрешил этому приложению читать показатель энергии.',
+    vi: 'Samsung Health chưa cho ứng dụng này đọc điểm năng lượng.',
+  );
+  String get nowBriefEnergyGuideTitle => tr(
+    en: 'How to allow it on your own phone',
+    ru: 'Как разрешить на вашем телефоне',
+    vi: 'Cách cấp quyền trên máy của bạn',
+  );
+  String get nowBriefEnergyGuideSteps => tr(
+    en: '1. Open Samsung Health, tap ⋮ → Settings → About Samsung Health.\n2. Tap the version line about 10 times.\n3. Choose Developer mode (Samsung Health Data SDK).\n4. Turn on Developer Mode for Data Read. Leave Client ID and Access Code blank; they are only for writing data.\n5. Return here. Now Brief will re-check and ask for read consent.',
+    ru: '1. Откройте Samsung Health, нажмите ⋮ → Настройки → О Samsung Health.\n2. Нажмите строку версии около 10 раз.\n3. Выберите Developer mode (Samsung Health Data SDK).\n4. Включите Developer Mode for Data Read. Client ID и Access Code оставьте пустыми; они нужны только для записи.\n5. Вернитесь сюда. Now Brief проверит снова и запросит согласие на чтение.',
+    vi: '1. Mở Samsung Health, chạm ⋮ → Cài đặt → Giới thiệu về Samsung Health.\n2. Chạm dòng phiên bản khoảng 10 lần.\n3. Chọn Developer mode (Samsung Health Data SDK).\n4. Bật Developer Mode for Data Read. Để trống Client ID và Access Code; hai ô này chỉ dùng để ghi dữ liệu.\n5. Quay lại đây. Now Brief sẽ kiểm tra lại và xin quyền đọc.',
+  );
+  String get nowBriefEnergyOpenHealth => tr(
+    en: 'Open Samsung Health',
+    ru: 'Открыть Samsung Health',
+    vi: 'Mở Samsung Health',
   );
   String get nowBriefEnergyHealthMissing => tr(
     en: 'Samsung Health is not installed on this phone.',

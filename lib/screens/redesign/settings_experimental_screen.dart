@@ -29,6 +29,7 @@ class _SettingsExperimentalScreenState
   static const int _updateFrequencyStepMs = 10;
 
   bool _nowBriefEnabled = false;
+  bool _openingNowBrief = false;
   bool _otpDedupEnabled = false;
   bool _smartDedupEnabled = false;
   bool _animatedIslandEnabled = false;
@@ -94,24 +95,45 @@ class _SettingsExperimentalScreenState
   }
 
   Future<void> _openNowBrief() async {
-    // Preview never consumes the period. Re-arm this period's
-    // pill so it is waiting on the lock screen afterwards,
-    // with no separate re-show row (Cường, Feature F2).
-    // Permissions are embedded in opening Brief itself
-    // (Feature F5): the Brief page requests them on load,
-    // no separate weather row.
-    if (_nowBriefEnabled) {
-      await LiveBridgePlatform.reshowNowBriefPill();
+    // F62 amendment: tapping 'Mở Now Brief' first shows
+    // every grantable missing runtime-permission dialog
+    // sequentially, then opens the Brief UI, which loads
+    // progressively. Native guards skip granted and
+    // permanently denied permissions, so later opens do
+    // not spam dialogs. Usage Access and Notification
+    // Listener are special-settings flows and Samsung
+    // Health Energy is a separate SDK consent/guide on
+    // its card; none is forced into this sequence.
+    if (_openingNowBrief) return;
+    _openingNowBrief = true;
+    try {
+      try {
+        await LiveBridgePlatform.requestNowBriefPermissions();
+      } catch (_) {}
+      try {
+        await LiveBridgePlatform
+            .requestBluetoothConnectPermission();
+      } catch (_) {}
+      try {
+        await LiveBridgePlatform.requestNotificationPermission();
+      } catch (_) {}
+      // Preview never consumes the period. Re-arm this
+      // period's pill so it is waiting on the lock screen
+      // afterwards, with no separate re-show row.
+      if (_nowBriefEnabled) {
+        await LiveBridgePlatform.reshowNowBriefPill();
+      }
+      if (!mounted) return;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          settings: const RouteSettings(name: '/now-brief'),
+          builder: (BuildContext context) =>
+              const NowBriefScreen(),
+        ),
+      );
+    } finally {
+      _openingNowBrief = false;
     }
-    if (!mounted) {
-      return;
-    }
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        settings: const RouteSettings(name: '/now-brief'),
-        builder: (BuildContext context) => const NowBriefScreen(),
-      ),
-    );
   }
 
   Future<void> _setOtpDedupEnabled(bool value) async {

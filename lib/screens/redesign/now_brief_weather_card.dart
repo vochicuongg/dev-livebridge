@@ -111,6 +111,58 @@ bool nowBriefShowUvInsight({
   required bool sunsetAhead,
 }) => isDay && (!hasSunset || sunsetAhead);
 
+/// F62: tap-to-grant feedback phases for the weather
+/// card. Tapping a card with no weather (or no ward)
+/// must react in the same frame — permission dialog,
+/// then GPS/geocode/Open-Meteo — instead of looking
+/// frozen until data lands. Denied/error phases stay
+/// on the card as honest, tappable retry states; they
+/// never invent weather.
+enum NowBriefWeatherTapPhase {
+  idle,
+  permission,
+  locating,
+  denied,
+  permanentDenied,
+  error,
+  openFailed,
+}
+
+bool nowBriefWeatherTapBusy(NowBriefWeatherTapPhase phase) =>
+    phase == NowBriefWeatherTapPhase.permission ||
+    phase == NowBriefWeatherTapPhase.locating;
+
+/// Phase after the native permission request returns
+/// its status map: granted moves on to locating,
+/// a permanent denial is named as such (the dialog
+/// will not reappear), anything else is a plain
+/// denial the user can retry by tapping again.
+NowBriefWeatherTapPhase nowBriefWeatherPhaseAfterPermission(
+  Map<dynamic, dynamic>? status,
+) {
+  if (status == null) return NowBriefWeatherTapPhase.error;
+  if (status['permissionGranted'] == true) {
+    return NowBriefWeatherTapPhase.locating;
+  }
+  if (status['permanentDenied'] == true) {
+    return NowBriefWeatherTapPhase.permanentDenied;
+  }
+  return NowBriefWeatherTapPhase.denied;
+}
+
+/// Phase after the GPS/geocode/fetch refresh: a real
+/// temperature ends the tap flow (ward may still be
+/// absent — the card stays tappable for the precise
+/// fix, F60); no temperature is an honest error.
+NowBriefWeatherTapPhase nowBriefWeatherPhaseAfterRefresh(
+  Map<dynamic, dynamic>? status,
+) {
+  if (status != null && status['temperature'] is num) {
+    return NowBriefWeatherTapPhase.idle;
+  }
+  return NowBriefWeatherTapPhase.error;
+}
+
 enum NowBriefSunEventKind { sunrise, sunset }
 
 /// One column of the six-slot hourly strip: either a

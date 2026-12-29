@@ -4,7 +4,9 @@ import android.content.Context
 import android.graphics.Color
 import android.util.Base64
 import android.view.View
+import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMessageCodec
 import io.flutter.plugin.platform.PlatformView
 import io.flutter.plugin.platform.PlatformViewFactory
@@ -36,7 +38,8 @@ import kotlin.concurrent.thread
  * stars, loops and 120 fps preserved.
  */
 class EnergyVideoViewFactory(
-    private val context: Context
+    private val context: Context,
+    private val events: MethodChannel? = null
 ) : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
     override fun create(
         context: Context,
@@ -46,14 +49,37 @@ class EnergyVideoViewFactory(
         val params = args as? Map<*, *>
         val level = params?.get("level") as? String ?: "attention"
         val paused = params?.get("paused") as? Boolean ?: false
-        return EnergyVideoView(this.context, level, paused)
+        return EnergyVideoView(this.context, level, paused, events)
+    }
+}
+
+/**
+ * F62: decode the level's video asset into the cache
+ * file ahead of platform-view creation (called when
+ * Brief opens with a known score), so first mascot
+ * paint is not also waiting on a multi-MB base64
+ * decode. Background thread only; a cache hit is a
+ * stat call.
+ */
+object EnergyVideoPreload {
+    fun preload(context: Context, level: String) {
+        val safeLevel = when (level) {
+            "excellent", "good", "fair" -> level
+            else -> "attention"
+        }
+        thread(name = "energy-video-preload") {
+            runCatching {
+                EnergyVideoView.decodeAsset(context, safeLevel)
+            }
+        }
     }
 }
 
 private class EnergyVideoView(
     context: Context,
     level: String,
-    paused: Boolean
+    paused: Boolean,
+    events: MethodChannel? = null
 ) : PlatformView {
     private val webView = WebView(context)
     @Volatile private var disposed = false
@@ -79,6 +105,28 @@ private class EnergyVideoView(
             textZoom = 100
         }
         webView.setInitialScale(100)
+        // F62: tell Dart when the first frame is really
+        // on screen (playing, or loadeddata when paused
+        // for reduced motion) so the first-frame poster
+        // fades out only then — never a blank gap.
+        if (events != null) {
+            webView.addJavascriptInterface(
+                object {
+                    @JavascriptInterface
+                    fun ready() {
+                        webView.post {
+                            if (!disposed) {
+                                events.invokeMethod(
+                                    "energyVideoReady",
+                                    safeLevel
+                                )
+                            }
+                        }
+                    }
+                },
+                "LiveBridgeEnergy"
+            )
+        }
         // F54: base64 asset decode + file write used to
         // run synchronously on the platform-view (main)
         // thread at first creation. Decode in the
@@ -97,7 +145,7 @@ private class EnergyVideoView(
                     <style>html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overflow:hidden}
                     video{width:100%;height:100%;object-fit:contain;display:block;image-rendering:auto}</style>
                     </head><body>
-                    <video src="${file.name}" $autoplay muted loop playsinline></video>
+                    <video src="${file.name}" $autoplay muted loop playsinline preload="auto" onplaying="LiveBridgeEnergy.ready()" onloadeddata="LiveBridgeEnergy.ready()"></video>
                     </body></html>
                 """.trimIndent()
                 webView.loadDataWithBaseURL(
@@ -111,31 +159,31 @@ private class EnergyVideoView(
         }
     }
 
-    private fun decodeAsset(context: Context, level: String): File {
-        val dir = File(context.cacheDir, "energy-videos")
-        if (!dir.exists()) dir.mkdirs()
-        // Bump VIDEO_VERSION whenever assets change.
-        val out = File(
-            dir, "energy-$level-v$VIDEO_VERSION.webm"
-        )
-        if (!out.exists() || out.length() == 0L) {
-            val encoded = context.assets.open(
-                "flutter_assets/assets/energy/energy-$level.webm.b64"
-            ).bufferedReader().use { it.readText() }
-            val bytes = Base64.decode(
-                encoded.replace(Regex("\\s"), ""),
-                Base64.DEFAULT
+    companion object {
+        private const val VIDEO_VERSION = 59
+
+        internal fun decodeAsset(context: Context, level: String): File {
+            val dir = File(context.cacheDir, "energy-videos")
+            if (!dir.exists()) dir.mkdirs()
+            // Bump VIDEO_VERSION whenever assets change.
+            val out = File(
+                dir, "energy-$level-v$VIDEO_VERSION.webm"
             )
-            out.writeBytes(bytes)
+            if (!out.exists() || out.length() == 0L) {
+                val encoded = context.assets.open(
+                    "flutter_assets/assets/energy/energy-$level.webm.b64"
+                ).bufferedReader().use { it.readText() }
+                val bytes = Base64.decode(
+                    encoded.replace(Regex("\\s"), ""),
+                    Base64.DEFAULT
+                )
+                out.writeBytes(bytes)
+            }
+            return out
         }
-        return out
     }
 
     override fun getView(): View = webView
-
-    companion object {
-        private const val VIDEO_VERSION = 59
-    }
 
     override fun dispose() {
         disposed = true

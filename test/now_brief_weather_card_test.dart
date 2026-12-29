@@ -142,4 +142,69 @@ void main() {
       expect(nowBriefTempComparison(30, 34), NowBriefTempComparison.lower);
     });
   });
+
+  group('F62 tap-to-grant loading phases', () {
+    test('busy phases lock repeat taps', () {
+      expect(
+        nowBriefWeatherTapBusy(NowBriefWeatherTapPhase.permission),
+        isTrue,
+      );
+      expect(
+        nowBriefWeatherTapBusy(NowBriefWeatherTapPhase.locating),
+        isTrue,
+      );
+      expect(nowBriefWeatherTapBusy(NowBriefWeatherTapPhase.idle), isFalse);
+      expect(
+        nowBriefWeatherTapBusy(NowBriefWeatherTapPhase.denied),
+        isFalse,
+      );
+      expect(nowBriefWeatherTapBusy(NowBriefWeatherTapPhase.error), isFalse);
+    });
+
+    test('permission result walks to locating or honest denial', () {
+      expect(
+        nowBriefWeatherPhaseAfterPermission(<dynamic, dynamic>{
+          'permissionGranted': true,
+        }),
+        NowBriefWeatherTapPhase.locating,
+      );
+      expect(
+        nowBriefWeatherPhaseAfterPermission(<dynamic, dynamic>{
+          'permissionGranted': false,
+          'permanentDenied': true,
+        }),
+        NowBriefWeatherTapPhase.permanentDenied,
+      );
+      expect(
+        nowBriefWeatherPhaseAfterPermission(<dynamic, dynamic>{
+          'permissionGranted': false,
+          'permanentDenied': false,
+        }),
+        NowBriefWeatherTapPhase.denied,
+      );
+      expect(
+        nowBriefWeatherPhaseAfterPermission(null),
+        NowBriefWeatherTapPhase.error,
+      );
+    });
+
+    test('refresh ends idle only on a real temperature', () {
+      expect(
+        nowBriefWeatherPhaseAfterRefresh(<dynamic, dynamic>{
+          'temperature': 31.0,
+        }),
+        NowBriefWeatherTapPhase.idle,
+      );
+      expect(
+        nowBriefWeatherPhaseAfterRefresh(<dynamic, dynamic>{
+          'temperature': null,
+        }),
+        NowBriefWeatherTapPhase.error,
+      );
+      expect(
+        nowBriefWeatherPhaseAfterRefresh(null),
+        NowBriefWeatherTapPhase.error,
+      );
+    });
+  });
 }

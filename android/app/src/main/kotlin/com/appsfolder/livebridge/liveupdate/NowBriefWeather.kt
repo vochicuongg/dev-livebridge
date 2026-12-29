@@ -2,6 +2,7 @@ package com.kakao.taxi.liveupdate
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.Geocoder
@@ -96,6 +97,26 @@ internal object NowBriefWeather {
     @Volatile private var wardCacheCell: String? = null
     @Volatile private var wardCacheName: String? = null
     @Volatile private var wardCacheAt: Long = 0L
+
+    /**
+     * F62 amendment: tapping a weather card that already
+     * has real data opens Samsung Weather itself. This is
+     * only a launcher open; the REA provider gate above
+     * still forbids reading Samsung Weather data.
+     * False = Samsung Weather absent/unopenable.
+     */
+    fun openSamsungWeather(context: Context): Boolean {
+        val launch = context.packageManager
+            .getLaunchIntentForPackage(
+                "com.sec.android.daemonapp"
+            )
+            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ?: return false
+        return runCatching {
+            context.startActivity(launch)
+            true
+        }.getOrDefault(false)
+    }
 
     fun hasFinePermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(

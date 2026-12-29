@@ -70,8 +70,9 @@ import com.kakao.taxi.liveupdate.NetworkSpeedForegroundService
 import com.kakao.taxi.liveupdate.NowBriefAlarm
 import com.kakao.taxi.liveupdate.NowBriefCapsule
 import com.kakao.taxi.liveupdate.NowBriefContentSettings
-import com.kakao.taxi.liveupdate.NowBriefEnergy
+import com.kakao.taxi.liveupdate.EnergyVideoPreload
 import com.kakao.taxi.liveupdate.EnergyVideoViewFactory
+import com.kakao.taxi.liveupdate.NowBriefEnergy
 import com.kakao.taxi.liveupdate.NowBriefMusic
 import com.kakao.taxi.liveupdate.NowBriefNews
 import com.kakao.taxi.liveupdate.NowBriefWeather
@@ -725,7 +726,15 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         flutterEngine.platformViewsController.registry.registerViewFactory(
             "livebridge/energy_video",
-            EnergyVideoViewFactory(applicationContext)
+            EnergyVideoViewFactory(
+                applicationContext,
+                // F62: native -> Dart "first frame ready"
+                // so the mascot poster fades only then.
+                MethodChannel(
+                    flutterEngine.dartExecutor.binaryMessenger,
+                    "livebridge/energy_video_events"
+                )
+            )
         )
 
         platformChannel = MethodChannel(
@@ -2918,6 +2927,13 @@ class MainActivity : FlutterActivity() {
                     )
                 )
             }
+            "openNowBriefWeather" -> {
+                res.success(
+                    NowBriefWeather.openSamsungWeather(
+                        applicationContext
+                    )
+                )
+            }
             "getNowBriefMusic" -> {
                 Thread {
                     val music = NowBriefMusic.statusMap(
@@ -3074,6 +3090,15 @@ class MainActivity : FlutterActivity() {
                 ) { data ->
                     runOnUiThread { res.success(data) }
                 }
+            }
+            "preloadNowBriefEnergyVideo" -> {
+                // F62: background decode of the mascot
+                // video cache file ahead of view creation.
+                EnergyVideoPreload.preload(
+                    applicationContext,
+                    call.argument<String>("level") ?: "attention"
+                )
+                res.success(true)
             }
             "getNowBriefEnergyIcon" -> {
                 Thread {
@@ -3555,6 +3580,48 @@ class MainActivity : FlutterActivity() {
         )
     }
 
+    /**
+     * F62 amendment: a runtime permission is grantable by
+     * dialog only when it is missing and either was never
+     * asked or Android still allows rationale (not
+     * permanently denied). Asked-state is remembered so
+     * 'Mở Now Brief' never spams a permanently denied
+     * permission on every open. A permission permanently
+     * denied before this tracking existed gets one
+     * immediate no-dialog system answer, then is marked.
+     */
+    private fun permissionGrantableByDialog(
+        permissions: Array<String>
+    ): Boolean {
+        val prefs = getSharedPreferences(
+            "livebridge_permission_asked",
+            Context.MODE_PRIVATE
+        )
+        return permissions.any { permission ->
+            ContextCompat.checkSelfPermission(
+                this,
+                permission
+            ) != PackageManager.PERMISSION_GRANTED &&
+                (!prefs.getBoolean(permission, false) ||
+                    ActivityCompat
+                        .shouldShowRequestPermissionRationale(
+                            this,
+                            permission
+                        ))
+        }
+    }
+
+    private fun markPermissionsAsked(
+        permissions: Array<String>
+    ) {
+        val editor = getSharedPreferences(
+            "livebridge_permission_asked",
+            Context.MODE_PRIVATE
+        ).edit()
+        permissions.forEach { editor.putBoolean(it, true) }
+        editor.apply()
+    }
+
     private fun requestNotificationPermission(res: MethodChannel.Result) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || isNotificationPermissionGranted()) {
             res.success(true)
@@ -3569,11 +3636,17 @@ class MainActivity : FlutterActivity() {
             )
             return
         }
-
+        val permissions =
+            arrayOf(Manifest.permission.POST_NOTIFICATIONS)
+        if (!permissionGrantableByDialog(permissions)) {
+            res.success(false)
+            return
+        }
+        markPermissionsAsked(permissions)
         notificationPermissionResult = res
         ActivityCompat.requestPermissions(
             this,
-            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+            permissions,
             REQUEST_POST_NOTIFICATIONS
         )
     }
@@ -3613,10 +3686,19 @@ class MainActivity : FlutterActivity() {
             )
             return
         }
+        val permissions = arrayOf(
+            Manifest.permission.BLUETOOTH_CONNECT,
+            Manifest.permission.BLUETOOTH_SCAN
+        )
+        if (!permissionGrantableByDialog(permissions)) {
+            res.success(false)
+            return
+        }
+        markPermissionsAsked(permissions)
         bluetoothConnectPermissionResult = res
         ActivityCompat.requestPermissions(
             this,
-            arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN),
+            permissions,
             REQUEST_BLUETOOTH_CONNECT
         )
     }

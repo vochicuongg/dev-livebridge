@@ -1,6 +1,7 @@
 package com.kakao.taxi.liveupdate
 
 import android.app.AlarmManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -83,11 +84,57 @@ internal object NowBriefAlarm {
         )
     }
 
-    /** Open Samsung Clock's alarm list. Prefer the
-     * system's show intent for the actual next Samsung
-     * alarm; fall back to the standard SHOW_ALARMS
-     * intent pinned to Samsung Clock, then its launcher. */
+    /**
+     * Open Samsung Clock directly on its Alarm tab.
+     *
+     * REA (Smart Suggestions 7.3.31.4, classes15.dex):
+     * TomorrowMorningAlarmDocumentBuilder and
+     * AlarmSuggestionAction build ACTION_MAIN +
+     * CATEGORY_LAUNCHER with an explicit
+     * com.sec.android.app.clockpackage.ClockPackage
+     * component, flags NEW_TASK|CLEAR_TASK and
+     * putExtra("clockpackage.select.tab", 1). That is
+     * the native Brief alarm tap route, so the clone
+     * uses the same tab extra instead of hoping the
+     * Clock launcher restores the Alarm tab.
+     *
+     * Fallbacks stay honest and ordered: standard
+     * SHOW_ALARMS pinned to Samsung Clock, the system
+     * show intent for the actual next Samsung alarm,
+     * then the Clock launcher. False means Samsung
+     * Clock could not be opened at all.
+     */
     fun openSamsungClock(context: Context): Boolean {
+        val alarmTab = Intent(Intent.ACTION_MAIN)
+            .setComponent(
+                ComponentName(
+                    SAMSUNG_CLOCK_PACKAGE,
+                    "$SAMSUNG_CLOCK_PACKAGE.ClockPackage"
+                )
+            )
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+            .putExtra("clockpackage.select.tab", 1)
+            .addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TASK
+            )
+        if (runCatching {
+                context.startActivity(alarmTab)
+                true
+            }.getOrDefault(false)
+        ) {
+            return true
+        }
+        val showAlarms = Intent(AlarmClock.ACTION_SHOW_ALARMS)
+            .setPackage(SAMSUNG_CLOCK_PACKAGE)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching {
+                context.startActivity(showAlarms)
+                true
+            }.getOrDefault(false)
+        ) {
+            return true
+        }
         val manager = context.getSystemService(
             Context.ALARM_SERVICE
         ) as? AlarmManager
@@ -100,16 +147,6 @@ internal object NowBriefAlarm {
                 true
             }.getOrDefault(false)
             if (sent) return true
-        }
-        val showAlarms = Intent(AlarmClock.ACTION_SHOW_ALARMS)
-            .setPackage(SAMSUNG_CLOCK_PACKAGE)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (runCatching {
-                context.startActivity(showAlarms)
-                true
-            }.getOrDefault(false)
-        ) {
-            return true
         }
         val launch = context.packageManager
             .getLaunchIntentForPackage(SAMSUNG_CLOCK_PACKAGE)
