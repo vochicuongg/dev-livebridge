@@ -1,4 +1,6 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:livebridge/l10n/app_strings.dart';
 import 'package:livebridge/screens/redesign/now_brief_period.dart';
 import 'package:livebridge/screens/redesign/now_brief_weather_card.dart';
 
@@ -394,6 +396,99 @@ void main() {
         showUv: true,
       );
       expect(calm.single.kind, NowBriefWeatherInsightKind.generalSunny);
+    });
+
+    test('night brief: no stale heat/humidity/general rows', () {
+      // Cường 03:36 saw Environment & health +
+      // Temperatures: overnight humidity >=85% crowded
+      // out sunrise. Night keeps AQI/wind warnings,
+      // tomorrow temperature and the solar row.
+      final rows = nowBriefWeatherInsights(
+        now: DateTime(2026, 12, 30, 3, 36),
+        period: NowBriefPeriod.night,
+        hourly: const <dynamic>[],
+        weatherCode: 0,
+        temperature: 26,
+        high: 36,
+        yesterdayHigh: 35,
+        tomorrowHigh: 37,
+        humidity: 92,
+        apparentTemperature: 39,
+        nextSun: NowBriefWeatherStripSlot.sun(
+          DateTime(2026, 12, 30, 6, 10),
+          NowBriefSunEventKind.sunrise,
+        ),
+      );
+      expect(rows.map((r) => r.kind), <NowBriefWeatherInsightKind>[
+        NowBriefWeatherInsightKind.temperatureTomorrow,
+        NowBriefWeatherInsightKind.solar,
+      ]);
+
+      final possible = nowBriefWeatherInsights(
+        now: DateTime(2026, 12, 30, 23),
+        period: NowBriefPeriod.night,
+        hourly: <dynamic>[
+          hour(DateTime(2026, 12, 31, 2), code: 2, prob: 45),
+        ],
+        weatherCode: 2,
+      );
+      expect(possible.first.genericPossible, isTrue);
+      expect(possible.first.evening, isFalse);
+    });
+
+    test('F81 native short insight wording vi/en/ru', () {
+      final AppStrings en = AppStrings(locale: const Locale('en'));
+      final AppStrings vi = AppStrings(locale: const Locale('vi'));
+      final AppStrings ru = AppStrings(locale: const Locale('ru'));
+      expect(en.nowBriefStormTitle, 'Storms Coming');
+      expect(en.nowBriefStormPossible, 'Storms possible today');
+      expect(en.nowBriefProtectSkinTitle, 'Protect your Skin');
+      expect(en.nowBriefHealthUv(11), 'Extreme UV today');
+      expect(en.nowBriefTodayTemperature, "Today's temperature");
+      expect(
+        en.nowBriefTempTodaySimilar,
+        'Same temperature expected today',
+      );
+      for (final AppStrings strings in <AppStrings>[en, vi, ru]) {
+        final List<String> lines = <String>[
+          strings.nowBriefRainTitle,
+          strings.nowBriefStormTitle,
+          strings.nowBriefRainStartAt('15:00'),
+          strings.nowBriefStormPossible,
+          strings.nowBriefAirQualityTitle,
+          strings.nowBriefHealthAqi,
+          strings.nowBriefProtectSkinTitle,
+          strings.nowBriefHealthUv(8),
+          strings.nowBriefHeatTitle,
+          strings.nowBriefHealthHeat,
+          strings.nowBriefWindTitle,
+          strings.nowBriefHealthWind,
+          strings.nowBriefHumidityTitle,
+          strings.nowBriefHealthHumidity,
+          strings.nowBriefTodayTemperature,
+          strings.nowBriefTempTodaySimilar,
+          strings.nowBriefTomorrowTemperature,
+          strings.nowBriefTempTomorrowHigher,
+          strings.nowBriefSunnyTitle,
+          strings.nowBriefGeneralSunny,
+          strings.nowBriefCloudyTitle,
+          strings.nowBriefGeneralCloudy,
+          strings.nowBriefOutdoorsTitle,
+          strings.nowBriefGeneralIdeal,
+        ];
+        expect(lines.every((String line) => line.length <= 42), isTrue);
+        expect(lines.any((String line) => line.contains('.')), isFalse);
+      }
+      final rows = nowBriefWeatherInsights(
+        now: DateTime(2026, 12, 30, 13),
+        period: NowBriefPeriod.afternoon,
+        hourly: <dynamic>[
+          hour(DateTime(2026, 12, 30, 15), code: 95, precip: 2, prob: 90),
+          hour(DateTime(2026, 12, 30, 16), code: 95, precip: 2, prob: 90),
+        ],
+        weatherCode: 2,
+      );
+      expect(rows.first.storm, isTrue);
     });
 
     test('solar retained with temperature when no warning', () {

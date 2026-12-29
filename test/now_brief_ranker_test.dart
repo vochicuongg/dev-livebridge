@@ -35,11 +35,11 @@ void main() {
   test('dragged manual order beats ranker and priority', () {
     final dragged = <String>[
       'news', 'music', 'wellbeing', 'phone',
-      'devices', 'energy', 'alarm', 'weather',
+      'devices', 'health', 'energy', 'alarm', 'weather',
     ];
     final settings = NowBriefContentSettings.defaults()
         .withPrioritized('weather', true)
-        .withOrder(dragged);
+        .withVisibleOrder(dragged);
     expect(rank(settings, ctx(phone: 5, playing: true)), dragged);
   });
 

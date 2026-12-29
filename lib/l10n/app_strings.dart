@@ -3083,14 +3083,14 @@ class AppStrings {
     vi: 'Thấp hơn hôm qua',
   );
   String get nowBriefDontMissSunset => tr(
-    en: "Don't miss sunset",
-    ru: 'Не пропустите закат',
-    vi: 'Đừng bỏ lỡ hoàng hôn',
+    en: 'Sunset',
+    ru: 'Закат',
+    vi: 'Hoàng hôn',
   );
   String get nowBriefDontMissSunrise => tr(
-    en: "Don't miss sunrise",
-    ru: 'Не пропустите восход',
-    vi: 'Đừng bỏ lỡ bình minh',
+    en: 'Sunrise',
+    ru: 'Восход',
+    vi: 'Bình minh',
   );
 
 
@@ -3101,30 +3101,44 @@ class AppStrings {
   // cards (networkapi Wjp/Wkr/Twc), not APK resources,
   // and the provider is caller-locked, so values/times
   // remain real Open-Meteo data; no scraping.
-  String get nowBriefRainTitle => tr(en: 'Upcoming rain', ru: 'Ожидается дождь', vi: 'Mưa sắp tới');
-  String nowBriefRainStartAt(String time) => tr(en: 'Rain is expected to start at $time.', ru: 'Дождь ожидается с $time.', vi: 'Mưa dự kiến bắt đầu lúc $time.');
-  String nowBriefRainStopAt(String time) => tr(en: 'Rain should ease around $time.', ru: 'Дождь должен прекратиться около $time.', vi: 'Mưa sẽ tạnh vào khoảng $time.');
-  String get nowBriefRainScattered => tr(en: 'Scattered showers in the next few hours.', ru: 'В ближайшие часы возможны кратковременные дожди.', vi: 'Mưa rào rải rác trong vài giờ tới.');
-  String get nowBriefRainPossibleAfternoon => tr(en: 'It may rain this afternoon.', ru: 'Днём возможен дождь.', vi: 'Có thể có mưa chiều nay.');
-  String get nowBriefRainPossibleEvening => tr(en: 'It may rain this evening.', ru: 'Вечером возможен дождь.', vi: 'Có thể có mưa tối nay.');
-  String get nowBriefRainUmbrella => tr(en: 'Take an umbrella.', ru: 'Возьмите зонт.', vi: 'Hãy mang theo ô/dù.');
-  String get nowBriefEnvironmentHealthTitle => tr(en: 'Environment & health', ru: 'Окружающая среда и здоровье', vi: 'Môi trường & sức khỏe');
-  String get nowBriefHealthAqi => tr(en: 'Take care outdoors: air quality is unhealthy. Wear a mask.', ru: 'Будьте осторожны на улице: качество воздуха вредно. Наденьте маску.', vi: 'Hãy thận trọng khi ở ngoài trời: chất lượng không khí không tốt cho sức khỏe. Hãy đeo khẩu trang khi ra ngoài.');
-  String nowBriefHealthUv(int value) => tr(en: "Today's maximum UV is $value. Use sunscreen.", ru: 'Максимальный УФ сегодня — $value. Используйте солнцезащитный крем.', vi: 'Chỉ số tia UV cao nhất hôm nay ở mức $value, hãy thoa kem chống nắng.');
-  String get nowBriefHealthHeat => tr(en: 'Severe midday heat warning.', ru: 'Предупреждение о сильной жаре в полдень.', vi: 'Cảnh báo nắng nóng gay gắt vào buổi trưa.');
-  String get nowBriefHealthWind => tr(en: 'Strong winds today.', ru: 'Сегодня сильный ветер.', vi: 'Hôm nay có gió mạnh.');
-  String get nowBriefHealthHumidity => tr(en: 'Humidity is high today.', ru: 'Сегодня высокая влажность.', vi: 'Độ ẩm không khí cao hôm nay.');
-  String get nowBriefTemperaturesTheseDays => tr(en: 'Temperatures these days', ru: 'Температура в эти дни', vi: 'Nhiệt độ những ngày này');
-  String get nowBriefTempTodaySimilar => tr(en: 'Today will feel much like yesterday.', ru: 'Сегодня будет примерно как вчера.', vi: 'Nhiệt độ hôm nay sẽ giống như hôm qua.');
-  String get nowBriefTempTodayHigher => tr(en: 'Today will be warmer than yesterday.', ru: 'Сегодня теплее, чем вчера.', vi: 'Nhiệt độ hôm nay sẽ cao hơn hôm qua.');
-  String get nowBriefTempTodayLower => tr(en: 'Today will be cooler than yesterday.', ru: 'Сегодня прохладнее, чем вчера.', vi: 'Nhiệt độ hôm nay sẽ thấp hơn hôm qua.');
-  String get nowBriefTempTomorrowSimilar => tr(en: 'Tomorrow will feel much like today.', ru: 'Завтра будет примерно как сегодня.', vi: 'Nhiệt độ ngày mai sẽ giống như hôm nay.');
-  String get nowBriefTempTomorrowHigher => tr(en: 'Tomorrow will be warmer than today.', ru: 'Завтра теплее, чем сегодня.', vi: 'Nhiệt độ ngày mai sẽ cao hơn hôm nay.');
-  String get nowBriefTempTomorrowLower => tr(en: 'Tomorrow will be cooler than today.', ru: 'Завтра прохладнее, чем сегодня.', vi: 'Nhiệt độ ngày mai sẽ thấp hơn hôm nay.');
-  String get nowBriefGeneralWeatherTitle => tr(en: 'Weather tip', ru: 'Совет о погоде', vi: 'Lời khuyên thời tiết');
-  String get nowBriefGeneralSunny => tr(en: 'A sunny, pleasant day.', ru: 'Солнечный и приятный день.', vi: 'Một ngày nắng đẹp và dễ chịu.');
-  String get nowBriefGeneralCloudy => tr(en: 'Cloudy throughout the day.', ru: 'Облачно в течение дня.', vi: 'Trời nhiều mây suốt cả ngày.');
-  String get nowBriefGeneralIdeal => tr(en: 'Ideal weather for outdoor activities.', ru: 'Идеальная погода для прогулок.', vi: 'Thời tiết lý tưởng cho các hoạt động ngoài trời.');
+  // F81 amendment (Cường native images): short
+  // title + short sentence only, e.g. "Storms
+  // Coming / Storms possible today" and "Protect
+  // your Skin / Extreme UV today". No long advice.
+  String get nowBriefRainTitle => tr(en: 'Rain Coming', ru: 'Ожидается дождь', vi: 'Mưa sắp tới');
+  String get nowBriefStormTitle => tr(en: 'Storms Coming', ru: 'Ожидаются грозы', vi: 'Dông sắp tới');
+  String nowBriefRainStartAt(String time) => tr(en: 'Rain starting at $time', ru: 'Дождь с $time', vi: 'Mưa bắt đầu lúc $time');
+  String nowBriefStormStartAt(String time) => tr(en: 'Storms starting at $time', ru: 'Грозы с $time', vi: 'Dông bắt đầu lúc $time');
+  String nowBriefRainStopAt(String time) => tr(en: 'Rain ending around $time', ru: 'Дождь закончится около $time', vi: 'Mưa tạnh khoảng $time');
+  String get nowBriefRainScattered => tr(en: 'Scattered showers today', ru: 'Сегодня кратковременные дожди', vi: 'Mưa rào rải rác hôm nay');
+  String get nowBriefStormScattered => tr(en: 'Scattered storms today', ru: 'Сегодня местами грозы', vi: 'Dông rải rác hôm nay');
+  String get nowBriefRainPossibleAfternoon => tr(en: 'Rain possible this afternoon', ru: 'Днём возможен дождь', vi: 'Chiều nay có thể mưa');
+  String get nowBriefRainPossibleEvening => tr(en: 'Rain possible this evening', ru: 'Вечером возможен дождь', vi: 'Tối nay có thể mưa');
+  String get nowBriefRainPossibleSoon => tr(en: 'Rain possible today', ru: 'Сегодня возможен дождь', vi: 'Hôm nay có thể mưa');
+  String get nowBriefStormPossible => tr(en: 'Storms possible today', ru: 'Сегодня возможны грозы', vi: 'Hôm nay có thể có dông');
+  String get nowBriefAirQualityTitle => tr(en: 'Air Quality', ru: 'Качество воздуха', vi: 'Chất lượng không khí');
+  String get nowBriefHealthAqi => tr(en: 'Poor air quality today', ru: 'Сегодня плохое качество воздуха', vi: 'Không khí kém hôm nay');
+  String get nowBriefProtectSkinTitle => tr(en: 'Protect your Skin', ru: 'Берегите кожу', vi: 'Bảo vệ làn da');
+  String nowBriefHealthUv(int value) => tr(en: value >= 11 ? 'Extreme UV today' : value >= 8 ? 'Very high UV today' : 'High UV today', ru: value >= 11 ? 'Сегодня экстремальный УФ' : value >= 8 ? 'Сегодня очень высокий УФ' : 'Сегодня высокий УФ', vi: value >= 11 ? 'UV cực cao hôm nay' : value >= 8 ? 'UV rất cao hôm nay' : 'UV cao hôm nay');
+  String get nowBriefHeatTitle => tr(en: 'Heat Warning', ru: 'Предупреждение о жаре', vi: 'Cảnh báo nắng nóng');
+  String get nowBriefHealthHeat => tr(en: 'Extreme heat today', ru: 'Сегодня сильная жара', vi: 'Nắng nóng gay gắt hôm nay');
+  String get nowBriefWindTitle => tr(en: 'Strong Wind', ru: 'Сильный ветер', vi: 'Gió mạnh');
+  String get nowBriefHealthWind => tr(en: 'Windy today', ru: 'Сегодня ветрено', vi: 'Hôm nay nhiều gió');
+  String get nowBriefHumidityTitle => tr(en: 'Humidity', ru: 'Влажность', vi: 'Độ ẩm');
+  String get nowBriefHealthHumidity => tr(en: 'High humidity today', ru: 'Сегодня высокая влажность', vi: 'Độ ẩm cao hôm nay');
+  String get nowBriefTomorrowTemperature => tr(en: "Tomorrow's Temperature", ru: 'Температура завтра', vi: 'Nhiệt độ ngày mai');
+  String get nowBriefTempTodaySimilar => tr(en: 'Same temperature expected today', ru: 'Сегодня температура как вчера', vi: 'Hôm nay nhiệt độ như hôm qua');
+  String get nowBriefTempTodayHigher => tr(en: 'Warmer than yesterday', ru: 'Теплее, чем вчера', vi: 'Nóng hơn hôm qua');
+  String get nowBriefTempTodayLower => tr(en: 'Cooler than yesterday', ru: 'Прохладнее, чем вчера', vi: 'Mát hơn hôm qua');
+  String get nowBriefTempTomorrowSimilar => tr(en: 'Same temperature expected tomorrow', ru: 'Завтра температура как сегодня', vi: 'Ngày mai nhiệt độ như hôm nay');
+  String get nowBriefTempTomorrowHigher => tr(en: 'Warmer than today', ru: 'Теплее, чем сегодня', vi: 'Nóng hơn hôm nay');
+  String get nowBriefTempTomorrowLower => tr(en: 'Cooler than today', ru: 'Прохладнее, чем сегодня', vi: 'Mát hơn hôm nay');
+  String get nowBriefSunnyTitle => tr(en: 'Sunny Day', ru: 'Солнечный день', vi: 'Ngày nắng đẹp');
+  String get nowBriefGeneralSunny => tr(en: 'Pleasant weather today', ru: 'Сегодня приятная погода', vi: 'Thời tiết dễ chịu hôm nay');
+  String get nowBriefCloudyTitle => tr(en: 'Cloudy Day', ru: 'Облачный день', vi: 'Ngày nhiều mây');
+  String get nowBriefGeneralCloudy => tr(en: 'Cloudy all day', ru: 'Облачно весь день', vi: 'Nhiều mây cả ngày');
+  String get nowBriefOutdoorsTitle => tr(en: 'Great Outdoors', ru: 'Отличная погода', vi: 'Thời tiết lý tưởng');
+  String get nowBriefGeneralIdeal => tr(en: 'Ideal weather today', ru: 'Сегодня идеальная погода', vi: 'Thời tiết lý tưởng hôm nay');
 
   String get nowBriefCaseLabel => tr(
     en: 'Case',
@@ -3141,6 +3155,11 @@ class AppStrings {
     en: 'News for you',
     ru: 'Новости для вас',
     vi: 'Tin tức dành cho bạn',
+  );
+  String get nowBriefNewsReadMore => tr(
+    en: 'Read more',
+    ru: 'Читать далее',
+    vi: 'Đọc thêm',
   );
   String get nowBriefNewsEmpty => tr(
     en: 'No stories yet. Check your connection and reopen Now Brief.',
@@ -3241,16 +3260,6 @@ class AppStrings {
     ru: 'Выбранные карточки появляются в Now Brief. Отключённые карточки не показываются.',
     vi: 'Thẻ được chọn sẽ hiện trong Now Brief. Thẻ tắt sẽ không hiện.',
   );
-  String get nowBriefInterestsTitle => tr(
-    en: 'Interests',
-    ru: 'Интересы',
-    vi: 'Sở thích',
-  );
-  String get nowBriefInterestsDescription => tr(
-    en: 'Prioritised cards appear first in Now Brief.',
-    ru: 'Приоритетные карточки показываются первыми в Now Brief.',
-    vi: 'Thẻ ưu tiên sẽ hiện trước trong Now Brief.',
-  );
   // F77 drag order. Manual order is exact and stands
   // the auto-promotion ranker down for page order;
   // priority still boosts the widget highlight.
@@ -3260,9 +3269,9 @@ class AppStrings {
     vi: 'Thứ tự thẻ',
   );
   String get nowBriefCardOrderDescription => tr(
-    en: 'Drag to arrange cards your way. Your order is kept exactly; automatic promotion no longer reorders the page. Priority still boosts the widget.',
-    ru: 'Перетаскивайте карточки в нужном порядке. Порядок сохраняется точно; автоматическое продвижение больше не меняет страницу. Приоритет по-прежнему усиливает виджет.',
-    vi: 'Kéo thả để sắp xếp thẻ theo ý bạn. Thứ tự của bạn được giữ nguyên; tính năng tự đẩy thẻ sẽ không đổi thứ tự trang nữa. Ưu tiên vẫn tăng điểm cho widget.',
+    en: 'Long-press a card on the Now Brief page and drag it to arrange cards your way. Your order is kept exactly; automatic promotion no longer reorders the page.',
+    ru: 'Нажмите и удерживайте карточку на странице Now Brief и перетащите её. Порядок сохраняется точно; автоматическое продвижение больше не меняет страницу.',
+    vi: 'Ấn lâu vào một thẻ ngay trên trang Now Brief rồi kéo để sắp xếp theo ý bạn. Thứ tự của bạn được giữ nguyên; tính năng tự đẩy thẻ sẽ không đổi thứ tự trang nữa.',
   );
   String get nowBriefCardOrderReset => tr(
     en: 'Reset to automatic order',
@@ -3313,6 +3322,26 @@ class AppStrings {
     en: 'No sleep, activity or hydration data has been recorded in Health Connect yet.',
     ru: 'В Health Connect пока нет данных о сне, активности или воде.',
     vi: 'Chưa có dữ liệu giấc ngủ, vận động hoặc lượng nước nào được ghi trong Health Connect.',
+  );
+  String get nowBriefHealthTapHint => tr(
+    en: 'Tap to open Samsung Health',
+    ru: 'Нажмите, чтобы открыть Samsung Health',
+    vi: 'Chạm để mở Samsung Health',
+  );
+  String get nowBriefHealthGuideTitle => tr(
+    en: 'Connect Health Connect',
+    ru: 'Подключение Health Connect',
+    vi: 'Kết nối Health Connect',
+  );
+  String get nowBriefHealthGuideBody => tr(
+    en: '1. Open Health Connect and allow Now Brief to read sleep, steps, active calories and hydration.\n2. In Samsung Health, enable sync to Health Connect so your Watch data appears here.\n3. Come back to Now Brief; the card reloads by itself.',
+    ru: '1. Откройте Health Connect и разрешите Now Brief читать сон, шаги, активные калории и воду.\n2. В Samsung Health включите синхронизацию с Health Connect, чтобы данные часов появились здесь.\n3. Вернитесь в Now Brief; карточка обновится сама.',
+    vi: '1. Mở Health Connect và cho phép Now Brief đọc giấc ngủ, bước chân, calo vận động và lượng nước.\n2. Trong Samsung Health, bật đồng bộ sang Health Connect để dữ liệu đồng hồ hiện ở đây.\n3. Quay lại Now Brief, thẻ sẽ tự tải lại.',
+  );
+  String get nowBriefHealthOpenConnect => tr(
+    en: 'Open Health Connect',
+    ru: 'Открыть Health Connect',
+    vi: 'Mở Health Connect',
   );
   String get nowBriefHealthUnavailable => tr(
     en: 'Health Connect is not available on this device.',

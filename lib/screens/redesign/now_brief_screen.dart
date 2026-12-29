@@ -2152,48 +2152,60 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         : '${at.hour.toString().padLeft(2, '0')}:'
               '${at.minute.toString().padLeft(2, '0')}';
     Widget insightRow(NowBriefWeatherInsight insight) {
-      final String umbrella = insight.umbrella
-          ? ' ${strings.nowBriefRainUmbrella}'
-          : '';
+      // F81 amendment: native short title + short
+      // sentence; no appended umbrella/advice text.
+      final String rainTitle = insight.storm
+          ? strings.nowBriefStormTitle
+          : strings.nowBriefRainTitle;
       final (String title, String description) = switch (insight.kind) {
         NowBriefWeatherInsightKind.rainStart => (
-          strings.nowBriefRainTitle,
-          '${strings.nowBriefRainStartAt(insightTime(insight.at))}$umbrella',
+          rainTitle,
+          insight.storm
+              ? strings.nowBriefStormStartAt(insightTime(insight.at))
+              : strings.nowBriefRainStartAt(insightTime(insight.at)),
         ),
         NowBriefWeatherInsightKind.rainStop => (
-          strings.nowBriefRainTitle,
+          rainTitle,
           strings.nowBriefRainStopAt(insightTime(insight.at)),
         ),
         NowBriefWeatherInsightKind.rainScattered => (
-          strings.nowBriefRainTitle,
-          '${strings.nowBriefRainScattered}$umbrella',
+          rainTitle,
+          insight.storm
+              ? strings.nowBriefStormScattered
+              : strings.nowBriefRainScattered,
         ),
         NowBriefWeatherInsightKind.rainPossible => (
-          strings.nowBriefRainTitle,
-          '${insight.evening ? strings.nowBriefRainPossibleEvening : strings.nowBriefRainPossibleAfternoon}$umbrella',
+          rainTitle,
+          insight.storm
+              ? strings.nowBriefStormPossible
+              : insight.genericPossible
+              ? strings.nowBriefRainPossibleSoon
+              : insight.evening
+              ? strings.nowBriefRainPossibleEvening
+              : strings.nowBriefRainPossibleAfternoon,
         ),
         NowBriefWeatherInsightKind.healthAqi => (
-          strings.nowBriefEnvironmentHealthTitle,
+          strings.nowBriefAirQualityTitle,
           strings.nowBriefHealthAqi,
         ),
         NowBriefWeatherInsightKind.healthUv => (
-          strings.nowBriefEnvironmentHealthTitle,
+          strings.nowBriefProtectSkinTitle,
           strings.nowBriefHealthUv((insight.value ?? 0).round()),
         ),
         NowBriefWeatherInsightKind.healthHeat => (
-          strings.nowBriefEnvironmentHealthTitle,
+          strings.nowBriefHeatTitle,
           strings.nowBriefHealthHeat,
         ),
         NowBriefWeatherInsightKind.healthWind => (
-          strings.nowBriefEnvironmentHealthTitle,
+          strings.nowBriefWindTitle,
           strings.nowBriefHealthWind,
         ),
         NowBriefWeatherInsightKind.healthHumidity => (
-          strings.nowBriefEnvironmentHealthTitle,
+          strings.nowBriefHumidityTitle,
           strings.nowBriefHealthHumidity,
         ),
         NowBriefWeatherInsightKind.temperatureToday => (
-          strings.nowBriefTemperaturesTheseDays,
+          strings.nowBriefTodayTemperature,
           switch (insight.comparison) {
             NowBriefTempComparison.higher ||
             NowBriefTempComparison.aLittleHigher =>
@@ -2205,7 +2217,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
           },
         ),
         NowBriefWeatherInsightKind.temperatureTomorrow => (
-          strings.nowBriefTemperaturesTheseDays,
+          strings.nowBriefTomorrowTemperature,
           switch (insight.comparison) {
             NowBriefTempComparison.higher ||
             NowBriefTempComparison.aLittleHigher =>
@@ -2225,15 +2237,15 @@ class _NowBriefScreenState extends State<NowBriefScreen>
               : strings.nowBriefSunsetAt(insightTime(insight.at)),
         ),
         NowBriefWeatherInsightKind.generalSunny => (
-          strings.nowBriefGeneralWeatherTitle,
+          strings.nowBriefSunnyTitle,
           strings.nowBriefGeneralSunny,
         ),
         NowBriefWeatherInsightKind.generalCloudy => (
-          strings.nowBriefGeneralWeatherTitle,
+          strings.nowBriefCloudyTitle,
           strings.nowBriefGeneralCloudy,
         ),
         NowBriefWeatherInsightKind.generalIdeal => (
-          strings.nowBriefGeneralWeatherTitle,
+          strings.nowBriefOutdoorsTitle,
           strings.nowBriefGeneralIdeal,
         ),
       };
@@ -2324,7 +2336,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
           end: Alignment.bottomCenter,
           colors: gradient,
         ),
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(30),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2535,7 +2547,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
 
   BoxDecoration _cardBox(bool dark) => BoxDecoration(
     color: _cardFill(dark),
-    borderRadius: BorderRadius.circular(22),
+    borderRadius: BorderRadius.circular(30),
     border: Border.all(color: _cardStroke(dark)),
   );
 
@@ -3042,7 +3054,30 @@ class _NowBriefScreenState extends State<NowBriefScreen>
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Icon(render(lines[i]).$1, size: 22, color: accent),
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: switch (lines[i].kind) {
+                      NowBriefHealthLineKind.sleepGood ||
+                      NowBriefHealthLineKind.sleepShort ||
+                      NowBriefHealthLineKind.sleepLate ||
+                      NowBriefHealthLineKind.sleepRegular =>
+                        const Color(0xFF4DA3FF),
+                      NowBriefHealthLineKind.hydrationTip =>
+                        const Color(0xFF35B6D9),
+                      NowBriefHealthLineKind.stretchTip =>
+                        const Color(0xFFFF5C8A),
+                      _ => const Color(0xFF35C759),
+                    },
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    render(lines[i]).$1,
+                    size: 19,
+                    color: Colors.white,
+                  ),
+                ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
@@ -3060,25 +3095,34 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         Padding(
-          padding: const EdgeInsets.fromLTRB(2, 0, 2, 12),
+          padding: const EdgeInsets.fromLTRB(2, 20, 2, 12),
           child: Text(
             strings.nowBriefHealthIntro,
-            style: _briefStyle(18, FontWeight.w600, text),
+            style: _briefStyle(21, FontWeight.w400, text),
           ),
         ),
         GestureDetector(
           behavior: HitTestBehavior.opaque,
+          // F81: a tap must always do something visible.
+          // With real data it opens Samsung Health;
+          // every other state (permission, no data,
+          // unavailable, error, still loading) opens the
+          // connect guide instead of silently reloading.
           onTap: () {
             _recordInteraction(
               'health',
               NowBriefInteractionStats.tapWeight,
             );
-            if (state == 'permission_needed' || health == null) {
-              unawaited(
-                LiveBridgePlatform.openNowBriefHealthPermissions(),
-              );
+            if (state == 'ok') {
+              unawaited(() async {
+                final bool opened =
+                    await LiveBridgePlatform.openSamsungHealth();
+                if (!opened && mounted) {
+                  _showHealthGuide(strings, dark);
+                }
+              }());
             } else {
-              unawaited(_loadHealth());
+              _showHealthGuide(strings, dark);
             }
           },
           child: Container(
@@ -3088,7 +3132,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
               color: dark
                   ? const Color(0x38000000)
                   : const Color(0xF2FFFFFF),
-              borderRadius: BorderRadius.circular(24),
+              borderRadius: BorderRadius.circular(30),
               border: Border.all(color: _cardStroke(dark)),
             ),
             child: Column(
@@ -3100,11 +3144,83 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                 ),
                 const SizedBox(height: 16),
                 body,
+                const SizedBox(height: 16),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: text,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      state == 'ok'
+                          ? strings.nowBriefHealthTapHint
+                          : strings.nowBriefHealthGuideTitle,
+                      style: _briefStyle(
+                        13,
+                        FontWeight.w600,
+                        dark
+                            ? const Color(0xFF010102)
+                            : const Color(0xFFFAFAFF),
+                      ),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
         ),
       ],
+    );
+  }
+
+  /// F81: visible Health Connect connect guide. The
+  /// permission screen alone was a dead end when the
+  /// intent failed or Samsung Health sync was off, so
+  /// the steps and both destinations are shown here.
+  void _showHealthGuide(AppStrings strings, bool dark) {
+    final Color text = _cardText(dark);
+    unawaited(LiveBridgeHaptics.selection());
+    showDialog<void>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: Text(
+          strings.nowBriefHealthGuideTitle,
+          style: _briefStyle(18, FontWeight.w700, text),
+        ),
+        content: Text(
+          strings.nowBriefHealthGuideBody,
+          style: _briefStyle(15, FontWeight.w400, text),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(strings.cancel),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.of(dialogContext).pop();
+              unawaited(LiveBridgePlatform.openSamsungHealth());
+            },
+            child: Text(strings.nowBriefEnergyOpenHealth),
+          ),
+          FilledButton(
+            onPressed: () {
+              Navigator.of(dialogContext).pop();
+              unawaited(() async {
+                await LiveBridgePlatform
+                    .openNowBriefHealthPermissions();
+                await _loadHealth();
+              }());
+            },
+            child: Text(strings.nowBriefHealthOpenConnect),
+          ),
+        ],
+      ),
     );
   }
 
@@ -3170,7 +3286,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
       decoration: BoxDecoration(
         color: dark ? const Color(0x38000000) : const Color(0xF2FFFFFF),
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(30),
         border: Border.all(color: _cardStroke(dark)),
       ),
       child: Column(
@@ -3499,6 +3615,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       'weather' => Icons.wb_sunny_outlined,
       'alarm' => Icons.alarm,
       'energy' => Icons.favorite_border,
+      'health' => Icons.monitor_heart_outlined,
       'devices' => Icons.watch_outlined,
       'phone' => Icons.phone_android_outlined,
       'wellbeing' => Icons.hourglass_empty,
@@ -3580,70 +3697,15 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                           );
                         },
                       ),
+                    // F81: no drag-order list and no
+                    // Interests section here any more.
+                    // Long-press drag on the page itself
+                    // sets the order (and the widget
+                    // boost); this sheet only toggles
+                    // cards and can reset to automatic.
                     sectionTitle(
                       strings.nowBriefCardOrderTitle,
                       strings.nowBriefCardOrderDescription,
-                    ),
-                    // F77: drag to arrange. Included and
-                    // excluded cards both stay in the
-                    // list so re-enabling a card returns
-                    // it to the place the user chose.
-                    ReorderableListView.builder(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      buildDefaultDragHandles: false,
-                      itemCount: _contentSettings.order.length,
-                      onReorder: (int oldIndex, int newIndex) {
-                        final List<String> next = <String>[
-                          ..._contentSettings.order,
-                        ];
-                        if (newIndex > oldIndex) newIndex--;
-                        final String moved = next.removeAt(oldIndex);
-                        next.insert(newIndex, moved);
-                        unawaited(LiveBridgeHaptics.selection());
-                        unawaited(
-                          _saveContentSettings(
-                            _contentSettings.withOrder(next),
-                          ),
-                        );
-                        setSheet(() {});
-                      },
-                      itemBuilder: (BuildContext context, int index) {
-                        final String id =
-                            _contentSettings.order[index];
-                        final bool included =
-                            _contentSettings.includes(id);
-                        return Opacity(
-                          key: ValueKey<String>('order-$id'),
-                          opacity: included ? 1 : 0.45,
-                          child: ListTile(
-                            contentPadding:
-                                const EdgeInsets.symmetric(
-                                  horizontal: 20,
-                                ),
-                            leading: Icon(
-                              iconFor(id),
-                              size: 22,
-                              color: text,
-                            ),
-                            title: Text(
-                              strings.nowBriefContentCardTitle(id),
-                              style: _briefStyle(
-                                16,
-                                FontWeight.w400,
-                                text,
-                              ),
-                            ),
-                            trailing: ReorderableDragStartListener(
-                              index: index,
-                              child: Icon(
-                                Icons.drag_handle,
-                                color: subText,
-                              ),
-                            ),
-                          ),
-                        );
-                      },
                     ),
                     if (_contentSettings.customOrder)
                       Padding(
@@ -3669,23 +3731,6 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                             ),
                           ),
                         ),
-                      ),
-                    sectionTitle(
-                      strings.nowBriefInterestsTitle,
-                      strings.nowBriefInterestsDescription,
-                    ),
-                    for (final String id in nowBriefContentCardIds)
-                      row(
-                        id: id,
-                        value: _contentSettings.isPrioritized(id),
-                        enabled: _contentSettings.includes(id),
-                        onChanged: (bool next) {
-                          unawaited(
-                            _saveContentSettings(
-                              _contentSettings.withPrioritized(id, next),
-                            ),
-                          );
-                        },
                       ),
                   ],
                 ),
@@ -4429,8 +4474,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                     child: art != null
                         ? Image.memory(
                             art,
-                            width: 110,
-                            height: 110,
+                            width: 132,
+                            height: 132,
                             cacheWidth: 330,
                             fit: BoxFit.cover,
                             errorBuilder:
@@ -4445,7 +4490,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                   const SizedBox(width: 16),
                   Expanded(
                     child: SizedBox(
-                      height: 110,
+                      height: 132,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
@@ -4458,7 +4503,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                                   title,
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
-                                  style: _briefStyle(14, FontWeight.w600, text),
+                                  style: _briefStyle(18, FontWeight.w600, text),
                                 ),
                                 if (subtitle.isNotEmpty) ...<Widget>[
                                   const SizedBox(height: 2),
@@ -4480,10 +4525,14 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                             GestureDetector(
                               onTap: open,
                               behavior: HitTestBehavior.opaque,
-                              child: Container(
-                                width: double.infinity,
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                ),
                                 constraints: const BoxConstraints(
-                                  minHeight: 31,
+                                  minHeight: 34,
                                 ),
                                 alignment: Alignment.center,
                                 decoration: BoxDecoration(
@@ -4506,10 +4555,11 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                                         : const Color(0xFFFAFAFF),
                                   ),
                                 ),
+                                ),
                               ),
                             )
                           else
-                            const SizedBox(height: 31),
+                            const SizedBox(height: 34),
                         ],
                       ),
                     ),
@@ -4525,8 +4575,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
 
   Widget _musicArtPlaceholder(bool dark, Color text) {
     return Container(
-      width: 110,
-      height: 110,
+      width: 132,
+      height: 132,
       color: dark ? const Color(0x1AFFFFFF) : const Color(0x1A000000),
       child: Icon(Icons.music_note, size: 40, color: text),
     );
@@ -4658,10 +4708,6 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     final String imageUrl = item['imageUrl']?.toString() ?? '';
     final String source = item['source']?.toString() ?? '';
     final String time = _newsTime(strings, item['publishedAt']);
-    final String meta = <String>[
-      if (source.isNotEmpty) source,
-      if (time.isNotEmpty) time,
-    ].join(' · ');
     const Color white = Color(0xFFFAFAFF);
     final Widget content = Padding(
       padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
@@ -4669,20 +4715,48 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.end,
         children: <Widget>[
-          if (meta.isNotEmpty) ...<Widget>[
+          if (source.isNotEmpty) ...<Widget>[
             Text(
-              meta,
+              source,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: _briefStyle(12, FontWeight.w600, white),
+              style: _briefStyle(13, FontWeight.w600, white),
             ),
             const SizedBox(height: 8),
           ],
           Text(
             item['title']?.toString() ?? '',
-            maxLines: 2,
+            maxLines: 3,
             overflow: TextOverflow.ellipsis,
-            style: _briefStyle(16, FontWeight.w600, white),
+            style: _briefStyle(19, FontWeight.w600, white),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: <Widget>[
+              if (time.isNotEmpty)
+                Text(
+                  time,
+                  style: _briefStyle(13, FontWeight.w400, white),
+                ),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0x66000000),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: const Color(0x66FFFFFF),
+                  ),
+                ),
+                child: Text(
+                  strings.nowBriefNewsReadMore,
+                  style: _briefStyle(12, FontWeight.w600, white),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -4692,7 +4766,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       onLongPress: () => _dismissNewsItem(strings, item),
       behavior: HitTestBehavior.opaque,
       child: AspectRatio(
-        aspectRatio: 16 / 9,
+        aspectRatio: 1.18,
         child: Stack(
           fit: StackFit.expand,
           children: <Widget>[
@@ -5020,7 +5094,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     }) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        SizedBox(height: index == 0 ? 0 : 12),
+        SizedBox(height: index == 0 ? 0 : 20),
         // Same stagger slot as its card below, so a
         // prioritised card and its intro reveal together.
         _stagger(
@@ -5030,11 +5104,12 @@ class _NowBriefScreenState extends State<NowBriefScreen>
               style: LbTextStyles.body.copyWith(
                 fontFamily: _briefFontFamily,
                 fontFamilyFallback: _briefFontFallback,
-                fontSize: 18,
-                // F60: section intros read bolder than the
-                // 15sp w400 advice/summary lines.
-                fontWeight: FontWeight.w600,
-                height: 1.25,
+                // One UI 8.5 reference: narrative
+                // heading, regular weight, keyword in
+                // the period accent.
+                fontSize: 21,
+                fontWeight: FontWeight.w400,
+                height: 1.28,
                 letterSpacing: 0,
                 color: headerPrimary,
               ),
@@ -5043,9 +5118,17 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                 TextSpan(
                   text: topic,
                   style: TextStyle(
-                    color: dark
-                        ? const Color(0xFF86C1C2)
-                        : const Color(0xFF3E85FB),
+                    color: switch (period) {
+                      NowBriefPeriod.evening ||
+                      NowBriefPeriod.night =>
+                        dark
+                            ? const Color(0xFFE8D98A)
+                            : const Color(0xFF8A6D00),
+                      _ =>
+                        dark
+                            ? const Color(0xFF86C1C2)
+                            : const Color(0xFF3E85FB),
+                    },
                   ),
                 ),
                 TextSpan(text: suffix),
@@ -5054,7 +5137,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
           ),
           id: revealId,
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
       ],
     );
 
@@ -5284,11 +5367,45 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                   ),
                   SliverPadding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
-                    sliver: SliverList.builder(
+                    // F81: long-press a card and drag it
+                    // directly on the page. The delayed
+                    // drag listener wraps the whole card;
+                    // inner long-presses (Energy title
+                    // simulation, news dismiss) join the
+                    // gesture arena first and keep theirs.
+                    sliver: SliverReorderableList(
                       itemCount: orderedCardIds.length,
+                      onReorder: (int oldIndex, int newIndex) {
+                        final List<String> next = <String>[
+                          ...orderedCardIds,
+                        ];
+                        if (newIndex > oldIndex) newIndex--;
+                        final String moved = next.removeAt(oldIndex);
+                        next.insert(newIndex, moved);
+                        unawaited(LiveBridgeHaptics.selection());
+                        unawaited(
+                          _saveContentSettings(
+                            _contentSettings.withVisibleOrder(next),
+                          ),
+                        );
+                      },
+                      proxyDecorator:
+                          (
+                            Widget child,
+                            int index,
+                            Animation<double> animation,
+                          ) => Material(
+                            color: Colors.transparent,
+                            elevation: 12,
+                            borderRadius: BorderRadius.circular(30),
+                            child: child,
+                          ),
                       itemBuilder: (BuildContext context, int i) {
                         final String id = orderedCardIds[i];
-                        return Listener(
+                        return ReorderableDelayedDragStartListener(
+                          key: ValueKey<String>('card-$id'),
+                          index: i,
+                          child: Listener(
                           onPointerDown: (_) {
                             if (_tappedThisVisit.add(id)) {
                               _recordInteraction(
@@ -5332,6 +5449,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                                 onVisible: () => _ensureCardLoaded(id),
                               ),
                             ],
+                          ),
                           ),
                           ),
                         );

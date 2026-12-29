@@ -304,6 +304,17 @@ NowBriefWeatherStripSlot? nowBriefNextSunEvent({
 /// rain -> health -> temperature -> solar -> general,
 /// so the established solar row remains whenever no
 /// rain/health warning needs its slot.
+///
+/// F81 period check: rain scans the next 12 real
+/// hours and UV is daytime-only (caller), temperature
+/// is today-vs-yesterday by day and
+/// tomorrow-vs-today in the evening/night brief.
+/// Midday-heat, high-humidity and general day tips
+/// are daytime rows only: at night they read as stale
+/// warnings (humidity >=85% is routine overnight) and
+/// crowd out the sunrise row, so evening/night fall
+/// through to temperature + solar. AQI and strong
+/// wind stay all-period health warnings.
 enum NowBriefWeatherInsightKind {
   rainStart,
   rainStop,
@@ -330,7 +341,9 @@ class NowBriefWeatherInsight {
     this.comparison,
     this.sunEvent,
     this.umbrella = false,
+    this.storm = false,
     this.evening = false,
+    this.genericPossible = false,
   });
 
   final NowBriefWeatherInsightKind kind;
@@ -339,7 +352,13 @@ class NowBriefWeatherInsight {
   final NowBriefTempComparison? comparison;
   final NowBriefSunEventKind? sunEvent;
   final bool umbrella;
+  final bool storm;
   final bool evening;
+
+  /// Rain possible outside the afternoon/evening
+  /// windows (night/morning): wording must not name
+  /// the wrong part of day.
+  final bool genericPossible;
 }
 
 bool _isRainCode(int code) =>
@@ -408,6 +427,7 @@ List<NowBriefWeatherInsight> nowBriefWeatherInsights({
         NowBriefWeatherInsight(
           NowBriefWeatherInsightKind.rainStop,
           at: hours[dry].at,
+          storm: weatherCode >= 95 || hours.first.code >= 95,
         ),
       );
     } else {
@@ -415,6 +435,7 @@ List<NowBriefWeatherInsight> nowBriefWeatherInsights({
         const NowBriefWeatherInsight(
           NowBriefWeatherInsightKind.rainScattered,
           umbrella: true,
+          storm: weatherCode >= 95 || hours.first.code >= 95,
         ),
       );
     }
@@ -432,6 +453,7 @@ List<NowBriefWeatherInsight> nowBriefWeatherInsights({
               : NowBriefWeatherInsightKind.rainStart,
           at: h.at,
           umbrella: h.at.difference(now).inHours <= 6,
+          storm: hours.skip(first).take(4).any((h) => h.code >= 95),
         ),
       );
     } else {
@@ -442,14 +464,22 @@ List<NowBriefWeatherInsight> nowBriefWeatherInsights({
           NowBriefWeatherInsight(
             NowBriefWeatherInsightKind.rainPossible,
             at: possible.at,
-            evening: possible.at.hour >= 17,
+            evening:
+                possible.at.hour >= 17 && possible.at.hour < 22,
+            genericPossible:
+                possible.at.hour < 12 || possible.at.hour >= 22,
             umbrella: possible.at.difference(now).inHours <= 6,
+            storm: possibleHours.any((h) => h.code >= 95),
           ),
         );
       }
     }
   }
 
+  final bool daytimeBrief =
+      period == NowBriefPeriod.morning ||
+      period == NowBriefPeriod.midday ||
+      period == NowBriefPeriod.afternoon;
   // Environment/health: only over thresholds.
   final double maxWind = <double>[
     if (windSpeed != null) windSpeed.toDouble(),
@@ -469,8 +499,10 @@ List<NowBriefWeatherInsight> nowBriefWeatherInsights({
         value: uvIndex,
       ),
     );
-  } else if ((high != null && high >= 35) ||
-      (apparentTemperature != null && apparentTemperature >= 38)) {
+  } else if (daytimeBrief &&
+      ((high != null && high >= 35) ||
+          (apparentTemperature != null &&
+              apparentTemperature >= 38))) {
     rows.add(
       NowBriefWeatherInsight(
         NowBriefWeatherInsightKind.healthHeat,
@@ -484,7 +516,7 @@ List<NowBriefWeatherInsight> nowBriefWeatherInsights({
         value: maxWind,
       ),
     );
-  } else if (humidity != null && humidity >= 85) {
+  } else if (daytimeBrief && humidity != null && humidity >= 85) {
     rows.add(
       NowBriefWeatherInsight(
         NowBriefWeatherInsightKind.healthHumidity,
@@ -521,7 +553,7 @@ List<NowBriefWeatherInsight> nowBriefWeatherInsights({
     );
   }
 
-  if (rows.length < 2) {
+  if (rows.length < 2 && daytimeBrief) {
     final bool stable = !rainingNow &&
         hours.take(6).every((h) => !legacyRainy(h) && h.prob < 40) &&
         maxWind < 20 &&

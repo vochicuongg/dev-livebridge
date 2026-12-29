@@ -102,20 +102,31 @@ internal object NowBriefWidget {
      * 2x2/4x2 content (ranked highlight included) and
      * shrinking back shows the 2x1 capsule. Settings
      * stay keyed by widget id, untouched by resizing.
-     * Thresholds sit between the standard cell sizes
-     * (2 cells = 110dp, 4 cells = 250dp wide;
-     * 1 cell = 40dp, 2 cells = 110dp tall) and the
-     * larger Flip5 cells, so both report correctly.
-     * Missing/zero options fall back to the provider
-     * default, keeping picker/first placement stable.
+     * F81: the F76 height threshold (75dp) broke the
+     * placed 2x1 on the Flip5: One UI reports a one-row
+     * span well above the 40dp standard minimum (the
+     * F75-proven 2x2 span is ~183dp tall, so one row is
+     * ~85-95dp), and the 2x2 layout was drawn squeezed
+     * into the 2x1 cell. Rows are therefore decided by
+     * height AND aspect together: a one-row span is
+     * either short (<105dp, under the 110dp two-row
+     * standard minimum) or clearly wider than tall
+     * while staying under the 4-column width. A 4x2
+     * span is wide (>=240dp: 250dp standard, ~332dp
+     * Flip5) and two rows tall. Missing/zero options
+     * fall back to the provider default, keeping
+     * picker/first placement stable.
      */
     fun layoutForSize(
         widthDp: Int, heightDp: Int, fallback: Int
     ): Int {
         if (widthDp <= 0 || heightDp <= 0) return fallback
+        val wide = widthDp >= 240
+        val oneRow = heightDp < 105 ||
+            (!wide && widthDp * 2 >= heightDp * 3)
         return when {
-            heightDp < 75 -> R.layout.now_brief_widget_2x1
-            widthDp >= 200 -> R.layout.now_brief_widget_4x2
+            oneRow -> R.layout.now_brief_widget_2x1
+            wide -> R.layout.now_brief_widget_4x2
             else -> R.layout.now_brief_widget_2x2
         }
     }

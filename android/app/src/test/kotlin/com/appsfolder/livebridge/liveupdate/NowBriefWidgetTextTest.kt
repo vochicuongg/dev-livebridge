@@ -217,6 +217,24 @@ class NowBriefWidgetTextTest {
             R.layout.now_brief_widget_2x1,
             NowBriefWidget.layoutForSize(160, 70, fallback)
         )
+        // F81 regression: One UI reports the Flip5
+        // one-row span at ~85-95dp, above the old 75dp
+        // threshold that squeezed the 2x2 layout into
+        // the placed 2x1 cell.
+        assertEquals(
+            R.layout.now_brief_widget_2x1,
+            NowBriefWidget.layoutForSize(160, 88, fallback)
+        )
+        assertEquals(
+            R.layout.now_brief_widget_2x1,
+            NowBriefWidget.layoutForSize(160, 95, fallback)
+        )
+        // A wide one-row span stays the capsule layout
+        // stretched, never the two-row 4x2 squeezed.
+        assertEquals(
+            R.layout.now_brief_widget_2x1,
+            NowBriefWidget.layoutForSize(332, 88, fallback)
+        )
         assertEquals(
             R.layout.now_brief_widget_2x2,
             NowBriefWidget.layoutForSize(110, 110, fallback)

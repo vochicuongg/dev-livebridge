@@ -75,31 +75,57 @@ void main() {
           <String>['weather', 'music', 'news']);
       expect(settings.toMap()['prioritized'],
           <String>['weather', 'news']);
-      expect(settings.customOrder, isFalse);
+      expect(settings.customOrder, isTrue);
     });
-    test('drag order is exact and survives toggles', () {
+    test('visible drag order is exact and survives toggles', () {
       final dragged = <String>[
-        'news', 'energy', 'weather', 'alarm',
+        'news', 'energy', 'weather', 'alarm', 'health',
         'devices', 'phone', 'wellbeing', 'music',
       ];
       final settings = NowBriefContentSettings.defaults()
-          .withPrioritized('weather', true)
-          .withOrder(dragged)
+          .withVisibleOrder(dragged)
           .withIncluded('alarm', false);
       expect(settings.customOrder, isTrue);
       expect(settings.orderedIncludedIds, <String>[
-        'news', 'energy', 'weather',
+        'news', 'energy', 'weather', 'health',
         'devices', 'phone', 'wellbeing', 'music',
       ]);
+      // Widget boost derives from the top dragged cards.
+      expect(settings.prioritized,
+          <String>{'news', 'energy', 'weather'});
       // Re-enabling returns the card to its dragged slot.
       expect(
         settings.withIncluded('alarm', true).orderedIncludedIds,
         dragged,
       );
-      // Reset returns to priority/ranker ordering.
+      // Reset returns to automatic ordering, boost gone.
       final reset = settings.resetOrder();
       expect(reset.customOrder, isFalse);
-      expect(reset.orderedIncludedIds.first, 'weather');
+      expect(reset.prioritized, isEmpty);
+    });
+
+    test('excluded cards keep slots during visible drag', () {
+      final settings = NowBriefContentSettings.defaults()
+          .withIncluded('alarm', false)
+          .withVisibleOrder(<String>[
+            'news', 'weather', 'energy', 'health',
+            'devices', 'phone', 'wellbeing', 'music',
+          ]);
+      expect(settings.order[1], 'alarm');
+      expect(settings.orderedIncludedIds.first, 'news');
+    });
+
+    test('pre-F81 priority migrates to manual order', () {
+      final settings = NowBriefContentSettings.fromMap(
+        <String, Object?>{
+          'included': nowBriefContentCardIds,
+          'prioritized': <String>['news', 'music'],
+        },
+      );
+      expect(settings.customOrder, isTrue);
+      expect(settings.orderedIncludedIds.take(2),
+          <String>['music', 'news']);
+      expect(settings.prioritized, <String>{'music', 'news'});
     });
 
     test('fromMap sanitizes drag order', () {

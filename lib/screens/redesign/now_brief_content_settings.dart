@@ -14,15 +14,19 @@
 /// because the clone's weather card already exists and
 /// the user asked to add/remove the cards they want.
 ///
-/// F77 manual order: once the user drags cards in
-/// Content settings, that exact order is the strongest
-/// signal — the page renders included cards in the
-/// dragged order and the F61 auto-promotion ranker no
-/// longer reorders the page. Priority still boosts the
-/// widget highlight and applies again if the manual
-/// order is reset. Before any drag, prioritised cards
-/// render first, then the ranker orders the rest.
-/// Excluded cards never render.
+/// F77/F81 manual order: once the user long-press
+/// drags a card on the Brief page itself, that exact
+/// order is the strongest signal — the page renders
+/// included cards in the dragged order and the F61
+/// auto-promotion ranker no longer reorders the page.
+/// F81 removes the separate Interests/priority and
+/// drag-order sections from Content settings (the
+/// page drag replaces both); the stored priority set
+/// survives only as the widget-highlight boost,
+/// derived from the top dragged cards. A pre-F81
+/// priority set migrates into a manual order with
+/// those cards first, so nothing the user chose is
+/// lost. Excluded cards never render.
 const List<String> nowBriefContentCardIds = <String>[
   'weather',
   'alarm',
@@ -89,11 +93,30 @@ class NowBriefContentSettings {
     for (final String id in nowBriefContentCardIds) {
       if (!order.contains(id)) order.add(id);
     }
+    // F81 migration: a stored Interests/priority set
+    // with no manual order becomes a manual order with
+    // the prioritised cards first (their old page
+    // position), keeping the set as widget boost.
+    final bool customOrder = map['customOrder'] == true;
+    if (!customOrder && prioritized.isNotEmpty) {
+      final List<String> migrated = <String>[
+        for (final String id in nowBriefContentCardIds)
+          if (prioritized.contains(id)) id,
+        for (final String id in order)
+          if (!prioritized.contains(id)) id,
+      ];
+      return NowBriefContentSettings(
+        included: included,
+        prioritized: prioritized,
+        order: migrated,
+        customOrder: true,
+      );
+    }
     return NowBriefContentSettings(
       included: included,
       prioritized: prioritized,
       order: order,
-      customOrder: map['customOrder'] == true,
+      customOrder: customOrder,
     );
   }
 
@@ -169,28 +192,43 @@ class NowBriefContentSettings {
     );
   }
 
-  /// F77: drag reorder from Content settings. The new
-  /// list must be a permutation of all cards; anything
-  /// else is ignored rather than corrupting the order.
-  NowBriefContentSettings withOrder(List<String> next) {
-    if (next.length != nowBriefContentCardIds.length ||
-        next.toSet().length != next.length ||
-        !next.every(nowBriefContentCardIds.contains)) {
+  /// F81: long-press drag reorder directly on the
+  /// Brief page. [visible] is the included cards in
+  /// their new on-page order; excluded cards keep
+  /// their relative slots in the full order so
+  /// re-enabling one returns it near where it was.
+  /// The widget-highlight boost derives from the top
+  /// three dragged cards, replacing Interests.
+  NowBriefContentSettings withVisibleOrder(
+    List<String> visible,
+  ) {
+    final List<String> clean = <String>[
+      for (final String id in visible)
+        if (includes(id)) id,
+    ];
+    if (clean.length != included.length ||
+        clean.toSet().length != clean.length) {
       return this;
     }
+    int slot = 0;
+    final List<String> next = <String>[
+      for (final String id in order)
+        if (includes(id)) clean[slot++] else id,
+    ];
     return NowBriefContentSettings(
       included: included,
-      prioritized: prioritized,
+      prioritized: clean.take(3).toSet(),
       order: List<String>.unmodifiable(next),
       customOrder: true,
     );
   }
 
-  /// Back to ranker/priority ordering.
+  /// Back to automatic (ranker) ordering; the derived
+  /// widget boost goes with the manual order.
   NowBriefContentSettings resetOrder() =>
       NowBriefContentSettings(
         included: included,
-        prioritized: prioritized,
+        prioritized: const <String>{},
       );
 
   Map<String, List<String>> toMap() =>
