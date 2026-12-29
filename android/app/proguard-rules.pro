@@ -38,3 +38,12 @@
 -keep class com.samsung.android.sdk.health.data.** { *; }
 -keep class com.google.gson.** { *; }
 -dontwarn com.samsung.android.sdk.health.data.**
+# Feature F41: Apache Tika (transitive via file_picker) references
+# the desktop-JDK StAX API (javax.xml.stream.*), which Android does
+# not provide. R8 fails the release build on that unresolved
+# reference from org.apache.tika.utils.XMLReaderUtils even though
+# LiveBridge never calls Tika's XML reader path. Suppress only
+# warnings from Tika itself and for the missing StAX package; no
+# app-wide dontwarn, and no keep that would retain extra code.
+-dontwarn org.apache.tika.**
+-dontwarn javax.xml.stream.**
