@@ -16,6 +16,7 @@ import '../../widgets/redesign/lb_icon.dart';
 import '../../widgets/redesign/lb_swipe_dismiss_detail.dart';
 import 'now_brief_content_settings.dart';
 import 'now_brief_greeting.dart';
+import 'now_brief_health_insights.dart';
 import 'now_brief_news_language.dart';
 import 'now_brief_period.dart';
 import 'now_brief_ranker.dart';
@@ -138,6 +139,11 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   // seconds while watched; open/resume still read at
   // once, background still stops the timer.
   static const Duration _energyWatchCheck = Duration(seconds: 5);
+  // F77: once today's score is in, only an intraday
+  // revision can change it; 30s is plenty and stops
+  // hammering the SDK every 5s for the whole visit.
+  static const Duration _energyWatchCheckOk =
+      Duration(seconds: 30);
 
   Map<dynamic, dynamic>? _data = _lastData;
   NowBriefContentSettings _contentSettings =
@@ -346,6 +352,16 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       ValueNotifier<NowBriefScrollDirection>(
         NowBriefScrollDirection.none,
       );
+  // F77: reveal animation runs one pass per entry.
+  // _revealedCardKeys survives lazy-sliver disposal of
+  // off-screen cards, so scrolling back to the top and
+  // down again never replays a card; reaching the
+  // bottom completes the pass, so cards first built
+  // afterwards settle instantly too. Only exit/re-enter
+  // (fresh state) or widget entrance replay re-arms.
+  final Set<String> _revealedCardKeys = <String>{};
+  final ValueNotifier<bool> _revealPassComplete =
+      ValueNotifier<bool>(false);
   bool _energyLoadRunning = false;
   bool _energyLoadPending = false;
   bool _energyLoadPendingForce = false;
@@ -408,7 +424,30 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         _entrySettleTimer?.cancel();
         _preloadMascotFor(_data?['energy']);
         _startLive();
+    // F79: returning from Health Connect permission
+    // management re-reads at once.
+    if (_sectionLoadsStarted.contains('health')) {
+      unawaited(_loadHealth());
+    }
         unawaited(_load());
+        // F77: catch today's Energy Score from entry,
+        // not only when the card scrolls into view, so
+        // the moment Samsung Health records it the card
+        // (and widget) already have it. No consent
+        // dialog from here: permission stays with the
+        // card reveal / Open Now Brief flow.
+        if (_contentSettings.includes('energy')) {
+          unawaited(_loadEnergy(requestPermission: false));
+          _startEnergyWatch();
+        }
+        // F77: news prefetches in the background after
+        // entry settles, so scrolling down to the card
+        // does not start the RSS wait there. Cache
+        // paints first; refresh only when stale.
+        if (_contentSettings.includes('news') &&
+            !_isFresh('news_$_appNewsLanguage', _newsFreshFor)) {
+          unawaited(_loadNews());
+        }
         final List<String> queued = _queuedSectionLoads.toList();
         _queuedSectionLoads.clear();
         for (final String id in queued) {
@@ -490,6 +529,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     _scrollController.removeListener(_onScrollDirection);
     _scrollController.dispose();
     _scrollDirection.dispose();
+    _revealPassComplete.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -518,10 +558,14 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       // F45: returning from Samsung Health passes
       // through inactive; start the re-read there so
       // the revised score is already landing on resume.
-      // F54: only once the Energy card has been seen.
-      if (_sectionLoadsStarted.contains('energy')) {
+      if (_contentSettings.includes('energy')) {
         unawaited(
-          _loadEnergy(force: _energyRecheckOnResume),
+          _loadEnergy(
+            force: _energyRecheckOnResume,
+            requestPermission:
+                _energyRecheckOnResume ||
+                _sectionLoadsStarted.contains('energy'),
+          ),
         );
       }
       return;
@@ -537,14 +581,21 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     // at once, so returning from Usage Access settings or
     // the background shows current numbers immediately.
     _startLive();
-    // F43: returning to the foreground (e.g. back from
-    // Samsung Health after it revised today's score)
-    // re-reads Energy at once; the watch timer resumes.
-    // F54: only once the Energy card has been seen.
-    if (_sectionLoadsStarted.contains('energy')) {
+    // F43/F77: returning to the foreground (e.g. back
+    // from Samsung Health after it revised today's
+    // score) re-reads Energy at once and resumes the
+    // watch, whether or not the card was scrolled to.
+    if (_contentSettings.includes('energy')) {
       final bool forceEnergy = _energyRecheckOnResume;
       _energyRecheckOnResume = false;
-      unawaited(_loadEnergy(force: forceEnergy));
+      unawaited(
+        _loadEnergy(
+          force: forceEnergy,
+          requestPermission:
+              forceEnergy ||
+              _sectionLoadsStarted.contains('energy'),
+        ),
+      );
       _startEnergyWatch();
     }
     // F60: returning from Samsung Clock after editing
@@ -699,6 +750,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
             nowBriefNewsPoisoned(_appNewsLanguage, _data?['news'])) {
           unawaited(_loadNews());
         }
+      case 'health':
+        unawaited(_loadHealth());
       case 'alarm':
         unawaited(_loadAlarm());
       case 'music':
@@ -718,6 +771,18 @@ class _NowBriefScreenState extends State<NowBriefScreen>
           await LiveBridgePlatform.getNowBriefAlarm();
       if (!mounted || alarm == null) return;
       _merge(<dynamic, dynamic>{'alarm': alarm});
+    } catch (_) {}
+  }
+
+  /// F79: Health Connect read, started when the card
+  /// reaches the viewport; permission is only opened
+  /// from the card tap (inside Open Now Brief).
+  Future<void> _loadHealth() async {
+    try {
+      final Map<dynamic, dynamic>? health =
+          await LiveBridgePlatform.getNowBriefHealth();
+      if (!mounted || health == null) return;
+      _merge(<dynamic, dynamic>{'health': health});
     } catch (_) {}
   }
 
@@ -754,6 +819,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       final bool saved = await LiveBridgePlatform.setNowBriefContentSettings(
         included: map['included']!,
         prioritized: map['prioritized']!,
+        order: map['order'],
+        customOrder: next.customOrder,
         interactions: _interactionStats.encode(),
       );
       if (!saved && mounted) {
@@ -782,6 +849,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
           LiveBridgePlatform.setNowBriefContentSettings(
             included: map['included']!,
             prioritized: map['prioritized']!,
+            order: map['order'],
+            customOrder: _contentSettings.customOrder,
             interactions: _interactionStats.encode(),
           ),
         );
@@ -803,6 +872,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     final Map<dynamic, dynamic>? alarm = mapOf('alarm');
     final Map<dynamic, dynamic>? energy = mapOf('energy');
     final Map<dynamic, dynamic>? wellbeing = mapOf('wellbeing');
+    final Map<dynamic, dynamic>? health = mapOf('health');
     final Map<dynamic, dynamic>? music = mapOf('music');
     final Map<dynamic, dynamic>? news = _sanitizeNewsCached(_data?['news']);
     int? lowestDevice;
@@ -851,6 +921,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
               nowBriefEnergyIsToday(energy!['scoreDate'], now)
           ? (energy['score'] as num).toInt()
           : null,
+      hasHealth: health?['state'] == 'ok',
       lowestDeviceBattery: lowestDevice,
       hasDevices: hasDevices,
       phoneBattery: phoneLevel is num ? phoneLevel.toInt() : null,
@@ -1243,7 +1314,21 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   /// F24: cached stories first (instant), then the RSS
   /// refresh merges over them; neither step blocks the
   /// other cards, and a failed refresh keeps the cache.
+  bool _newsLoadRunning = false;
+
   Future<void> _loadNews({bool force = false}) async {
+    // F77: entry prefetch + card reveal + resume can
+    // all ask at once; one flight serves them all.
+    if (_newsLoadRunning) return;
+    _newsLoadRunning = true;
+    try {
+      await _loadNewsInner(force: force);
+    } finally {
+      _newsLoadRunning = false;
+    }
+  }
+
+  Future<void> _loadNewsInner({bool force = false}) async {
     final String language = _appNewsLanguage;
     try {
       final Map<dynamic, dynamic>? cached =
@@ -1261,16 +1346,60 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     } catch (_) {}
   }
 
-  /// F43: while the page is watched, re-check Energy
-  /// once a minute so an intraday Health revision lands
-  /// without leaving the page. One local SDK read per
-  /// tick, deduped in _loadEnergy; stopped in the
-  /// background and on dispose.
+  /// F43/F77 Energy watch. REA boundary: the Samsung
+  /// Health Data SDK bundled in Smart Suggestions
+  /// exposes readData/readChanges only — no observer /
+  /// change-listener registration — so "catch it the
+  /// moment Health has it" is bounded polling, honestly
+  /// labelled: every 5s while today's score is still
+  /// missing (waiting/no-data/error), every 30s once it
+  /// is in (intraday revision only), and stopped for
+  /// states polling cannot fix (no consent, denied,
+  /// unauthorized, SDK/Health missing) so it never
+  /// nags or burns battery. Runs from Brief entry, not
+  /// card reveal; background/dispose stops it, resume
+  /// re-reads at once. When the app is killed nothing
+  /// polls — next entry/widget refresh catches up.
   void _startEnergyWatch() {
     _energyWatchTimer?.cancel();
-    _energyWatchTimer = Timer.periodic(_energyWatchCheck, (_) {
-      if (mounted) unawaited(_loadEnergy());
-    });
+    void tick() {
+      if (!mounted) return;
+      final Object? energy = _data?['energy'];
+      final String state = energy is Map
+          ? (energy['state']?.toString() ?? '')
+          : '';
+      final bool hasToday =
+          energy is Map &&
+          energy['score'] is num &&
+          nowBriefEnergyIsToday(
+            energy['scoreDate'],
+            DateTime.now(),
+          );
+      const Set<String> stopped = <String>{
+        'permission_needed',
+        'denied',
+        'unauthorized',
+        'sdk_missing',
+        'health_missing',
+        'health_old',
+      };
+      if (stopped.contains(state) && !hasToday) return;
+      _energyWatchTimer = Timer(
+        hasToday ? _energyWatchCheckOk : _energyWatchCheck,
+        () {
+          if (!mounted) return;
+          unawaited(
+            _loadEnergy(
+              requestPermission: _sectionLoadsStarted
+                  .contains('energy'),
+            ),
+          );
+          tick();
+        },
+      );
+    }
+
+    tick();
   }
 
   /// F69 amendment: feed scroll offsets to the
@@ -1278,10 +1407,20 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   /// reveal wrappers are not woken per scroll tick.
   void _onScrollDirection() {
     if (!_scrollController.hasClients) return;
+    final ScrollPosition position = _scrollController.position;
     final NowBriefScrollDirection next = _scrollDirectionTracker
-        .update(_scrollController.position.pixels);
+        .update(position.pixels);
     if (next != _scrollDirection.value) {
       _scrollDirection.value = next;
+    }
+    // F77: bottom reached = the one reveal pass is
+    // done for this entry.
+    if (!_revealPassComplete.value &&
+        nowBriefRevealPassComplete(
+          pixels: position.pixels,
+          maxScrollExtent: position.maxScrollExtent,
+        )) {
+      _revealPassComplete.value = true;
     }
   }
 
@@ -1299,6 +1438,9 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     // stagger animates instead of settling.
     _scrollDirectionTracker.reset();
     _scrollDirection.value = NowBriefScrollDirection.none;
+    // Widget re-entry is a new entry: re-arm the pass.
+    _revealedCardKeys.clear();
+    _revealPassComplete.value = false;
     if (_scrollController.hasClients) {
       _scrollController.jumpTo(0);
     }
@@ -1396,7 +1538,10 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   /// exactly one follow-up instead of being dropped, so
   /// a resume landing mid-read still gets a fresh read
   /// after it.
-  Future<void> _loadEnergy({bool force = false}) async {
+  Future<void> _loadEnergy({
+    bool force = false,
+    bool requestPermission = true,
+  }) async {
     if (_energyLoadRunning) {
       _energyLoadPending = true;
       _energyLoadPendingForce = _energyLoadPendingForce || force;
@@ -1422,7 +1567,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       try {
         final Map<dynamic, dynamic>? fresh =
             await LiveBridgePlatform.refreshNowBriefEnergy(
-              requestPermission: true,
+              requestPermission: requestPermission,
               force: force,
             );
         if (fresh != null && mounted) {
@@ -1554,15 +1699,19 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     String? id,
     VoidCallback? onVisible,
   }) {
+    final String revealKey = '${id ?? index}';
     return _NowBriefReveal(
       // F69: epoch in the key is the widget-entry
       // replay mechanism; within one epoch keys are
       // stable across data merges as before.
       key: ValueKey<String>(
-        'now-brief-reveal-$_revealEpoch-${id ?? index}',
+        'now-brief-reveal-$_revealEpoch-$revealKey',
       ),
       index: index,
       direction: _scrollDirection,
+      alreadyRevealed: _revealedCardKeys.contains(revealKey),
+      passComplete: _revealPassComplete,
+      onRevealStarted: () => _revealedCardKeys.add(revealKey),
       onVisible: onVisible,
       child: child,
     );
@@ -1607,12 +1756,6 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   // that lived here froze one entry per period and
   // mis-mapped snow/thunder/fog to rainy/cloudy.
 
-  String _aqiLabel(AppStrings strings, int aqi) {
-    if (aqi <= 50) return strings.nowBriefAqiGood;
-    if (aqi <= 100) return strings.nowBriefAqiModerate;
-    if (aqi <= 150) return strings.nowBriefAqiSensitive;
-    return strings.nowBriefAqiUnhealthy;
-  }
 
   /// Weather card colours (F56 REA, see
   /// now_brief_weather_card.dart): native background
@@ -1670,23 +1813,6 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     );
   }
 
-  String _tempComparisonText(
-    AppStrings strings,
-    NowBriefTempComparison comparison,
-  ) {
-    switch (comparison) {
-      case NowBriefTempComparison.higher:
-        return strings.nowBriefTempHigher;
-      case NowBriefTempComparison.aLittleHigher:
-        return strings.nowBriefTempALittleHigher;
-      case NowBriefTempComparison.similar:
-        return strings.nowBriefTempSimilar;
-      case NowBriefTempComparison.aLittleLower:
-        return strings.nowBriefTempALittleLower;
-      case NowBriefTempComparison.lower:
-        return strings.nowBriefTempLower;
-    }
-  }
 
   /// Fallback glyph drawn only when the Samsung Weather
   /// package icon cannot be read at runtime. Shapes and
@@ -1992,7 +2118,6 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         : '';
     final Object? yesterdayHigh = weather?['yesterdayHigh'];
     final Object? tomorrowHigh = weather?['tomorrowHigh'];
-    final Object? tomorrowLow = weather?['tomorrowLow'];
     // F60 REA: UV is a native InsightType (8), but the
     // clone value is Open-Meteo daily-max UV. Showing it
     // as a current row at 21:27 was wrong. It is now a
@@ -2019,46 +2144,125 @@ class _NowBriefScreenState extends State<NowBriefScreen>
             <String>['sunset', 'tomorrowSunset'],
           ),
         );
-    final String nextSunTime = nextSun == null
+    // F78: Cường's four insight groups, max two rows.
+    // Priority rain -> health -> temperature -> solar
+    // -> general; solar stays when no warning needs it.
+    String insightTime(DateTime? at) => at == null
         ? ''
-        : '${nextSun.at.hour.toString().padLeft(2, '0')}:'
-              '${nextSun.at.minute.toString().padLeft(2, '0')}';
-    // F56: at most two native-style insight rows
-    // (filterInsightsForDayCard cap), built only from
-    // real Open-Meteo values: today's temperature
-    // comparison, don't-miss-next-sun-event, then
-    // UV/AQI fill any free row.
-    final List<Widget> insights = <Widget>[
-      if (high is num && yesterdayHigh is num)
-        _weatherInsightRow(
-          strings.nowBriefTodayTemperature,
-          _tempComparisonText(
-            strings,
-            nowBriefTempComparison(high, yesterdayHigh),
-          ),
+        : '${at.hour.toString().padLeft(2, '0')}:'
+              '${at.minute.toString().padLeft(2, '0')}';
+    Widget insightRow(NowBriefWeatherInsight insight) {
+      final String umbrella = insight.umbrella
+          ? ' ${strings.nowBriefRainUmbrella}'
+          : '';
+      final (String title, String description) = switch (insight.kind) {
+        NowBriefWeatherInsightKind.rainStart => (
+          strings.nowBriefRainTitle,
+          '${strings.nowBriefRainStartAt(insightTime(insight.at))}$umbrella',
         ),
-      if (nextSun != null)
-        _weatherInsightRow(
-          nextSun.sunEvent == NowBriefSunEventKind.sunrise
+        NowBriefWeatherInsightKind.rainStop => (
+          strings.nowBriefRainTitle,
+          strings.nowBriefRainStopAt(insightTime(insight.at)),
+        ),
+        NowBriefWeatherInsightKind.rainScattered => (
+          strings.nowBriefRainTitle,
+          '${strings.nowBriefRainScattered}$umbrella',
+        ),
+        NowBriefWeatherInsightKind.rainPossible => (
+          strings.nowBriefRainTitle,
+          '${insight.evening ? strings.nowBriefRainPossibleEvening : strings.nowBriefRainPossibleAfternoon}$umbrella',
+        ),
+        NowBriefWeatherInsightKind.healthAqi => (
+          strings.nowBriefHealthTitle,
+          strings.nowBriefHealthAqi,
+        ),
+        NowBriefWeatherInsightKind.healthUv => (
+          strings.nowBriefHealthTitle,
+          strings.nowBriefHealthUv((insight.value ?? 0).round()),
+        ),
+        NowBriefWeatherInsightKind.healthHeat => (
+          strings.nowBriefHealthTitle,
+          strings.nowBriefHealthHeat,
+        ),
+        NowBriefWeatherInsightKind.healthWind => (
+          strings.nowBriefHealthTitle,
+          strings.nowBriefHealthWind,
+        ),
+        NowBriefWeatherInsightKind.healthHumidity => (
+          strings.nowBriefHealthTitle,
+          strings.nowBriefHealthHumidity,
+        ),
+        NowBriefWeatherInsightKind.temperatureToday => (
+          strings.nowBriefTemperaturesTheseDays,
+          switch (insight.comparison) {
+            NowBriefTempComparison.higher ||
+            NowBriefTempComparison.aLittleHigher =>
+              strings.nowBriefTempTodayHigher,
+            NowBriefTempComparison.lower ||
+            NowBriefTempComparison.aLittleLower =>
+              strings.nowBriefTempTodayLower,
+            _ => strings.nowBriefTempTodaySimilar,
+          },
+        ),
+        NowBriefWeatherInsightKind.temperatureTomorrow => (
+          strings.nowBriefTemperaturesTheseDays,
+          switch (insight.comparison) {
+            NowBriefTempComparison.higher ||
+            NowBriefTempComparison.aLittleHigher =>
+              strings.nowBriefTempTomorrowHigher,
+            NowBriefTempComparison.lower ||
+            NowBriefTempComparison.aLittleLower =>
+              strings.nowBriefTempTomorrowLower,
+            _ => strings.nowBriefTempTomorrowSimilar,
+          },
+        ),
+        NowBriefWeatherInsightKind.solar => (
+          insight.sunEvent == NowBriefSunEventKind.sunrise
               ? strings.nowBriefDontMissSunrise
               : strings.nowBriefDontMissSunset,
-          nextSun.sunEvent == NowBriefSunEventKind.sunrise
-              ? strings.nowBriefSunriseAt(nextSunTime)
-              : strings.nowBriefSunsetAt(nextSunTime),
+          insight.sunEvent == NowBriefSunEventKind.sunrise
+              ? strings.nowBriefSunriseAt(insightTime(insight.at))
+              : strings.nowBriefSunsetAt(insightTime(insight.at)),
         ),
-      if (showUv)
-        _weatherInsightRow(strings.nowBriefUvLabel, uv.toStringAsFixed(0)),
-      if (aqi is num)
-        _weatherInsightRow(
-          strings.nowBriefAqiLabel,
-          '${_aqiLabel(strings, aqi.toInt())} (${aqi.toInt()})',
+        NowBriefWeatherInsightKind.generalSunny => (
+          strings.nowBriefGeneralWeatherTitle,
+          strings.nowBriefGeneralSunny,
         ),
-      if (tomorrowHigh is num && tomorrowLow is num)
-        _weatherInsightRow(
-          strings.nowBriefTomorrowLabel,
-          '↑${tomorrowHigh.round()}° / ↓${tomorrowLow.round()}°',
+        NowBriefWeatherInsightKind.generalCloudy => (
+          strings.nowBriefGeneralWeatherTitle,
+          strings.nowBriefGeneralCloudy,
         ),
-    ].take(2).toList();
+        NowBriefWeatherInsightKind.generalIdeal => (
+          strings.nowBriefGeneralWeatherTitle,
+          strings.nowBriefGeneralIdeal,
+        ),
+      };
+      return _weatherInsightRow(title, description);
+    }
+
+    final List<Widget> insights = nowBriefWeatherInsights(
+      now: DateTime.now(),
+      period: period,
+      hourly: hourly,
+      weatherCode: code,
+      temperature: temp is num ? temp : null,
+      high: high is num ? high : null,
+      yesterdayHigh: yesterdayHigh is num ? yesterdayHigh : null,
+      tomorrowHigh: tomorrowHigh is num ? tomorrowHigh : null,
+      uvIndex: uv is num ? uv : null,
+      usAqi: aqi is num ? aqi : null,
+      humidity: weather?['humidity'] is num
+          ? weather!['humidity'] as num
+          : null,
+      windSpeed: weather?['windSpeed'] is num
+          ? weather!['windSpeed'] as num
+          : null,
+      apparentTemperature: weather?['apparentTemperature'] is num
+          ? weather!['apparentTemperature'] as num
+          : null,
+      showUv: showUv,
+      nextSun: nextSun,
+    ).map(insightRow).toList();
     // F62: tap feedback row. Busy phases show a small
     // spinner with the current step; denied/error
     // phases name what happened and stay tappable.
@@ -2739,6 +2943,171 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   /// top app >=50% and >=1 h, total >=6 h, >=4 h, else
   /// light), never invented. Without Usage Access the
   /// card is honest and tapping opens system settings.
+  /// F79 Health & Wellness card: real Health Connect
+  /// sleep/activity/hydration lines (selector in
+  /// now_brief_health_insights.dart). Permission and
+  /// empty states are honest; tap opens Health Connect
+  /// permission management inside Open Now Brief.
+  Widget _healthCard({
+    required bool dark,
+    required AppStrings strings,
+    required NowBriefPeriod period,
+    required Map<dynamic, dynamic>? health,
+  }) {
+    final Color text = _cardText(dark);
+    final Color accent = dark
+        ? const Color(0xFF86C1C2)
+        : const Color(0xFF3E85FB);
+    final String state = health?['state']?.toString() ?? 'loading';
+    final List<NowBriefHealthLine> lines = nowBriefHealthLines(
+      period: period,
+      health: health,
+      now: DateTime.now(),
+    );
+    String duration(int minutes) =>
+        strings.nowBriefDuration(minutes ~/ 60, minutes % 60);
+    (IconData, String) render(NowBriefHealthLine line) =>
+        switch (line.kind) {
+          NowBriefHealthLineKind.sleepGood => (
+            Icons.nightlight_round,
+            strings.nowBriefHealthSleepGood(
+              duration(line.value),
+              line.extra > 0 ? duration(line.extra) : '',
+            ),
+          ),
+          NowBriefHealthLineKind.sleepShort => (
+            Icons.nightlight_round,
+            strings.nowBriefHealthSleepShort(duration(line.value)),
+          ),
+          NowBriefHealthLineKind.sleepLate => (
+            Icons.nightlight_round,
+            strings.nowBriefHealthSleepLate(duration(line.value)),
+          ),
+          NowBriefHealthLineKind.sleepRegular => (
+            Icons.nightlight_round,
+            strings.nowBriefHealthSleepRegular(duration(line.value)),
+          ),
+          NowBriefHealthLineKind.activityGoal => (
+            Icons.check,
+            strings.nowBriefHealthActivityGoal(line.value, line.extra),
+          ),
+          NowBriefHealthLineKind.activityRemaining => (
+            Icons.directions_walk,
+            strings.nowBriefHealthActivityRemaining(
+              line.value,
+              line.extra,
+            ),
+          ),
+          NowBriefHealthLineKind.activityBelowAverage => (
+            Icons.directions_walk,
+            strings.nowBriefHealthActivityBelow(line.value, line.extra),
+          ),
+          NowBriefHealthLineKind.activitySummary => (
+            Icons.directions_walk,
+            strings.nowBriefHealthActivitySummary(line.value, line.extra),
+          ),
+          NowBriefHealthLineKind.hydrationTip => (
+            Icons.water_drop,
+            strings.nowBriefHealthHydration(
+              (line.value / 10).toStringAsFixed(1),
+            ),
+          ),
+          NowBriefHealthLineKind.stretchTip => (
+            Icons.favorite_border,
+            strings.nowBriefHealthStretch,
+          ),
+        };
+    final Widget body;
+    if (state == 'permission_needed' || health == null) {
+      body = Text(
+        strings.nowBriefHealthPermission,
+        style: _briefStyle(15, FontWeight.w400, text),
+      );
+    } else if (state == 'unavailable') {
+      body = Text(
+        strings.nowBriefHealthUnavailable,
+        style: _briefStyle(15, FontWeight.w400, text),
+      );
+    } else if (lines.isEmpty) {
+      body = Text(
+        strings.nowBriefHealthNoData,
+        style: _briefStyle(15, FontWeight.w400, text),
+      );
+    } else {
+      body = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          for (int i = 0; i < lines.length; i++) ...<Widget>[
+            if (i > 0) const SizedBox(height: 14),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Icon(render(lines[i]).$1, size: 22, color: accent),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    render(lines[i]).$2,
+                    style: _briefStyle(15, FontWeight.w400, text),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(2, 0, 2, 12),
+          child: Text(
+            strings.nowBriefHealthIntro,
+            style: _briefStyle(18, FontWeight.w600, text),
+          ),
+        ),
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            _recordInteraction(
+              'health',
+              NowBriefInteractionStats.tapWeight,
+            );
+            if (state == 'permission_needed' || health == null) {
+              unawaited(
+                LiveBridgePlatform.openNowBriefHealthPermissions(),
+              );
+            } else {
+              unawaited(_loadHealth());
+            }
+          },
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: dark
+                  ? const Color(0x38000000)
+                  : const Color(0xF2FFFFFF),
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: _cardStroke(dark)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  strings.nowBriefHealthTitle,
+                  style: _briefStyle(18, FontWeight.w700, text),
+                ),
+                const SizedBox(height: 16),
+                body,
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _wellbeingCard({
     required bool dark,
     required AppStrings strings,
@@ -3210,6 +3579,96 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                             ),
                           );
                         },
+                      ),
+                    sectionTitle(
+                      strings.nowBriefCardOrderTitle,
+                      strings.nowBriefCardOrderDescription,
+                    ),
+                    // F77: drag to arrange. Included and
+                    // excluded cards both stay in the
+                    // list so re-enabling a card returns
+                    // it to the place the user chose.
+                    ReorderableListView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      buildDefaultDragHandles: false,
+                      itemCount: _contentSettings.order.length,
+                      onReorder: (int oldIndex, int newIndex) {
+                        final List<String> next = <String>[
+                          ..._contentSettings.order,
+                        ];
+                        if (newIndex > oldIndex) newIndex--;
+                        final String moved = next.removeAt(oldIndex);
+                        next.insert(newIndex, moved);
+                        unawaited(LiveBridgeHaptics.selection());
+                        unawaited(
+                          _saveContentSettings(
+                            _contentSettings.withOrder(next),
+                          ),
+                        );
+                        setSheet(() {});
+                      },
+                      itemBuilder: (BuildContext context, int index) {
+                        final String id =
+                            _contentSettings.order[index];
+                        final bool included =
+                            _contentSettings.includes(id);
+                        return Opacity(
+                          key: ValueKey<String>('order-$id'),
+                          opacity: included ? 1 : 0.45,
+                          child: ListTile(
+                            contentPadding:
+                                const EdgeInsets.symmetric(
+                                  horizontal: 20,
+                                ),
+                            leading: Icon(
+                              iconFor(id),
+                              size: 22,
+                              color: text,
+                            ),
+                            title: Text(
+                              strings.nowBriefContentCardTitle(id),
+                              style: _briefStyle(
+                                16,
+                                FontWeight.w400,
+                                text,
+                              ),
+                            ),
+                            trailing: ReorderableDragStartListener(
+                              index: index,
+                              child: Icon(
+                                Icons.drag_handle,
+                                color: subText,
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    if (_contentSettings.customOrder)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          20,
+                          4,
+                          20,
+                          0,
+                        ),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton(
+                            onPressed: () {
+                              unawaited(
+                                _saveContentSettings(
+                                  _contentSettings.resetOrder(),
+                                ),
+                              );
+                              setSheet(() {});
+                            },
+                            child: Text(
+                              strings.nowBriefCardOrderReset,
+                            ),
+                          ),
+                        ),
                       ),
                     sectionTitle(
                       strings.nowBriefInterestsTitle,
@@ -4245,7 +4704,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                 // publisher's full resolution; the solid
                 // placeholder holds the hero while the
                 // real image loads.
-                cacheWidth: 1080,
+                cacheWidth: 720,
+                filterQuality: FilterQuality.medium,
                 loadingBuilder:
                     (
                       BuildContext context,
@@ -4342,7 +4802,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                       imageUrl,
                       width: 76,
                       height: 76,
-                      cacheWidth: 228,
+                      cacheWidth: 152,
+                      filterQuality: FilterQuality.low,
                       fit: BoxFit.cover,
                       errorBuilder:
                           (
@@ -4412,6 +4873,10 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     final List<dynamic> newsItems = newsItemsRaw is List
         ? newsItemsRaw
         : const <dynamic>[];
+    final Object? healthRaw = _data?['health'];
+    final Map<dynamic, dynamic>? health = healthRaw is Map
+        ? healthRaw
+        : null;
     final Object? alarmRaw = _data?['alarm'];
     final Map<dynamic, dynamic>? alarm = alarmRaw is Map
         ? alarmRaw
@@ -4455,6 +4920,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
           'weather' => (period, weather, _weatherTapPhase),
           'alarm' => alarm,
           'energy' => (energy, _energySimOn, _energySimScore),
+          'health' => (period, health),
           'devices' => _data?['devices'],
           'phone' => (phoneLevel, phoneCharging),
           'wellbeing' => wellbeing,
@@ -4477,6 +4943,12 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         ),
         'alarm' => _alarmCard(dark: dark, strings: strings, alarm: alarm),
         'energy' => _energyCard(dark: dark, strings: strings, energy: energy),
+        'health' => _healthCard(
+          dark: dark,
+          strings: strings,
+          period: period,
+          health: health,
+        ),
         'devices' => _devicesCard(dark: dark, strings: strings),
         'phone' => _phoneCard(
           dark: dark,
@@ -5202,6 +5674,9 @@ class _NowBriefReveal extends StatefulWidget {
     required this.index,
     required this.direction,
     required this.child,
+    this.alreadyRevealed = false,
+    this.passComplete,
+    this.onRevealStarted,
     this.onVisible,
   });
 
@@ -5209,6 +5684,12 @@ class _NowBriefReveal extends StatefulWidget {
 
   /// Page-level scroll direction gate.
   final ValueListenable<NowBriefScrollDirection> direction;
+
+  /// F77 one-pass gate: this card already revealed
+  /// this entry, or the pass completed at the bottom.
+  final bool alreadyRevealed;
+  final ValueListenable<bool>? passComplete;
+  final VoidCallback? onRevealStarted;
   final Widget child;
 
   /// F54: fired once when the card first reaches the
@@ -5243,6 +5724,7 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
       }
     });
     widget.direction.addListener(_onDirectionChanged);
+    widget.passComplete?.addListener(_onPassComplete);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _position = Scrollable.maybeOf(context)?.position;
@@ -5258,6 +5740,10 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
       oldWidget.direction.removeListener(_onDirectionChanged);
       widget.direction.addListener(_onDirectionChanged);
     }
+    if (oldWidget.passComplete != widget.passComplete) {
+      oldWidget.passComplete?.removeListener(_onPassComplete);
+      widget.passComplete?.addListener(_onPassComplete);
+    }
     if (_started) return;
     // A data merge can grow a card above and push this
     // one into view without any scroll event.
@@ -5270,6 +5756,7 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
   void dispose() {
     _delayTimer?.cancel();
     widget.direction.removeListener(_onDirectionChanged);
+    widget.passComplete?.removeListener(_onPassComplete);
     _position?.removeListener(_checkVisible);
     _controller.dispose();
     super.dispose();
@@ -5287,6 +5774,19 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
         widget.direction.value != NowBriefScrollDirection.up) {
       return;
     }
+    if (_started) {
+      _settle();
+    } else {
+      _checkVisible();
+    }
+  }
+
+  /// F77: pass completed at the bottom — settle any
+  /// reveal still in flight and any unstarted card
+  /// already in view; below-fold cards settle on build
+  /// via the gate in _checkVisible.
+  void _onPassComplete() {
+    if (!mounted || widget.passComplete?.value != true) return;
     if (_started) {
       _settle();
     } else {
@@ -5324,14 +5824,20 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
     if (!visible) return;
     _started = true;
     _position?.removeListener(_checkVisible);
+    widget.onRevealStarted?.call();
     widget.onVisible?.call();
     final bool reduceMotion =
         MediaQuery.maybeOf(context)?.disableAnimations ?? false;
-    // F69 amendment: reached while scrolling back up
-    // settles instantly; entry and downward scroll
-    // keep the animation.
+    // F69/F77: reached while scrolling back up, already
+    // revealed this entry, or after the bottom
+    // completed the pass: settle instantly. Entry and
+    // the first downward pass keep the animation.
     if (reduceMotion ||
-        !nowBriefRevealAnimates(widget.direction.value)) {
+        !nowBriefRevealOnceAnimates(
+          direction: widget.direction.value,
+          alreadyRevealed: widget.alreadyRevealed,
+          passComplete: widget.passComplete?.value ?? false,
+        )) {
       _settle();
       return;
     }

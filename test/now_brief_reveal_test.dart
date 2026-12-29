@@ -59,4 +59,50 @@ void main() {
     expect(nowBriefRevealAnimates(NowBriefScrollDirection.none), isTrue);
     expect(nowBriefRevealAnimates(NowBriefScrollDirection.up), isFalse);
   });
+  group('one reveal pass per entry (F77)', () {
+    test('first downward pass animates', () {
+      expect(
+        nowBriefRevealOnceAnimates(
+          direction: NowBriefScrollDirection.down,
+          alreadyRevealed: false,
+          passComplete: false,
+        ),
+        isTrue,
+      );
+    });
+    test('already revealed card never replays', () {
+      expect(
+        nowBriefRevealOnceAnimates(
+          direction: NowBriefScrollDirection.down,
+          alreadyRevealed: true,
+          passComplete: false,
+        ),
+        isFalse,
+      );
+    });
+    test('after bottom, unbuilt cards settle instantly', () {
+      expect(
+        nowBriefRevealOnceAnimates(
+          direction: NowBriefScrollDirection.down,
+          alreadyRevealed: false,
+          passComplete: true,
+        ),
+        isFalse,
+      );
+    });
+    test('bottom detection needs real scroll extent', () {
+      expect(
+        nowBriefRevealPassComplete(pixels: 900, maxScrollExtent: 900),
+        isTrue,
+      );
+      expect(
+        nowBriefRevealPassComplete(pixels: 100, maxScrollExtent: 900),
+        isFalse,
+      );
+      expect(
+        nowBriefRevealPassComplete(pixels: 0, maxScrollExtent: 0),
+        isFalse,
+      );
+    });
+  });
 }

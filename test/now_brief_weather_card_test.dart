@@ -297,4 +297,123 @@ void main() {
       );
     });
   });
+
+  group('F78 weather insight groups', () {
+    Map<String, Object> hour(
+      DateTime at, {
+      int code = 0,
+      double precip = 0,
+      double prob = 0,
+    }) => <String, Object>{
+      'time': at.toIso8601String(),
+      'weatherCode': code,
+      'precipitation': precip,
+      'precipitationProbability': prob,
+    };
+
+    test('rain start wins, temperature second, solar displaced', () {
+      final DateTime now = DateTime(2026, 12, 30, 13, 30);
+      final rows = nowBriefWeatherInsights(
+        now: now,
+        period: NowBriefPeriod.afternoon,
+        hourly: <dynamic>[
+          hour(DateTime(2026, 12, 30, 13)),
+          hour(DateTime(2026, 12, 30, 14)),
+          hour(DateTime(2026, 12, 30, 15), code: 61, precip: 1.2, prob: 90),
+          hour(DateTime(2026, 12, 30, 16), code: 61, precip: 1, prob: 90),
+        ],
+        weatherCode: 2,
+        temperature: 31,
+        high: 34,
+        yesterdayHigh: 30,
+        nextSun: NowBriefWeatherStripSlot.sun(
+          DateTime(2026, 12, 30, 17, 40),
+          NowBriefSunEventKind.sunset,
+        ),
+      );
+      expect(rows, hasLength(2));
+      expect(rows.first.kind, NowBriefWeatherInsightKind.rainStart);
+      expect(rows.first.at, DateTime(2026, 12, 30, 15));
+      expect(rows.first.umbrella, isTrue);
+      expect(rows.last.kind, NowBriefWeatherInsightKind.temperatureToday);
+    });
+
+    test('raining now names stop time; possible evening rain', () {
+      final rows = nowBriefWeatherInsights(
+        now: DateTime(2026, 12, 30, 14, 20),
+        period: NowBriefPeriod.afternoon,
+        hourly: <dynamic>[
+          hour(DateTime(2026, 12, 30, 14), code: 61, precip: 2, prob: 100),
+          hour(DateTime(2026, 12, 30, 15), code: 61, precip: 1, prob: 90),
+          hour(DateTime(2026, 12, 30, 16)),
+        ],
+        weatherCode: 61,
+      );
+      expect(rows.first.kind, NowBriefWeatherInsightKind.rainStop);
+      expect(rows.first.at, DateTime(2026, 12, 30, 16));
+
+      final possible = nowBriefWeatherInsights(
+        now: DateTime(2026, 12, 30, 15),
+        period: NowBriefPeriod.afternoon,
+        hourly: <dynamic>[
+          hour(DateTime(2026, 12, 30, 18), code: 2, prob: 45),
+        ],
+        weatherCode: 2,
+      );
+      expect(possible.first.kind, NowBriefWeatherInsightKind.rainPossible);
+      expect(possible.first.evening, isTrue);
+    });
+
+    test('health only over threshold; evening tomorrow temperature', () {
+      final rows = nowBriefWeatherInsights(
+        now: DateTime(2026, 12, 30, 19),
+        period: NowBriefPeriod.evening,
+        hourly: const <dynamic>[],
+        weatherCode: 1,
+        temperature: 29,
+        high: 34,
+        yesterdayHigh: 34,
+        tomorrowHigh: 31,
+        usAqi: 132,
+        humidity: 90,
+      );
+      expect(rows.first.kind, NowBriefWeatherInsightKind.healthAqi);
+      expect(rows.last.kind, NowBriefWeatherInsightKind.temperatureTomorrow);
+      expect(rows.last.comparison, NowBriefTempComparison.lower);
+
+      final calm = nowBriefWeatherInsights(
+        now: DateTime(2026, 12, 30, 10),
+        period: NowBriefPeriod.morning,
+        hourly: const <dynamic>[],
+        weatherCode: 0,
+        temperature: 27,
+        usAqi: 80,
+        humidity: 70,
+        windSpeed: 12,
+        uvIndex: 5,
+        showUv: true,
+      );
+      expect(calm.single.kind, NowBriefWeatherInsightKind.generalSunny);
+    });
+
+    test('solar retained with temperature when no warning', () {
+      final rows = nowBriefWeatherInsights(
+        now: DateTime(2026, 12, 30, 10),
+        period: NowBriefPeriod.morning,
+        hourly: const <dynamic>[],
+        weatherCode: 2,
+        temperature: 28,
+        high: 33,
+        yesterdayHigh: 33,
+        nextSun: NowBriefWeatherStripSlot.sun(
+          DateTime(2026, 12, 30, 17, 40),
+          NowBriefSunEventKind.sunset,
+        ),
+      );
+      expect(rows.map((r) => r.kind), <NowBriefWeatherInsightKind>[
+        NowBriefWeatherInsightKind.temperatureToday,
+        NowBriefWeatherInsightKind.solar,
+      ]);
+    });
+  });
 }

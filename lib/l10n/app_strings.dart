@@ -2961,25 +2961,25 @@ class AppStrings {
     ru: 'устройствах',
     vi: 'thiết bị của bạn',
   );
-  // F57: intro line above the Energy card. Vietnamese
-  // wording is Cường's verbatim: "Đây là điểm năng
-  // lượng hôm nay của bạn." Only the words "điểm năng
-  // lượng" take the blue accent; prefix and suffix stay
-  // in the normal header colour.
+  // F77 REA (Smart Suggestions resources.arsc): native
+  // intro is "This is your energy score for today." /
+  // "Điểm năng lượng hôm nay của bạn như sau." /
+  // "Это ваш показатель энергии на сегодня." Only the
+  // topic words take the blue accent.
   String get nowBriefEnergyIntroPrefix => tr(
-    en: 'Here is your ',
-    ru: 'Вот ваш ',
-    vi: 'Đây là ',
+    en: 'This is your ',
+    ru: 'Это ваш ',
+    vi: '',
   );
   String get nowBriefEnergyIntroTopic => tr(
     en: 'energy score',
     ru: 'показатель энергии',
-    vi: 'điểm năng lượng',
+    vi: 'Điểm năng lượng',
   );
   String get nowBriefEnergyIntroSuffix => tr(
     en: ' for today.',
     ru: ' на сегодня.',
-    vi: ' hôm nay của bạn.',
+    vi: ' hôm nay của bạn như sau.',
   );
   String get nowBriefUvLabel => tr(
     en: "Today's maximum UV",
@@ -3092,6 +3092,39 @@ class AppStrings {
     ru: 'Не пропустите восход',
     vi: 'Đừng bỏ lỡ bình minh',
   );
+
+
+  // F78 weather insight groups. Vietnamese sentences
+  // are Cường's Samsung Weather insight wording;
+  // en/ru are translations. REA daemonapp 1.7.30.61:
+  // insight title/text arrive as server InsightContent
+  // cards (networkapi Wjp/Wkr/Twc), not APK resources,
+  // and the provider is caller-locked, so values/times
+  // remain real Open-Meteo data; no scraping.
+  String get nowBriefRainTitle => tr(en: 'Upcoming rain', ru: 'Ожидается дождь', vi: 'Mưa sắp tới');
+  String nowBriefRainStartAt(String time) => tr(en: 'Rain is expected to start at $time.', ru: 'Дождь ожидается с $time.', vi: 'Mưa dự kiến bắt đầu lúc $time.');
+  String nowBriefRainStopAt(String time) => tr(en: 'Rain should ease around $time.', ru: 'Дождь должен прекратиться около $time.', vi: 'Mưa sẽ tạnh vào khoảng $time.');
+  String get nowBriefRainScattered => tr(en: 'Scattered showers in the next few hours.', ru: 'В ближайшие часы возможны кратковременные дожди.', vi: 'Mưa rào rải rác trong vài giờ tới.');
+  String get nowBriefRainPossibleAfternoon => tr(en: 'It may rain this afternoon.', ru: 'Днём возможен дождь.', vi: 'Có thể có mưa chiều nay.');
+  String get nowBriefRainPossibleEvening => tr(en: 'It may rain this evening.', ru: 'Вечером возможен дождь.', vi: 'Có thể có mưa tối nay.');
+  String get nowBriefRainUmbrella => tr(en: 'Take an umbrella.', ru: 'Возьмите зонт.', vi: 'Hãy mang theo ô/dù.');
+  String get nowBriefHealthTitle => tr(en: 'Environment & health', ru: 'Окружающая среда и здоровье', vi: 'Môi trường & sức khỏe');
+  String get nowBriefHealthAqi => tr(en: 'Take care outdoors: air quality is unhealthy. Wear a mask.', ru: 'Будьте осторожны на улице: качество воздуха вредно. Наденьте маску.', vi: 'Hãy thận trọng khi ở ngoài trời: chất lượng không khí không tốt cho sức khỏe. Hãy đeo khẩu trang khi ra ngoài.');
+  String nowBriefHealthUv(int value) => tr(en: "Today's maximum UV is $value. Use sunscreen.", ru: 'Максимальный УФ сегодня — $value. Используйте солнцезащитный крем.', vi: 'Chỉ số tia UV cao nhất hôm nay ở mức $value, hãy thoa kem chống nắng.');
+  String get nowBriefHealthHeat => tr(en: 'Severe midday heat warning.', ru: 'Предупреждение о сильной жаре в полдень.', vi: 'Cảnh báo nắng nóng gay gắt vào buổi trưa.');
+  String get nowBriefHealthWind => tr(en: 'Strong winds today.', ru: 'Сегодня сильный ветер.', vi: 'Hôm nay có gió mạnh.');
+  String get nowBriefHealthHumidity => tr(en: 'Humidity is high today.', ru: 'Сегодня высокая влажность.', vi: 'Độ ẩm không khí cao hôm nay.');
+  String get nowBriefTemperaturesTheseDays => tr(en: 'Temperatures these days', ru: 'Температура в эти дни', vi: 'Nhiệt độ những ngày này');
+  String get nowBriefTempTodaySimilar => tr(en: 'Today will feel much like yesterday.', ru: 'Сегодня будет примерно как вчера.', vi: 'Nhiệt độ hôm nay sẽ giống như hôm qua.');
+  String get nowBriefTempTodayHigher => tr(en: 'Today will be warmer than yesterday.', ru: 'Сегодня теплее, чем вчера.', vi: 'Nhiệt độ hôm nay sẽ cao hơn hôm qua.');
+  String get nowBriefTempTodayLower => tr(en: 'Today will be cooler than yesterday.', ru: 'Сегодня прохладнее, чем вчера.', vi: 'Nhiệt độ hôm nay sẽ thấp hơn hôm qua.');
+  String get nowBriefTempTomorrowSimilar => tr(en: 'Tomorrow will feel much like today.', ru: 'Завтра будет примерно как сегодня.', vi: 'Nhiệt độ ngày mai sẽ giống như hôm nay.');
+  String get nowBriefTempTomorrowHigher => tr(en: 'Tomorrow will be warmer than today.', ru: 'Завтра теплее, чем сегодня.', vi: 'Nhiệt độ ngày mai sẽ cao hơn hôm nay.');
+  String get nowBriefTempTomorrowLower => tr(en: 'Tomorrow will be cooler than today.', ru: 'Завтра прохладнее, чем сегодня.', vi: 'Nhiệt độ ngày mai sẽ thấp hơn hôm nay.');
+  String get nowBriefGeneralWeatherTitle => tr(en: 'Weather tip', ru: 'Совет о погоде', vi: 'Lời khuyên thời tiết');
+  String get nowBriefGeneralSunny => tr(en: 'A sunny, pleasant day.', ru: 'Солнечный и приятный день.', vi: 'Một ngày nắng đẹp và dễ chịu.');
+  String get nowBriefGeneralCloudy => tr(en: 'Cloudy throughout the day.', ru: 'Облачно в течение дня.', vi: 'Trời nhiều mây suốt cả ngày.');
+  String get nowBriefGeneralIdeal => tr(en: 'Ideal weather for outdoor activities.', ru: 'Идеальная погода для прогулок.', vi: 'Thời tiết lý tưởng cho các hoạt động ngoài trời.');
 
   String get nowBriefCaseLabel => tr(
     en: 'Case',
@@ -3218,10 +3251,29 @@ class AppStrings {
     ru: 'Приоритетные карточки показываются первыми в Now Brief.',
     vi: 'Thẻ ưu tiên sẽ hiện trước trong Now Brief.',
   );
+  // F77 drag order. Manual order is exact and stands
+  // the auto-promotion ranker down for page order;
+  // priority still boosts the widget highlight.
+  String get nowBriefCardOrderTitle => tr(
+    en: 'Card order',
+    ru: 'Порядок карточек',
+    vi: 'Thứ tự thẻ',
+  );
+  String get nowBriefCardOrderDescription => tr(
+    en: 'Drag to arrange cards your way. Your order is kept exactly; automatic promotion no longer reorders the page. Priority still boosts the widget.',
+    ru: 'Перетаскивайте карточки в нужном порядке. Порядок сохраняется точно; автоматическое продвижение больше не меняет страницу. Приоритет по-прежнему усиливает виджет.',
+    vi: 'Kéo thả để sắp xếp thẻ theo ý bạn. Thứ tự của bạn được giữ nguyên; tính năng tự đẩy thẻ sẽ không đổi thứ tự trang nữa. Ưu tiên vẫn tăng điểm cho widget.',
+  );
+  String get nowBriefCardOrderReset => tr(
+    en: 'Reset to automatic order',
+    ru: 'Сбросить к автоматическому порядку',
+    vi: 'Đặt lại thứ tự tự động',
+  );
   String nowBriefContentCardTitle(String id) => switch (id) {
         'weather' => nowBriefWeatherTitle,
         'alarm' => nowBriefAlarmTitle,
         'energy' => nowBriefEnergyTitle,
+        'health' => nowBriefHealthTitle,
         'devices' => tr(
             en: 'Device management',
             ru: 'Управление устройствами',
@@ -3237,6 +3289,86 @@ class AppStrings {
           ),
         _ => id,
       };
+  // F79 Health & Wellness. Sleep/steps/calories/
+  // hydration are real Health Connect values; the
+  // step goal is Now Brief's own, named as such.
+  // No medication/stress line exists: no legitimate
+  // local source, so nothing is invented.
+  String get nowBriefHealthTitle => tr(
+    en: 'Health & wellness',
+    ru: 'Здоровье и самочувствие',
+    vi: 'Sức khỏe & thể trạng',
+  );
+  String get nowBriefHealthIntro => tr(
+    en: 'Here is your health summary.',
+    ru: 'Ваша сводка о здоровье.',
+    vi: 'Đây là tổng kết sức khỏe của bạn.',
+  );
+  String get nowBriefHealthPermission => tr(
+    en: 'Tap to allow Now Brief to read sleep, steps, active calories and hydration from Health Connect. Samsung Health data appears after you enable sync to Health Connect.',
+    ru: 'Нажмите, чтобы разрешить Now Brief читать сон, шаги, активные калории и воду из Health Connect. Данные Samsung Health появятся после включения синхронизации с Health Connect.',
+    vi: 'Chạm để cho phép Now Brief đọc giấc ngủ, bước chân, calo vận động và lượng nước từ Health Connect. Dữ liệu Samsung Health sẽ hiện sau khi bạn bật đồng bộ sang Health Connect.',
+  );
+  String get nowBriefHealthNoData => tr(
+    en: 'No sleep, activity or hydration data has been recorded in Health Connect yet.',
+    ru: 'В Health Connect пока нет данных о сне, активности или воде.',
+    vi: 'Chưa có dữ liệu giấc ngủ, vận động hoặc lượng nước nào được ghi trong Health Connect.',
+  );
+  String get nowBriefHealthUnavailable => tr(
+    en: 'Health Connect is not available on this device.',
+    ru: 'Health Connect недоступен на этом устройстве.',
+    vi: 'Health Connect không khả dụng trên thiết bị này.',
+  );
+  String nowBriefHealthSleepGood(String duration, String deep) => tr(
+    en: 'You had a good, deep sleep last night: $duration${deep.isEmpty ? '' : ', including $deep of deep sleep'}.',
+    ru: 'Прошлой ночью вы спали хорошо и глубоко: $duration${deep.isEmpty ? '' : ', включая $deep глубокого сна'}.',
+    vi: 'Bạn đã có một giấc ngủ ngon và sâu giấc đêm qua: $duration${deep.isEmpty ? '' : ', trong đó ngủ sâu $deep'}.',
+  );
+  String nowBriefHealthSleepShort(String duration) => tr(
+    en: 'Last night\'s sleep was short: $duration. Try to rest earlier tonight.',
+    ru: 'Прошлой ночью сон был коротким: $duration. Постарайтесь лечь раньше сегодня.',
+    vi: 'Thời gian ngủ đêm qua ngắn: $duration. Hãy cố gắng nghỉ ngơi sớm hơn tối nay.',
+  );
+  String nowBriefHealthSleepLate(String duration) => tr(
+    en: 'You went to bed later than usual last night ($duration of sleep). Try to rest earlier tonight.',
+    ru: 'Прошлой ночью вы легли позже обычного (сон $duration). Постарайтесь лечь раньше сегодня.',
+    vi: 'Bạn đi ngủ muộn hơn thường lệ đêm qua (ngủ $duration), hãy cố gắng nghỉ ngơi sớm hơn tối nay.',
+  );
+  String nowBriefHealthSleepRegular(String duration) => tr(
+    en: 'You slept $duration last night.',
+    ru: 'Прошлой ночью вы спали $duration.',
+    vi: 'Đêm qua bạn đã ngủ $duration.',
+  );
+  String nowBriefHealthActivityGoal(int steps, int calories) => tr(
+    en: 'Congratulations! You reached today\'s Now Brief activity goal with $steps steps${calories > 0 ? ' and $calories active kcal' : ''}.',
+    ru: 'Поздравляем! Вы выполнили сегодняшнюю цель активности Now Brief: $steps шагов${calories > 0 ? ' и $calories активных ккал' : ''}.',
+    vi: 'Chúc mừng! Bạn đã hoàn thành mục tiêu vận động Now Brief hôm nay với $steps bước chân${calories > 0 ? ' và $calories kcal vận động' : ''}.',
+  );
+  String nowBriefHealthActivityRemaining(int remaining, int steps) => tr(
+    en: 'You have $steps steps today, $remaining steps short of the Now Brief goal.',
+    ru: 'Сегодня у вас $steps шагов, до цели Now Brief не хватает $remaining.',
+    vi: 'Hôm nay bạn đã đi $steps bước, còn thiếu $remaining bước nữa để hoàn thành mục tiêu Now Brief.',
+  );
+  String nowBriefHealthActivityBelow(int steps, int calories) => tr(
+    en: 'You were less active than your 7-day average today ($steps steps${calories > 0 ? ', $calories active kcal' : ''}). A gentle walk would help.',
+    ru: 'Сегодня вы были менее активны, чем в среднем за 7 дней ($steps шагов${calories > 0 ? ', $calories активных ккал' : ''}). Лёгкая прогулка поможет.',
+    vi: 'Hôm nay bạn ít vận động hơn mức trung bình 7 ngày ($steps bước${calories > 0 ? ', $calories kcal vận động' : ''}), hãy thử đi bộ nhẹ nhàng.',
+  );
+  String nowBriefHealthActivitySummary(int steps, int calories) => tr(
+    en: 'So far today: $steps steps${calories > 0 ? ' and $calories active kcal' : ''}.',
+    ru: 'Пока сегодня: $steps шагов${calories > 0 ? ' и $calories активных ккал' : ''}.',
+    vi: 'Tính đến lúc này hôm nay: $steps bước chân${calories > 0 ? ' và $calories kcal vận động' : ''}.',
+  );
+  String nowBriefHealthHydration(String litres) => tr(
+    en: 'You have recorded $litres L of water today. Time to stand up, stretch and drink a glass of water.',
+    ru: 'Сегодня записано $litres л воды. Пора встать, потянуться и выпить стакан воды.',
+    vi: 'Hôm nay bạn đã ghi $litres lít nước. Đã đến lúc đứng dậy vươn vai và uống một ly nước.',
+  );
+  String get nowBriefHealthStretch => tr(
+    en: 'Time to stand up, stretch and drink a glass of water.',
+    ru: 'Пора встать, потянуться и выпить стакан воды.',
+    vi: 'Đã đến lúc đứng dậy vươn vai và uống một ly nước.',
+  );
   // F60 morning-alarm card. Reference (Cường
   // 29/12): evening intro "Bạn đã đặt 1 chuông báo
   // cho buổi sáng" above a white card with a purple
@@ -3250,8 +3382,8 @@ class AppStrings {
     vi: 'Chuông báo buổi sáng',
   );
   String get nowBriefAlarmIntroPrefix => tr(
-    en: 'Your next ',
-    ru: 'Ваш следующий ',
+    en: "You've set your next ",
+    ru: 'Вы настроили следующий ',
     vi: 'Bạn đã đặt ',
   );
   String get nowBriefAlarmIntroTopic => tr(
@@ -3260,8 +3392,8 @@ class AppStrings {
     vi: 'chuông báo buổi sáng',
   );
   String get nowBriefAlarmIntroSuffix => tr(
-    en: ' is set.',
-    ru: ' уже установлен.',
+    en: '.',
+    ru: '.',
     vi: ' tiếp theo.',
   );
   String get nowBriefAlarmLoading => tr(
@@ -3355,9 +3487,9 @@ class AppStrings {
   // Health records today's point the card waits honestly
   // instead of relabelling yesterday's number.
   String get nowBriefEnergyWaitingToday => tr(
-    en: 'Today’s Energy Score is not ready yet. Tap to check again.',
-    ru: 'Показатель энергии на сегодня ещё не готов. Нажмите, чтобы проверить снова.',
-    vi: 'Điểm năng lượng của hôm nay chưa sẵn sàng. Chạm để kiểm tra lại.',
+    en: 'No recorded data for today yet. It will appear here as soon as Samsung Health has your Energy Score. Tap to check again.',
+    ru: 'Нет записанных данных на сегодня. Показатель появится здесь, как только Samsung Health его запишет. Нажмите, чтобы проверить снова.',
+    vi: 'Không có dữ liệu đã ghi cho hôm nay. Điểm sẽ hiện tại đây ngay khi Samsung Health có điểm năng lượng của bạn. Chạm để kiểm tra lại.',
   );
   String get nowBriefEnergyExcellent => tr(
     en: 'Excellent',
@@ -3393,9 +3525,9 @@ class AppStrings {
     vi: 'Giữ nhịp tốt hôm nay',
   );
   String get nowBriefEnergyAdviceExcellentBody => tr(
-    en: 'Your energy score is excellent today. Keep your usual sleep and activity routine to stay in this rhythm.',
-    ru: 'Сегодня показатель энергии отличный. Сохраняйте привычный режим сна и активности.',
-    vi: 'Điểm năng lượng hôm nay đang ở mức xuất sắc. Hãy giữ lịch ngủ và vận động quen thuộc để duy trì nhịp này.',
+    en: 'Your energy score is very good today. Use this energy for your important goals.',
+    ru: 'Сегодня ваш показатель энергии очень хороший. Используйте эту энергию для важных целей.',
+    vi: 'Điểm số năng lượng của bạn hôm nay rất tốt. Hãy tận dụng nguồn năng lượng này cho các mục tiêu quan trọng.',
   );
   String get nowBriefEnergyAdviceGoodTitle => tr(
     en: 'Keep the current rhythm',
@@ -3403,9 +3535,9 @@ class AppStrings {
     vi: 'Tiếp tục nhịp hiện tại',
   );
   String get nowBriefEnergyAdviceGoodBody => tr(
-    en: 'Your energy score is good today. A short walk or a few minutes of stretching during the day can help you feel fresher.',
-    ru: 'Сегодня показатель энергии хороший. Короткая прогулка или несколько минут растяжки днём помогут взбодриться.',
-    vi: 'Điểm năng lượng hôm nay đang tốt. Một quãng đi bộ ngắn hoặc vài phút giãn cơ trong ngày có thể giúp cơ thể tỉnh táo hơn.',
+    en: 'Your energy score is very good today. Use this energy for your important goals.',
+    ru: 'Сегодня ваш показатель энергии очень хороший. Используйте эту энергию для важных целей.',
+    vi: 'Điểm số năng lượng của bạn hôm nay rất tốt. Hãy tận dụng nguồn năng lượng này cho các mục tiêu quan trọng.',
   );
   String get nowBriefEnergyAdviceFairTitle => tr(
     en: 'Move gently',
@@ -3413,9 +3545,9 @@ class AppStrings {
     vi: 'Vận động nhẹ nhàng',
   );
   String get nowBriefEnergyAdviceFairBody => tr(
-    en: 'Your energy score is fair today. Stand up, stretch or take a short walk during the day, and prioritise rest in the evening.',
-    ru: 'Сегодня показатель энергии средний. Встаньте, потянитесь или немного прогуляйтесь днём и уделите вечеру отдыху.',
-    vi: 'Điểm năng lượng hôm nay ở mức khá. Hãy đứng dậy, giãn cơ hoặc đi bộ ngắn trong ngày, và ưu tiên nghỉ ngơi vào buổi tối.',
+    en: 'Your condition is stable. Keep a steady routine today.',
+    ru: 'Ваше состояние стабильно. Сохраняйте ровный режим сегодня.',
+    vi: 'Thể trạng của bạn đang ở mức ổn định. Hãy duy trì nhịp độ sinh hoạt đều đặn hôm nay.',
   );
   String get nowBriefEnergyAdviceAttentionTitle => tr(
     en: 'Prioritise recovery',
@@ -3423,9 +3555,9 @@ class AppStrings {
     vi: 'Ưu tiên phục hồi',
   );
   String get nowBriefEnergyAdviceAttentionBody => tr(
-    en: 'Your energy score needs attention today. Take today more gently, move lightly if it feels comfortable, and leave more time for rest.',
-    ru: 'Сегодня показатель энергии требует внимания. Проведите день спокойнее, двигайтесь легко, если это комфортно, и оставьте больше времени на отдых.',
-    vi: 'Điểm năng lượng hôm nay đang cần chú ý. Hãy giảm cường độ hôm nay, vận động nhẹ nếu thấy thoải mái và dành thêm thời gian nghỉ ngơi.',
+    en: 'Your energy score is a little low today. Prioritise gentle rest and avoid overexerting yourself.',
+    ru: 'Сегодня показатель энергии немного низкий. Уделите внимание лёгкому отдыху и избегайте перегрузок.',
+    vi: 'Điểm năng lượng hôm nay hơi thấp. Hãy ưu tiên nghỉ ngơi nhẹ nhàng và tránh tập luyện quá sức.',
   );
   String nowBriefEnergyDelta(int delta) => tr(
     en: delta >= 0

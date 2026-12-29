@@ -10,7 +10,7 @@ import android.content.Context
  * unselected do not appear) from interests/priority
  * (selected interests appear more often); see
  * FEATURE-REA sec. E/M/AA. LiveBridge only stores the
- * eight cards it can really render. A missing store is
+ * cards it can really render. A missing store is
  * the pre-F47 state, so every existing card defaults
  * to included — music included — with no priority.
  * Once the user saves anything, the stored sets are
@@ -23,14 +23,20 @@ internal object NowBriefContentSettings {
     private const val KEY_INCLUDED = "included"
     private const val KEY_PRIORITIZED = "prioritized"
     private const val KEY_ALARM_MIGRATED = "alarm_migrated"
+    private const val KEY_HEALTH_MIGRATED = "health_migrated"
     // F61: decayed interaction learning for the
     // auto-promotion ranker, encoded "id|score|epochMs".
     private const val KEY_INTERACTIONS = "interactions"
+    // F77: drag order is a sequence, so it persists as
+    // one comma-joined string (StringSet loses order).
+    private const val KEY_ORDER = "order"
+    private const val KEY_CUSTOM_ORDER = "custom_order"
 
     val CARD_IDS = listOf(
         "weather",
         "alarm",
         "energy",
+        "health",
         "devices",
         "phone",
         "wellbeing",
@@ -47,6 +53,8 @@ internal object NowBriefContentSettings {
             return mapOf(
                 "included" to CARD_IDS,
                 "prioritized" to emptyList<String>(),
+                "order" to CARD_IDS,
+                "customOrder" to false,
                 "interactions" to sanitizeInteractions(
                     prefs.getStringSet(KEY_INTERACTIONS, emptySet())
                 )
@@ -66,12 +74,28 @@ internal object NowBriefContentSettings {
                 .putStringSet(KEY_INCLUDED, included.toSet())
                 .apply()
         }
+        // F79: same one-time inclusion for the new
+        // Health & Wellness card.
+        if (!prefs.getBoolean(KEY_HEALTH_MIGRATED, false)) {
+            included = sanitize(included + "health")
+            prefs.edit()
+                .putBoolean(KEY_HEALTH_MIGRATED, true)
+                .putStringSet(KEY_INCLUDED, included.toSet())
+                .apply()
+        }
         val prioritized = sanitize(
             prefs.getStringSet(KEY_PRIORITIZED, emptySet())
         ).filter { it in included }
         return mapOf(
             "included" to included,
             "prioritized" to prioritized,
+            "order" to sanitizeOrder(
+                prefs.getString(KEY_ORDER, null)
+                    ?.split(",")
+            ),
+            "customOrder" to prefs.getBoolean(
+                KEY_CUSTOM_ORDER, false
+            ),
             "interactions" to sanitizeInteractions(
                 prefs.getStringSet(KEY_INTERACTIONS, emptySet())
             )
@@ -82,7 +106,9 @@ internal object NowBriefContentSettings {
         context: Context,
         included: Collection<String>?,
         prioritized: Collection<String>?,
-        interactions: Collection<String>? = null
+        interactions: Collection<String>? = null,
+        order: Collection<String>? = null,
+        customOrder: Boolean = false
     ) {
         val cleanIncluded = sanitize(included)
         val cleanPrioritized = sanitize(prioritized)
@@ -101,6 +127,11 @@ internal object NowBriefContentSettings {
                 KEY_PRIORITIZED,
                 cleanPrioritized.toSet()
             )
+            .putString(
+                KEY_ORDER,
+                sanitizeOrder(order).joinToString(",")
+            )
+            .putBoolean(KEY_CUSTOM_ORDER, customOrder)
             .apply {
                 // Null means "keep learned stats": a
                 // customize save must not erase them.
@@ -140,5 +171,20 @@ internal object NowBriefContentSettings {
             byId[parts[0]] = item
         }
         return CARD_IDS.mapNotNull { byId[it] }
+    }
+    /** F77: drag order sanitised to a permutation of
+     * the real cards; missing cards append in base
+     * order, unknown/duplicate ids drop. */
+    internal fun sanitizeOrder(
+        ids: Collection<String>?
+    ): List<String> {
+        val out = mutableListOf<String>()
+        for (id in ids.orEmpty()) {
+            if (id in CARD_IDS && id !in out) out.add(id)
+        }
+        for (id in CARD_IDS) {
+            if (id !in out) out.add(id)
+        }
+        return out
     }
 }

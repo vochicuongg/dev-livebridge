@@ -911,12 +911,18 @@ class LiveBridgePlatform {
   static Future<bool> setNowBriefContentSettings({
     required List<String> included,
     required List<String> prioritized,
+    // F77: user-dragged card order + whether it is
+    // active (exact page order, ranker stands down).
+    List<String>? order,
+    bool customOrder = false,
     // F61: decayed interaction stats for the ranker;
     // null keeps the stored stats untouched.
     List<String>? interactions,
   }) => _askBool('setNowBriefContentSettings', {
     'included': included,
     'prioritized': prioritized,
+    'order': order,
+    'customOrder': customOrder,
     'interactions': interactions,
   });
   static Future<Map<dynamic, dynamic>?> getNowBriefData({
@@ -1074,6 +1080,15 @@ class LiveBridgePlatform {
         'getNowBriefEnergyIcon',
         <String, String>{'level': level},
       );
+  // F79: Health Connect sleep/steps/calories/hydration.
+  // Permission entry is the health card tap inside Open
+  // Now Brief, like Usage Access; no settings row.
+  static Future<Map<dynamic, dynamic>?> getNowBriefHealth() =>
+      _channel.invokeMapMethod<dynamic, dynamic>(
+        'getNowBriefHealth',
+      );
+  static Future<bool> openNowBriefHealthPermissions() =>
+      _askBool('openNowBriefHealthPermissions');
   static Future<bool> openSamsungHealth() =>
       _askBool('openSamsungHealth');
   static Future<bool> openNowBriefUsageAccess() =>

@@ -76,3 +76,25 @@ class NowBriefScrollDirectionTracker {
 /// instantly at full opacity (false).
 bool nowBriefRevealAnimates(NowBriefScrollDirection direction) =>
     direction != NowBriefScrollDirection.up;
+
+/// F77: one reveal pass per Brief entry. A card that
+/// already revealed this entry (even if the lazy sliver
+/// disposed and rebuilt it off-screen) and any card
+/// first built after the user reached the page bottom
+/// settle instantly. Only leaving/re-entering Brief
+/// (or the widget entrance replay) re-arms the pass.
+bool nowBriefRevealOnceAnimates({
+  required NowBriefScrollDirection direction,
+  required bool alreadyRevealed,
+  required bool passComplete,
+}) =>
+    nowBriefRevealAnimates(direction) &&
+    !alreadyRevealed &&
+    !passComplete;
+
+/// F77: reaching the bottom completes the pass.
+bool nowBriefRevealPassComplete({
+  required double pixels,
+  required double maxScrollExtent,
+}) =>
+    maxScrollExtent > 0 && pixels >= maxScrollExtent - 2;

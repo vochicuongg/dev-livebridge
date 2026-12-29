@@ -71,7 +71,7 @@ internal object NowBriefNews {
     const val STALE_MS = 30L * 60L * 1000L
     private const val MAX_ITEMS = 10
     private const val MAX_PER_SOURCE = 3
-    private const val MAX_PER_FEED = 12
+    private const val MAX_PER_FEED = 8
 
     // F42 topics. Ids are stable storage keys; labels
     // live in Dart strings. ai/security have no section
@@ -472,6 +472,13 @@ internal object NowBriefNews {
         val topics: List<String>
     )
 
+    // F77: statusMap is called on entry, resume, widget
+    // and topics paths; re-parsing the JSON cache each
+    // time is wasted work on the caller's thread.
+    // Memoised by the raw cache string + dismissed set.
+    private var statusMemoKey: String? = null
+    private var statusMemoValue: Map<String, Any?>? = null
+
     fun statusMap(
         context: Context,
         languageRaw: String?
@@ -479,6 +486,30 @@ internal object NowBriefNews {
         val language = normalizeLanguage(languageRaw)
         val prefs = prefs(context)
         val raw = prefs.getString(keyItems(language), null)
+        val memoKey = language + "|" +
+            (raw?.hashCode() ?: 0) + "|" +
+            prefs.getLong(keyFetchedAt(language), 0L) + "|" +
+            dismissedLinks(context).hashCode() + "|" +
+            selectedTopics(context).joinToString(",")
+        synchronized(this) {
+            if (memoKey == statusMemoKey) {
+                statusMemoValue?.let { return it }
+            }
+        }
+        val result = statusMapUncached(context, language, raw)
+        synchronized(this) {
+            statusMemoKey = memoKey
+            statusMemoValue = result
+        }
+        return result
+    }
+
+    private fun statusMapUncached(
+        context: Context,
+        language: String,
+        raw: String?
+    ): Map<String, Any?> {
+        val prefs = prefs(context)
         val items = mutableListOf<Map<String, Any?>>()
         var poisoned = false
         if (!raw.isNullOrBlank()) {
@@ -642,9 +673,38 @@ internal object NowBriefNews {
                     .getOrDefault(emptyList())
                 synchronized(collected) { collected.addAll(items) }
                 latch.countDown()
-            }.start()
+            }.apply { isDaemon = true }.start()
         }
-        latch.await(20L, TimeUnit.SECONDS)
+        // F77: do not wait for every feed. Vietnamese
+        // has 18 section feeds; one slow source used to
+        // hold the whole card for up to 20s. Return as
+        // soon as enough real stories from enough
+        // sources are in (ranking caps per source/topic
+        // anyway), with a hard 6s ceiling. Late feeds
+        // are daemon threads and simply land unused;
+        // the next stale refresh picks them up.
+        val deadline = System.currentTimeMillis() + 6_000L
+        while (System.currentTimeMillis() < deadline) {
+            if (latch.await(150L, TimeUnit.MILLISECONDS)) {
+                break
+            }
+            val snapshot = synchronized(collected) {
+                collected.toList()
+            }
+            val sources = snapshot.map { it.source }.toSet()
+            val elapsed = 6_000L -
+                (deadline - System.currentTimeMillis())
+            if (snapshot.size >= 40 && sources.size >= 3 &&
+                elapsed >= 1_200L
+            ) {
+                break
+            }
+            if (snapshot.size >= 24 && sources.size >= 3 &&
+                elapsed >= 2_500L
+            ) {
+                break
+            }
+        }
         if (collected.isEmpty()) {
             // Network failure keeps the cached stories;
             // the card never blanks over a failed refresh.
@@ -767,8 +827,8 @@ internal object NowBriefNews {
     private fun fetchFeed(feed: Feed): List<Item> {
         val connection =
             URL(feed.url).openConnection() as HttpURLConnection
-        connection.connectTimeout = 8_000
-        connection.readTimeout = 8_000
+        connection.connectTimeout = 4_000
+        connection.readTimeout = 4_000
         connection.setRequestProperty(
             "User-Agent",
             "Mozilla/5.0 (Linux; Android) LiveBridge NowBrief"
@@ -783,9 +843,22 @@ internal object NowBriefNews {
             ) {
                 return emptyList()
             }
+            // F77: bounded body — RSS heads carry the
+            // newest items first, and parseFeed stops at
+            // MAX_PER_FEED anyway; a huge feed must not
+            // be read whole into memory.
             val body = connection.inputStream
                 .bufferedReader(Charsets.UTF_8)
-                .use { it.readText() }
+                .use { reader ->
+                    val out = StringBuilder()
+                    val buffer = CharArray(8192)
+                    while (out.length < 512_000) {
+                        val read = reader.read(buffer)
+                        if (read < 0) break
+                        out.append(buffer, 0, read)
+                    }
+                    out.toString()
+                }
             return parseFeed(feed, body)
         } finally {
             connection.disconnect()

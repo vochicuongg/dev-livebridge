@@ -295,3 +295,259 @@ NowBriefWeatherStripSlot? nowBriefNextSunEvent({
   }
   return next;
 }
+
+/// F78 weather insight groups supplied by Cường:
+/// upcoming rain, temperatures these days,
+/// environment/health warnings, and general tips.
+/// The selector is pure and data-driven; wording is
+/// localized in the screen. At most two rows, ordered
+/// rain -> health -> temperature -> solar -> general,
+/// so the established solar row remains whenever no
+/// rain/health warning needs its slot.
+enum NowBriefWeatherInsightKind {
+  rainStart,
+  rainStop,
+  rainScattered,
+  rainPossible,
+  healthAqi,
+  healthUv,
+  healthHeat,
+  healthWind,
+  healthHumidity,
+  temperatureToday,
+  temperatureTomorrow,
+  solar,
+  generalSunny,
+  generalCloudy,
+  generalIdeal,
+}
+
+class NowBriefWeatherInsight {
+  const NowBriefWeatherInsight(
+    this.kind, {
+    this.at,
+    this.value,
+    this.comparison,
+    this.sunEvent,
+    this.umbrella = false,
+    this.evening = false,
+  });
+
+  final NowBriefWeatherInsightKind kind;
+  final DateTime? at;
+  final num? value;
+  final NowBriefTempComparison? comparison;
+  final NowBriefSunEventKind? sunEvent;
+  final bool umbrella;
+  final bool evening;
+}
+
+bool _isRainCode(int code) =>
+    (code >= 51 && code <= 67) ||
+    (code >= 80 && code <= 82) ||
+    code >= 95;
+
+List<NowBriefWeatherInsight> nowBriefWeatherInsights({
+  required DateTime now,
+  required NowBriefPeriod period,
+  required List<dynamic> hourly,
+  int weatherCode = -1,
+  num? temperature,
+  num? high,
+  num? yesterdayHigh,
+  num? tomorrowHigh,
+  num? uvIndex,
+  num? usAqi,
+  num? humidity,
+  num? windSpeed,
+  num? apparentTemperature,
+  bool showUv = false,
+  NowBriefWeatherStripSlot? nextSun,
+}) {
+  final DateTime hourStart = DateTime(now.year, now.month, now.day, now.hour);
+  final List<({DateTime at, int code, double precip, double prob, double wind})>
+  hours = <({DateTime at, int code, double precip, double prob, double wind})>[];
+  for (final dynamic item in hourly) {
+    if (item is! Map) continue;
+    final DateTime? at = DateTime.tryParse(item['time']?.toString() ?? '');
+    if (at == null || at.isBefore(hourStart)) continue;
+    if (at.isAfter(now.add(const Duration(hours: 12)))) continue;
+    hours.add((
+      at: at,
+      code: item['weatherCode'] is num
+          ? (item['weatherCode'] as num).toInt()
+          : -1,
+      precip: item['precipitation'] is num
+          ? (item['precipitation'] as num).toDouble()
+          : 0,
+      prob: item['precipitationProbability'] is num
+          ? (item['precipitationProbability'] as num).toDouble()
+          : 0,
+      wind: item['windSpeed'] is num
+          ? (item['windSpeed'] as num).toDouble()
+          : 0,
+    ));
+  }
+  hours.sort((a, b) => a.at.compareTo(b.at));
+  bool rainy(({DateTime at, int code, double precip, double prob, double wind}) h) =>
+      h.precip >= 0.1 || (_isRainCode(h.code) && h.prob >= 50) ||
+      (h.precip > 0 && _isRainCode(h.code));
+  // Legacy caches have codes but no precip/probability:
+  // a real rain code alone is still forecast evidence.
+  bool legacyRainy(
+    ({DateTime at, int code, double precip, double prob, double wind}) h,
+  ) => rainy(h) || (h.precip == 0 && h.prob == 0 && _isRainCode(h.code));
+
+  final List<NowBriefWeatherInsight> rows = <NowBriefWeatherInsight>[];
+  final bool rainingNow = _isRainCode(weatherCode) ||
+      (hours.isNotEmpty && legacyRainy(hours.first));
+  if (rainingNow && hours.isNotEmpty) {
+    final int dry = hours.indexWhere((h) => !legacyRainy(h));
+    if (dry > 0) {
+      rows.add(
+        NowBriefWeatherInsight(
+          NowBriefWeatherInsightKind.rainStop,
+          at: hours[dry].at,
+        ),
+      );
+    } else {
+      rows.add(
+        const NowBriefWeatherInsight(
+          NowBriefWeatherInsightKind.rainScattered,
+          umbrella: true,
+        ),
+      );
+    }
+  } else if (hours.isNotEmpty) {
+    final int first = hours.indexWhere(legacyRainy);
+    if (first >= 0) {
+      final h = hours[first];
+      final bool scattered = (h.code >= 80 && h.code <= 82) ||
+          hours.skip(first).take(4).where(legacyRainy).length <
+              hours.skip(first).take(4).length;
+      rows.add(
+        NowBriefWeatherInsight(
+          scattered
+              ? NowBriefWeatherInsightKind.rainScattered
+              : NowBriefWeatherInsightKind.rainStart,
+          at: h.at,
+          umbrella: h.at.difference(now).inHours <= 6,
+        ),
+      );
+    } else {
+      final possibleHours = hours.where((h) => h.prob >= 40).toList();
+      final possible = possibleHours.isEmpty ? null : possibleHours.first;
+      if (possible != null) {
+        rows.add(
+          NowBriefWeatherInsight(
+            NowBriefWeatherInsightKind.rainPossible,
+            at: possible.at,
+            evening: possible.at.hour >= 17,
+            umbrella: possible.at.difference(now).inHours <= 6,
+          ),
+        );
+      }
+    }
+  }
+
+  // Environment/health: only over thresholds.
+  final double maxWind = <double>[
+    if (windSpeed != null) windSpeed.toDouble(),
+    ...hours.map((h) => h.wind),
+  ].fold(0, (a, b) => a > b ? a : b);
+  if (usAqi != null && usAqi > 100) {
+    rows.add(
+      NowBriefWeatherInsight(
+        NowBriefWeatherInsightKind.healthAqi,
+        value: usAqi,
+      ),
+    );
+  } else if (showUv && uvIndex != null && uvIndex >= 6) {
+    rows.add(
+      NowBriefWeatherInsight(
+        NowBriefWeatherInsightKind.healthUv,
+        value: uvIndex,
+      ),
+    );
+  } else if ((high != null && high >= 35) ||
+      (apparentTemperature != null && apparentTemperature >= 38)) {
+    rows.add(
+      NowBriefWeatherInsight(
+        NowBriefWeatherInsightKind.healthHeat,
+        value: high ?? apparentTemperature,
+      ),
+    );
+  } else if (maxWind >= 30) {
+    rows.add(
+      NowBriefWeatherInsight(
+        NowBriefWeatherInsightKind.healthWind,
+        value: maxWind,
+      ),
+    );
+  } else if (humidity != null && humidity >= 85) {
+    rows.add(
+      NowBriefWeatherInsight(
+        NowBriefWeatherInsightKind.healthHumidity,
+        value: humidity,
+      ),
+    );
+  }
+
+  final bool eveningBrief =
+      period == NowBriefPeriod.evening || period == NowBriefPeriod.night;
+  if (eveningBrief && tomorrowHigh != null && high != null) {
+    rows.add(
+      NowBriefWeatherInsight(
+        NowBriefWeatherInsightKind.temperatureTomorrow,
+        comparison: nowBriefTempComparison(tomorrowHigh, high),
+      ),
+    );
+  } else if (high != null && yesterdayHigh != null) {
+    rows.add(
+      NowBriefWeatherInsight(
+        NowBriefWeatherInsightKind.temperatureToday,
+        comparison: nowBriefTempComparison(high, yesterdayHigh),
+      ),
+    );
+  }
+
+  if (nextSun != null) {
+    rows.add(
+      NowBriefWeatherInsight(
+        NowBriefWeatherInsightKind.solar,
+        at: nextSun.at,
+        sunEvent: nextSun.sunEvent,
+      ),
+    );
+  }
+
+  if (rows.length < 2) {
+    final bool stable = !rainingNow &&
+        hours.take(6).every((h) => !legacyRainy(h) && h.prob < 40) &&
+        maxWind < 20 &&
+        (usAqi == null || usAqi <= 100);
+    if (stable && weatherCode == 3) {
+      rows.add(
+        const NowBriefWeatherInsight(
+          NowBriefWeatherInsightKind.generalCloudy,
+        ),
+      );
+    } else if (stable &&
+        (weatherCode == 0 || weatherCode == 1) &&
+        temperature != null &&
+        temperature >= 18 &&
+        temperature <= 32) {
+      rows.add(
+        const NowBriefWeatherInsight(NowBriefWeatherInsightKind.generalSunny),
+      );
+    } else if (stable &&
+        temperature != null &&
+        temperature >= 18 &&
+        temperature <= 32) {
+      rows.add(
+        const NowBriefWeatherInsight(NowBriefWeatherInsightKind.generalIdeal),
+      );
+    }
+  }
+  return rows.take(2).toList();
+}

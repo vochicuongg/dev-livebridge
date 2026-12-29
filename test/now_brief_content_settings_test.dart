@@ -71,10 +71,49 @@ void main() {
         },
       );
 
-      expect(settings.toMap(), <String, List<String>>{
-        'included': <String>['weather', 'music', 'news'],
-        'prioritized': <String>['weather', 'news'],
-      });
+      expect(settings.toMap()['included'],
+          <String>['weather', 'music', 'news']);
+      expect(settings.toMap()['prioritized'],
+          <String>['weather', 'news']);
+      expect(settings.customOrder, isFalse);
+    });
+    test('drag order is exact and survives toggles', () {
+      final dragged = <String>[
+        'news', 'energy', 'weather', 'alarm',
+        'devices', 'phone', 'wellbeing', 'music',
+      ];
+      final settings = NowBriefContentSettings.defaults()
+          .withPrioritized('weather', true)
+          .withOrder(dragged)
+          .withIncluded('alarm', false);
+      expect(settings.customOrder, isTrue);
+      expect(settings.orderedIncludedIds, <String>[
+        'news', 'energy', 'weather',
+        'devices', 'phone', 'wellbeing', 'music',
+      ]);
+      // Re-enabling returns the card to its dragged slot.
+      expect(
+        settings.withIncluded('alarm', true).orderedIncludedIds,
+        dragged,
+      );
+      // Reset returns to priority/ranker ordering.
+      final reset = settings.resetOrder();
+      expect(reset.customOrder, isFalse);
+      expect(reset.orderedIncludedIds.first, 'weather');
+    });
+
+    test('fromMap sanitizes drag order', () {
+      final settings = NowBriefContentSettings.fromMap(
+        <String, Object?>{
+          'included': nowBriefContentCardIds,
+          'prioritized': <String>[],
+          'order': <String>['news', 'news', 'bogus', 'weather'],
+          'customOrder': true,
+        },
+      );
+      expect(settings.order.first, 'news');
+      expect(settings.order.toSet(), nowBriefContentCardIds.toSet());
+      expect(settings.order.length, nowBriefContentCardIds.length);
     });
   });
 }

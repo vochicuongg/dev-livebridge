@@ -2,6 +2,7 @@ package com.kakao.taxi.liveupdate
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import com.kakao.taxi.R
 import org.junit.Test
 
 class NowBriefWidgetTextTest {
@@ -201,6 +202,40 @@ class NowBriefWidgetTextTest {
                 urgent, "weather", "d:MORNING",
                 "d:MORNING", 1_000L, 2_000L
             )?.id
+        )
+    }
+
+    @Test
+    fun resizeChoosesLayoutByCellSize() {
+        val fallback = R.layout.now_brief_widget_2x2
+        // Standard dp cells and larger Flip5 cells.
+        assertEquals(
+            R.layout.now_brief_widget_2x1,
+            NowBriefWidget.layoutForSize(110, 40, fallback)
+        )
+        assertEquals(
+            R.layout.now_brief_widget_2x1,
+            NowBriefWidget.layoutForSize(160, 70, fallback)
+        )
+        assertEquals(
+            R.layout.now_brief_widget_2x2,
+            NowBriefWidget.layoutForSize(110, 110, fallback)
+        )
+        assertEquals(
+            R.layout.now_brief_widget_2x2,
+            NowBriefWidget.layoutForSize(160, 183, fallback)
+        )
+        assertEquals(
+            R.layout.now_brief_widget_4x2,
+            NowBriefWidget.layoutForSize(250, 110, fallback)
+        )
+        assertEquals(
+            R.layout.now_brief_widget_4x2,
+            NowBriefWidget.layoutForSize(332, 183, fallback)
+        )
+        // No size reported yet: provider default stands.
+        assertEquals(
+            fallback, NowBriefWidget.layoutForSize(0, 0, fallback)
         )
     }
 }

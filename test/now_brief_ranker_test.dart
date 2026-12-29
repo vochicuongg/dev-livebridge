@@ -32,6 +32,17 @@ void main() {
     now: now,
   );
 
+  test('dragged manual order beats ranker and priority', () {
+    final dragged = <String>[
+      'news', 'music', 'wellbeing', 'phone',
+      'devices', 'energy', 'alarm', 'weather',
+    ];
+    final settings = NowBriefContentSettings.defaults()
+        .withPrioritized('weather', true)
+        .withOrder(dragged);
+    expect(rank(settings, ctx(phone: 5, playing: true)), dragged);
+  });
+
   test('manual priority wins over urgent auto promotion', () {
     final settings = NowBriefContentSettings.defaults()
         .withPrioritized('news', true);

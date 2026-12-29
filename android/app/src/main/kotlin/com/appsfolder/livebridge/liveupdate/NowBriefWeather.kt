@@ -81,6 +81,9 @@ internal object NowBriefWeather {
     private const val KEY_FETCHED_AT = "fetched_at"
     private const val KEY_UV = "uv_index"
     private const val KEY_AQI = "us_aqi"
+    private const val KEY_HUMIDITY = "humidity"
+    private const val KEY_WIND = "wind_speed"
+    private const val KEY_APPARENT = "apparent_temperature"
     // F60: v2 re-asks once on first F60 open for
     // coarse-only users whose earlier approximate choice
     // left the ward permanently blank (screenshot
@@ -299,6 +302,15 @@ internal object NowBriefWeather {
             } else {
                 null
             },
+            "humidity" to if (fetchedAt > 0L &&
+                prefs.contains(KEY_HUMIDITY)
+            ) prefs.getFloat(KEY_HUMIDITY, Float.NaN).toDouble() else null,
+            "windSpeed" to if (fetchedAt > 0L &&
+                prefs.contains(KEY_WIND)
+            ) prefs.getFloat(KEY_WIND, Float.NaN).toDouble() else null,
+            "apparentTemperature" to if (fetchedAt > 0L &&
+                prefs.contains(KEY_APPARENT)
+            ) prefs.getFloat(KEY_APPARENT, Float.NaN).toDouble() else null,
             "placeName" to placeName,
             "placeLevel" to if (placeName == null) null else 0,
             "locationCheckedAt" to
@@ -994,8 +1006,12 @@ internal object NowBriefWeather {
             "https://api.open-meteo.com/v1/forecast" +
                 "?latitude=" + String.format(Locale.US, "%.2f", lat) +
                 "&longitude=" + String.format(Locale.US, "%.2f", lon) +
-                "&current=temperature_2m,weather_code,is_day" +
-                "&hourly=temperature_2m,weather_code,is_day" +
+                "&current=temperature_2m,weather_code,is_day," +
+                "relative_humidity_2m,apparent_temperature," +
+                "wind_speed_10m" +
+                "&hourly=temperature_2m,weather_code,is_day," +
+                "precipitation,precipitation_probability," +
+                "relative_humidity_2m,wind_speed_10m" +
                 "&daily=temperature_2m_max,temperature_2m_min," +
                 "uv_index_max,sunrise,sunset" +
                 "&timezone=auto&past_days=1&forecast_days=2"
@@ -1044,11 +1060,29 @@ internal object NowBriefWeather {
                 editor.putBoolean(
                     KEY_IS_DAY, current.optInt("is_day", 1) == 1
                 )
+                if (current.has("relative_humidity_2m")) {
+                    editor.putFloat(KEY_HUMIDITY,
+                        current.getDouble("relative_humidity_2m").toFloat())
+                }
+                if (current.has("wind_speed_10m")) {
+                    editor.putFloat(KEY_WIND,
+                        current.getDouble("wind_speed_10m").toFloat())
+                }
+                if (current.has("apparent_temperature")) {
+                    editor.putFloat(KEY_APPARENT,
+                        current.getDouble("apparent_temperature").toFloat())
+                }
                 val hourly = root.getJSONObject("hourly")
                 val times = hourly.getJSONArray("time")
                 val temps = hourly.getJSONArray("temperature_2m")
                 val codes = hourly.getJSONArray("weather_code")
                 val days = hourly.getJSONArray("is_day")
+                val precips = hourly.optJSONArray("precipitation")
+                val probs = hourly.optJSONArray(
+                    "precipitation_probability")
+                val humidities = hourly.optJSONArray(
+                    "relative_humidity_2m")
+                val winds = hourly.optJSONArray("wind_speed_10m")
                 val nowHour = current.getString("time")
                     .substring(0, 13)
                 // F18: cache 12 hours; the page shows the
@@ -1057,7 +1091,7 @@ internal object NowBriefWeather {
                 // hourly refresh is still in flight.
                 val strip = JSONArray()
                 for (i in 0 until times.length()) {
-                    if (strip.length() >= 12) break
+                    if (strip.length() >= 24) break
                     val t = times.getString(i)
                     if (t.substring(0, 13) < nowHour) continue
                     strip.put(
@@ -1066,6 +1100,14 @@ internal object NowBriefWeather {
                             .put("temperature", temps.getDouble(i))
                             .put("weatherCode", codes.getInt(i))
                             .put("isDay", days.getInt(i) == 1)
+                            .put("precipitation",
+                                precips?.optDouble(i, 0.0) ?: 0.0)
+                            .put("precipitationProbability",
+                                probs?.optDouble(i, 0.0) ?: 0.0)
+                            .put("humidity",
+                                humidities?.optDouble(i, 0.0) ?: 0.0)
+                            .put("windSpeed",
+                                winds?.optDouble(i, 0.0) ?: 0.0)
                     )
                 }
                 if (strip.length() > 0) {
@@ -1513,6 +1555,11 @@ internal object NowBriefWeather {
                     "temperature" to item.optDouble("temperature"),
                     "weatherCode" to code,
                     "isDay" to isDay,
+                    "precipitation" to item.optDouble("precipitation"),
+                    "precipitationProbability" to
+                        item.optDouble("precipitationProbability"),
+                    "humidity" to item.optDouble("humidity"),
+                    "windSpeed" to item.optDouble("windSpeed"),
                     "iconPng" to weatherIconPng(context, code, isDay)
                 )
             }

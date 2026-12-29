@@ -21,6 +21,14 @@
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
+    <!-- Feature F79: Health & Wellness insights, read-only
+         Health Connect data shown on-device in Now Brief.
+         Granted from the health card inside Open Now Brief. -->
+    <uses-permission android:name="android.permission.health.READ_SLEEP" />
+    <uses-permission android:name="android.permission.health.READ_STEPS" />
+    <uses-permission
+        android:name="android.permission.health.READ_ACTIVE_CALORIES_BURNED" />
+    <uses-permission android:name="android.permission.health.READ_HYDRATION" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
@@ -65,6 +73,20 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".liveupdate.HealthPermissionsRationaleActivity"
+            android:exported="true"
+            android:theme="@style/LaunchTheme" />
+        <activity-alias
+            android:name=".liveupdate.HealthPermissionsRationaleAlias"
+            android:exported="true"
+            android:targetActivity=".liveupdate.HealthPermissionsRationaleActivity"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity-alias>
         <service
             android:name=".liveupdate.LiveUpdateNotificationListenerService"
             android:exported="false"

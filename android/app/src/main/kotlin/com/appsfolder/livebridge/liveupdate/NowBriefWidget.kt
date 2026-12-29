@@ -88,19 +88,66 @@ internal object NowBriefWidget {
 
     fun updateOne(context: Context, layout: Int, id: Int) {
         AppWidgetManager.getInstance(context)
-            .updateAppWidget(id, build(context, layout, id))
+            .updateAppWidget(
+                id, build(context, layoutForId(context, id, layout), id)
+            )
     }
 
-    fun layoutForId(context: Context, id: Int): Int {
-        val info = AppWidgetManager.getInstance(context)
-            .getAppWidgetInfo(id)
-        return when (info?.provider?.className) {
+    /**
+     * F76: one placed widget can be drag-resized
+     * between 2x1, 2x2 and 4x2. The provider only
+     * supplies the starting layout; the current cell
+     * size from AppWidgetManager options decides which
+     * layout is drawn, so resizing a 2x1 up shows the
+     * 2x2/4x2 content (ranked highlight included) and
+     * shrinking back shows the 2x1 capsule. Settings
+     * stay keyed by widget id, untouched by resizing.
+     * Thresholds sit between the standard cell sizes
+     * (2 cells = 110dp, 4 cells = 250dp wide;
+     * 1 cell = 40dp, 2 cells = 110dp tall) and the
+     * larger Flip5 cells, so both report correctly.
+     * Missing/zero options fall back to the provider
+     * default, keeping picker/first placement stable.
+     */
+    fun layoutForSize(
+        widthDp: Int, heightDp: Int, fallback: Int
+    ): Int {
+        if (widthDp <= 0 || heightDp <= 0) return fallback
+        return when {
+            heightDp < 75 -> R.layout.now_brief_widget_2x1
+            widthDp >= 200 -> R.layout.now_brief_widget_4x2
+            else -> R.layout.now_brief_widget_2x2
+        }
+    }
+
+    fun layoutForId(
+        context: Context, id: Int,
+        fallback: Int = R.layout.now_brief_widget_2x1
+    ): Int {
+        val manager = AppWidgetManager.getInstance(context)
+        val providerLayout = when (
+            manager.getAppWidgetInfo(id)?.provider?.className
+        ) {
             NowBriefWidget2x2::class.java.name ->
                 R.layout.now_brief_widget_2x2
             NowBriefWidget4x2::class.java.name ->
                 R.layout.now_brief_widget_4x2
-            else -> R.layout.now_brief_widget_2x1
+            NowBriefWidget2x1::class.java.name ->
+                R.layout.now_brief_widget_2x1
+            else -> fallback
         }
+        val options = runCatching {
+            manager.getAppWidgetOptions(id)
+        }.getOrNull() ?: return providerLayout
+        return layoutForSize(
+            options.getInt(
+                AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH
+            ),
+            options.getInt(
+                AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT
+            ),
+            providerLayout
+        )
     }
 
     fun updateAll(context: Context) {
@@ -115,7 +162,11 @@ internal object NowBriefWidget {
             )
             ids.forEach { id ->
                 manager.updateAppWidget(
-                    id, build(context, layout, id)
+                    id,
+                    build(
+                        context,
+                        layoutForId(context, id, layout), id
+                    )
                 )
             }
         }
@@ -609,7 +660,12 @@ abstract class NowBriefWidgetProvider(
     ) {
         ids.forEach { id ->
             manager.updateAppWidget(
-                id, NowBriefWidget.build(context, layout, id)
+                id,
+                NowBriefWidget.build(
+                    context,
+                    NowBriefWidget.layoutForId(context, id, layout),
+                    id
+                )
             )
         }
         // F66: Android's minimum widget period is
@@ -622,6 +678,29 @@ abstract class NowBriefWidgetProvider(
         NowBriefWeather.refreshPeriodic(context) {
             pending.finish()
         }
+    }
+
+    // F76: drag-resize swaps 2x1/2x2/4x2 layout
+    // immediately, using the size the launcher just
+    // reported rather than waiting for the next update.
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        manager: AppWidgetManager,
+        id: Int,
+        newOptions: Bundle
+    ) {
+        val resized = NowBriefWidget.layoutForSize(
+            newOptions.getInt(
+                AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH
+            ),
+            newOptions.getInt(
+                AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT
+            ),
+            layout
+        )
+        manager.updateAppWidget(
+            id, NowBriefWidget.build(context, resized, id)
+        )
     }
 
     override fun onEnabled(context: Context) {

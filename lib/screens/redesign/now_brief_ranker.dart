@@ -14,6 +14,8 @@ import 'now_brief_period.dart';
 /// below is a labelled clone choice, not Samsung's.
 ///
 /// Clone rules, in order:
+/// 0. F77: a user-dragged manual order renders exactly
+///    as dragged; auto-promotion does not reorder it.
 /// 1. A card the user excluded never renders, however
 ///    urgent its context or learned score.
 /// 2. Cards the user manually prioritised always come
@@ -35,6 +37,7 @@ class NowBriefRankContext {
     this.weatherCode,
     this.temperature,
     this.energyScore,
+    this.hasHealth = false,
     this.lowestDeviceBattery,
     this.hasDevices = false,
     this.phoneBattery,
@@ -55,6 +58,7 @@ class NowBriefRankContext {
   final int? weatherCode;
   final double? temperature;
   final int? energyScore;
+  final bool hasHealth;
   final int? lowestDeviceBattery;
   final bool hasDevices;
   final int? phoneBattery;
@@ -126,6 +130,7 @@ const Map<String, double> _baseScore = <String, double>{
   'weather': 50,
   'alarm': 46,
   'energy': 44,
+  'health': 42,
   'devices': 40,
   'phone': 36,
   'wellbeing': 32,
@@ -181,6 +186,10 @@ double nowBriefCardScore(
       } else if (energy < 75) {
         score += 10;
       }
+    case 'health':
+      if (period == NowBriefPeriod.morning) score += 14;
+      if (period == NowBriefPeriod.evening) score += 12;
+      if (!context.hasHealth) score -= 10;
     case 'devices':
       if (period == NowBriefPeriod.evening) score += 8;
       if (!context.hasDevices) {
@@ -259,6 +268,9 @@ List<String> nowBriefRankedCardIds({
   required NowBriefInteractionStats stats,
   required DateTime now,
 }) {
+  if (settings.customOrder) {
+    return settings.orderedIncludedIds;
+  }
   final List<String> manual = <String>[
     for (final String id in nowBriefContentCardIds)
       if (settings.isPrioritized(id)) id,

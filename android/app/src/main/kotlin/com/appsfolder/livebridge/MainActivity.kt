@@ -73,6 +73,7 @@ import com.kakao.taxi.liveupdate.NowBriefContentSettings
 import com.kakao.taxi.liveupdate.EnergyVideoPreload
 import com.kakao.taxi.liveupdate.EnergyVideoViewFactory
 import com.kakao.taxi.liveupdate.NowBriefEnergy
+import com.kakao.taxi.liveupdate.NowBriefHealth
 import com.kakao.taxi.liveupdate.NowBriefMusic
 import com.kakao.taxi.liveupdate.NowBriefNews
 import com.kakao.taxi.liveupdate.NowBriefWeather
@@ -2892,7 +2893,10 @@ class MainActivity : FlutterActivity() {
                     ),
                     call.argument<List<String>>(
                         "interactions"
-                    )
+                    ),
+                    call.argument<List<String>>("order"),
+                    call.argument<Boolean>("customOrder")
+                        ?: false
                 )
                 // F74: widget highlight follows the
                 // content customization immediately.
@@ -3135,6 +3139,17 @@ class MainActivity : FlutterActivity() {
                     )
                     runOnUiThread { res.success(bytes) }
                 }.start()
+            }
+            "getNowBriefHealth" -> {
+                Thread {
+                    val status = NowBriefHealth.statusMap(
+                        applicationContext
+                    )
+                    runOnUiThread { res.success(status) }
+                }.start()
+            }
+            "openNowBriefHealthPermissions" -> {
+                res.success(NowBriefHealth.openPermissions(this))
             }
             "openSamsungHealth" -> {
                 res.success(
