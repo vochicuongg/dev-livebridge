@@ -115,7 +115,7 @@ private class EnergyVideoView(
     override fun getView(): View = webView
 
     companion object {
-        private const val VIDEO_VERSION = 42
+        private const val VIDEO_VERSION = 44
     }
 
     override fun dispose() {

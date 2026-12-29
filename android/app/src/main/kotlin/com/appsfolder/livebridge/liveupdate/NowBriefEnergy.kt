@@ -12,6 +12,7 @@ import java.io.ByteArrayOutputStream
 import java.lang.reflect.InvocationTargetException
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.util.concurrent.TimeUnit
 
 /**
@@ -74,8 +75,14 @@ object NowBriefEnergy {
     private const val PERMISSION_REASK_MS =
         24L * 60 * 60 * 1000
 
-    @Volatile
+    // F43: refresh callers queue instead of receiving
+    // the stale cache. Before, a second refresh during
+    // an in-flight read got statusMap() at once (the old
+    // score), and Dart treated that as the fresh result.
+    private val refreshLock = Any()
     private var refreshing = false
+    private val pendingCallbacks =
+        mutableListOf<(Map<String, Any?>) -> Unit>()
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -121,7 +128,12 @@ object NowBriefEnergy {
      * its real date so a stale number never poses as
      * today's.
      */
-    fun statusMap(context: Context): Map<String, Any?> {
+    fun statusMap(context: Context): Map<String, Any?> =
+        synchronized(refreshLock) { statusMapLocked(context) }
+
+    private fun statusMapLocked(
+        context: Context
+    ): Map<String, Any?> {
         val p = prefs(context)
         val version = healthVersion(context)
         val state = when {
@@ -158,22 +170,30 @@ object NowBriefEnergy {
         force: Boolean,
         callback: (Map<String, Any?>) -> Unit
     ) {
-        if (refreshing) {
-            callback(statusMap(activity))
-            return
+        synchronized(refreshLock) {
+            if (refreshing) {
+                pendingCallbacks.add(callback)
+                return
+            }
+            refreshing = true
         }
-        refreshing = true
         Thread {
-            try {
-                callback(refreshBlocking(
+            val result = try {
+                refreshBlocking(
                     activity, requestPermission, force
-                ))
+                )
             } catch (t: Throwable) {
                 Log.w(TAG, "NowBrief energy refresh failed", t)
-                callback(statusMap(activity))
-            } finally {
-                refreshing = false
+                statusMap(activity)
             }
+            val callbacks = synchronized(refreshLock) {
+                refreshing = false
+                val all = listOf(callback) +
+                    pendingCallbacks.toList()
+                pendingCallbacks.clear()
+                all
+            }
+            callbacks.forEach { it(result) }
         }.start()
     }
 
@@ -332,6 +352,19 @@ object NowBriefEnergy {
             }
         }
 
+        // F43: ask the SDK what changed since the last
+        // successful read (readChangesAsync, evidenced
+        // Samsung API reference: changedDataRequestBuilder
+        // .setChangeTimeFilter(LocalTimeFilter.of(from, to))
+        // .build(), Change.changeType UPSERT/DELETE with
+        // upsertDataPoint). Best-effort by reflection: any
+        // failure is logged and the full read below still
+        // runs, because the delta row needs the previous
+        // day anyway. The probe proves on device whether
+        // an intraday revision (64 -> 70) arrives as an
+        // UPSERT for today.
+        probeChanges(store, energyType, context)
+
         // Last 7 days, newest first: today's score plus
         // the previous recorded day for the detail card's
         // delta row (native health_score_container).
@@ -380,6 +413,16 @@ object NowBriefEnergy {
                 start
             )
         }.sortedByDescending { it.second }
+            // F43: one point per local date. If Health
+            // revises today and the SDK returns both the
+            // old and revised point for the same day, the
+            // delta must compare against the previous day,
+            // never against today's superseded score.
+            .distinctBy {
+                it.third
+                    ?.atZone(java.time.ZoneId.systemDefault())
+                    ?.toLocalDate()
+            }
         if (scored.isEmpty()) {
             saveState(context, "no_data")
             return
@@ -389,17 +432,97 @@ object NowBriefEnergy {
         val date = latest.third
             ?.atZone(java.time.ZoneId.systemDefault())
             ?.toLocalDate()?.toString()
-        prefs(context).edit()
-            .putInt(KEY_SCORE, latest.first)
-            .putInt(KEY_PREV_SCORE, prev?.first ?: -1)
-            .putString(KEY_SCORE_DATE, date)
-            .putString(KEY_STATE, "ok")
-            .putLong(KEY_FETCHED_AT, System.currentTimeMillis())
-            .apply()
+        // F43: score, previous score and date are one
+        // snapshot (delta = score - prev, device evidence
+        // 29/12: Brief 64 +5 vs Health 70 +6). commit()
+        // under the refresh lock so statusMap can never
+        // read a torn pair (new score, old prev).
+        synchronized(refreshLock) {
+            prefs(context).edit()
+                .putInt(KEY_SCORE, latest.first)
+                .putInt(KEY_PREV_SCORE, prev?.first ?: -1)
+                .putString(KEY_SCORE_DATE, date)
+                .putString(KEY_STATE, "ok")
+                .putLong(
+                    KEY_FETCHED_AT,
+                    System.currentTimeMillis()
+                )
+                .commit()
+        }
         Log.i(
             TAG,
-            "NowBrief energy score read ok date=$date"
+            "NowBrief energy score read ok " +
+                "score=${latest.first} date=$date " +
+                "prev=${prev?.first}"
         )
+    }
+
+    private fun probeChanges(
+        store: Any,
+        energyType: Any?,
+        context: Context
+    ) {
+        try {
+            val lastFetch = prefs(context)
+                .getLong(KEY_FETCHED_AT, 0L)
+            if (lastFetch <= 0L) return
+            val builder = call(
+                energyType!!, "getChangedDataRequestBuilder"
+            ) ?: return
+            val zone = java.time.ZoneId.systemDefault()
+            // Small overlap so a revision stamped just
+            // before the last read is not missed.
+            val from = Instant.ofEpochMilli(
+                lastFetch - 5 * 60 * 1000L
+            ).atZone(zone).toLocalDateTime()
+            val filterClass = Class.forName(
+                "com.samsung.android.sdk.health.data" +
+                    ".request.LocalTimeFilter"
+            )
+            val filter = filterClass.methods.first {
+                it.name == "of" && it.parameterCount == 2
+            }.invoke(null, from, LocalDateTime.now())
+            call(builder, "setChangeTimeFilter", filter)
+            val request = call(builder, "build")
+            val response = futureGet(
+                call(store, "readChangesAsync", request)
+            )
+            val changes = extractPoints(response)
+            val field = staticField(
+                "com.samsung.android.sdk.health.data" +
+                    ".request.DataType\$EnergyScoreType",
+                "ENERGY_SCORE"
+            )
+            val summary = changes.map { change ->
+                val type = runCatching {
+                    call(change, "getChangeType")
+                }.getOrNull()
+                val point = runCatching {
+                    call(change, "getUpsertDataPoint")
+                }.getOrNull()
+                val value = point?.let {
+                    runCatching {
+                        call(it, "getValue", field)
+                    }.getOrNull() as? Number
+                }
+                "$type=${value?.toInt()}"
+            }
+            Log.i(
+                TAG,
+                "NowBrief energy changes since last read: " +
+                    "${changes.size} $summary"
+            )
+        } catch (t: Throwable) {
+            val cause =
+                (t as? InvocationTargetException)
+                    ?.targetException ?: t
+            Log.w(
+                TAG,
+                "NowBrief energy readChanges probe failed: " +
+                    cause.javaClass.simpleName + " " +
+                    (cause.message ?: "")
+            )
+        }
     }
 
     private fun extractPoints(response: Any?): List<Any> {

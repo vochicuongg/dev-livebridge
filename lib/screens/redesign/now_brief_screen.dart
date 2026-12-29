@@ -98,10 +98,18 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   // matching the native RSS cache staleness.
   static const Duration _newsFreshFor =
       Duration(minutes: 30);
-  // F27: Energy Score is a daily value; refresh at
-  // most every 30 minutes while reopening Brief.
-  static const Duration _energyFreshFor =
-      Duration(minutes: 30);
+  // F43: Energy Score is a daily value, but Samsung
+  // Health can revise today's score intraday (device
+  // evidence 29/12: 64 in Brief, Health edited to 70,
+  // Brief never caught it). The old 30-minute freshness
+  // gate skipped the SDK read on reopen, and the cached
+  // merge itself marked the section fresh, so the stale
+  // score re-armed its own gate. Energy now re-reads on
+  // every page open and every return to the foreground,
+  // plus this light check while the page is watched;
+  // the read is a local SDK query, no network.
+  static const Duration _energyWatchCheck =
+      Duration(seconds: 60);
 
   Map<dynamic, dynamic>? _data = _lastData;
   // F34: Energy Score simulation for previewing the
@@ -140,9 +148,10 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     if (patch.containsKey('wellbeing')) {
       _sectionAt['wellbeing'] = now;
     }
-    if (patch.containsKey('energy')) {
-      _sectionAt['energy'] = now;
-    }
+    // F43: energy carries no freshness timestamp: a
+    // cached merge must never mark itself fresh (that
+    // was the 64-vs-70 bug). Open/resume/watch-timer
+    // drive its re-reads instead.
     final Object? news = patch['news'];
     if (news is Map) {
       final Object? fetchedAt = news['fetchedAt'];
@@ -172,6 +181,13 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   // so native listeners never outlive the page.
   StreamSubscription<Map<dynamic, dynamic>>? _liveSub;
 
+  // F43: light Energy re-check while watched; cancelled
+  // in background/dispose like the live stream.
+  Timer? _energyWatchTimer;
+  bool _energyLoadRunning = false;
+  bool _energyLoadPending = false;
+  bool _energyLoadPendingForce = false;
+
   // F18: hourly weather refresh while the page is open.
   Timer? _weatherHourTimer;
   DateTime? _nextWeatherBoundary;
@@ -189,6 +205,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     WidgetsBinding.instance.addObserver(this);
     _startLive();
     _scheduleWeatherHour();
+    _startEnergyWatch();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(_load());
@@ -235,6 +252,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     unawaited(_liveSub?.cancel());
     _liveSub = null;
     _weatherHourTimer?.cancel();
+    _energyWatchTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _entrance.dispose();
     super.dispose();
@@ -250,6 +268,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         state == AppLifecycleState.detached) {
       _weatherHourTimer?.cancel();
       _weatherHourTimer = null;
+      _energyWatchTimer?.cancel();
+      _energyWatchTimer = null;
       unawaited(_liveSub?.cancel());
       _liveSub = null;
       return;
@@ -259,6 +279,11 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     // at once, so returning from Usage Access settings or
     // the background shows current numbers immediately.
     _startLive();
+    // F43: returning to the foreground (e.g. back from
+    // Samsung Health after it revised today's score)
+    // re-reads Energy at once; the watch timer resumes.
+    unawaited(_loadEnergy());
+    _startEnergyWatch();
     final DateTime? boundary = _nextWeatherBoundary;
     if (boundary != null && !DateTime.now().isBefore(boundary)) {
       unawaited(_refreshWeatherOnly(hourly: true));
@@ -322,12 +347,12 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         )) {
       unawaited(_loadNews());
     }
-    // F27: Energy Score consent plugs into opening
+    // F27/F43: Energy Score consent plugs into opening
     // Brief like every other Brief permission (F5);
-    // native guards re-asking after a denial.
-    if (!_isFresh('energy', _energyFreshFor)) {
-      unawaited(_loadEnergy());
-    }
+    // native guards re-asking after a denial. Every
+    // open re-reads: Health may have revised today's
+    // score since the last look (64 -> 70, 29/12).
+    unawaited(_loadEnergy());
   }
 
   bool _weatherNeedsLoad() {
@@ -587,28 +612,77 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     } catch (_) {}
   }
 
-  /// F27: cached Energy Score first (instant), then
-  /// the SDK refresh merges over it. Opening Brief is
-  /// the consent entry point; [force] is the card tap
-  /// after a denial/unauthorized state.
+  /// F43: while the page is watched, re-check Energy
+  /// once a minute so an intraday Health revision lands
+  /// without leaving the page. One local SDK read per
+  /// tick, deduped in _loadEnergy; stopped in the
+  /// background and on dispose.
+  void _startEnergyWatch() {
+    _energyWatchTimer?.cancel();
+    _energyWatchTimer = Timer.periodic(
+      _energyWatchCheck,
+      (_) {
+        if (mounted) unawaited(_loadEnergy());
+      },
+    );
+  }
+
+  /// F27/F43: cached Energy Score first (instant paint,
+  /// only when it is not older than what is already on
+  /// screen), then the SDK refresh merges over it, so a
+  /// revised score updates number, delta, level and
+  /// mascot together. Opening Brief is the consent entry
+  /// point; [force] is the card tap after a
+  /// denial/unauthorized state. Concurrent calls queue
+  /// exactly one follow-up instead of being dropped, so
+  /// a resume landing mid-read still gets a fresh read
+  /// after it.
   Future<void> _loadEnergy({bool force = false}) async {
+    if (_energyLoadRunning) {
+      _energyLoadPending = true;
+      _energyLoadPendingForce =
+          _energyLoadPendingForce || force;
+      return;
+    }
+    _energyLoadRunning = true;
     try {
-      final Map<dynamic, dynamic>? cached =
-          await LiveBridgePlatform.getNowBriefEnergy();
-      if (cached != null) {
-        _merge(<dynamic, dynamic>{'energy': cached});
+      try {
+        final Map<dynamic, dynamic>? cached =
+            await LiveBridgePlatform.getNowBriefEnergy();
+        if (cached != null && mounted) {
+          final Object? current = _data?['energy'];
+          final int cachedAt =
+              (cached['fetchedAt'] as num?)?.toInt() ?? 0;
+          final int currentAt = current is Map
+              ? (current['fetchedAt'] as num?)?.toInt() ?? 0
+              : 0;
+          if (cachedAt >= currentAt) {
+            _merge(<dynamic, dynamic>{'energy': cached});
+          }
+        }
+      } catch (_) {}
+      try {
+        final Map<dynamic, dynamic>? fresh =
+            await LiveBridgePlatform.refreshNowBriefEnergy(
+          requestPermission: true,
+          force: force,
+        );
+        if (fresh != null && mounted) {
+          _merge(<dynamic, dynamic>{'energy': fresh});
+        }
+      } catch (_) {}
+    } finally {
+      _energyLoadRunning = false;
+      if (_energyLoadPending && mounted) {
+        final bool pendingForce = _energyLoadPendingForce;
+        _energyLoadPending = false;
+        _energyLoadPendingForce = false;
+        unawaited(_loadEnergy(force: pendingForce));
+      } else {
+        _energyLoadPending = false;
+        _energyLoadPendingForce = false;
       }
-    } catch (_) {}
-    try {
-      final Map<dynamic, dynamic>? fresh =
-          await LiveBridgePlatform.refreshNowBriefEnergy(
-        requestPermission: true,
-        force: force,
-      );
-      if (fresh != null) {
-        _merge(<dynamic, dynamic>{'energy': fresh});
-      }
-    } catch (_) {}
+    }
   }
 
   /// Evidenced per-period page gradient (a -> b) plus the

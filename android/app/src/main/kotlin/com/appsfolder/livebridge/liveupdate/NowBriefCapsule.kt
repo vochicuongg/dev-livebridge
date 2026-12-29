@@ -87,7 +87,7 @@ internal object NowBriefCapsule {
      * cancel() never fires deleteIntent, and the consumed
      * key is untouched, so the period is not consumed.
      */
-    private const val CAPSULE_STYLE_VERSION = 42
+    private const val CAPSULE_STYLE_VERSION = 44
 
     /** Post, refresh or cancel the capsule to match prefs + policy. */
     fun sync(context: Context) {
@@ -587,13 +587,27 @@ internal object NowBriefCapsule {
     ): Bundle {
         return Bundle().apply {
             putInt(KEY_STYLE, STYLE_DEFAULT)
-            // F42: expanded card = Now Brief / highlight;
-            // lock pill + standby chip = one period line,
-            // no nowbar secondary (image has one line).
+            // F42/F44: expanded card = Now Brief /
+            // highlight (primaryInfo/secondaryInfo);
+            // lock pill + standby chip = ONE period line
+            // (chipExpandedText + nowbarPrimaryInfo, all
+            // four periods morning/afternoon/evening/
+            // late-night, per app language).
+            // Device evidence 29/12 17:36: with
+            // nowbarSecondaryInfo ABSENT, Samsung fell
+            // back to secondaryInfo under the lock pill
+            // ("Tóm tắt buổi tối" + "Tin nổi bật hôm
+            // nay", two lines). An explicitly EMPTY
+            // nowbarSecondaryInfo blocks that fallback
+            // so the pill stays one line like the native
+            // image, while the expanded card keeps its
+            // subtitle from secondaryInfo. No gradient
+            // RemoteView (F5 double-render dead end).
             putCharSequence(KEY_PRIMARY_INFO, title)
             putCharSequence(KEY_SECONDARY_INFO, subtitle)
             putCharSequence(KEY_CHIP_EXPANDED_TEXT, pillText)
             putCharSequence(KEY_NOWBAR_PRIMARY_INFO, pillText)
+            putCharSequence(KEY_NOWBAR_SECONDARY_INFO, "")
             putInt(KEY_CHIP_BG_COLOR, chipBackgroundColor)
             // F14 device evidence (29/12 04:35): with
             // showSmallIcon=false Samsung fell back to the
