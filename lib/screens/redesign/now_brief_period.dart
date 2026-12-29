@@ -1,5 +1,5 @@
 /// Feature F1: Now Brief period, mirroring NowBriefPolicy.kt.
-enum NowBriefPeriod { morning, day, evening, night }
+enum NowBriefPeriod { morning, midday, afternoon, evening, night }
 
 /// Feature F2: how the Brief page was opened. Only a capsule
 /// tap consumes the period; the settings preview must not, or
@@ -19,7 +19,8 @@ DateTime nowBriefNextHourBoundary(DateTime now) =>
 NowBriefPeriod nowBriefPeriodAt(DateTime now) {
   final int hour = now.hour;
   if (hour >= 5 && hour < 11) return NowBriefPeriod.morning;
-  if (hour >= 11 && hour < 17) return NowBriefPeriod.day;
+  if (hour >= 11 && hour < 13) return NowBriefPeriod.midday;
+  if (hour >= 13 && hour < 17) return NowBriefPeriod.afternoon;
   if (hour >= 17 && hour < 22) return NowBriefPeriod.evening;
   return NowBriefPeriod.night;
 }

@@ -1,16 +1,19 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../l10n/app_locale_controller.dart';
 import '../../l10n/app_strings.dart';
 import '../../platform/livebridge_platform.dart';
 import '../../theme/livebridge_tokens.dart';
 import '../../utils/livebridge_haptics.dart';
 import '../../widgets/redesign/lb_icon.dart';
 import '../../widgets/redesign/lb_swipe_dismiss_detail.dart';
+import 'now_brief_news_language.dart';
 import 'now_brief_period.dart';
 
 export 'now_brief_period.dart' show NowBriefEntry;
@@ -73,17 +76,17 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   // F16: last data this process rendered, shown instantly
   // on reopen while fresh sections load in parallel.
-  // F21: section timestamps + last visit end live beside
-  // it, so leaving and returning seconds later replays
-  // nothing: no entrance, no scan, no network. Only a
-  // section older than its threshold refreshes (in the
-  // background, over the numbers already on screen):
-  // snapshot/devices/wellbeing 60s, weather 30min by its
-  // native fetchedAt, entrance replay after 2min away.
+  // F21: section timestamps live beside it, so leaving
+  // and returning seconds later reloads nothing: no scan,
+  // no network. Only a section older than its threshold
+  // refreshes (in the background, over the numbers
+  // already on screen): snapshot/devices/wellbeing 60s,
+  // weather 30min by its native fetchedAt. F40: the
+  // entrance animation is presentation, not data, so it
+  // replays on every entry again.
   static Map<dynamic, dynamic>? _lastData;
   static final Map<String, DateTime> _sectionAt =
       <String, DateTime>{};
-  static DateTime? _lastVisitEndedAt;
   static DateTime? _lastWeatherAttemptAt;
   static const Duration _snapshotFreshFor =
       Duration(seconds: 60);
@@ -99,8 +102,6 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   // most every 30 minutes while reopening Brief.
   static const Duration _energyFreshFor =
       Duration(minutes: 30);
-  static const Duration _entranceReplayAfter =
-      Duration(minutes: 2);
 
   Map<dynamic, dynamic>? _data = _lastData;
   // F34: Energy Score simulation for previewing the
@@ -111,16 +112,15 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   bool _energySimOn = false;
   double _energySimScore = 92;
   late final AnimationController _entrance;
-  bool _replayEntrance = true;
 
   String get _appNewsLanguage {
+    // F40: an explicit app-language choice wins; Auto
+    // falls back to the resolved MaterialApp locale, the
+    // same source AppStrings renders from.
     final String code =
-        Localizations.localeOf(context).languageCode.toLowerCase();
-    return switch (code) {
-      'vi' => 'vi',
-      'ru' => 'ru',
-      _ => 'en',
-    };
+        appLocaleOverrideNotifier.value?.languageCode ??
+            Localizations.localeOf(context).languageCode;
+    return nowBriefNewsLanguage(code);
   }
 
   bool _isFresh(String section, Duration threshold) {
@@ -186,20 +186,25 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       vsync: this,
       duration: const Duration(milliseconds: 800),
     );
-    // F21: returning within 2 minutes shows the page as
-    // it was left, cards already settled.
-    final DateTime? ended = _lastVisitEndedAt;
-    _replayEntrance = _lastData == null ||
-        ended == null ||
-        DateTime.now().difference(ended) >=
-            _entranceReplayAfter;
-    if (!_replayEntrance) _entrance.value = 1;
     WidgetsBinding.instance.addObserver(this);
     _startLive();
     _scheduleWeatherHour();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       unawaited(_load());
-      if (_replayEntrance) unawaited(_entrance.forward());
+      // F40: entrance replays on every entry (F21's
+      // 2-minute suppression read as 'animation gone');
+      // data freshness above is untouched, so nothing
+      // reloads just to animate. Reduce-motion settles
+      // the cards immediately instead.
+      final bool reduceMotion =
+          MediaQuery.maybeOf(context)?.disableAnimations ??
+              false;
+      if (reduceMotion) {
+        _entrance.value = 1;
+      } else {
+        unawaited(_entrance.forward(from: 0));
+      }
     });
   }
 
@@ -227,7 +232,6 @@ class _NowBriefScreenState extends State<NowBriefScreen>
 
   @override
   void dispose() {
-    _lastVisitEndedAt = DateTime.now();
     unawaited(_liveSub?.cancel());
     _liveSub = null;
     _weatherHourTimer?.cancel();
@@ -244,7 +248,6 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
-      _lastVisitEndedAt = DateTime.now();
       _weatherHourTimer?.cancel();
       _weatherHourTimer = null;
       unawaited(_liveSub?.cancel());
@@ -309,7 +312,14 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     }
     // F24: news loads in parallel too; cached stories
     // render first, the RSS refresh merges over them.
-    if (!_isFresh('news_$_appNewsLanguage', _newsFreshFor)) {
+    // F40: a poisoned cache (wrong-language items under
+    // this language's key, e.g. from before F38) is
+    // never 'fresh': refetch instead of trusting it.
+    if (!_isFresh('news_$_appNewsLanguage', _newsFreshFor) ||
+        nowBriefNewsPoisoned(
+          _appNewsLanguage,
+          _data?['news'],
+        )) {
       unawaited(_loadNews());
     }
     // F27: Energy Score consent plugs into opening
@@ -377,11 +387,31 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         };
       }
     }
+    // F40: incoming news is sanitised before it can
+    // render or feed the summary; wrong-language items
+    // are dropped here even if a cache labelled them
+    // with the current language.
+    if (patch.containsKey('news')) {
+      final Map<dynamic, dynamic>? clean =
+          nowBriefSanitizeNews(
+        _appNewsLanguage,
+        patch['news'],
+      );
+      if (clean == null) {
+        next.remove('news');
+      } else {
+        next['news'] = clean;
+      }
+    }
     // F24: an empty news refresh (offline, no cache
     // yet on the native side) never erases stories
-    // already on screen.
-    final Object? news = patch['news'];
-    final Object? oldNews = _data?['news'];
+    // already on screen. F40: the stories it protects
+    // must themselves pass the language check.
+    final Object? news = next['news'];
+    final Object? oldNews = nowBriefSanitizeNews(
+      _appNewsLanguage,
+      _data?['news'],
+    );
     if (news is Map &&
         oldNews is Map &&
         news['language'] == oldNews['language']) {
@@ -597,7 +627,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                 b: const Color(0xFFC7E6FF),
                 topping: const Color(0xFFB4FFFC),
               );
-      case NowBriefPeriod.day:
+      case NowBriefPeriod.midday:
+      case NowBriefPeriod.afternoon:
         return dark
             ? (
                 a: const Color(0xFF393620),
@@ -625,26 +656,40 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     }
   }
 
-  /// Staggered fade + rise, the native card entrance feel.
+  /// Staggered fade + rise, the native card entrance.
   Widget _stagger(int index, Widget child) {
-    // F7 REA: anim/moments_content_1..3_anim = 500ms
-    // fade+translate 15dp, startOffsets 0/200/300ms,
-    // android decelerate interpolator.
+    // F40 REA, decoded from the binary anim XML in
+    // Smart Suggestions 7.3.31.4 (res/-pN, FX1, Vdt):
+    // moments_content_1..3_anim are a set of
+    //   alpha:     0 -> 1, 500ms, no interpolator attr
+    //              (Android default accelerate-
+    //              decelerate: cos((t+1)pi)/2 + 0.5)
+    //   translate: fromYDelta 15dp -> 0, 500ms,
+    //              interpolator @android:anim/
+    //              decelerate_interpolator
+    //              (1 - (1-t)^2 at factor 1)
+    // with startOffset 0 / 200 / 300ms. There is no
+    // scale element. Which native views receive 1/2/3
+    // is code-driven [UNKNOWN]; the clone maps header
+    // -> 1, weather -> 2, everything below -> 3.
+    // Total 800ms = 300 offset + 500 duration.
     final double start =
         (index == 0 ? 0 : index == 1 ? 200 : 300) / 800;
     final Animation<double> animation = CurvedAnimation(
       parent: _entrance,
-      curve: Interval(start, start + 500 / 800,
-          curve: Curves.decelerate),
+      curve: Interval(start, start + 500 / 800),
     );
     return AnimatedBuilder(
       animation: animation,
       builder: (BuildContext context, Widget? child) {
-        final double t = animation.value;
+        final double t = animation.value.clamp(0.0, 1.0);
+        final double alpha =
+            (1 - math.cos(math.pi * t)) / 2;
+        final double rise = 1 - (1 - t) * (1 - t);
         return Opacity(
-          opacity: t,
+          opacity: alpha,
           child: Transform.translate(
-            offset: Offset(0, 15 * (1 - t)),
+            offset: Offset(0, 15 * (1 - rise)),
             child: child,
           ),
         );
@@ -698,14 +743,17 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         return c >= 0
             ? strings.nowBriefHeadlineSunnyMorning
             : strings.nowBriefMorning;
-      case NowBriefPeriod.day:
+      case NowBriefPeriod.midday:
+      case NowBriefPeriod.afternoon:
         if (rainy) return strings.nowBriefHeadlineRainyAfternoon;
         if (cloudy) {
           return strings.nowBriefHeadlineCloudyAfternoon;
         }
         return c >= 0
             ? strings.nowBriefHeadlineSunnyAfternoon
-            : strings.nowBriefDay;
+            : period == NowBriefPeriod.midday
+              ? strings.nowBriefDay
+              : strings.nowBriefAfternoon;
       case NowBriefPeriod.evening:
         if (rainy) return strings.nowBriefHeadlineRainyEvening;
         if (cloudy) return strings.nowBriefHeadlineCloudyEvening;
@@ -721,7 +769,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     switch (period) {
       case NowBriefPeriod.morning:
         return strings.nowBriefSubMorning;
-      case NowBriefPeriod.day:
+      case NowBriefPeriod.midday:
+      case NowBriefPeriod.afternoon:
         return strings.nowBriefSubAfternoon;
       case NowBriefPeriod.evening:
         return strings.nowBriefSubEvening;
@@ -972,7 +1021,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     final bool isDay = weather?['isDay'] is bool
         ? weather!['isDay'] as bool
         : period == NowBriefPeriod.morning ||
-            period == NowBriefPeriod.day;
+            period == NowBriefPeriod.midday ||
+            period == NowBriefPeriod.afternoon;
     final List<Color> gradient = _weatherCardGradient(code, isDay);
     const Color white = Color(0xFFFCFCFF);
     final Widget glyph =
@@ -2703,12 +2753,14 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     final bool hasWeather = weatherTemp is num;
     final Object? weatherHigh = weather?['high'];
     final Object? weatherLow = weather?['low'];
-    final Object? newsRaw = _data?['news'];
+    // F40: render + summary only ever see sanitised
+    // news, including process-cached data from before
+    // a language switch or an older build.
     final Map<dynamic, dynamic>? news =
-        newsRaw is Map &&
-                newsRaw['language'] == _appNewsLanguage
-            ? newsRaw
-            : null;
+        nowBriefSanitizeNews(
+      _appNewsLanguage,
+      _data?['news'],
+    );
     final Object? newsItemsRaw = news?['items'];
     final List<dynamic> newsItems =
         newsItemsRaw is List ? newsItemsRaw : const <dynamic>[];

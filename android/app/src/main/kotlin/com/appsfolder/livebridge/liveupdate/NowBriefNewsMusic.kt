@@ -39,6 +39,12 @@ import java.util.concurrent.TimeUnit
  * CNBC Tech/Investing, Russian Lenta/RBC/Interfax.
  * F38: feeds and cache are split by app language, so
  * changing language never shows the previous language.
+ * F40: the cache is re-validated by source/host (and,
+ * for Vietnamese, by clearly-English wording) on every
+ * read; a mismatched cache is purged and refetched, so
+ * English stories can never render in a Vietnamese app
+ * from cache, fallback or offline state. The Dart page
+ * applies the same check before rendering/summary.
  */
 internal object NowBriefNews {
     private const val TAG = "LiveUpdateListener"
@@ -126,6 +132,93 @@ internal object NowBriefNews {
             else -> feedsEn
         }
 
+    // F40: allowlists mirror the Dart page check.
+    private fun sourcesFor(language: String): Set<String> =
+        feedsFor(language).map { it.source }.toSet()
+
+    private fun hostsFor(language: String): Set<String> =
+        when (language) {
+            "vi" -> setOf(
+                "vnexpress.net", "tuoitre.vn",
+                "thanhnien.vn"
+            )
+            "ru" -> setOf(
+                "lenta.ru", "rbc.ru", "interfax.ru"
+            )
+            else -> setOf("cnbc.com")
+        }
+
+    private val vietnameseMarks = Regex(
+        "[àáâãèéêìíòóôõùúýăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉị" +
+            "ọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ\u0300-\u036f]",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Unambiguous English function words; tokens that
+    // are also Vietnamese words (in, to, on...) absent.
+    private val englishStopwords = setOf(
+        "the", "and", "of", "for", "with", "from",
+        "will", "says", "said", "after", "before",
+        "over", "under", "into", "about", "against",
+        "between", "through", "during", "without",
+        "within", "across", "behind", "beyond",
+        "except", "but", "not", "are", "was", "were",
+        "has", "have", "had", "its", "this", "that",
+        "these", "those", "than", "then", "when",
+        "while", "who", "what", "where", "why", "how",
+        "all", "any", "more", "most", "other", "some",
+        "such", "only", "own", "same", "too", "very",
+        "can", "could", "would", "should", "now",
+        "new", "first", "last", "year", "years", "day",
+        "days", "week", "market", "stock", "stocks",
+        "shares", "company", "world", "global"
+    )
+
+    internal fun looksEnglish(text: String): Boolean {
+        if (vietnameseMarks.containsMatchIn(text)) {
+            return false
+        }
+        var hits = 0
+        for (token in text.lowercase(Locale.US)
+            .split(Regex("[^a-z]+"))) {
+            if (token in englishStopwords) {
+                hits++
+                if (hits >= 2) return true
+            }
+        }
+        return false
+    }
+
+    internal fun itemAllowed(
+        language: String,
+        source: String,
+        link: String,
+        title: String,
+        summary: String
+    ): Boolean {
+        if (source.trim() !in sourcesFor(language)) {
+            return false
+        }
+        // java.net.URI, not android.net.Uri, so the
+        // guard stays unit-testable on the JVM.
+        val host = runCatching {
+            java.net.URI(link.trim()).host
+                ?.lowercase(Locale.US)
+        }.getOrNull() ?: return false
+        if (hostsFor(language).none {
+                host == it || host.endsWith(".$it")
+            }
+        ) {
+            return false
+        }
+        if (language == "vi" &&
+            looksEnglish("$title $summary")
+        ) {
+            return false
+        }
+        return true
+    }
+
     private val watchlist = listOf(
         "nvidia", "amd", "micron", "broadcom", "tesla",
         "s&p", "nasdaq", "dow jones", "meta platforms",
@@ -152,11 +245,24 @@ internal object NowBriefNews {
         val prefs = prefs(context)
         val raw = prefs.getString(keyItems(language), null)
         val items = mutableListOf<Map<String, Any?>>()
+        var poisoned = false
         if (!raw.isNullOrBlank()) {
             runCatching {
                 val array = JSONArray(raw)
                 for (i in 0 until array.length()) {
                     val o = array.optJSONObject(i) ?: continue
+                    // F40: never trust the cache key alone.
+                    if (!itemAllowed(
+                            language,
+                            o.optString("source"),
+                            o.optString("link"),
+                            o.optString("title"),
+                            o.optString("summary")
+                        )
+                    ) {
+                        poisoned = true
+                        continue
+                    }
                     items.add(
                         mapOf(
                             "title" to o.optString("title"),
@@ -170,7 +276,26 @@ internal object NowBriefNews {
                         )
                     )
                 }
-            }
+            }.onFailure { poisoned = true }
+        }
+        if (poisoned) {
+            // F40: drop the whole mismatched cache and
+            // its freshness stamp so the next refresh
+            // really refetches this language; offline
+            // then shows the honest empty state.
+            Log.w(
+                TAG,
+                "NowBrief news cache purged lang=$language"
+            )
+            prefs.edit()
+                .remove(keyItems(language))
+                .remove(keyFetchedAt(language))
+                .apply()
+            return mapOf(
+                "items" to emptyList<Map<String, Any?>>(),
+                "language" to language,
+                "fetchedAt" to 0L
+            )
         }
         return mapOf(
             "items" to items,
@@ -252,7 +377,16 @@ internal object NowBriefNews {
             Log.w(TAG, "NowBrief news fetch empty, cache kept")
             return false
         }
-        val ranked = rank(collected)
+        // F40: syndicated wrong-language items inside a
+        // feed are dropped before ranking/caching.
+        val allowed = collected.filter { item ->
+            itemAllowed(
+                language, item.source, item.link,
+                item.title, item.summary
+            )
+        }
+        if (allowed.isEmpty()) return false
+        val ranked = rank(allowed)
         if (ranked.isEmpty()) return false
         val array = JSONArray()
         ranked.forEach { item ->

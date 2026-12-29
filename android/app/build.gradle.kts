@@ -131,10 +131,29 @@ dependencies {
     // Without it the app still builds and the card
     // honestly reports the SDK missing; the bridge code
     // (NowBriefEnergy) reaches the SDK by reflection.
-    implementation(fileTree(mapOf(
+    // F40: say so in every build log, so a missing AAR
+    // is visible at build time instead of only as the
+    // card's sdk_missing state on the phone.
+    val samsungHealthAars = fileTree(mapOf(
         "dir" to "libs",
         "include" to listOf("*.aar")
-    )))
+    ))
+    println(
+        if (samsungHealthAars.isEmpty) {
+            "LiveBridge: Samsung Health Data SDK AAR NOT " +
+                "found in android/app/libs - Energy Score " +
+                "will report sdk_missing. Run " +
+                "tools/install-samsung-health-sdk.ps1 " +
+                "after downloading the SDK zip."
+        } else {
+            "LiveBridge: Samsung Health Data SDK AAR " +
+                "included: " +
+                samsungHealthAars.files.joinToString {
+                    it.name
+                }
+        }
+    )
+    implementation(samsungHealthAars)
     // Required by the Samsung Health Data SDK sample
     // setup alongside kotlin-parcelize (above).
     implementation("com.google.code.gson:gson:2.11.0")

@@ -9,8 +9,11 @@ void main() {
     expect(nowBriefPeriodAt(at(4, 59)), NowBriefPeriod.night);
     expect(nowBriefPeriodAt(at(5)), NowBriefPeriod.morning);
     expect(nowBriefPeriodAt(at(10, 59)), NowBriefPeriod.morning);
-    expect(nowBriefPeriodAt(at(11)), NowBriefPeriod.day);
-    expect(nowBriefPeriodAt(at(16, 59)), NowBriefPeriod.day);
+    expect(nowBriefPeriodAt(at(11)), NowBriefPeriod.midday);
+    expect(nowBriefPeriodAt(at(12, 59)), NowBriefPeriod.midday);
+    expect(nowBriefPeriodAt(at(13)), NowBriefPeriod.afternoon);
+    expect(nowBriefPeriodAt(at(16, 11)), NowBriefPeriod.afternoon);
+    expect(nowBriefPeriodAt(at(16, 59)), NowBriefPeriod.afternoon);
     expect(nowBriefPeriodAt(at(17)), NowBriefPeriod.evening);
     expect(nowBriefPeriodAt(at(21, 59)), NowBriefPeriod.evening);
     expect(nowBriefPeriodAt(at(22)), NowBriefPeriod.night);

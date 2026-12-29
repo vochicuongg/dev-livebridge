@@ -16,8 +16,11 @@ class NowBriefPolicyTest {
         assertEquals(NowBriefPeriod.NIGHT, NowBriefPolicy.periodAt(at(4, 59)))
         assertEquals(NowBriefPeriod.MORNING, NowBriefPolicy.periodAt(at(5)))
         assertEquals(NowBriefPeriod.MORNING, NowBriefPolicy.periodAt(at(10, 59)))
-        assertEquals(NowBriefPeriod.DAY, NowBriefPolicy.periodAt(at(11)))
-        assertEquals(NowBriefPeriod.DAY, NowBriefPolicy.periodAt(at(16, 59)))
+        assertEquals(NowBriefPeriod.MIDDAY, NowBriefPolicy.periodAt(at(11)))
+        assertEquals(NowBriefPeriod.MIDDAY, NowBriefPolicy.periodAt(at(12, 59)))
+        assertEquals(NowBriefPeriod.AFTERNOON, NowBriefPolicy.periodAt(at(13)))
+        assertEquals(NowBriefPeriod.AFTERNOON, NowBriefPolicy.periodAt(at(16, 11)))
+        assertEquals(NowBriefPeriod.AFTERNOON, NowBriefPolicy.periodAt(at(16, 59)))
         assertEquals(NowBriefPeriod.EVENING, NowBriefPolicy.periodAt(at(17)))
         assertEquals(NowBriefPeriod.EVENING, NowBriefPolicy.periodAt(at(21, 59)))
         assertEquals(NowBriefPeriod.NIGHT, NowBriefPolicy.periodAt(at(22)))
@@ -141,11 +144,31 @@ class NowBriefPolicyTest {
     @Test
     fun nextBoundaryRollsOverMidnight() {
         assertEquals(at(11), NowBriefPolicy.nextBoundary(at(6, 30)))
+        assertEquals(at(13), NowBriefPolicy.nextBoundary(at(12, 30)))
+        assertEquals(at(17), NowBriefPolicy.nextBoundary(at(16, 11)))
         assertEquals(at(22), NowBriefPolicy.nextBoundary(at(21)))
         assertEquals(
             LocalDateTime.of(2026, 12, 30, 5, 0),
             NowBriefPolicy.nextBoundary(at(23))
         )
         assertEquals(at(5), NowBriefPolicy.nextBoundary(at(2)))
+    }
+
+    @Test
+    fun legacyDayConsumedKeyStaysConsumedThroughAfternoon() {
+        assertFalse(
+            NowBriefPolicy.shouldPost(
+                enabled = true,
+                now = at(16, 11),
+                consumedKey = "2026-12-29:DAY"
+            )
+        )
+        assertTrue(
+            NowBriefPolicy.shouldPost(
+                enabled = true,
+                now = at(17),
+                consumedKey = "2026-12-29:DAY"
+            )
+        )
     }
 }

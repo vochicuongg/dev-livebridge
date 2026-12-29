@@ -87,7 +87,7 @@ internal object NowBriefCapsule {
      * cancel() never fires deleteIntent, and the consumed
      * key is untouched, so the period is not consumed.
      */
-    private const val CAPSULE_STYLE_VERSION = 16
+    private const val CAPSULE_STYLE_VERSION = 39
 
     /** Post, refresh or cancel the capsule to match prefs + policy. */
     fun sync(context: Context) {
@@ -111,6 +111,11 @@ internal object NowBriefCapsule {
             return
         }
         ensureChannel(appContext)
+        Log.i(
+            TAG,
+            "NowBrief sync period=${NowBriefPolicy.periodAt(now)} " +
+                "key=${NowBriefPolicy.periodKey(now)}"
+        )
         val notification = build(appContext, now)
         if (prefs.getNowBriefStyleVersion() !=
             CAPSULE_STYLE_VERSION
@@ -654,7 +659,8 @@ internal object NowBriefCapsule {
                 "brief_activity_icon_evening",
                 "brief_activity_icon_onboarding"
             )
-            NowBriefPeriod.DAY -> listOf(
+            NowBriefPeriod.MIDDAY,
+            NowBriefPeriod.AFTERNOON -> listOf(
                 "brief_activity_icon_afternoon",
                 "brief_activity_icon_morning",
                 "brief_activity_icon_evening",
@@ -766,7 +772,8 @@ internal object NowBriefCapsule {
                 0xFF38C7DE.toInt(), 0xFF32B1FC.toInt(),
                 0xFF458CFF.toInt()
             )
-            NowBriefPeriod.DAY -> intArrayOf(
+            NowBriefPeriod.MIDDAY,
+            NowBriefPeriod.AFTERNOON -> intArrayOf(
                 0xFFEBD175.toInt(), 0xFF7DD0A4.toInt(),
                 0xFF2FD4D9.toInt()
             )
@@ -829,7 +836,8 @@ internal object NowBriefCapsule {
     /** F4 per-period chip colour, restored in F9. */
     private fun chipColor(period: NowBriefPeriod): Int = when (period) {
         NowBriefPeriod.MORNING -> 0xFF38B6F6.toInt()
-        NowBriefPeriod.DAY -> 0xFF3EC6B8.toInt()
+        NowBriefPeriod.MIDDAY,
+        NowBriefPeriod.AFTERNOON -> 0xFF3EC6B8.toInt()
         NowBriefPeriod.EVENING -> 0xFFB07FE8.toInt()
         NowBriefPeriod.NIGHT -> 0xFF8B6FE8.toInt()
     }
@@ -873,8 +881,10 @@ internal object NowBriefCapsule {
         return when (period) {
             NowBriefPeriod.MORNING ->
                 if (vi) "Chào buổi sáng" else "Good morning"
-            NowBriefPeriod.DAY ->
+            NowBriefPeriod.MIDDAY ->
                 if (vi) "Chào buổi trưa" else "Good afternoon"
+            NowBriefPeriod.AFTERNOON ->
+                if (vi) "Chào buổi chiều" else "Good afternoon"
             NowBriefPeriod.EVENING ->
                 if (vi) "Bản tin buổi tối" else "Evening brief"
             NowBriefPeriod.NIGHT ->
@@ -892,8 +902,14 @@ internal object NowBriefCapsule {
                 } else {
                     "Get today's highlights"
                 }
-            NowBriefPeriod.DAY ->
+            NowBriefPeriod.MIDDAY ->
                 if (vi) "Cập nhật giữa ngày" else "Midday update"
+            NowBriefPeriod.AFTERNOON ->
+                if (vi) {
+                    "Cập nhật buổi chiều"
+                } else {
+                    "Afternoon update"
+                }
             NowBriefPeriod.EVENING ->
                 if (vi) "Tổng kết ngày của bạn" else "Here's your day recap"
             NowBriefPeriod.NIGHT ->
@@ -953,14 +969,25 @@ internal object NowBriefCapsule {
             .atZone(ZoneId.systemDefault())
             .toInstant()
             .toEpochMilli()
-        // Inexact on purpose: no exact-alarm permission, a
-        // brief a few minutes late is still a brief.
+        // F39: use an exact boundary alarm only when Android
+        // already allows it; never request a new permission.
+        // Otherwise keep the inexact idle alarm. Either way
+        // sync() computes the period from the real clock when
+        // it runs, so a late wake cannot post a stale label.
         runCatching {
-            alarmManager.setAndAllowWhileIdle(
-                AlarmManager.RTC_WAKEUP,
-                triggerAt,
-                alarmPendingIntent(context)
-            )
+            if (alarmManager.canScheduleExactAlarms()) {
+                alarmManager.setExactAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    triggerAt,
+                    alarmPendingIntent(context)
+                )
+            } else {
+                alarmManager.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    triggerAt,
+                    alarmPendingIntent(context)
+                )
+            }
         }
     }
 

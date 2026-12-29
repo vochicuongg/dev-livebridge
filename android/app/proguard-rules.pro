@@ -29,3 +29,12 @@
 # deferred components). R8's missing-class check fails the release
 # build on those references; -dontwarn is the standard Flutter fix.
 -dontwarn com.google.android.play.core.**
+# Feature F40: Samsung Health Data SDK (optional local AAR in
+# android/app/libs) is reached only by reflection from
+# NowBriefEnergy, so without these keeps R8 strips/obfuscates
+# its classes in release builds and the Energy Score card
+# reports sdk_missing even when the AAR is present. Gson is
+# the SDK's own serialiser, also reflection-driven.
+-keep class com.samsung.android.sdk.health.data.** { *; }
+-keep class com.google.gson.** { *; }
+-dontwarn com.samsung.android.sdk.health.data.**

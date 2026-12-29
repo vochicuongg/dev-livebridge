@@ -14,10 +14,22 @@ To enable on your own phone:
    https://developer.samsung.com/health/data/process.html
    (Samsung account sign-in required; the AAR cannot be
    redistributed or committed).
-2. Copy `samsung-health-data-api-1.1.0.aar` from the
-   zip's `libs/` folder into this folder
-   (`android/app/libs/`).
-3. Rebuild and reinstall LiveBridge.
+2. Run the one-command installer (finds the newest
+   SDK zip in Downloads, verifies and copies the AAR
+   here):
+
+   ```bat
+   powershell -ExecutionPolicy Bypass -File D:\livebridge\tools\install-samsung-health-sdk.ps1
+   ```
+
+   Or copy `samsung-health-data-api-1.1.0.aar` from
+   the zip's `libs/` folder into this folder manually.
+3. Rebuild and reinstall LiveBridge. The build log
+   prints `Samsung Health Data SDK AAR included: ...`
+   when Gradle really picked the AAR up; if it prints
+   `NOT found`, the card will keep reporting
+   sdk_missing. Release builds keep the SDK classes
+   via proguard-rules.pro (reflection bridge).
 4. In Samsung Health: Settings > About Samsung Health >
    tap the version line 10 times > Developer mode
    (Samsung Health Data SDK) > turn on

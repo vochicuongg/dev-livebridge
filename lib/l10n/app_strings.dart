@@ -2714,6 +2714,11 @@ class AppStrings {
     ru: 'Дневная сводка',
     vi: 'Gợi ý trưa',
   );
+  String get nowBriefAfternoon => tr(
+    en: 'Afternoon brief',
+    ru: 'Дневная сводка',
+    vi: 'Tóm tắt buổi chiều',
+  );
   String get nowBriefEvening => tr(
     en: 'Evening brief',
     ru: 'Вечерняя сводка',

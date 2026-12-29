@@ -7,14 +7,15 @@ import java.time.LocalDateTime
  * Feature F1: Now Brief period policy.
  *
  * Pure logic, no Android dependencies, so the once-per-period
- * rule can be unit tested. A brief belongs to one of four
+ * rule can be unit tested. A brief belongs to one of five
  * periods; the night period that starts before midnight keeps
  * owning the small hours after midnight, so its key carries
  * the previous date.
  */
 internal enum class NowBriefPeriod {
     MORNING,
-    DAY,
+    MIDDAY,
+    AFTERNOON,
     EVENING,
     NIGHT
 }
@@ -56,7 +57,8 @@ internal object NowBriefPolicy {
     fun periodAt(now: LocalDateTime): NowBriefPeriod =
         when (now.hour) {
             in 5..10 -> NowBriefPeriod.MORNING
-            in 11..16 -> NowBriefPeriod.DAY
+            in 11..12 -> NowBriefPeriod.MIDDAY
+            in 13..16 -> NowBriefPeriod.AFTERNOON
             in 17..21 -> NowBriefPeriod.EVENING
             else -> NowBriefPeriod.NIGHT
         }
@@ -83,12 +85,23 @@ internal object NowBriefPolicy {
         consumedKey: String?
     ): Boolean {
         if (!enabled) return false
+        // F39 migration: builds before the midday/afternoon
+        // split stored one DAY key for 11:00-17:00. A consumed
+        // legacy DAY brief must stay consumed for the rest of
+        // that span, not reappear as a new afternoon pill.
+        val legacyDayKey = "${now.toLocalDate()}:DAY"
+        if ((periodAt(now) == NowBriefPeriod.MIDDAY ||
+                periodAt(now) == NowBriefPeriod.AFTERNOON) &&
+            consumedKey == legacyDayKey
+        ) {
+            return false
+        }
         return consumedKey != periodKey(now)
     }
 
     /** Next period boundary strictly after [now], for the wake-up alarm. */
     fun nextBoundary(now: LocalDateTime): LocalDateTime {
-        val boundaries = listOf(5, 11, 17, 22)
+        val boundaries = listOf(5, 11, 13, 17, 22)
         for (hour in boundaries) {
             val candidate = now.toLocalDate().atTime(hour, 0)
             if (candidate.isAfter(now)) return candidate
