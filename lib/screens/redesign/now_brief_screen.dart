@@ -107,10 +107,21 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   // mascot/animation. Display-only state: it never
   // writes _data, the real score, or any cache, and
   // turning it off returns to the real card at once.
+  String? _newsLanguage;
   bool _energySimOn = false;
   double _energySimScore = 92;
   late final AnimationController _entrance;
   bool _replayEntrance = true;
+
+  String get _appNewsLanguage {
+    final String code =
+        Localizations.localeOf(context).languageCode.toLowerCase();
+    return switch (code) {
+      'vi' => 'vi',
+      'ru' => 'ru',
+      _ => 'en',
+    };
+  }
 
   bool _isFresh(String section, Duration threshold) {
     final DateTime? at = _sectionAt[section];
@@ -136,7 +147,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     if (news is Map) {
       final Object? fetchedAt = news['fetchedAt'];
       if (fetchedAt is num && fetchedAt > 0) {
-        _sectionAt['news'] =
+        _sectionAt['news_${news['language']}'] =
             DateTime.fromMillisecondsSinceEpoch(
           fetchedAt.toInt(),
         );
@@ -190,6 +201,28 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       unawaited(_load());
       if (_replayEntrance) unawaited(_entrance.forward());
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final String language = _appNewsLanguage;
+    if (_newsLanguage == null) {
+      _newsLanguage = language;
+      return;
+    }
+    if (_newsLanguage != language) {
+      _newsLanguage = language;
+      // F38: never keep showing the previous language.
+      final Map<dynamic, dynamic>? data = _data;
+      if (data != null && data.containsKey('news')) {
+        final Map<dynamic, dynamic> next =
+            <dynamic, dynamic>{...data}..remove('news');
+        _data = next;
+        _lastData = next;
+      }
+      unawaited(_loadNews());
+    }
   }
 
   @override
@@ -276,7 +309,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     }
     // F24: news loads in parallel too; cached stories
     // render first, the RSS refresh merges over them.
-    if (!_isFresh('news', _newsFreshFor)) {
+    if (!_isFresh('news_$_appNewsLanguage', _newsFreshFor)) {
       unawaited(_loadNews());
     }
     // F27: Energy Score consent plugs into opening
@@ -349,7 +382,9 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     // already on screen.
     final Object? news = patch['news'];
     final Object? oldNews = _data?['news'];
-    if (news is Map && oldNews is Map) {
+    if (news is Map &&
+        oldNews is Map &&
+        news['language'] == oldNews['language']) {
       final Object? items = news['items'];
       final Object? oldItems = oldNews['items'];
       if ((items is! List || items.isEmpty) &&
@@ -498,17 +533,22 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   /// refresh merges over them; neither step blocks the
   /// other cards, and a failed refresh keeps the cache.
   Future<void> _loadNews() async {
+    final String language = _appNewsLanguage;
     try {
       final Map<dynamic, dynamic>? cached =
-          await LiveBridgePlatform.getNowBriefNews();
-      if (cached != null) {
+          await LiveBridgePlatform.getNowBriefNews(language);
+      if (cached != null &&
+          mounted &&
+          _appNewsLanguage == language) {
         _merge(<dynamic, dynamic>{'news': cached});
       }
     } catch (_) {}
     try {
       final Map<dynamic, dynamic>? fresh =
-          await LiveBridgePlatform.refreshNowBriefNews();
-      if (fresh != null) {
+          await LiveBridgePlatform.refreshNowBriefNews(language);
+      if (fresh != null &&
+          mounted &&
+          _appNewsLanguage == language) {
         _merge(<dynamic, dynamic>{'news': fresh});
       }
     } catch (_) {}
@@ -2665,7 +2705,10 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     final Object? weatherLow = weather?['low'];
     final Object? newsRaw = _data?['news'];
     final Map<dynamic, dynamic>? news =
-        newsRaw is Map ? newsRaw : null;
+        newsRaw is Map &&
+                newsRaw['language'] == _appNewsLanguage
+            ? newsRaw
+            : null;
     final Object? newsItemsRaw = news?['items'];
     final List<dynamic> newsItems =
         newsItemsRaw is List ? newsItemsRaw : const <dynamic>[];
@@ -3053,9 +3096,11 @@ class _EnergyMascot extends StatelessWidget {
   Widget build(BuildContext context) {
     final bool reduceMotion =
         MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    // F38: ~13% smaller than the F35-F37 110dp box,
+    // still balanced against the score column.
     return SizedBox(
-      width: 110,
-      height: 110,
+      width: 96,
+      height: 96,
       child: AndroidView(
         key: ValueKey<String>('energy-video-$level'),
         viewType: 'livebridge/energy_video',

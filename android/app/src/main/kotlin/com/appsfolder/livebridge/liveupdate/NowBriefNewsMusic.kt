@@ -34,15 +34,28 @@ import java.util.concurrent.TimeUnit
  * only, no full-text scrape, no API key, no AI), music
  * is the real now-playing MediaSession read through the
  * notification listener LiveBridge already runs.
- * Feed URLs were verified live with curl on 29/12/2026
- * (HTTP 200 + RSS body): VnExpress, Tuổi Trẻ, Thanh
- * Niên, CNBC Tech and CNBC Investing.
+ * Feed URLs were verified live on 29/12/2026:
+ * Vietnamese VnExpress/Tuổi Trẻ/Thanh Niên, English
+ * CNBC Tech/Investing, Russian Lenta/RBC/Interfax.
+ * F38: feeds and cache are split by app language, so
+ * changing language never shows the previous language.
  */
 internal object NowBriefNews {
     private const val TAG = "LiveUpdateListener"
     private const val PREFS = "livebridge_now_brief_news"
-    private const val KEY_ITEMS = "items_json"
-    private const val KEY_FETCHED_AT = "fetched_at"
+    // F38: cache keys carry the language; the old mixed
+    // items_json cache is deliberately never read again.
+    private fun keyItems(language: String) =
+        "items_json_$language"
+    private fun keyFetchedAt(language: String) =
+        "fetched_at_$language"
+
+    fun normalizeLanguage(raw: String?): String =
+        when (raw?.lowercase(Locale.US)?.take(2)) {
+            "vi" -> "vi"
+            "ru" -> "ru"
+            else -> "en"
+        }
     const val STALE_MS = 30L * 60L * 1000L
     private const val MAX_ITEMS = 10
     private const val MAX_PER_SOURCE = 3
@@ -54,14 +67,11 @@ internal object NowBriefNews {
         val boostMs: Long
     )
 
-    // Vietnamese general + tech, then US tech/markets
-    // (Cường's Feed interests: S&P/Nasdaq/Nvidia/AMD...).
-    // Tech/market feeds get a small recency boost so a
-    // US story is not buried under fresher local items;
-    // watchlist titles get a bigger one. The rule is
-    // ours and transparent, not Samsung's ranker
-    // (weights unknown, FEATURE-REA sec. M).
-    private val feeds = listOf(
+    // F38: one language per app language. Tech/market
+    // feeds get a small recency boost; watchlist titles
+    // a bigger one. The rule is ours and transparent,
+    // not Samsung's ranker (weights unknown, sec. M).
+    private val feedsVi = listOf(
         Feed(
             "VnExpress",
             "https://vnexpress.net/rss/tin-moi-nhat.rss",
@@ -82,6 +92,8 @@ internal object NowBriefNews {
             "https://thanhnien.vn/rss/home.rss",
             0L
         ),
+    )
+    private val feedsEn = listOf(
         Feed(
             "CNBC Tech",
             "https://www.cnbc.com/id/19854910/device/rss/rss.html",
@@ -93,6 +105,26 @@ internal object NowBriefNews {
             2L * 60L * 60L * 1000L
         )
     )
+    private val feedsRu = listOf(
+        Feed("Lenta.ru", "https://lenta.ru/rss/news", 0L),
+        Feed(
+            "РБК",
+            "https://rssexport.rbc.ru/rbcnews/news/30/full.rss",
+            0L
+        ),
+        Feed(
+            "Интерфакс",
+            "https://www.interfax.ru/rss.asp",
+            0L
+        )
+    )
+
+    private fun feedsFor(language: String): List<Feed> =
+        when (language) {
+            "vi" -> feedsVi
+            "ru" -> feedsRu
+            else -> feedsEn
+        }
 
     private val watchlist = listOf(
         "nvidia", "amd", "micron", "broadcom", "tesla",
@@ -112,9 +144,13 @@ internal object NowBriefNews {
         val score: Long
     )
 
-    fun statusMap(context: Context): Map<String, Any?> {
+    fun statusMap(
+        context: Context,
+        languageRaw: String?
+    ): Map<String, Any?> {
+        val language = normalizeLanguage(languageRaw)
         val prefs = prefs(context)
-        val raw = prefs.getString(KEY_ITEMS, null)
+        val raw = prefs.getString(keyItems(language), null)
         val items = mutableListOf<Map<String, Any?>>()
         if (!raw.isNullOrBlank()) {
             runCatching {
@@ -138,46 +174,67 @@ internal object NowBriefNews {
         }
         return mapOf(
             "items" to items,
-            "fetchedAt" to prefs.getLong(KEY_FETCHED_AT, 0L)
+            "language" to language,
+            "fetchedAt" to
+                prefs.getLong(keyFetchedAt(language), 0L)
         )
     }
 
-    fun isStale(context: Context): Boolean =
-        System.currentTimeMillis() -
-            prefs(context).getLong(KEY_FETCHED_AT, 0L) >=
+    fun isStale(
+        context: Context,
+        languageRaw: String?
+    ): Boolean {
+        val language = normalizeLanguage(languageRaw)
+        return System.currentTimeMillis() -
+            prefs(context)
+                .getLong(keyFetchedAt(language), 0L) >=
             STALE_MS
+    }
 
     // F16 pattern: one fetch at a time, waiters share it;
     // feeds themselves download in parallel so one slow
     // source never blocks the others or the page.
     private val fetchLock = Any()
-    private var fetching = false
-    private val fetchWaiters = mutableListOf<(Boolean) -> Unit>()
+    private val fetching = mutableSetOf<String>()
+    private val fetchWaiters =
+        mutableMapOf<String, MutableList<(Boolean) -> Unit>>()
 
-    fun fetch(context: Context, done: (Boolean) -> Unit) {
+    fun fetch(
+        context: Context,
+        languageRaw: String?,
+        done: (Boolean) -> Unit
+    ) {
+        val language = normalizeLanguage(languageRaw)
         val appContext = context.applicationContext
         synchronized(fetchLock) {
-            if (fetching) {
-                fetchWaiters.add(done)
+            if (language in fetching) {
+                fetchWaiters.getOrPut(language) {
+                    mutableListOf()
+                }.add(done)
                 return
             }
-            fetching = true
+            fetching.add(language)
         }
         Thread {
-            val ok = runCatching { fetchAll(appContext) }
-                .getOrDefault(false)
+            val ok = runCatching {
+                fetchAll(appContext, language)
+            }.getOrDefault(false)
             val waiters: List<(Boolean) -> Unit>
             synchronized(fetchLock) {
-                fetching = false
-                waiters = fetchWaiters.toList()
-                fetchWaiters.clear()
+                fetching.remove(language)
+                waiters =
+                    fetchWaiters.remove(language) ?: emptyList()
             }
             done(ok)
             waiters.forEach { it(ok) }
         }.start()
     }
 
-    private fun fetchAll(context: Context): Boolean {
+    private fun fetchAll(
+        context: Context,
+        language: String
+    ): Boolean {
+        val feeds = feedsFor(language)
         val collected = mutableListOf<Item>()
         val latch = CountDownLatch(feeds.size)
         feeds.forEach { feed ->
@@ -210,8 +267,11 @@ internal object NowBriefNews {
             )
         }
         prefs(context).edit()
-            .putString(KEY_ITEMS, array.toString())
-            .putLong(KEY_FETCHED_AT, System.currentTimeMillis())
+            .putString(keyItems(language), array.toString())
+            .putLong(
+                keyFetchedAt(language),
+                System.currentTimeMillis()
+            )
             .apply()
         return true
     }

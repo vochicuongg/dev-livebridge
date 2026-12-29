@@ -2890,24 +2890,35 @@ class MainActivity : FlutterActivity() {
             // sections and merges over it. A failed fetch
             // returns the same cache, never an empty card.
             "getNowBriefNews" -> {
+                val language =
+                    call.argument<String>("language")
                 Thread {
                     val data = NowBriefNews.statusMap(
-                        applicationContext
+                        applicationContext, language
                     )
                     runOnUiThread { res.success(data) }
                 }.start()
             }
             "refreshNowBriefNews" -> {
-                if (!NowBriefNews.isStale(applicationContext)) {
+                val language =
+                    call.argument<String>("language")
+                if (!NowBriefNews.isStale(
+                        applicationContext, language
+                    )
+                ) {
                     res.success(
-                        NowBriefNews.statusMap(applicationContext)
+                        NowBriefNews.statusMap(
+                            applicationContext, language
+                        )
                     )
                 } else {
-                    NowBriefNews.fetch(applicationContext) {
+                    NowBriefNews.fetch(
+                        applicationContext, language
+                    ) {
                         runOnUiThread {
                             res.success(
                                 NowBriefNews.statusMap(
-                                    applicationContext
+                                    applicationContext, language
                                 )
                             )
                         }

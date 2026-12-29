@@ -22,7 +22,10 @@ import java.io.File
  * that keeps the video borderless over the card.
  * Videos ship as base64 text assets (GitHub connector
  * rejects binary, same route as the Buds images) and
- * are decoded once into the cache dir.
+ * are decoded into the cache dir under a versioned
+ * name. F38: the old unversioned cache file survived
+ * overlay installs, so the phone kept playing the
+ * first (aliased) F35 videos after every update.
  */
 class EnergyVideoViewFactory(
     private val context: Context
@@ -59,15 +62,21 @@ private class EnergyVideoView(
             javaScriptEnabled = true
             mediaPlaybackRequiresUserGesture = false
             allowFileAccess = true
-            loadWithOverviewMode = true
-            useWideViewPort = true
+            // F38: exact CSS-pixel viewport. Wide viewport
+            // + overview mode made Chromium composite the
+            // video through an extra scale, softening and
+            // aliasing the fur edge.
+            loadWithOverviewMode = false
+            useWideViewPort = false
+            textZoom = 100
         }
+        webView.setInitialScale(100)
         val autoplay = if (paused) "" else "autoplay"
         val html = """
             <!doctype html><html><head>
-            <meta name="viewport" content="width=device-width,initial-scale=1">
-            <style>html,body{margin:0;padding:0;background:transparent;overflow:hidden}
-            video{width:100vw;height:100vh;object-fit:contain;display:block}</style>
+            <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+            <style>html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overflow:hidden}
+            video{width:100%;height:100%;object-fit:contain;display:block;image-rendering:auto}</style>
             </head><body>
             <video src="${file.name}" $autoplay muted loop playsinline></video>
             </body></html>
@@ -84,7 +93,10 @@ private class EnergyVideoView(
     private fun decodeAsset(context: Context, level: String): File {
         val dir = File(context.cacheDir, "energy-videos")
         if (!dir.exists()) dir.mkdirs()
-        val out = File(dir, "energy-$level.webm")
+        // Bump VIDEO_VERSION whenever assets change.
+        val out = File(
+            dir, "energy-$level-v$VIDEO_VERSION.webm"
+        )
         if (!out.exists() || out.length() == 0L) {
             val encoded = context.assets.open(
                 "flutter_assets/assets/energy/energy-$level.webm.b64"
@@ -99,6 +111,10 @@ private class EnergyVideoView(
     }
 
     override fun getView(): View = webView
+
+    companion object {
+        private const val VIDEO_VERSION = 38
+    }
 
     override fun dispose() {
         webView.stopLoading()

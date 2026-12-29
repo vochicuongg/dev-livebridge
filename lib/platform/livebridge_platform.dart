@@ -937,11 +937,19 @@ class LiveBridgePlatform {
   // the F19 live stream as a 'music' patch (null hides
   // the card); these two only open the original article
   // / the playing app.
-  static Future<Map<dynamic, dynamic>?> getNowBriefNews() =>
-      _channel.invokeMapMethod<dynamic, dynamic>('getNowBriefNews');
-  static Future<Map<dynamic, dynamic>?> refreshNowBriefNews() =>
+  static Future<Map<dynamic, dynamic>?> getNowBriefNews(
+    String language,
+  ) =>
+      _channel.invokeMapMethod<dynamic, dynamic>(
+        'getNowBriefNews',
+        <String, String>{'language': language},
+      );
+  static Future<Map<dynamic, dynamic>?> refreshNowBriefNews(
+    String language,
+  ) =>
       _channel.invokeMapMethod<dynamic, dynamic>(
         'refreshNowBriefNews',
+        <String, String>{'language': language},
       );
   static Future<bool> openNowBriefNewsLink(String url) =>
       _askBool('openNowBriefNewsLink', {'url': url});
