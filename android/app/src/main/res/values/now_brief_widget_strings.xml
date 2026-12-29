@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="now_brief_widget_title">Now brief</string>
-    <string name="now_brief_widget_subtitle">Get today's highlights.</string>
+    <string name="now_brief_widget_subtitle">Get today\'s highlights.</string>
     <string name="now_brief_widget_subtitle_large">Get a personalized briefing that changes throughout the day.</string>
     <string name="now_brief_widget_description">Get a personalized briefing with suggested content and actions that change throughout the day.</string>
     <string name="now_brief_widget_settings">Widget settings</string>
