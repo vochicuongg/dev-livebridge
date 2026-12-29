@@ -99,7 +99,7 @@ internal object NowBriefCapsule {
      * cancel() never fires deleteIntent, and the consumed
      * key is untouched, so the period is not consumed.
      */
-    private const val CAPSULE_STYLE_VERSION = 50
+    private const val CAPSULE_STYLE_VERSION = 51
 
     /** Post, refresh or cancel the capsule to match prefs + policy. */
     fun sync(context: Context) {
@@ -484,7 +484,7 @@ internal object NowBriefCapsule {
         val chipIcon = capsuleIcon(context, period)
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_now_brief_sunrise)
-            .setContentTitle(pillText)
+            .setContentTitle(title)
             .setColor(chipColor(period))
             // F49: framework text is the expanded-card
             // subtitle. The unexpanded lock pill is kept
@@ -536,7 +536,7 @@ internal object NowBriefCapsule {
         // decode, or measured fallback) — never absent, so
         // Samsung cannot fall back to the small-icon glyph
         // squircle at the expanded-card head.
-        builder.setLargeIcon(fallbackDiscBitmap(period, fullBleed = true))
+        builder.setLargeIcon(fallbackDiscBitmap(period, expandedBadge = true))
         val notification = builder.build()
         if (SamsungLiveUpdateReparser.isSamsungDevice()) {
             // Samsung reads the ongoing-activity slots from
@@ -573,16 +573,8 @@ internal object NowBriefCapsule {
         // recoverBuilder drops Samsung semFlags). Chip/
         // nowbar extras already carry the same disc, so
         // pill/chip rendering is unchanged.
-        // F50 (device evidence 29/12 19:26): F16's
-        // adaptive bitmap did NOT fill the expanded-card
-        // badge. Samsung treated it as an adaptive-icon
-        // foreground, scaled it into the safe zone and
-        // left a white squircle around a smaller gradient
-        // squircle. Normal Now Bars (Buds/Watch) swap in
-        // a plain bitmap small icon. Use that route with
-        // the full-bleed square gradient: no transparent
-        // corners and no adaptive safe-zone inset, so
-        // Samsung's badge mask crops the gradient itself.
+        // F51: plain bitmap disc (enlarged for Samsung's
+        // badge inset), never adaptive/full-bleed square.
         // Chip/nowbar extras keep the plain disc, so the
         // proven lock pill and chip render exactly as
         // before.
@@ -590,7 +582,7 @@ internal object NowBriefCapsule {
             .recoverBuilder(context, eligible)
             .setSmallIcon(
                 Icon.createWithBitmap(
-                    fallbackDiscBitmap(period, fullBleed = true)
+                    fallbackDiscBitmap(period, expandedBadge = true)
                 )
             )
             .build()
@@ -604,7 +596,7 @@ internal object NowBriefCapsule {
         val ex = finalNotification.extras
         Log.i(
             TAG,
-            "NowBrief F50 extras primary=" +
+            "NowBrief F51 extras primary=" +
                 ex.getCharSequence(KEY_PRIMARY_INFO) +
                 " secondary=" +
                 ex.getCharSequence(KEY_SECONDARY_INFO) +
@@ -669,14 +661,26 @@ internal object NowBriefCapsule {
         // parent), so the period Title sits vertically
         // centred like other one-title Now Bars.
         //
-        // Expanded card (SystemUI createExpandView):
-        // primaryInfo/secondaryInfo are the head lines,
-        // and chronometerRemoteView at position 1 hides
-        // the primary TextView and inserts the custom
-        // view in its container. So primaryInfo stays
-        // the period (lock fallback title), the custom
-        // chronometer view carries "Now Brief", and
-        // secondaryInfo carries the localised highlight.
+        // F51/F52 REA (SystemUI One UI 8 + AOD 8.9.67.3
+        // dex, 29/12/2026): the two surfaces bind
+        // different slots, so both exact states fit one
+        // notification. Unexpanded AOD normal content
+        // binds nowbarPrimaryInfo (period) in the simple
+        // one-line layout above. Expanded content is a
+        // separate root: AOD crossfades normal alpha to
+        // the expand root, whose view is
+        // nowbarExpandRemoteView when present, otherwise
+        // SystemUI's own ongoing_normal_view built by
+        // OngoingActivityLayoutCreatorImpl.createExpandView
+        // from primaryInfo/secondaryInfo. We supply no
+        // nowbarExpandRemoteView, so the expanded head is
+        // Samsung-default geometry with primaryInfo=
+        // "Now Brief" and secondaryInfo=highlight; the
+        // F49/F50 chronometerRemoteView redraw is gone.
+        // Expanded icon is that layout's
+        // NotificationRowIconView bound to the small icon
+        // (showSmallIcon=true), hence the enlarged plain
+        // disc small-icon swap in build().
         //
         // Standby (folded cover / sublauncher): the same
         // simple layout would hide the subtitle there
@@ -692,15 +696,6 @@ internal object NowBriefCapsule {
         // nowbar*Info are read by SystemUI with
         // Bundle.getString, so they are written with
         // putString, not putCharSequence.
-        val expandedTitle = RemoteViews(
-            context.packageName,
-            R.layout.notification_now_brief_expanded_title
-        ).apply {
-            setTextViewText(
-                R.id.now_brief_expanded_title,
-                title
-            )
-        }
         val standby = RemoteViews(
             context.packageName,
             R.layout.notification_now_brief_standby
@@ -720,7 +715,7 @@ internal object NowBriefCapsule {
         }
         return Bundle().apply {
             putInt(KEY_STYLE, STYLE_DEFAULT)
-            putCharSequence(KEY_PRIMARY_INFO, pillText)
+            putCharSequence(KEY_PRIMARY_INFO, title)
             putCharSequence(KEY_SECONDARY_INFO, subtitle)
             putCharSequence(
                 KEY_CHIP_EXPANDED_TEXT,
@@ -728,15 +723,6 @@ internal object NowBriefCapsule {
             )
             putString(KEY_NOWBAR_PRIMARY_INFO, pillText)
             putString(KEY_NOWBAR_SECONDARY_INFO, subtitle)
-            putParcelable(
-                KEY_CHRONOMETER_REMOTE_VIEW,
-                expandedTitle
-            )
-            putInt(KEY_CHRONOMETER_POSITION, 1)
-            putString(
-                KEY_CHRONOMETER_TAG,
-                "livebridge_now_brief_title"
-            )
             // AOD simple (one-line, centred) layout for
             // the unexpanded pill; see header comment.
             putInt(KEY_NOWBAR_CHRONOMETER_POSITION, 2)
@@ -904,7 +890,7 @@ internal object NowBriefCapsule {
      */
     private fun fallbackDiscBitmap(
         period: NowBriefPeriod,
-        fullBleed: Boolean = false
+        expandedBadge: Boolean = false
     ): Bitmap {
         val size = 228
         val scale = size / 114f
@@ -934,14 +920,19 @@ internal object NowBriefCapsule {
                 Shader.TileMode.CLAMP
             )
         }
-        if (fullBleed) {
-            // Square gradient: the adaptive-icon mask crops
-            // it to the card-head squircle, no transparent
-            // corners for a white frame to show through.
-            canvas.drawRect(0f, 0f, size.toFloat(), size.toFloat(), disc)
-            // Keep dome/bars inside the adaptive safe zone.
+        if (expandedBadge) {
+            // F51 device evidence: Samsung insets the plain
+            // small-icon bitmap inside its white squircle
+            // badge (F50 square gradient sat small in the
+            // frame). Draw the disc larger than the canvas
+            // so the inset result is a large round disc
+            // like the lock pill/reference, not a square.
+            // Glyph scales with it below.
+            canvas.drawCircle(
+                size / 2f, size / 2f, size * 0.60f, disc
+            )
             canvas.translate(size / 2f, size / 2f)
-            canvas.scale(0.82f, 0.82f)
+            canvas.scale(1.18f, 1.18f)
             canvas.translate(-size / 2f, -size / 2f)
         } else {
             canvas.drawCircle(size / 2f, size / 2f, size / 2f, disc)

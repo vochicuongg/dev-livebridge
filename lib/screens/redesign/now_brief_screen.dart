@@ -74,7 +74,7 @@ class NowBriefScreen extends StatefulWidget {
 }
 
 class _NowBriefScreenState extends State<NowBriefScreen>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+    with WidgetsBindingObserver {
   // F16: last data this process rendered, shown instantly
   // on reopen while fresh sections load in parallel.
   // F21: section timestamps live beside it, so leaving
@@ -131,7 +131,6 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   String? _newsLanguage;
   bool _energySimOn = false;
   double _energySimScore = 92;
-  late final AnimationController _entrance;
 
   String get _appNewsLanguage {
     // F40: an explicit app-language choice wins; Auto
@@ -210,10 +209,6 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   @override
   void initState() {
     super.initState();
-    _entrance = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 800),
-    );
     WidgetsBinding.instance.addObserver(this);
     _startLive();
     _scheduleWeatherHour();
@@ -221,19 +216,11 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(_load());
-      // F40: entrance replays on every entry (F21's
-      // 2-minute suppression read as 'animation gone');
-      // data freshness above is untouched, so nothing
-      // reloads just to animate. Reduce-motion settles
-      // the cards immediately instead.
-      final bool reduceMotion =
-          MediaQuery.maybeOf(context)?.disableAnimations ??
-              false;
-      if (reduceMotion) {
-        _entrance.value = 1;
-      } else {
-        unawaited(_entrance.forward(from: 0));
-      }
+      // F52: each card reveals when it first enters the
+      // viewport (see _NowBriefReveal), so below-fold
+      // cards no longer finish their entrance unseen.
+      // Data freshness above is untouched, so nothing
+      // reloads just to animate.
     });
   }
 
@@ -266,7 +253,6 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     _weatherHourTimer?.cancel();
     _energyWatchTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
-    _entrance.dispose();
     super.dispose();
   }
 
@@ -844,44 +830,23 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     );
   }
 
-  /// Staggered fade + rise, the native card entrance.
-  Widget _stagger(int index, Widget child) {
-    // F40 REA, decoded from the binary anim XML in
-    // Smart Suggestions 7.3.31.4 (res/-pN, FX1, Vdt):
-    // moments_content_1..3_anim are a set of
-    //   alpha:     0 -> 1, 500ms, no interpolator attr
-    //              (Android default accelerate-
-    //              decelerate: cos((t+1)pi)/2 + 0.5)
-    //   translate: fromYDelta 15dp -> 0, 500ms,
-    //              interpolator @android:anim/
-    //              decelerate_interpolator
-    //              (1 - (1-t)^2 at factor 1)
-    // with startOffset 0 / 200 / 300ms. There is no
-    // scale element. Which native views receive 1/2/3
-    // is code-driven [UNKNOWN]; the clone maps header
-    // -> 1, weather -> 2, everything below -> 3.
-    // Total 800ms = 300 offset + 500 duration.
-    final double start =
-        (index == 0 ? 0 : index == 1 ? 200 : 300) / 800;
-    final Animation<double> animation = CurvedAnimation(
-      parent: _entrance,
-      curve: Interval(start, start + 500 / 800),
-    );
-    return AnimatedBuilder(
-      animation: animation,
-      builder: (BuildContext context, Widget? child) {
-        final double t = animation.value.clamp(0.0, 1.0);
-        final double alpha =
-            (1 - math.cos(math.pi * t)) / 2;
-        final double rise = 1 - (1 - t) * (1 - t);
-        return Opacity(
-          opacity: alpha,
-          child: Transform.translate(
-            offset: Offset(0, 15 * (1 - rise)),
-            child: child,
-          ),
-        );
-      },
+  /// F52 per-card reveal. Native REA boundary: Smart
+  /// Suggestions has no generic-card scroll reveal; its
+  /// moments_content_1..3_anim sets are container
+  /// entrances inside Moments cards (500ms alpha 0->1
+  /// accelerate-decelerate + translateY 15dp->0
+  /// decelerate, offsets 0/200/300ms, no scale). The
+  /// clone reuses those exact motion values, but the
+  /// viewport trigger is Cường's requested behaviour,
+  /// not a claimed native mechanism. Cards already on
+  /// screen keep the 0/200/300ms stagger; a card first
+  /// reached by scrolling starts at once.
+  Widget _stagger(int index, Widget child, {String? id}) {
+    return _NowBriefReveal(
+      key: ValueKey<String>(
+        'now-brief-reveal-${id ?? index}',
+      ),
+      index: index,
       child: child,
     );
   }
@@ -3545,7 +3510,9 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       } else if (cardChildren.isNotEmpty) {
         cardChildren.add(const SizedBox(height: 16));
       }
-      cardChildren.add(_stagger(i + 1, cardFor(id)));
+      cardChildren.add(
+        _stagger(i + 1, cardFor(id), id: id),
+      );
     }
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -3833,6 +3800,155 @@ class _EnergyMascot extends StatelessWidget {
         },
         creationParamsCodec: const StandardMessageCodec(),
       ),
+    );
+  }
+}
+
+/// One-shot viewport reveal for a Now Brief card.
+///
+/// The page is a SingleChildScrollView, so every card is
+/// built up front; this wrapper keeps a below-fold card
+/// transparent until its top enters the viewport, then
+/// plays the REA motion values once. Rebuilds from data
+/// merges keep the same keyed state, so a revealed card
+/// never replays while the page stays open. Leaving and
+/// re-entering the page creates fresh state and replays,
+/// matching the F40 entrance-on-entry behaviour.
+class _NowBriefReveal extends StatefulWidget {
+  const _NowBriefReveal({
+    super.key,
+    required this.index,
+    required this.child,
+  });
+
+  final int index;
+  final Widget child;
+
+  @override
+  State<_NowBriefReveal> createState() =>
+      _NowBriefRevealState();
+}
+
+class _NowBriefRevealState extends State<_NowBriefReveal>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  ScrollPosition? _position;
+  bool _started = false;
+  bool _firstCheck = true;
+  Timer? _delayTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 500),
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _position =
+          Scrollable.maybeOf(context)?.position;
+      _position?.addListener(_checkVisible);
+      _checkVisible();
+    });
+  }
+
+  @override
+  void didUpdateWidget(_NowBriefReveal oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A data merge can grow a card above and push this
+    // one into view without any scroll event.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _checkVisible();
+    });
+  }
+
+  @override
+  void dispose() {
+    _delayTimer?.cancel();
+    _position?.removeListener(_checkVisible);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _checkVisible() {
+    if (_started || !mounted) return;
+    final RenderObject? renderObject =
+        context.findRenderObject();
+    if (renderObject is! RenderBox ||
+        !renderObject.hasSize) {
+      return;
+    }
+    final Offset topLeft =
+        renderObject.localToGlobal(Offset.zero);
+    final double viewportHeight =
+        MediaQuery.sizeOf(context).height;
+    // Reveal as the card top crosses 92% of the screen
+    // height, so the rise is seen rather than finishing
+    // below the fold; a card already partly on screen at
+    // entry counts as visible.
+    final bool visible =
+        topLeft.dy < viewportHeight * 0.92 &&
+            topLeft.dy + renderObject.size.height > 0;
+    final bool firstCheck = _firstCheck;
+    _firstCheck = false;
+    if (!visible) return;
+    _started = true;
+    _position?.removeListener(_checkVisible);
+    final bool reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ??
+            false;
+    if (reduceMotion) {
+      _controller.value = 1;
+      return;
+    }
+    // Only the first screenful keeps the native
+    // container stagger; scroll-reached cards start now.
+    final int delayMs = firstCheck
+        ? (widget.index == 0
+            ? 0
+            : widget.index == 1
+                ? 200
+                : 300)
+        : 0;
+    if (delayMs == 0) {
+      unawaited(_controller.forward(from: 0));
+    } else {
+      _delayTimer = Timer(
+        Duration(milliseconds: delayMs),
+        () {
+          if (mounted) {
+            unawaited(_controller.forward(from: 0));
+          }
+        },
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (BuildContext context, Widget? child) {
+        final double t =
+            _controller.value.clamp(0.0, 1.0);
+        // Alpha: Android default accelerate-decelerate.
+        final double alpha =
+            (1 - math.cos(math.pi * t)) / 2;
+        // Translate: decelerate_interpolator, 15dp -> 0.
+        final double rise = 1 - (1 - t) * (1 - t);
+        return IgnorePointer(
+          ignoring: !_started,
+          child: Opacity(
+            opacity: alpha,
+            child: Transform.translate(
+              offset: Offset(0, 15 * (1 - rise)),
+              child: child,
+            ),
+          ),
+        );
+      },
+      child: widget.child,
     );
   }
 }

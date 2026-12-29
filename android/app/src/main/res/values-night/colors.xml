@@ -4,6 +4,4 @@
     <color name="buds_noise_inactive">#3E3E3E</color>
     <!-- Translucent card can pale over bright wallpaper. -->
     <color name="buds_subtitle_shadow">#B3141820</color>
-    <!-- F50: expanded Now Brief title follows system light/dark. -->
-    <color name="now_brief_expanded_title">#FFFCFCFF</color>
 </resources>

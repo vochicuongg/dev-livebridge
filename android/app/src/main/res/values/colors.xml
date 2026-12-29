@@ -5,6 +5,4 @@
     <color name="buds_noise_inactive">#DDE3EA</color>
     <!-- Light subtitle is already dark: no shadow. -->
     <color name="buds_subtitle_shadow">#00000000</color>
-    <!-- F50: expanded Now Brief title follows system light/dark. -->
-    <color name="now_brief_expanded_title">#FF252528</color>
 </resources>
