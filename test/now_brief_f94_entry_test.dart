@@ -14,6 +14,13 @@ void main() {
       expect(activity, contains('override fun getInitialRoute()'));
       expect(activity, contains('"/now-brief"'));
       expect(activity, contains('"/galaxy-buds"'));
+      // F95: FlutterActivity.getInitialRoute() is
+      // nullable in Kotlin; the non-destination
+      // fallback must be non-null home, not String?.
+      expect(
+        activity,
+        contains('super.getInitialRoute() ?: "/"'),
+      );
       final String main = read('lib/main.dart');
       expect(main, contains('onGenerateInitialRoutes'));
       expect(main, contains('_initialRoute(initialRoute)'));

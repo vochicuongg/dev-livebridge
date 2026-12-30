@@ -692,7 +692,9 @@ class MainActivity : FlutterActivity() {
             DESTINATION_NOW_BRIEF,
             DESTINATION_NOW_BRIEF_WIDGET -> "/now-brief"
             DESTINATION_GALAXY_BUDS -> "/galaxy-buds"
-            else -> super.getInitialRoute()
+            // FlutterActivity.getInitialRoute() is
+            // nullable; Dart treats "/" as home.
+            else -> super.getInitialRoute() ?: "/"
         }
     }
 
