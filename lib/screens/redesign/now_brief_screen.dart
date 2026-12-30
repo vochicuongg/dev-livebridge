@@ -127,7 +127,7 @@ class NowBriefScreen extends StatefulWidget {
 }
 
 class _NowBriefScreenState extends State<NowBriefScreen>
-    with WidgetsBindingObserver, RouteAware {
+    with WidgetsBindingObserver, RouteAware, SingleTickerProviderStateMixin {
   // F16: last data this process rendered, shown instantly
   // on reopen while fresh sections load in parallel.
   // F21: section timestamps live beside it, so leaving
@@ -405,6 +405,18 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       ValueNotifier<bool>(false);
   bool _appResumed = true;
   bool _backgroundedSinceEntry = false;
+  // F88 amendment: when Brief last stopped being
+  // visible (backgrounded or covered by a page).
+  // A retained-route return replays the entrance
+  // only after nowBriefEntranceReplayAfter; a short
+  // exit keeps scroll/reveal state as left. A fully
+  // closed route disposes this State, so reopening
+  // is a fresh initState entry and always animates.
+  DateTime? _hiddenSince;
+  // F88: Title gradient armed only by a real entry
+  // queue; period crossfade/short return rebuilds
+  // must not replay it.
+  bool _titleGradientArmed = false;
   bool _routeIsTopPage = true;
   PageRoute<dynamic>? _subscribedRoute;
   int _entryConsumeGeneration = 0;
@@ -429,6 +441,18 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   // F66: 30-minute automatic location/weather check
   // while the page is open; entry/resume check at once.
   Timer? _weatherAutoTimer;
+  // F88 amendment: period state held in State so a
+  // boundary crossed while Brief stays open
+  // (16:59 -> 17:00) eases colours instead of
+  // snapping on the next incidental rebuild. The
+  // timer fires at the boundary itself; greeting,
+  // mesh and weather-card colours move together,
+  // entry reveal/scroll/order are untouched.
+  Timer? _periodTimer;
+  late final AnimationController _periodAnim;
+  NowBriefPeriod _displayPeriod = nowBriefPeriodAt(DateTime.now());
+  NowBriefPeriod? _transitionFromPeriod;
+  DateTime _displayNow = DateTime.now();
   DateTime? _nextWeatherBoundary;
   bool _weatherRefreshPending = false;
   DateTime? _weatherRefreshStartedAt;
@@ -453,6 +477,14 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     _appResumed =
         lifecycle == null || lifecycle == AppLifecycleState.resumed;
     _backgroundedSinceEntry = !_appResumed;
+    _periodAnim = AnimationController(
+      vsync: this,
+      duration: nowBriefPeriodTransitionDuration,
+    )..addListener(() {
+        if (mounted) setState(() {});
+      });
+    _schedulePeriodBoundary();
+    if (!_appResumed) _hiddenSince = DateTime.now();
     // Fresh push (settings preview, capsule, widget,
     // deep link, process restore): queue this entry's
     // token; consumption waits for a visible frame.
@@ -602,6 +634,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     _weatherAutoTimer?.cancel();
     _energyWatchTimer?.cancel();
     _energyDayTimer?.cancel();
+    _periodTimer?.cancel();
+    _periodAnim.dispose();
     NowBriefScreen._entranceReplaySignal.removeListener(
       _onEntranceReplay,
     );
@@ -628,6 +662,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         state == AppLifecycleState.detached) {
       _appResumed = false;
       _backgroundedSinceEntry = true;
+      _hiddenSince ??= DateTime.now();
       _weatherHourTimer?.cancel();
       _weatherHourTimer = null;
       _weatherAutoTimer?.cancel();
@@ -636,6 +671,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       _energyWatchTimer = null;
       _energyDayTimer?.cancel();
       _energyDayTimer = null;
+      _periodTimer?.cancel();
+      _periodTimer = null;
       unawaited(_liveSub?.cancel());
       _liveSub = null;
       return;
@@ -664,6 +701,9 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     }
     if (state != AppLifecycleState.resumed || !mounted) return;
     _appResumed = true;
+    // A boundary crossed in the background snaps on
+    // return; only a boundary watched live eases.
+    _syncPeriodOnReturn();
     if (_backgroundedSinceEntry) {
       _backgroundedSinceEntry = false;
       // F83: returning to a retained Brief (launcher,
@@ -675,7 +715,14 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       // another page does not replay hidden — its
       // didPopNext queues the entry when uncovered.
       if (_routeIsTopPage) {
-        _queueEntrance(NowBriefScreen.issueEntryToken());
+        _maybeQueueEntrance(
+          NowBriefScreen.issueEntryToken(),
+          visible: true,
+        );
+      } else {
+        // Still covered: the absence clock keeps
+        // running until didPopNext uncovers Brief.
+        _scheduleEntryConsume();
       }
     } else {
       _scheduleEntryConsume();
@@ -728,6 +775,72 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     unawaited(_refreshWeatherOnly(automatic: true));
     _scheduleWeatherHour();
     _scheduleWeatherAuto();
+  }
+
+  /// F88: one timer to the next hour/period
+  /// boundary, whichever is first. The period
+  /// boundary starts the colour crossfade; a plain
+  /// hour boundary just refreshes the greeting clock
+  /// as the hourly weather rebuild used to.
+  void _schedulePeriodBoundary() {
+    _periodTimer?.cancel();
+    if (!_appResumed || !_routeIsTopPage) return;
+    final DateTime now = DateTime.now();
+    final DateTime periodAt = nowBriefNextPeriodBoundary(now);
+    final DateTime hourAt = nowBriefNextHourBoundary(now);
+    final DateTime target =
+        periodAt.isBefore(hourAt) ? periodAt : hourAt;
+    _periodTimer = Timer(target.difference(now), () {
+      if (!mounted) return;
+      _onPeriodBoundary();
+    });
+  }
+
+  void _onPeriodBoundary() {
+    final DateTime now = DateTime.now();
+    final NowBriefPeriod next = nowBriefPeriodAt(now);
+    if (next == _displayPeriod) {
+      setState(() => _displayNow = now);
+      _schedulePeriodBoundary();
+      return;
+    }
+    final bool reduced =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    setState(() {
+      _transitionFromPeriod = reduced ? null : _displayPeriod;
+      _displayPeriod = next;
+      _displayNow = now;
+    });
+    if (reduced) {
+      _periodAnim.value = 1;
+    } else {
+      _periodAnim.forward(from: 0);
+    }
+    _schedulePeriodBoundary();
+  }
+
+  void _syncPeriodOnReturn() {
+    final DateTime now = DateTime.now();
+    final NowBriefPeriod next = nowBriefPeriodAt(now);
+    if (next != _displayPeriod || now.hour != _displayNow.hour) {
+      _transitionFromPeriod = null;
+      _periodAnim.value = 1;
+      if (mounted) {
+        setState(() {
+          _displayPeriod = next;
+          _displayNow = now;
+        });
+      } else {
+        _displayPeriod = next;
+        _displayNow = now;
+      }
+    }
+    _schedulePeriodBoundary();
+  }
+
+  double get _periodTransitionT {
+    if (_transitionFromPeriod == null) return 1;
+    return Curves.easeInOut.transform(_periodAnim.value);
   }
 
   /// F18: one timer to the next whole hour (+5s so the
@@ -1549,7 +1662,45 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   /// top *page* route, so the tap still replays.
   void _onEntranceReplay() {
     if (!mounted || !_routeIsTopPage) return;
-    _queueEntrance(NowBriefScreen._entranceReplaySignal.value);
+    _maybeQueueEntrance(
+      NowBriefScreen._entranceReplaySignal.value,
+      visible: _appResumed,
+    );
+  }
+
+  /// F88 amendment: retained-route return gate.
+  /// Queue the entrance replay only when Brief was
+  /// hidden for at least nowBriefEntranceReplayAfter
+  /// (or an entry token is already pending, e.g. the
+  /// first entry or a long-absence replay queued
+  /// during bring-forward — duplicate signals merge
+  /// into it and must never cancel it). A short exit
+  /// queues nothing: no gate close, no jump to top,
+  /// no epoch bump, so scroll position, revealed
+  /// cards and the one-pass state stay exactly as
+  /// left, and unrevealed sections still reveal on
+  /// the next downward scroll. The absence clock is
+  /// only cleared once Brief is actually visible, so
+  /// an early signal during bring-forward cannot
+  /// spend a long absence before the resume that
+  /// would have replayed it.
+  void _maybeQueueEntrance(
+    int token, {
+    required bool visible,
+  }) {
+    if (_entryGate.hasPending ||
+        nowBriefShouldReplayEntrance(
+          hiddenSince: _hiddenSince,
+          now: DateTime.now(),
+        )) {
+      _queueEntrance(token);
+    } else {
+      // Nothing pending and no replay: make sure the
+      // gate is open so content can never sit hidden
+      // behind a skipped animation.
+      _entryRevealGate.value = true;
+    }
+    if (visible) _hiddenSince = null;
   }
 
   /// Queue one physical entry and reset the reveal
@@ -1562,6 +1713,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     final bool hadPending = _entryGate.hasPending;
     if (!_entryGate.queue(token)) return;
     if (resetReveal && !hadPending) {
+      _titleGradientArmed = true;
       _entryRevealGate.value = false;
       // The jump to the top is not an upward scroll:
       // reset the direction gate first so the replayed
@@ -1687,15 +1839,23 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     // opened inside Brief are part of the same entry
     // and must not re-arm the animation.
     _routeIsTopPage = false;
+    _hiddenSince ??= DateTime.now();
+    _periodTimer?.cancel();
+    _periodTimer = null;
   }
 
   @override
   void didPopNext() {
     _routeIsTopPage = true;
+    _syncPeriodOnReturn();
     // Returning to Brief from a page above it (or a
-    // destination popUntil uncovering it) is a new
-    // entry with the full established animation.
-    _queueEntrance(NowBriefScreen.issueEntryToken());
+    // destination popUntil uncovering it) replays
+    // only after a long absence; a quick detour to
+    // the page above keeps the page as left (F88).
+    _maybeQueueEntrance(
+      NowBriefScreen.issueEntryToken(),
+      visible: _appResumed,
+    );
   }
 
   @override
@@ -1975,11 +2135,6 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     Widget child, {
     String? id,
     VoidCallback? onVisible,
-    // F86: card-section index for the first-two gate;
-    // header/intros default to an always-shown slot,
-    // cardItem passes its section so a card and its
-    // heading appear together.
-    int sectionIndex = 0,
   }) {
     final String revealKey = '${id ?? index}';
     return _NowBriefReveal(
@@ -1990,7 +2145,6 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         'now-brief-reveal-$_revealEpoch-$revealKey',
       ),
       index: index,
-      sectionIndex: sectionIndex,
       direction: _scrollDirection,
       entryGate: _entryRevealGate,
       alreadyRevealed: _revealedCardKeys.contains(revealKey),
@@ -2052,9 +2206,20 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   /// condition gradients over this, so an evening
   /// cloudy card stayed blue; that composition is gone.
   List<Color> _weatherCardGradient(NowBriefPeriod period) {
-    return nowBriefWeatherBlueBackground(period)
-        ? const <Color>[Color(0xB36B92F9), Color(0xB351B6FA)]
-        : const <Color>[Color(0xE58484C5), Color(0x998D75A3)];
+    List<Color> gradientFor(NowBriefPeriod p) =>
+        nowBriefWeatherBlueBackground(p)
+            ? const <Color>[Color(0xB36B92F9), Color(0xB351B6FA)]
+            : const <Color>[Color(0xE58484C5), Color(0x998D75A3)];
+    final NowBriefPeriod? from = _transitionFromPeriod;
+    if (from == null || _periodTransitionT >= 1) {
+      return gradientFor(period);
+    }
+    final List<Color> a = gradientFor(from);
+    final List<Color> b = gradientFor(period);
+    return <Color>[
+      Color.lerp(a[0], b[0], _periodTransitionT)!,
+      Color.lerp(a[1], b[1], _periodTransitionT)!,
+    ];
   }
 
   /// F56 native insight row
@@ -3380,8 +3545,12 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       children: <Widget>[
         Padding(
           padding: const EdgeInsets.fromLTRB(2, 20, 2, 12),
-          child: Text(
-            strings.nowBriefHealthIntro,
+          child: NowBriefGradientHeading(
+            prefix: strings.nowBriefHealthIntroPrefix,
+            topic: strings.nowBriefHealthIntroTopic,
+            suffix: strings.nowBriefHealthIntroSuffix,
+            kind: NowBriefHeadingKind.health,
+            dark: dark,
             style: _briefStyle(21, FontWeight.w400, text),
           ),
         ),
@@ -5185,13 +5354,31 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   Widget build(BuildContext context) {
     final AppStrings strings = AppStrings.of(context);
     final bool dark = Theme.of(context).brightness == Brightness.dark;
-    final DateTime now = DateTime.now();
-    final NowBriefPeriod period = nowBriefPeriodAt(now);
-    final ({Color a, Color b, Color topping}) bg = _background(
+    final DateTime now = _displayNow;
+    final NowBriefPeriod period = _displayPeriod;
+    final ({Color a, Color b, Color topping}) toBg = _background(
       period,
       dark,
       weekend: now.weekday >= DateTime.saturday,
     );
+    final NowBriefPeriod? fromPeriod = _transitionFromPeriod;
+    final ({Color a, Color b, Color topping}) bg =
+        (fromPeriod == null || _periodTransitionT >= 1)
+            ? toBg
+            : () {
+                final ({Color a, Color b, Color topping}) fromBg =
+                    _background(
+                      fromPeriod,
+                      dark,
+                      weekend: now.weekday >= DateTime.saturday,
+                    );
+                final double t = _periodTransitionT;
+                return (
+                  a: Color.lerp(fromBg.a, toBg.a, t)!,
+                  b: Color.lerp(fromBg.b, toBg.b, t)!,
+                  topping: Color.lerp(fromBg.topping, toBg.topping, t)!,
+                );
+              }();
     final Color headerPrimary = dark
         ? const Color(0xFFFCFCFF)
         : const Color(0xFF010102);
@@ -5269,7 +5456,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
           // card's identity, else the F60 widget cache
           // would keep serving the pre-tap card and the
           // loading row would never paint.
-          'weather' => (period, weather, _weatherTapPhase),
+          'weather' => (period, weather, _weatherTapPhase, (_periodTransitionT * 20).round()),
           'alarm' => alarm,
           'energy' => (energy, _energySimOn, _energySimScore),
           'health' => (period, health),
@@ -5377,7 +5564,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         // Same stagger slot as its card below, so a
         // prioritised card and its intro reveal together.
         _stagger(
-          index + 1,
+          index + 2,
           NowBriefGradientHeading(
             prefix: prefix,
             topic: topic,
@@ -5399,7 +5586,6 @@ class _NowBriefScreenState extends State<NowBriefScreen>
               color: headerPrimary,
             ),
           ),
-          sectionIndex: index,
           id: revealId,
         ),
         const SizedBox(height: 12),
@@ -5457,9 +5643,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                 kind: NowBriefHeadingKind.devices,
               ),
             _stagger(
-              i + 1,
+              i + 2,
               cardFor(id),
-              sectionIndex: i,
               id: id,
               onVisible: () => _ensureCardLoaded(id),
             ),
@@ -5580,12 +5765,11 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                             ],
                           ),
                           const SizedBox(height: 20),
-                          _stagger(
-                            0,
-                            () {
+                          () {
                               final List<Object?> signature = <Object?>[
                                 dark,
                                 strings.locale.languageCode,
+                                _revealEpoch,
                                 now.year,
                                 now.month,
                                 now.day,
@@ -5608,9 +5792,30 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                               final Widget built = Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: <Widget>[
-                                // APK greeting_title_text_size 34sp
-                                // weight 600 (FEATURE-REA.md).
-                                Text(
+                                // F88 exact REA: Title
+                                // MotionTextView USAGE_TITLE
+                                // gradient sweep at 0ms,
+                                // Subtitle USAGE_SUBTITLE
+                                // after 500ms, every card
+                                // section already inside
+                                // the first viewport at
+                                // 300ms (no two-card cap);
+                                // below-fold sections
+                                // reveal on downward
+                                // scroll.
+                                _stagger(
+                                  0,
+                                  _NowBriefTitleMotion(
+                                    entryGate: _entryRevealGate,
+                                    play: _titleGradientArmed,
+                                    onStarted: () =>
+                                        _titleGradientArmed =
+                                            false,
+                                    targetColor: headerPrimary,
+                                    // APK
+                                    // greeting_title_text_size
+                                    // 34sp weight 600.
+                                    child: Text(
                                   nowBriefGreetingTitle(
                                     now: now,
                                     language: strings.locale.languageCode,
@@ -5631,12 +5836,21 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                                     fontWeight: FontWeight.w600,
                                     height: 1.18,
                                     letterSpacing: 0,
-                                    color: headerPrimary,
+                                    color: Colors.white,
                                   ),
+                                    ),
+                                  ),
+                                  id: 'header-title',
                                 ),
                                 // greeting_subtitle 18sp w400,
                                 // marginTop 4.
                                 const SizedBox(height: 4),
+                                _stagger(
+                                  1,
+                                  Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: <Widget>[
                                 Text(
                                   nowBriefGreetingSubtitle(
                                     now: now,
@@ -5679,15 +5893,47 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                                     ),
                                   ),
                                 ],
+                                    ],
+                                  ),
+                                  id: 'header-subtitle',
+                                ),
                               ],
                             );
                               _headerWidgetCache = (
                                 signature: signature,
                                 widget: built,
                               );
-                              return built;
-                            }(),
-                          ),
+                              // F88: greeting crossfades
+                              // with the period colours;
+                              // reduced motion snaps.
+                              return AnimatedSwitcher(
+                                duration:
+                                    (MediaQuery.maybeOf(context)
+                                                ?.disableAnimations ??
+                                            false)
+                                        ? Duration.zero
+                                        : const Duration(
+                                            milliseconds: 600,
+                                          ),
+                                layoutBuilder:
+                                    (
+                                      Widget? current,
+                                      List<Widget> previous,
+                                    ) => Stack(
+                                      alignment: Alignment.topLeft,
+                                      children: <Widget>[
+                                        ...previous,
+                                        ?current,
+                                      ],
+                                    ),
+                                child: KeyedSubtree(
+                                  key: ValueKey<String>(
+                                    'brief-header-$period-${now.hour}',
+                                  ),
+                                  child: built,
+                                ),
+                              );
+                          }(),
                         ],
                       ),
                     ),
@@ -6079,11 +6325,148 @@ class _EnergyMascotState extends State<_EnergyMascot> {
 /// first reached while scrolling back up settles
 /// instantly at full opacity, and flipping to an
 /// upward scroll settles a reveal still in flight.
+
+/// F88 Title gradient sweep, APK REA:
+/// GreetingView.startTitleMotion (classes15.dex)
+/// builds LinearGradientShimmerShaderConfig with
+/// greeting_title_vi_gradient_color_1..5 + colour_1,
+/// flow 1020ms and fade-out 1050ms, then
+/// MotionTextView.startMotion(USAGE_TITLE). The
+/// clone renders the same colours as a left-to-right
+/// ShaderMask sweep that fades into the settled
+/// greeting_title_color (black Light / #FCFCFF
+/// Dark). Exact native shader geometry (angle 95 in
+/// the config call) and per-character USAGE_TITLE
+/// preset internals are not fully proven, so the
+/// sweep is near-horizontal. Starts only when the
+/// entry gate opens; short re-entry keeps the same
+/// keyed state and does not replay.
+class _NowBriefTitleMotion extends StatefulWidget {
+  const _NowBriefTitleMotion({
+    required this.entryGate,
+    required this.play,
+    required this.onStarted,
+    required this.targetColor,
+    required this.child,
+  });
+
+  final ValueListenable<bool> entryGate;
+  final bool play;
+  final VoidCallback onStarted;
+  final Color targetColor;
+  final Widget child;
+
+  @override
+  State<_NowBriefTitleMotion> createState() =>
+      _NowBriefTitleMotionState();
+}
+
+class _NowBriefTitleMotionState
+    extends State<_NowBriefTitleMotion>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  bool _started = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(
+        milliseconds:
+            nowBriefTitleFlowMs + nowBriefTitleFadeMs,
+      ),
+    );
+    widget.entryGate.addListener(_maybeStart);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _maybeStart();
+    });
+  }
+
+  void _maybeStart() {
+    if (_started || !mounted || !widget.entryGate.value) {
+      return;
+    }
+    _started = true;
+    if (!widget.play) {
+      _controller.value = 1;
+      return;
+    }
+    widget.onStarted();
+    if (MediaQuery.maybeOf(context)?.disableAnimations ??
+        false) {
+      _controller.value = 1;
+      return;
+    }
+    unawaited(_controller.forward(from: 0));
+  }
+
+  @override
+  void dispose() {
+    widget.entryGate.removeListener(_maybeStart);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (BuildContext context, Widget? child) {
+        final double t = _controller.value.clamp(0.0, 1.0);
+        if (!_started || t >= 1) {
+          return ShaderMask(
+            blendMode: BlendMode.srcIn,
+            shaderCallback: (Rect bounds) => LinearGradient(
+              colors: <Color>[
+                widget.targetColor,
+                widget.targetColor,
+              ],
+            ).createShader(bounds),
+            child: child,
+          );
+        }
+        final double flowT = (t *
+                (nowBriefTitleFlowMs + nowBriefTitleFadeMs) /
+                nowBriefTitleFlowMs)
+            .clamp(0.0, 1.0);
+        final double fadeT = ((t *
+                    (nowBriefTitleFlowMs +
+                        nowBriefTitleFadeMs) -
+                nowBriefTitleFlowMs) /
+            nowBriefTitleFadeMs)
+            .clamp(0.0, 1.0);
+        final List<Color> colors = <Color>[
+          for (final int argb in nowBriefTitleGradientArgb)
+            Color.lerp(
+              Color(argb),
+              widget.targetColor,
+              fadeT,
+            )!,
+        ];
+        // Sweep the gradient window left-to-right
+        // during the flow phase, then hold while the
+        // colours fade to the settled title colour.
+        final double shift = -1 + 2 * flowT;
+        return ShaderMask(
+          blendMode: BlendMode.srcIn,
+          shaderCallback: (Rect bounds) => LinearGradient(
+            begin: Alignment(shift - 1, -0.05),
+            end: Alignment(shift + 1, 0.05),
+            colors: colors,
+          ).createShader(bounds),
+          child: child,
+        );
+      },
+      child: widget.child,
+    );
+  }
+}
+
 class _NowBriefReveal extends StatefulWidget {
   const _NowBriefReveal({
     super.key,
     required this.index,
-    this.sectionIndex = 0,
     required this.direction,
     required this.entryGate,
     required this.child,
@@ -6094,10 +6477,6 @@ class _NowBriefReveal extends StatefulWidget {
   });
 
   final int index;
-
-  /// F86 first-two-sections gate (see
-  /// nowBriefSectionRevealAllowed).
-  final int sectionIndex;
 
   /// Page-level scroll direction gate.
   final ValueListenable<NowBriefScrollDirection> direction;
@@ -6128,6 +6507,16 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
   bool _started = false;
   bool _firstCheck = true;
   Timer? _delayTimer;
+  // F88: narrative-heading sweep trigger for this
+  // section. Pending below the fold, animate when
+  // this reveal actually starts, settled when the
+  // section must show final colours with no sweep
+  // (short return / upward / pass complete / reduced
+  // motion).
+  final ValueNotifier<NowBriefHeadingSweep> _headingSweep =
+      ValueNotifier<NowBriefHeadingSweep>(
+        NowBriefHeadingSweep.pending,
+      );
 
   @override
   void initState() {
@@ -6181,6 +6570,7 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
   @override
   void dispose() {
     _delayTimer?.cancel();
+    _headingSweep.dispose();
     widget.direction.removeListener(_onDirectionChanged);
     widget.entryGate.removeListener(_onEntryGateChanged);
     widget.passComplete?.removeListener(_onPassComplete);
@@ -6209,8 +6599,7 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
     if (!mounted) return;
     if (widget.direction.value ==
         NowBriefScrollDirection.down) {
-      // F86: scrolling releases sections past the
-      // first two.
+      // Downward scroll releases below-fold sections.
       if (!_started) _checkVisible();
       return;
     }
@@ -6238,6 +6627,7 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
   }
 
   void _settle() {
+    _headingSweep.value = NowBriefHeadingSweep.settled;
     _delayTimer?.cancel();
     _delayTimer = null;
     if (_controller.value != 1) {
@@ -6269,23 +6659,6 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
     final bool firstCheck = _firstCheck;
     _firstCheck = false;
     if (!visible) return;
-    // F86: exactly the first two card sections (with
-    // their headings) appear on entry; later sections
-    // stay hidden even if their top fits the first
-    // screenful, until the user scrolls.
-    if (!nowBriefSectionRevealAllowed(
-      sectionIndex: widget.sectionIndex,
-      pixels: _position?.pixels ?? 0,
-      // No dimensions yet must not read as unscrollable.
-      maxScrollExtent:
-          (_position?.hasContentDimensions ?? false)
-              ? _position!.maxScrollExtent
-              : double.infinity,
-      alreadyRevealed: widget.alreadyRevealed,
-      passComplete: widget.passComplete?.value ?? false,
-    )) {
-      return;
-    }
     _started = true;
     _position?.removeListener(_checkVisible);
     widget.onRevealStarted?.call();
@@ -6305,22 +6678,24 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
       _settle();
       return;
     }
-    // Only the first screenful keeps the native
-    // container stagger; scroll-reached cards start now.
-    final int delayMs = firstCheck && widget.sectionIndex <= 1
-        ? (widget.index == 0
-              ? 0
-              : widget.index == 1
-              ? 200
-              : 300)
+    // Every section already inside the first viewport
+    // keeps the entrance stagger, however many there
+    // are; scroll-reached cards start now. The heading
+    // sweep fires with the reveal itself, so the plain
+    // line is seen first and then coloured.
+    final int delayMs = firstCheck
+        ? nowBriefEntranceDelayMs(widget.index)
         : 0;
-    if (delayMs == 0) {
+    void startReveal() {
+      _headingSweep.value = NowBriefHeadingSweep.animate;
       unawaited(_controller.forward(from: 0));
+    }
+
+    if (delayMs == 0) {
+      startReveal();
     } else {
       _delayTimer = Timer(Duration(milliseconds: delayMs), () {
-        if (mounted) {
-          unawaited(_controller.forward(from: 0));
-        }
+        if (mounted) startReveal();
       });
     }
   }
@@ -6328,7 +6703,10 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
   @override
   Widget build(BuildContext context) {
     if (_started && _controller.status == AnimationStatus.completed) {
-      return widget.child;
+      return NowBriefHeadingSweepScope(
+        sweep: _headingSweep,
+        child: widget.child,
+      );
     }
     return AnimatedBuilder(
       animation: _controller,
@@ -6349,7 +6727,10 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
           ),
         );
       },
-      child: widget.child,
+      child: NowBriefHeadingSweepScope(
+        sweep: _headingSweep,
+        child: widget.child,
+      ),
     );
   }
 }

@@ -185,33 +185,85 @@ bool nowBriefEntryGateForceOpen({
   required bool routeCurrent,
 }) => hasPending && lifecycleResumed && routeCurrent;
 
-/// F86: exactly the first two card sections appear on
-/// entry, with their headings/intros; the rest reveal
-/// only once the user scrolls. Cường confirmed this
-/// on device (30/12/2026) and REA matches:
-/// MomentsListWidgetView FIRST_AI_BRIEF_DATA_INDEX_MAX
-/// = 0 and FIRST_AI_BRIEF_DATA_INDEX_STAGGERED_MAX = 1
-/// bound the initial stagger to indices 0 and 1. The
-/// clone's reveal is viewport-triggered, so without
-/// this gate a small third card (alarm/phone) whose
-/// top fits the first screenful would also appear on
-/// entry. [sectionIndex] counts card sections only:
-/// weather 0, first movable card 1, the rest 2+; a
-/// section's intro heading carries its card's index
-/// so heading and card appear together. The page
-/// header is not a card section and always shows.
-/// A page too short to scroll at all
-/// ([maxScrollExtent] ~0, e.g. most cards disabled)
-/// releases the gate so no card is unreachable.
-bool nowBriefSectionRevealAllowed({
-  required int sectionIndex,
-  required double pixels,
-  required double maxScrollExtent,
-  required bool alreadyRevealed,
-  required bool passComplete,
+/// F88 amendment (Cường correction): there is no
+/// exactly-two-card constraint. Every card section
+/// whose top is inside the first viewport reveals
+/// naturally on entry, however many that is; sections
+/// below the fold reveal on the downward scroll pass.
+/// The earlier two-section gate was a mistaken
+/// constraint and is removed, not relaxed.
+
+/// F88 amendment: entrance replay only after a real
+/// absence. Cường (30/12/2026): the every-entry
+/// animation is right, but leaving for a very short
+/// time and coming back replaying it every time is
+/// annoying; replay only once Brief was fully closed
+/// (fresh route, which always animates in initState)
+/// or the retained route was hidden for a long
+/// absence. Two minutes matches the clone's own F21
+/// precedent (entrance only after >=2min away) and
+/// sits well above a glance at another app / shade /
+/// permission sheet, while a genuine later return
+/// still gets the full stagger. A short return keeps
+/// scroll position and the already-revealed pass
+/// untouched instead of jumping to the top.
+const Duration nowBriefEntranceReplayAfter =
+    Duration(minutes: 2);
+
+/// Whether a retained Brief route becoming visible
+/// again replays the entrance. [hiddenSince] is when
+/// Brief stopped being visible (app backgrounded or
+/// a page covered it); null means it never left the
+/// screen, so a duplicate widget/pill signal while
+/// already looking at Brief never replays.
+bool nowBriefShouldReplayEntrance({
+  required DateTime? hiddenSince,
+  required DateTime now,
 }) =>
-    sectionIndex <= 1 ||
-    pixels > 1 ||
-    maxScrollExtent <= 1 ||
-    alreadyRevealed ||
-    passComplete;
+    hiddenSince != null &&
+    now.difference(hiddenSince) >=
+        nowBriefEntranceReplayAfter;
+
+/// F88 entry sequence, exact REA (Smart Suggestions
+/// 7.3.31.4, classes15.dex): GreetingView
+/// .startTitleMotion runs MotionTextView
+/// MotionType.USAGE_TITLE with no start delay
+/// (1000ms only from keyguard) and a
+/// LinearGradientShimmerShaderConfig whose colours
+/// are greeting_title_vi_gradient_color_1..5 then
+/// colour_1 again; GreetingMessageView
+/// ANIMATION_START_DELAY is 500ms (1500ms keyguard)
+/// before MotionType.USAGE_SUBTITLE
+/// (motionCharUnitDuration 200ms, interval 10ms).
+/// Card sections visible in the first viewport keep
+/// the moments_content_3_anim 300ms offset (alpha
+/// 500ms accelerate-decelerate + 15dp rise
+/// decelerate, no scale), with no cap on how many
+/// sections that is; below-fold sections reveal on
+/// downward scroll. Which native views receive
+/// moments_content_1/2/3_anim is not proven, so the
+/// card assignment remains the clone mapping. Short
+/// re-entry and period transition do not replay.
+int nowBriefEntranceDelayMs(int index) => switch (index) {
+  <= 0 => 0,
+  1 => 500,
+  _ => 300,
+};
+
+/// APK greeting_title_vi_gradient_color_1..5 (+1 to
+/// close the sweep), resources.arsc values.
+const List<int> nowBriefTitleGradientArgb = <int>[
+  0xFFFFE653,
+  0xFFFEC088,
+  0xFFBDFAA5,
+  0xFF88E6E3,
+  0xFF3E85FB,
+  0xFFFFE653,
+];
+
+/// LinearGradientShimmerShaderConfig long arguments
+/// in GreetingView.startTitleMotion: flow 1020ms,
+/// fade-out 1050ms (field order inferred from the
+/// config toString; the two values are proven).
+const int nowBriefTitleFlowMs = 1020;
+const int nowBriefTitleFadeMs = 1050;

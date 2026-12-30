@@ -14,4 +14,9 @@
     <string name="now_brief_widget_shape">Форма</string>
     <string name="now_brief_widget_save">Сохранить</string>
     <string name="now_brief_widget_cancel">Отмена</string>
+    <string name="now_brief_widget_shape_default">По умолчанию</string>
+    <string name="now_brief_widget_shape_rounded">Скруглённая</string>
+    <string name="now_brief_widget_shape_leaf_bud_1">Лист 1</string>
+    <string name="now_brief_widget_shape_leaf_bud_2">Лист 2</string>
+    <string name="now_brief_widget_shape_leaf_sprout">Росток</string>
 </resources>

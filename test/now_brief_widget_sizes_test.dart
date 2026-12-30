@@ -45,6 +45,31 @@ void main() {
       expect(kotlin, contains('R.id.now_brief_widget_capsule'));
     });
 
+    test('no invented wide pill; OUT/IN on content change', () {
+      // F88 exact REA: WidgetLayoutEnum is only
+      // SMALL/MEDIUM/LARGE and the shape enum has no
+      // capsule, so no clock/greeting pill layout may
+      // exist. The proven automatic transformation is
+      // previous OUT + current IN on a real content /
+      // background change, NONE when unchanged.
+      expect(
+        File(
+          'android/app/src/main/res/layout/'
+          'now_brief_widget_wide_pill.xml',
+        ).existsSync(),
+        isFalse,
+      );
+      final String kotlin = File(
+        'android/app/src/main/kotlin/com/appsfolder/'
+        'livebridge/liveupdate/NowBriefWidget.kt',
+      ).readAsStringSync();
+      expect(kotlin, isNot(contains('wide_pill')));
+      expect(kotlin, isNot(contains('pillGreeting')));
+      expect(kotlin, contains('shouldAnimateContent'));
+      expect(kotlin, contains('postWithContentTransition'));
+      expect(kotlin, contains('now_brief_widget_shape_rounded'));
+    });
+
     providers.forEach((String file, List<String> cells) {
       test('$file stays inside 2x1..4x2', () {
         final String xml = File(

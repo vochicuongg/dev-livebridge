@@ -9,6 +9,10 @@
 /// Vietnamese, by clearly-English wording before it can
 /// reach the card or the summary line. The native side
 /// applies the same rules and purges a mismatched cache.
+library;
+
+import 'now_brief_html_entities.dart';
+
 const Map<String, Set<String>> nowBriefNewsSources =
     <String, Set<String>>{
   'vi': <String>{
@@ -133,17 +137,23 @@ bool nowBriefNewsItemAllowed(
   Map<dynamic, dynamic> item,
 ) {
   final String lang = nowBriefNewsLanguage(language);
-  final String source = item['source']?.toString().trim() ?? '';
+  final String source = decodeNowBriefHtmlEntities(
+    item['source']?.toString() ?? '',
+  ).trim();
   if (!(nowBriefNewsSources[lang] ?? const <String>{})
       .contains(source)) {
     return false;
   }
-  if (!_hostAllowed(lang, item['link']?.toString() ?? '')) {
+  if (!_hostAllowed(
+    lang,
+    decodeNowBriefHtmlEntities(item['link']?.toString() ?? ''),
+  )) {
     return false;
   }
   if (lang == 'vi') {
-    final String text =
-        '${item['title'] ?? ''} ${item['summary'] ?? ''}';
+    final String text = decodeNowBriefHtmlEntities(
+      '${item['title'] ?? ''} ${item['summary'] ?? ''}',
+    );
     if (nowBriefLooksEnglish(text)) return false;
   }
   return true;
@@ -167,13 +177,16 @@ Map<dynamic, dynamic>? nowBriefSanitizeNews(
   final Object? rawItems = news['items'];
   final List<dynamic> items = <dynamic>[
     if (rawItems is List)
-      for (final Object? item in rawItems)
-        if (item is Map &&
-            nowBriefNewsItemAllowed(
-              lang,
-              item.cast<dynamic, dynamic>(),
-            ))
-          item,
+      for (final Object? rawItem in rawItems)
+        if (rawItem is Map)
+          // F88: decode at the card boundary too, so a
+          // process/native cache written before the RSS
+          // decoder existed cannot render "&ecirc;".
+          if (nowBriefNewsItemAllowed(
+            lang,
+            _decodedNewsItem(rawItem.cast<dynamic, dynamic>()),
+          ))
+            _decodedNewsItem(rawItem.cast<dynamic, dynamic>()),
   ];
   return <dynamic, dynamic>{...news, 'items': items};
 }
@@ -191,4 +204,24 @@ bool nowBriefNewsPoisoned(String language, Object? news) {
   final Object? cleanItems = clean['items'];
   return cleanItems is! List ||
       cleanItems.length != rawItems.length;
+}
+
+Map<dynamic, dynamic> _decodedNewsItem(
+  Map<dynamic, dynamic> item,
+) {
+  final Map<dynamic, dynamic> decoded =
+      <dynamic, dynamic>{...item};
+  for (final String key in <String>[
+    'title',
+    'summary',
+    'source',
+    'link',
+    'imageUrl',
+  ]) {
+    final Object? value = decoded[key];
+    if (value is String) {
+      decoded[key] = decodeNowBriefHtmlEntities(value);
+    }
+  }
+  return decoded;
 }

@@ -307,43 +307,26 @@ void main() {
       expect(screen, contains('entryGate: _entryRevealGate'));
     });
 
-    test('exactly first two sections reveal on entry (F86)', () {
-      bool allowed(int section, {double pixels = 0}) =>
-          nowBriefSectionRevealAllowed(
-            sectionIndex: section,
-            pixels: pixels,
-            maxScrollExtent: 1200,
-            alreadyRevealed: false,
-            passComplete: false,
-          );
-      // Weather + first movable card on entry; the
-      // third section waits for a scroll even if its
-      // top fits the first screenful.
-      expect(allowed(0), isTrue);
-      expect(allowed(1), isTrue);
-      expect(allowed(2), isFalse);
-      expect(allowed(8), isFalse);
-      expect(allowed(2, pixels: 40), isTrue);
-      // Unscrollable page releases so nothing is
-      // unreachable; revealed/pass-complete settle.
-      expect(
-        nowBriefSectionRevealAllowed(
-          sectionIndex: 2,
-          pixels: 0,
-          maxScrollExtent: 0,
-          alreadyRevealed: false,
-          passComplete: false,
-        ),
-        isTrue,
+    test('no two-card cap: first-viewport sections reveal (F88)', () {
+      // Cường correction: exactly-two was mistaken.
+      // The gate helper is gone; every section inside
+      // the first viewport reveals on entry and
+      // below-fold sections reveal on downward scroll.
+      final String reveal = read(
+        'lib/screens/redesign/now_brief_reveal.dart',
       );
-      // Wiring: card and its intro heading share the
-      // section index, so they appear together.
       final String screen = read(
         'lib/screens/redesign/now_brief_screen.dart',
       );
-      expect(screen, contains('sectionIndex: i,'));
-      expect(screen, contains('sectionIndex: index,'));
-      expect(screen, contains('nowBriefSectionRevealAllowed'));
+      expect(reveal, isNot(contains('nowBriefSectionRevealAllowed')));
+      expect(screen, isNot(contains('nowBriefSectionRevealAllowed')));
+      expect(screen, isNot(contains('sectionIndex')));
+      expect(reveal, contains('exactly-two-card constraint'));
+      // Entrance delay applies to any first-viewport
+      // card section, not only indices 0-1.
+      expect(nowBriefEntranceDelayMs(2), 300);
+      expect(nowBriefEntranceDelayMs(5), 300);
+      expect(nowBriefEntranceDelayMs(8), 300);
     });
 
     test('native destination clears only after Dart receipt', () {
@@ -355,6 +338,92 @@ void main() {
       expect(
         activity,
         contains('if (pendingDestination == destination)'),
+      );
+    });
+  });
+
+  group('entry title subtitle sequence (F88)', () {
+    test('title, subtitle, then first-viewport sections', () {
+      // APK REA: Title USAGE_TITLE delay 0,
+      // Subtitle ANIMATION_START_DELAY 500ms, every
+      // first-viewport card section
+      // moments_content_3_anim 300ms, no two-card cap.
+      expect(nowBriefEntranceDelayMs(0), 0);
+      expect(nowBriefEntranceDelayMs(1), 500);
+      expect(nowBriefTitleGradientArgb, <int>[
+        0xFFFFE653,
+        0xFFFEC088,
+        0xFFBDFAA5,
+        0xFF88E6E3,
+        0xFF3E85FB,
+        0xFFFFE653,
+      ]);
+      expect(nowBriefTitleFlowMs, 1020);
+      expect(nowBriefTitleFadeMs, 1050);
+      expect(nowBriefEntranceDelayMs(2), 300);
+      expect(nowBriefEntranceDelayMs(3), 300);
+      final String screen = File(
+        'lib/screens/redesign/now_brief_screen.dart',
+      ).readAsStringSync();
+      expect(screen, contains("id: 'header-title'"));
+      expect(screen, contains("id: 'header-subtitle'"));
+      expect(screen, contains('_NowBriefTitleMotion'));
+      expect(
+        screen.indexOf("id: 'header-title'"),
+        lessThan(screen.indexOf("id: 'header-subtitle'")),
+      );
+    });
+  });
+
+  group('entrance replay absence gate (F88)', () {
+    final DateTime now = DateTime(2026, 12, 30, 17, 0);
+    test('never hidden never replays', () {
+      expect(
+        nowBriefShouldReplayEntrance(
+          hiddenSince: null,
+          now: now,
+        ),
+        isFalse,
+      );
+    });
+    test('short exit does not replay', () {
+      expect(
+        nowBriefShouldReplayEntrance(
+          hiddenSince: now.subtract(
+            const Duration(seconds: 30),
+          ),
+          now: now,
+        ),
+        isFalse,
+      );
+      expect(
+        nowBriefShouldReplayEntrance(
+          hiddenSince: now.subtract(
+            const Duration(minutes: 1, seconds: 59),
+          ),
+          now: now,
+        ),
+        isFalse,
+      );
+    });
+    test('long absence replays at the threshold', () {
+      expect(
+        nowBriefShouldReplayEntrance(
+          hiddenSince: now.subtract(
+            nowBriefEntranceReplayAfter,
+          ),
+          now: now,
+        ),
+        isTrue,
+      );
+      expect(
+        nowBriefShouldReplayEntrance(
+          hiddenSince: now.subtract(
+            const Duration(hours: 1),
+          ),
+          now: now,
+        ),
+        isTrue,
       );
     });
   });

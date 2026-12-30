@@ -2951,14 +2951,18 @@ class AppStrings {
     ru: 'Максимум $high градусов, минимум $low градусов.',
     vi: 'Cao nhất là $high độ và thấp nhất là $low độ.',
   );
+  // F88 span audit (Cường): the coloured span is the
+  // whole keyword phrase, possessive included —
+  // 'thiết bị của bạn' / 'your devices' / 'ваших
+  // устройствах' — never the noun alone.
   String get nowBriefSectionIntroPrefix => tr(
-    en: 'Here is a summary of your ',
-    ru: 'Вот сводка о ваших ',
+    en: 'Here is a summary of ',
+    ru: 'Вот сводка о ',
     vi: 'Đây là tổng kết về ',
   );
   String get nowBriefSectionIntroTopic => tr(
-    en: 'devices',
-    ru: 'устройствах',
+    en: 'your devices',
+    ru: 'ваших устройствах',
     vi: 'thiết bị của bạn',
   );
   // F77 REA (Smart Suggestions resources.arsc): native
@@ -3310,10 +3314,23 @@ class AppStrings {
     ru: 'Здоровье и самочувствие',
     vi: 'Sức khỏe & thể trạng',
   );
-  String get nowBriefHealthIntro => tr(
-    en: 'Here is your health summary.',
-    ru: 'Ваша сводка о здоровье.',
-    vi: 'Đây là tổng kết sức khỏe của bạn.',
+  // F88 span audit: health intro is a narrative
+  // heading like the devices one, so its keyword
+  // phrase takes the sweep; the rest stays plain.
+  String get nowBriefHealthIntroPrefix => tr(
+    en: 'Here is ',
+    ru: 'Ваша сводка о ',
+    vi: 'Đây là tổng kết ',
+  );
+  String get nowBriefHealthIntroTopic => tr(
+    en: 'your health',
+    ru: 'здоровье',
+    vi: 'sức khỏe của bạn',
+  );
+  String get nowBriefHealthIntroSuffix => tr(
+    en: ' summary.',
+    ru: '.',
+    vi: '.',
   );
   String get nowBriefHealthPermission => tr(
     en: 'Now Brief is not allowed to read your sleep, steps, active calories and hydration yet. Tap for the Samsung Health connection steps.',

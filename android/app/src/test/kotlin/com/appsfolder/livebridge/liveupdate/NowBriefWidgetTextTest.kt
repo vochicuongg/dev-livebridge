@@ -430,6 +430,78 @@ class NowBriefWidgetTextTest {
     }
 
     @Test
+    fun contentTransitionOnlyOnRealChangeSameSize() {
+        // F88 exact REA: AiSuggestionAbsWidget animates
+        // OUT+IN only when background/title/subtitle
+        // changed; unchanged is NONE, first placement
+        // has no previous, resize is not the trigger.
+        fun snap(
+            layout: Int, title: String, subtitle: String,
+            shape: Int = 0
+        ) = NowBriefWidget.ContentSnapshot(
+            layout = layout,
+            period = NowBriefPeriod.EVENING,
+            dark = false,
+            cfg = NowBriefWidgetSettings(shape = shape),
+            title = title,
+            subtitle = subtitle
+        )
+        val base = snap(
+            R.layout.now_brief_widget_2x2,
+            "Chào buổi tối", "Tin cũ"
+        )
+        assertEquals(
+            false, NowBriefWidget.shouldAnimateContent(null, base)
+        )
+        assertEquals(
+            false, NowBriefWidget.shouldAnimateContent(base, base)
+        )
+        assertEquals(
+            true,
+            NowBriefWidget.shouldAnimateContent(
+                base,
+                snap(
+                    R.layout.now_brief_widget_2x2,
+                    "Chào buổi tối", "Tin mới"
+                )
+            )
+        )
+        // Background/shape change also triggers.
+        assertEquals(
+            true,
+            NowBriefWidget.shouldAnimateContent(
+                base,
+                snap(
+                    R.layout.now_brief_widget_2x2,
+                    "Chào buổi tối", "Tin cũ", shape = 1
+                )
+            )
+        )
+        // Resize to another layout snaps, even with
+        // different text; 3x1/4x1 stay capped 2x1 for
+        // every shape (no wide pill in the APK enum).
+        assertEquals(
+            false,
+            NowBriefWidget.shouldAnimateContent(
+                base,
+                snap(
+                    R.layout.now_brief_widget_4x2,
+                    "Chào buổi tối", "Tin mới"
+                )
+            )
+        )
+        val fallback = R.layout.now_brief_widget_2x2
+        assertEquals(
+            R.layout.now_brief_widget_2x1,
+            NowBriefWidget.layoutForSize(246, 95, fallback)
+        )
+        assertEquals(
+            R.layout.now_brief_widget_2x1,
+            NowBriefWidget.layoutForSize(332, 88, fallback)
+        )
+    }
+
+    @Test
     fun oneRowCapsuleWidthNeverStretchesPastTwoColumns() {
         // Flip5 two-column cell: 160dp span, 148dp
         // visible capsule inside the 6dp root inset.

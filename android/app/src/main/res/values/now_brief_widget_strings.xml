@@ -14,4 +14,9 @@
     <string name="now_brief_widget_shape">Shape</string>
     <string name="now_brief_widget_save">Save</string>
     <string name="now_brief_widget_cancel">Cancel</string>
+    <string name="now_brief_widget_shape_default">Default</string>
+    <string name="now_brief_widget_shape_rounded">Rounded</string>
+    <string name="now_brief_widget_shape_leaf_bud_1">Leaf bud 1</string>
+    <string name="now_brief_widget_shape_leaf_bud_2">Leaf bud 2</string>
+    <string name="now_brief_widget_shape_leaf_sprout">Leaf sprout</string>
 </resources>

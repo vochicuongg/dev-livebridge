@@ -159,6 +159,27 @@ void main() {
     }
   });
 
+  test('next period boundary for the colour crossfade', () {
+    expect(
+      nowBriefNextPeriodBoundary(DateTime(2026, 12, 30, 16, 59)),
+      DateTime(2026, 12, 30, 17),
+    );
+    expect(
+      nowBriefNextPeriodBoundary(DateTime(2026, 12, 30, 17)),
+      DateTime(2026, 12, 30, 22),
+    );
+    expect(
+      nowBriefNextPeriodBoundary(DateTime(2026, 12, 30, 23, 30)),
+      DateTime(2026, 12, 31, 5),
+    );
+    expect(
+      nowBriefNextPeriodBoundary(DateTime(2026, 12, 30, 4, 59)),
+      DateTime(2026, 12, 30, 5),
+    );
+    expect(nowBriefPeriodTransitionDuration,
+        const Duration(milliseconds: 1200));
+  });
+
   test('only a capsule tap consumes the period', () {
     expect(nowBriefShouldConsume(NowBriefEntry.capsule), isTrue);
     expect(nowBriefShouldConsume(NowBriefEntry.preview), isFalse);

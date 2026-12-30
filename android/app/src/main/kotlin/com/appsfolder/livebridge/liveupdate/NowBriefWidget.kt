@@ -17,6 +17,9 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.os.BatteryManager
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.View
@@ -57,6 +60,54 @@ internal data class NowBriefWidgetSettings(
 internal object NowBriefWidget {
     private const val PREFS = "now_brief_widget_settings"
 
+    /**
+     * F88 exact-REA correction. Smart Suggestions
+     * 7.3.31.4 classes15.dex
+     * AiSuggestionAbsWidget proves an automatic
+     * content transition, not a clock/greeting pill:
+     * ConfigureWidget compares previous/current
+     * background type and title/subtitle/description
+     * (large: large title/subtitle); changed data is
+     * stacked as previous OUT + current IN, unchanged
+     * data is NONE. WidgetLayoutEnum has only SMALL /
+     * MEDIUM / LARGE and
+     * NowBriefWidgetBackgroundShape has no capsule
+     * entry, so the earlier opt-in wide pill is
+     * removed. Samsung's SemRemoteViews*Animation
+     * APIs are private; the clone approximates the
+     * proven OUT->IN behaviour with stepwise
+     * RemoteViews alpha/translation frames in the
+     * same placed size. Resize alone never triggers
+     * it and the F86 148dp cap stands.
+     */
+    internal data class ContentSnapshot(
+        val layout: Int,
+        val period: NowBriefPeriod,
+        val dark: Boolean,
+        val cfg: NowBriefWidgetSettings,
+        val title: String,
+        val subtitle: String
+    ) {
+        val signature: String get() = listOf(
+            period.name, dark.toString(), cfg.toString(),
+            title, subtitle
+        ).joinToString("\u0001")
+    }
+
+    private val lastContent = mutableMapOf<Int, ContentSnapshot>()
+    private val transitionGeneration = mutableMapOf<Int, Int>()
+    private val handler = Handler(Looper.getMainLooper())
+
+    /** Pure trigger rule, unit-tested: first placement
+     * (no previous), a resize/layout change, or
+     * unchanged content never animates. */
+    fun shouldAnimateContent(
+        previous: ContentSnapshot?,
+        current: ContentSnapshot
+    ): Boolean = previous != null &&
+        previous.layout == current.layout &&
+        previous.signature != current.signature
+
     fun settings(context: Context, id: Int): NowBriefWidgetSettings {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         return NowBriefWidgetSettings(
@@ -85,13 +136,19 @@ internal object NowBriefWidget {
                 .remove("$id.opacity").remove("$id.shape")
         }
         e.apply()
+        synchronized(lastContent) {
+            ids.forEach { id ->
+                lastContent.remove(id)
+                transitionGeneration[id] =
+                    (transitionGeneration[id] ?: 0) + 1
+            }
+        }
     }
 
     fun updateOne(context: Context, layout: Int, id: Int) {
-        AppWidgetManager.getInstance(context)
-            .updateAppWidget(
-                id, build(context, layoutForId(context, id, layout), id)
-            )
+        postWithContentTransition(
+            context, layoutForId(context, id, layout), id
+        )
     }
 
     /**
@@ -208,28 +265,140 @@ internal object NowBriefWidget {
                 ComponentName(context, cls)
             )
             ids.forEach { id ->
-                manager.updateAppWidget(
-                    id,
-                    build(
-                        context,
-                        layoutForId(context, id, layout), id
-                    )
+                postWithContentTransition(
+                    context, layoutForId(context, id, layout), id
                 )
             }
         }
     }
 
-    fun build(
-        context: Context, layout: Int,
-        id: Int = AppWidgetManager.INVALID_APPWIDGET_ID,
-        reportedWidthDp: Int? = null
-    ): RemoteViews {
+    private fun snapshot(
+        context: Context, layout: Int, id: Int
+    ): ContentSnapshot {
         val period = NowBriefPolicy.periodAt(LocalDateTime.now())
         val dark = (context.resources.configuration.uiMode and
             android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
             android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val lang = language(context)
+        return ContentSnapshot(
+            layout = layout,
+            period = period,
+            dark = dark,
+            cfg = settings(context, id),
+            title = if (layout == R.layout.now_brief_widget_2x1) {
+                if (lang == "ru") "Мой день" else "Now brief"
+            } else {
+                NowBriefWidgetText.periodTitle(period, lang)
+            },
+            subtitle = if (layout == R.layout.now_brief_widget_2x1) {
+                ""
+            } else {
+                highlight(
+                    context, period, lang,
+                    large = layout == R.layout.now_brief_widget_4x2
+                )
+            }
+        )
+    }
+
+    /**
+     * Post [layout] for [id], animating only when the
+     * real content/background signature changed in
+     * the same placed size (native OUT+IN; unchanged
+     * is NONE). Frames mirror the decoded anim
+     * resources as closely as public RemoteViews
+     * allows: OUT alpha 1->0 over 300ms (small) /
+     * 400ms with translationY 0->-45px (medium/large,
+     * suggestion_ui_appwidget_content_disappear*),
+     * IN after a 150ms offset, alpha 0->1 and
+     * translationY 15dp->0 over 350ms
+     * (suggestion_ui_appwidget_content_appear).
+     * Sequential frames replace Samsung's private
+     * stacked SemRemoteViews animation. A newer
+     * update bumps the generation, so rapid changes
+     * coalesce and stale frames never resurrect a
+     * deleted or superseded widget. The period-colour
+     * crossfade owns its own frames and suppresses
+     * this one; animator scale 0 snaps.
+     */
+    fun postWithContentTransition(
+        context: Context, layout: Int, id: Int,
+        reportedWidthDp: Int? = null
+    ) {
+        val appContext = context.applicationContext
+        val current = snapshot(appContext, layout, id)
+        val (previous, generation) = synchronized(lastContent) {
+            val prev = lastContent[id]
+            lastContent[id] = current
+            val gen = (transitionGeneration[id] ?: 0) + 1
+            transitionGeneration[id] = gen
+            prev to gen
+        }
+        val manager = AppWidgetManager.getInstance(appContext)
+        fun post(
+            snap: ContentSnapshot, alpha: Float,
+            translationDp: Float
+        ) {
+            if (synchronized(lastContent) {
+                    transitionGeneration[id] != generation
+                }
+            ) return
+            if (runCatching {
+                    manager.getAppWidgetInfo(id)
+                }.getOrNull() == null
+            ) return
+            manager.updateAppWidget(
+                id,
+                build(
+                    appContext, layout, id, reportedWidthDp,
+                    snap, alpha, translationDp
+                )
+            )
+        }
+        val animate = shouldAnimateContent(previous, current) &&
+            NowBriefPeriodTransition.frame() == null &&
+            !animationsDisabled(appContext)
+        if (!animate || previous == null) {
+            post(current, 1f, 0f)
+            return
+        }
+        val twoRow = layout != R.layout.now_brief_widget_2x1
+        // OUT: old content fades (and rises on cards).
+        post(previous, 0.65f, if (twoRow) -6f else 0f)
+        handler.postDelayed(
+            { post(previous, 0.3f, if (twoRow) -12f else 0f) },
+            if (twoRow) 140L else 110L
+        )
+        // IN: new content from the native 15dp rise.
+        handler.postDelayed(
+            { post(current, 0f, 15f) }, 260L
+        )
+        handler.postDelayed(
+            { post(current, 0.55f, 7f) }, 380L
+        )
+        handler.postDelayed(
+            { post(current, 1f, 0f) }, 500L
+        )
+    }
+
+    private fun animationsDisabled(context: Context): Boolean =
+        runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE, 1f
+            ) == 0f
+        }.getOrDefault(false)
+
+    fun build(
+        context: Context, layout: Int,
+        id: Int = AppWidgetManager.INVALID_APPWIDGET_ID,
+        reportedWidthDp: Int? = null,
+        content: ContentSnapshot? = null,
+        contentAlpha: Float = 1f,
+        contentTranslationDp: Float = 0f
+    ): RemoteViews {
+        val snap = content ?: snapshot(context, layout, id)
         val views = RemoteViews(context.packageName, layout)
-        val cfg = settings(context, id)
         if (layout == R.layout.now_brief_widget_2x1) {
             val reportedWidth = reportedWidthDp ?: if (
                 id != AppWidgetManager.INVALID_APPWIDGET_ID
@@ -253,39 +422,45 @@ internal object NowBriefWidget {
         }
         views.setImageViewBitmap(
             R.id.now_brief_widget_bg,
-            backgroundBitmap(period, dark, layout, cfg)
+            backgroundBitmap(snap.period, snap.dark, layout, snap.cfg)
         )
         views.setImageViewBitmap(
             R.id.now_brief_widget_icon,
-            NowBriefCapsule.widgetIconBitmap(context, period)
+            NowBriefCapsule.widgetIconBitmap(context, snap.period)
         )
-        val lang = language(context)
         views.setTextViewText(
-            R.id.now_brief_widget_title,
-            if (layout == R.layout.now_brief_widget_2x1) {
-                if (lang == "ru") "Мой день" else "Now brief"
-            } else {
-                NowBriefWidgetText.periodTitle(period, lang)
-            }
+            R.id.now_brief_widget_title, snap.title
         )
-        val textColor = if (dark) {
+        val textColor = if (snap.dark) {
             0xFFFCFCFF.toInt()
         } else {
             0xFF010102.toInt()
         }
         views.setTextColor(R.id.now_brief_widget_title, textColor)
-        // 2x1 has no subtitle view; RemoteViews ignores
-        // unknown ids only if absent from layout, so guard.
         if (layout != R.layout.now_brief_widget_2x1) {
             views.setTextViewText(
-                R.id.now_brief_widget_subtitle,
-                highlight(
-                    context, period, lang,
-                    large = layout == R.layout.now_brief_widget_4x2
-                )
+                R.id.now_brief_widget_subtitle, snap.subtitle
             )
             views.setTextColor(
                 R.id.now_brief_widget_subtitle, textColor
+            )
+        }
+        // F88 OUT/IN frame transform. Alpha/translation
+        // always written (final frame restores 1/0), so
+        // no frame can leave the widget faded or offset.
+        val translationPx = contentTranslationDp *
+            context.resources.displayMetrics.density
+        val contentIds = mutableListOf(
+            R.id.now_brief_widget_icon,
+            R.id.now_brief_widget_title
+        )
+        if (layout != R.layout.now_brief_widget_2x1) {
+            contentIds += R.id.now_brief_widget_subtitle
+        }
+        contentIds.forEach { viewId ->
+            views.setFloat(viewId, "setAlpha", contentAlpha)
+            views.setFloat(
+                viewId, "setTranslationY", translationPx
             )
         }
         val intent = Intent(context, MainActivity::class.java)
@@ -474,8 +649,11 @@ internal object NowBriefWidget {
             val now = System.currentTimeMillis()
             for (entry in items) {
                 val map = entry as? Map<*, *> ?: continue
-                val title = (map["title"] as? String)
-                    ?.trim().orEmpty()
+                // F88: last boundary before RemoteViews;
+                // an old cache must not show "&ecirc;".
+                val title = NowBriefHtmlEntities.decode(
+                    (map["title"] as? String).orEmpty()
+                ).trim()
                 val published =
                     (map["publishedAt"] as? Number)?.toLong()
                         ?: 0L
@@ -639,8 +817,16 @@ internal object NowBriefWidget {
         period: NowBriefPeriod, dark: Boolean, layout: Int,
         cfg: NowBriefWidgetSettings
     ): Bitmap {
-        val w = if (layout == R.layout.now_brief_widget_4x2) 800 else 440
-        val h = if (layout == R.layout.now_brief_widget_2x1) 200 else 440
+        val w = if (layout == R.layout.now_brief_widget_4x2) {
+            800
+        } else {
+            440
+        }
+        val h = if (layout == R.layout.now_brief_widget_2x1) {
+            200
+        } else {
+            440
+        }
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         if (!cfg.background) return bitmap
@@ -660,7 +846,27 @@ internal object NowBriefWidget {
             }
             paint.color = (alpha shl 24) or (base and 0x00FFFFFF)
         } else {
-            val colors = gradientColors(period, dark)
+            // F88: boundary crossfade steps redraw
+            // with eased colours; settings (background
+            // on/off, Basic/Dynamic, opacity, shape)
+            // and resize layout are read as usual on
+            // every step, so a resize or settings save
+            // mid-transition lands coherently.
+            val transition = NowBriefPeriodTransition.frame()
+            val colors = if (transition != null) {
+                val a = gradientColors(transition.from, dark)
+                val b = gradientColors(transition.to, dark)
+                intArrayOf(
+                    NowBriefPeriodTransition.lerpColor(
+                        a[0], b[0], transition.fraction
+                    ),
+                    NowBriefPeriodTransition.lerpColor(
+                        a[1], b[1], transition.fraction
+                    )
+                )
+            } else {
+                gradientColors(period, dark)
+            }
             paint.shader = LinearGradient(
                 0f, 0f, 0f, h.toFloat(),
                 withOpacity(colors[0], cfg.opacityStep),
@@ -739,13 +945,10 @@ abstract class NowBriefWidgetProvider(
         ids: IntArray
     ) {
         ids.forEach { id ->
-            manager.updateAppWidget(
-                id,
-                NowBriefWidget.build(
-                    context,
-                    NowBriefWidget.layoutForId(context, id, layout),
-                    id
-                )
+            NowBriefWidget.postWithContentTransition(
+                context,
+                NowBriefWidget.layoutForId(context, id, layout),
+                id
             )
         }
         // F66: Android's minimum widget period is
@@ -792,14 +995,14 @@ abstract class NowBriefWidgetProvider(
             ),
             layout
         )
-        manager.updateAppWidget(
-            id,
-            NowBriefWidget.build(
-                context, resized, id,
-                reportedWidthDp = newOptions.getInt(
-                    AppWidgetManager
-                        .OPTION_APPWIDGET_MIN_WIDTH
-                )
+        // Resize is not the automatic-transformation
+        // trigger: a layout change snaps (see
+        // shouldAnimateContent), same-layout spans
+        // keep the F86 cap.
+        NowBriefWidget.postWithContentTransition(
+            context, resized, id,
+            reportedWidthDp = newOptions.getInt(
+                AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH
             )
         )
     }
@@ -870,10 +1073,17 @@ class NowBriefWidgetSettingActivity : Activity() {
         basic.isChecked = !initial.dynamic
         dynamic.isChecked = initial.dynamic
         opacity.progress = initial.opacityStep
+        val shapeLabels = listOf(
+            R.string.now_brief_widget_shape_default,
+            R.string.now_brief_widget_shape_rounded,
+            R.string.now_brief_widget_shape_leaf_bud_1,
+            R.string.now_brief_widget_shape_leaf_bud_2,
+            R.string.now_brief_widget_shape_leaf_sprout
+        )
         val shapeButtons = (0..4).map { index ->
             RadioButton(this).apply {
                 id = View.generateViewId()
-                text = (index + 1).toString()
+                text = getString(shapeLabels[index])
                 isChecked = index == initial.shape
             }.also { shapes.addView(it) }
         }

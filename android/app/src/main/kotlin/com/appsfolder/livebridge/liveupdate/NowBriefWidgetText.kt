@@ -74,6 +74,7 @@ internal object NowBriefWidgetText {
             }
         }
 
+
     /**
      * F86 subtitle topic logic, native REA: the title
      * carries the period and this opener complements

@@ -24,6 +24,8 @@ import android.graphics.drawable.Icon
 import android.util.Log
 import android.widget.RemoteViews
 import android.os.BatteryManager
+import android.os.Handler
+import android.os.Looper
 import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -103,21 +105,49 @@ internal object NowBriefCapsule {
     private const val CAPSULE_STYLE_VERSION = 52
 
     /** Post, refresh or cancel the capsule to match prefs + policy. */
-    fun sync(context: Context) {
+    fun sync(context: Context) = sync(context, transitionStep = false)
+
+    private fun sync(context: Context, transitionStep: Boolean) {
         val appContext = context.applicationContext
+        // F88 amendment: a boundary sync starts the
+        // stepwise colour crossfade shared by pill and
+        // widget (see NowBriefPeriodTransition for the
+        // platform limits). Steps re-post the same
+        // notification id / redraw widgets with eased
+        // colours; text already names the new period.
+        // A dismiss/open during the crossfade still
+        // consumes via shouldPost below, so a step can
+        // never resurrect a consumed pill.
+        if (!transitionStep &&
+            NowBriefPeriodTransition.beginIfBoundary(
+                appContext, LocalDateTime.now()
+            )
+        ) {
+            val handler = Handler(Looper.getMainLooper())
+            for (delay in NowBriefPeriodTransition.STEP_DELAYS_MS) {
+                handler.postDelayed(
+                    { sync(appContext, transitionStep = true) },
+                    delay
+                )
+            }
+        }
         // F87: app resume / period boundary also
         // captures a just-published Energy Score and
         // rescans device batteries (both throttled,
         // background threads, widget redrawn on change)
         // so neither waits for the Brief page to open.
-        runCatching { NowBriefEnergy.refreshBackground(appContext) }
-        runCatching { refreshDevicesForWidget(appContext) }
+        if (!transitionStep) {
+            runCatching { NowBriefEnergy.refreshBackground(appContext) }
+            runCatching { refreshDevicesForWidget(appContext) }
+        }
         // F63: home widgets follow period/highlight too.
         runCatching { NowBriefWidget.updateAll(appContext) }
-        // F66: period/app sync is also a legitimate
-        // 30-minute weather-check trigger; native
-        // throttling + fresh-fix rules live in weather.
-        runCatching { NowBriefWeather.refreshPeriodic(appContext) }
+        if (!transitionStep) {
+            // F66: period/app sync is also a legitimate
+            // 30-minute weather-check trigger; native
+            // throttling + fresh-fix rules live in weather.
+            runCatching { NowBriefWeather.refreshPeriodic(appContext) }
+        }
         val prefs = ConverterPrefs(appContext)
         val now = LocalDateTime.now()
         if (!NowBriefPolicy.shouldPost(
@@ -354,7 +384,7 @@ internal object NowBriefCapsule {
         val levels = listOf(
             "batteryLevel", "budsBatteryLeft",
             "budsBatteryRight", "budsBatteryCase"
-        ).map { (map[it] as? Number)?.toInt() }
+        ).mapNotNull { (map[it] as? Number)?.toInt() }
         "${map["name"]}|${levels.minOrNull()}|" +
             "${map["charging"] == true}"
     }
@@ -668,11 +698,35 @@ internal object NowBriefCapsule {
             PendingIntent.FLAG_UPDATE_CURRENT or
                 PendingIntent.FLAG_IMMUTABLE
         )
-        val chipIcon = capsuleIcon(context, period)
+        // F88: during the boundary crossfade the disc
+        // and chip colour ease from the old period;
+        // geometry, text slots and intents are the
+        // proven Samsung-default ones, untouched.
+        val transition = NowBriefPeriodTransition.frame()
+        val transitionBitmap = transition?.let {
+            fallbackDiscBitmap(it.from, it.to, it.fraction)
+        }
+        val chipIcon = if (transitionBitmap != null) {
+            CapsuleIcon(
+                icon = Icon.createWithBitmap(transitionBitmap),
+                bitmap = transitionBitmap
+            )
+        } else {
+            capsuleIcon(context, period)
+        }
+        val chipBg = if (transition != null) {
+            NowBriefPeriodTransition.lerpColor(
+                chipColor(transition.from),
+                chipColor(transition.to),
+                transition.fraction
+            )
+        } else {
+            chipColor(period)
+        }
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_now_brief_sunrise)
             .setContentTitle(title)
-            .setColor(chipColor(period))
+            .setColor(chipBg)
             // F49: framework text is the expanded-card
             // subtitle. The unexpanded lock pill is kept
             // one-line by the AOD simple layout selected
@@ -723,7 +777,7 @@ internal object NowBriefCapsule {
         // decode, or measured fallback) — never absent, so
         // Samsung cannot fall back to the small-icon glyph
         // squircle at the expanded-card head.
-        builder.setLargeIcon(fallbackDiscBitmap(period))
+        builder.setLargeIcon(transitionBitmap ?: fallbackDiscBitmap(period))
         val notification = builder.build()
         if (SamsungLiveUpdateReparser.isSamsungDevice()) {
             // Samsung reads the ongoing-activity slots from
@@ -737,7 +791,7 @@ internal object NowBriefCapsule {
                     subtitle = subtitle,
                     icon = chipIcon.icon,
                     iconBitmap = chipIcon.bitmap,
-                    chipBackgroundColor = chipColor(period)
+                    chipBackgroundColor = chipBg
                 )
             )
         }
@@ -788,7 +842,7 @@ internal object NowBriefCapsule {
             .recoverBuilder(context, eligible)
             .setSmallIcon(
                 Icon.createWithBitmap(
-                    fallbackDiscBitmap(period)
+                    transitionBitmap ?: fallbackDiscBitmap(period)
                 )
             )
             .build()
@@ -979,7 +1033,15 @@ internal object NowBriefCapsule {
     internal fun widgetIconBitmap(
         context: Context,
         period: NowBriefPeriod
-    ): Bitmap = capsuleIcon(context, period).bitmap
+    ): Bitmap {
+        val transition = NowBriefPeriodTransition.frame()
+        if (transition != null) {
+            return fallbackDiscBitmap(
+                transition.from, transition.to, transition.fraction
+            )
+        }
+        return capsuleIcon(context, period).bitmap
+    }
 
     private fun capsuleIcon(
         context: Context,
@@ -1103,6 +1165,12 @@ internal object NowBriefCapsule {
      */
     private fun fallbackDiscBitmap(
         period: NowBriefPeriod
+    ): Bitmap = fallbackDiscBitmap(period, period, 1f)
+
+    private fun fallbackDiscBitmap(
+        from: NowBriefPeriod,
+        to: NowBriefPeriod,
+        fraction: Float
     ): Bitmap {
         val size = 228
         val scale = size / 114f
@@ -1110,7 +1178,7 @@ internal object NowBriefCapsule {
             size, size, Bitmap.Config.ARGB_8888
         )
         val canvas = Canvas(bitmap)
-        val stops = when (period) {
+        fun stopsFor(period: NowBriefPeriod): IntArray = when (period) {
             NowBriefPeriod.MORNING -> intArrayOf(
                 0xFF38C7DE.toInt(), 0xFF32B1FC.toInt(),
                 0xFF458CFF.toInt()
@@ -1124,6 +1192,13 @@ internal object NowBriefCapsule {
             NowBriefPeriod.NIGHT -> intArrayOf(
                 0xFFF5CC99.toInt(), 0xFFED69DD.toInt(),
                 0xFF9554F4.toInt()
+            )
+        }
+        val fromStops = stopsFor(from)
+        val toStops = stopsFor(to)
+        val stops = IntArray(fromStops.size) { i ->
+            NowBriefPeriodTransition.lerpColor(
+                fromStops[i], toStops[i], fraction
             )
         }
         val disc = Paint(Paint.ANTI_ALIAS_FLAG).apply {

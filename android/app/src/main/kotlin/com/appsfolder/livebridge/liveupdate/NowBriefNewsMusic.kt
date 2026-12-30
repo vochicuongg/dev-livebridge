@@ -519,19 +519,31 @@ internal object NowBriefNews {
                 val array = JSONArray(raw)
                 for (i in 0 until array.length()) {
                     val o = array.optJSONObject(i) ?: continue
+                    // F88: caches written before entity
+                    // decoding can still carry literal
+                    // "&ecirc;" headlines; decode on read
+                    // so widget/card never render them.
+                    val cachedTitle = NowBriefHtmlEntities
+                        .decode(o.optString("title"))
+                    val cachedSummary = NowBriefHtmlEntities
+                        .decode(o.optString("summary"))
+                    val cachedLink = NowBriefHtmlEntities
+                        .decode(o.optString("link"))
+                    val cachedSource = NowBriefHtmlEntities
+                        .decode(o.optString("source"))
                     // F40: never trust the cache key alone.
                     if (!itemAllowed(
                             language,
-                            o.optString("source"),
-                            o.optString("link"),
-                            o.optString("title"),
-                            o.optString("summary")
+                            cachedSource,
+                            cachedLink,
+                            cachedTitle,
+                            cachedSummary
                         )
                     ) {
                         poisoned = true
                         continue
                     }
-                    if (o.optString("link") in
+                    if (cachedLink in
                         dismissedLinks(context)
                     ) {
                         continue
@@ -548,12 +560,13 @@ internal object NowBriefNews {
                     }
                     items.add(
                         mapOf(
-                            "title" to o.optString("title"),
-                            "summary" to o.optString("summary"),
-                            "link" to o.optString("link"),
-                            "imageUrl" to o.optString("imageUrl")
+                            "title" to cachedTitle,
+                            "summary" to cachedSummary,
+                            "link" to cachedLink,
+                            "imageUrl" to NowBriefHtmlEntities
+                                .decode(o.optString("imageUrl"))
                                 .ifBlank { null },
-                            "source" to o.optString("source"),
+                            "source" to cachedSource,
                             "publishedAt" to
                                 o.optLong("publishedAt"),
                             "topics" to topics
@@ -910,7 +923,9 @@ internal object NowBriefNews {
                     }
                     "category" -> if (inItem) {
                         categories.add(
-                            readElementText(parser).trim()
+                            NowBriefHtmlEntities.decode(
+                                readElementText(parser)
+                            ).trim()
                         )
                     }
                     "enclosure", "media:content",
@@ -919,14 +934,18 @@ internal object NowBriefNews {
                     ) {
                         imageUrl = parser.getAttributeValue(
                             null, "url"
-                        )?.trim()?.ifBlank { null }
+                        )?.let {
+                            NowBriefHtmlEntities.decode(it)
+                        }?.trim()?.ifBlank { null }
                     }
                 }
                 XmlPullParser.END_TAG -> {
                     if (parser.name == "item" && inItem) {
                         inItem = false
+                        val cleanLink = NowBriefHtmlEntities
+                            .decode(link).trim()
                         if (title.isNotBlank() &&
-                            link.startsWith("http")
+                            cleanLink.startsWith("http")
                         ) {
                             val publishedAt =
                                 parseDate(pubDate)
@@ -938,7 +957,7 @@ internal object NowBriefNews {
                                 Item(
                                     title = cleanTitle,
                                     summary = cleanSummary,
-                                    link = link,
+                                    link = cleanLink,
                                     imageUrl = imageUrl
                                         ?: imageFromHtml(
                                             description
@@ -976,7 +995,21 @@ internal object NowBriefNews {
                     depth--
                     if (depth == 0) return out.toString()
                 }
-                XmlPullParser.TEXT -> out.append(parser.text)
+                XmlPullParser.TEXT,
+                XmlPullParser.CDSECT ->
+                    out.append(parser.text)
+                XmlPullParser.ENTITY_REF -> {
+                    // Preserve the reference for the
+                    // entity decoder instead of trusting
+                    // a parser-specific replacement.
+                    val name = parser.entityRefName
+                    if (!name.isNullOrBlank()) {
+                        out.append('&').append(name)
+                            .append(';')
+                    } else {
+                        out.append(parser.text.orEmpty())
+                    }
+                }
             }
             event = parser.next()
         }
@@ -988,22 +1021,18 @@ internal object NowBriefNews {
             """<img[^>]+src=["']([^"']+)["']""",
             RegexOption.IGNORE_CASE
         ).find(html) ?: return null
-        return match.groupValues[1].trim()
-            .replace("&amp;", "&")
+        return NowBriefHtmlEntities
+            .decode(match.groupValues[1]).trim()
             .ifBlank { null }
     }
 
     /** Opening line only: strip markup/entities from the
      * RSS description, never fetch the article body. */
-    private fun cleanText(raw: String): String = raw
-        .replace(Regex("<[^>]+>"), " ")
-        .replace("&nbsp;", " ")
-        .replace("&amp;", "&")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&apos;", "'")
-        .replace(Regex("\\s+"), " ")
-        .trim()
+    private fun cleanText(raw: String): String =
+        NowBriefHtmlEntities.decode(raw)
+            .replace(Regex("<[^>]+>"), " ")
+            .replace(Regex("[\\s\\u00A0\\u202F\\u2009]+"), " ")
+            .trim()
 
     // Verified live formats (29/12/2026): VnExpress/CNBC
     // RFC 822 with zone, Thanh Niên 2-digit year, Tuổi

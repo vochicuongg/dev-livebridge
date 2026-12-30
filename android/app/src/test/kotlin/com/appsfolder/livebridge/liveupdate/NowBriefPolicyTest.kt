@@ -3,6 +3,7 @@ package com.kakao.taxi.liveupdate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.LocalDateTime
 
@@ -170,5 +171,45 @@ class NowBriefPolicyTest {
                 consumedKey = "2026-12-29:DAY"
             )
         )
+    }
+
+    @Test
+    fun periodTransitionStepsAndColourLerp() {
+        // Six frames over 1.2s: inside the ~5/s
+        // notification update budget.
+        assertEquals(1200L, NowBriefPeriodTransition.DURATION_MS)
+        assertEquals(
+            listOf(240L, 480L, 720L, 960L, 1200L),
+            NowBriefPeriodTransition.STEP_DELAYS_MS.toList()
+        )
+        assertEquals(at(17), NowBriefPeriodTransition.periodStart(at(17)))
+        assertEquals(at(17), NowBriefPeriodTransition.periodStart(at(21, 59)))
+        assertEquals(
+            LocalDateTime.of(2026, 12, 28, 22, 0),
+            NowBriefPeriodTransition.periodStart(at(2))
+        )
+        assertEquals(0f, NowBriefPeriodTransition.ease(0f), 0.001f)
+        assertEquals(0.5f, NowBriefPeriodTransition.ease(0.5f), 0.001f)
+        assertEquals(1f, NowBriefPeriodTransition.ease(1f), 0.001f)
+        assertEquals(
+            0xFF000000.toInt(),
+            NowBriefPeriodTransition.lerpColor(
+                0xFF000000.toInt(), 0xFFFFFFFF.toInt(), 0f
+            )
+        )
+        assertEquals(
+            0xFF808080.toInt(),
+            NowBriefPeriodTransition.lerpColor(
+                0xFF000000.toInt(), 0xFFFFFFFF.toInt(), 0.5f
+            )
+        )
+        assertEquals(
+            0xFFFFFFFF.toInt(),
+            NowBriefPeriodTransition.lerpColor(
+                0xFF000000.toInt(), 0xFFFFFFFF.toInt(), 1f
+            )
+        )
+        NowBriefPeriodTransition.clear()
+        assertNull(NowBriefPeriodTransition.frame())
     }
 }

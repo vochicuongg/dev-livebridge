@@ -106,3 +106,25 @@ NowBriefPeriod nowBriefPeriodAt(DateTime now) {
   if (hour >= 17 && hour < 22) return NowBriefPeriod.evening;
   return NowBriefPeriod.night;
 }
+
+/// F88 amendment: next period boundary strictly
+/// after [now] (05/11/13/17/22), mirroring
+/// NowBriefPolicy.nextBoundary. Exactly on a
+/// boundary returns the following one.
+DateTime nowBriefNextPeriodBoundary(DateTime now) {
+  for (final int hour in <int>[5, 11, 13, 17, 22]) {
+    final DateTime candidate = DateTime(now.year, now.month, now.day, hour);
+    if (candidate.isAfter(now)) return candidate;
+  }
+  return DateTime(now.year, now.month, now.day + 1, 5);
+}
+
+/// F88 amendment: period-colour crossfade length
+/// while Brief stays open across a boundary
+/// (16:59 -> 17:00). REA found per-period colours
+/// and brief-type re-ranking but no native
+/// transition animation, so this ease is a clone
+/// choice. Pill/widget use the same 1.2s in
+/// stepwise frames (Android cannot animate those
+/// surfaces); reduced motion snaps everywhere.
+const Duration nowBriefPeriodTransitionDuration = Duration(milliseconds: 1200);

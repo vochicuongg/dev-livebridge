@@ -14,4 +14,9 @@
     <string name="now_brief_widget_shape">Hình dạng</string>
     <string name="now_brief_widget_save">Lưu</string>
     <string name="now_brief_widget_cancel">Hủy</string>
+    <string name="now_brief_widget_shape_default">Mặc định</string>
+    <string name="now_brief_widget_shape_rounded">Bo tròn</string>
+    <string name="now_brief_widget_shape_leaf_bud_1">Lá non 1</string>
+    <string name="now_brief_widget_shape_leaf_bud_2">Lá non 2</string>
+    <string name="now_brief_widget_shape_leaf_sprout">Mầm lá</string>
 </resources>
