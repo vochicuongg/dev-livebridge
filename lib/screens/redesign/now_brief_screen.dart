@@ -6122,7 +6122,13 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                                     fontWeight: FontWeight.w600,
                                     height: 1.18,
                                     letterSpacing: 0,
-                                    color: Colors.white,
+                                    // F96: settled Title is
+                                    // plain text in the exact
+                                    // target colour (no mask);
+                                    // the gradient ShaderMask
+                                    // srcIn overrides this
+                                    // only while it runs.
+                                    color: headerPrimary,
                                   ),
                                     ),
                                   ),
@@ -6207,6 +6213,12 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                                       Widget? current,
                                       List<Widget> previous,
                                     ) => Stack(
+                                      // F96: Title glyph
+                                      // guard paints above
+                                      // the header column;
+                                      // hard-edge clip cut
+                                      // stacked tone marks.
+                                      clipBehavior: Clip.none,
                                       alignment: Alignment.topLeft,
                                       children: <Widget>[
                                         ...previous,
@@ -6662,6 +6674,16 @@ class _NowBriefTitleMotionState
   late final AnimationController _controller;
   bool _started = false;
 
+  /// F96: Cường's F95 device kept the bold gradient
+  /// colour instead of returning to the settled
+  /// colour. The controller alone is not a
+  /// guarantee: a muted/paused ticker (route cover,
+  /// lifecycle, TickerMode) can strand it mid-fade
+  /// with no further frame to finish it. This
+  /// watchdog forces the exact settled state just
+  /// after flow+fade should have completed.
+  Timer? _settleWatchdog;
+
   @override
   void initState() {
     super.initState();
@@ -6680,6 +6702,8 @@ class _NowBriefTitleMotionState
   }
 
   void _settleNow() {
+    _settleWatchdog?.cancel();
+    _settleWatchdog = null;
     if (!mounted || !_started) return;
     if (_controller.value != 1) _controller.value = 1;
   }
@@ -6712,11 +6736,20 @@ class _NowBriefTitleMotionState
       _controller.value = 1;
       return;
     }
+    _settleWatchdog?.cancel();
+    _settleWatchdog = Timer(
+      const Duration(
+        milliseconds:
+            nowBriefTitleFlowMs + nowBriefTitleFadeMs + 50,
+      ),
+      _settleNow,
+    );
     unawaited(_controller.forward(from: 0));
   }
 
   @override
   void dispose() {
+    _settleWatchdog?.cancel();
     widget.entryGate.removeListener(_maybeStart);
     widget.settleSignal.removeListener(_settleNow);
     _controller.dispose();
@@ -6742,8 +6775,8 @@ class _NowBriefTitleMotionState
     final double guardScale =
         MediaQuery.maybeOf(context)?.textScaler.scale(1) ??
         1;
-    final double guardTop = 4 * guardScale;
-    final double guardBottom = 7 * guardScale;
+    final double guardTop = 6 * guardScale;
+    final double guardBottom = 9 * guardScale;
     Widget guarded(Widget mask) => _TitleGlyphGuard(
       guardTop: guardTop,
       guardBottom: guardBottom,
@@ -6761,18 +6794,13 @@ class _NowBriefTitleMotionState
       builder: (BuildContext context, Widget? child) {
         final double t = _controller.value.clamp(0.0, 1.0);
         if (!_started || t >= 1) {
-          return guarded(
-            ShaderMask(
-              blendMode: BlendMode.srcIn,
-              shaderCallback: (Rect bounds) => LinearGradient(
-                colors: <Color>[
-                  widget.targetColor,
-                  widget.targetColor,
-                ],
-              ).createShader(bounds),
-              child: paddedChild(child),
-            ),
-          );
+          // F96: settled is plain text in the exact
+          // target colour, no ShaderMask at all, so
+          // no mask/layer can hold a gradient tint or
+          // clip glyph feet after the effect ends.
+          // The guard padding stays so descenders
+          // paint outside the tight line box.
+          return guarded(paddedChild(child));
         }
         final double flowT = (t *
                 (nowBriefTitleFlowMs + nowBriefTitleFadeMs) /
@@ -6888,6 +6916,24 @@ class _RenderTitleGlyphGuard extends RenderProxyBox {
       ),
     );
   }
+
+  /// F96 root cause of the still-clipped feet on
+  /// F95: the guard expanded the ShaderMask bounds,
+  /// but this render object's paintBounds stayed
+  /// the reduced layout size. Ancestor compositing
+  /// layers (the reveal Opacity/Transform) size
+  /// their layer from paintBounds, so they clipped
+  /// exactly the guard area the padding created.
+  /// Reporting the expanded bounds lets those
+  /// layers include the full glyph paint area
+  /// while layout size/baseline stay unchanged.
+  @override
+  Rect get paintBounds => Rect.fromLTRB(
+    0,
+    -_guardTop,
+    size.width,
+    size.height + _guardBottom,
+  );
 
   @override
   void paint(PaintingContext context, Offset offset) {

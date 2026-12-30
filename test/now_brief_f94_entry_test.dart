@@ -62,7 +62,7 @@ void main() {
         'lib/screens/redesign/now_brief_screen.dart',
       );
       expect(screen, contains('_TitleGlyphGuard'));
-      expect(screen, contains('guardBottom = 7 * guardScale'));
+      expect(screen, contains('guardBottom = 9 * guardScale'));
       expect(
         screen,
         contains('child.size.height - _guardTop - _guardBottom'),
@@ -71,6 +71,48 @@ void main() {
       // Native title size/weight/line height unchanged.
       expect(screen, contains('fontSize: 34'));
       expect(screen, contains('height: 1.18'));
+    });
+  });
+
+  group('F96 title feet and settled colour', () {
+    test('guard paint bounds expand past layout size', () {
+      final String screen = read(
+        'lib/screens/redesign/now_brief_screen.dart',
+      );
+      // F95 root cause: ancestor Opacity/Transform
+      // layers size from paintBounds, which stayed
+      // the reduced layout size and clipped the
+      // guard area (letter feet) again.
+      expect(screen, contains('Rect get paintBounds'));
+      expect(screen, contains('-_guardTop'));
+      expect(screen, contains('size.height + _guardBottom'));
+      expect(screen, contains('guardTop = 6 * guardScale'));
+      // Header crossfade stack must not hard-clip
+      // stacked tone marks above the column.
+      expect(screen, contains('clipBehavior: Clip.none'));
+    });
+
+    test('settled title is plain exact target colour', () {
+      final String screen = read(
+        'lib/screens/redesign/now_brief_screen.dart',
+      );
+      // No ShaderMask in the settled branch: plain
+      // guarded text, child coloured headerPrimary
+      // (0xFF010102 light / 0xFFFCFCFF dark).
+      expect(
+        screen,
+        contains('return guarded(paddedChild(child));'),
+      );
+      expect(screen, contains('color: headerPrimary'));
+      // Watchdog forces completion even if the
+      // ticker is muted mid-fade.
+      expect(screen, contains('_settleWatchdog'));
+      expect(
+        screen,
+        contains(
+          'nowBriefTitleFlowMs + nowBriefTitleFadeMs + 50',
+        ),
+      );
     });
   });
 
