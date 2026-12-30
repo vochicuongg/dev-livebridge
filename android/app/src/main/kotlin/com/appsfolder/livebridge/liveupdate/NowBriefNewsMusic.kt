@@ -987,7 +987,10 @@ internal object NowBriefNews {
     private fun readElementText(parser: XmlPullParser): String {
         val out = StringBuilder()
         var depth = 1
-        var event = parser.next()
+        // nextToken (not next) exposes CDSECT and
+        // ENTITY_REF; next() folds both into TEXT and
+        // can throw on an undefined HTML entity.
+        var event = parser.nextToken()
         while (event != XmlPullParser.END_DOCUMENT) {
             when (event) {
                 XmlPullParser.START_TAG -> depth++
@@ -996,13 +999,16 @@ internal object NowBriefNews {
                     if (depth == 0) return out.toString()
                 }
                 XmlPullParser.TEXT,
-                XmlPullParser.CDSECT ->
+                XmlPullParser.CDSECT,
+                XmlPullParser.IGNORABLE_WHITESPACE ->
                     out.append(parser.text)
                 XmlPullParser.ENTITY_REF -> {
                     // Preserve the reference for the
                     // entity decoder instead of trusting
                     // a parser-specific replacement.
-                    val name = parser.entityRefName
+                    // XmlPullParser exposes the entity
+                    // name through getName() here.
+                    val name = parser.name
                     if (!name.isNullOrBlank()) {
                         out.append('&').append(name)
                             .append(';')
@@ -1011,7 +1017,7 @@ internal object NowBriefNews {
                     }
                 }
             }
-            event = parser.next()
+            event = parser.nextToken()
         }
         return out.toString()
     }
