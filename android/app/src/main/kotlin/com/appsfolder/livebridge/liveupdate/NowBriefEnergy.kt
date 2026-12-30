@@ -72,6 +72,11 @@ object NowBriefEnergy {
     private const val KEY_FETCHED_AT = "fetched_at"
     private const val KEY_PERMISSION_ASKED_AT =
         "permission_asked_at"
+    // F94: last refresh outcome in one line, shown
+    // small on the empty card and logged, so the
+    // exact failure path is visible on device
+    // instead of inferred from the state wording.
+    private const val KEY_DIAGNOSTIC = "diagnostic"
     // Samsung Health >= 6.30.2 is the SDK floor (sec. X).
     private const val MIN_HEALTH_VERSION = "6.30.2"
     private const val PERMISSION_REASK_MS =
@@ -177,7 +182,10 @@ object NowBriefEnergy {
             },
             "scoreDate" to scoreDate,
             "fetchedAt" to p.getLong(KEY_FETCHED_AT, 0L),
-            "healthVersion" to version
+            "healthVersion" to version,
+            "diagnostic" to p.getString(
+                KEY_DIAGNOSTIC, null
+            )
         )
     }
 
@@ -279,6 +287,12 @@ object NowBriefEnergy {
             }
             refreshing = true
         }
+        saveDiagnostic(
+            context,
+            "attempt requestPermission=" +
+                "$requestPermission force=$force " +
+                "activity=${activity != null}"
+        )
         Thread {
             // F69: widget highlight follows the score;
             // capture the visible triple so the widget is
@@ -315,6 +329,16 @@ object NowBriefEnergy {
         }.start()
     }
 
+    private fun saveDiagnostic(
+        context: Context,
+        diagnostic: String
+    ) {
+        Log.i(TAG, "NowBrief energy diag $diagnostic")
+        prefs(context).edit()
+            .putString(KEY_DIAGNOSTIC, diagnostic)
+            .apply()
+    }
+
     private fun saveState(context: Context, state: String) {
         prefs(context).edit()
             .putString(KEY_STATE, state)
@@ -346,6 +370,11 @@ object NowBriefEnergy {
                 TAG,
                 "NowBrief energy read failed: $name " +
                     (cause.message ?: "")
+            )
+            saveDiagnostic(
+                context,
+                "error=${cause.javaClass.name} " +
+                    (cause.message ?: "").take(120)
             )
             saveState(
                 context,
@@ -470,6 +499,13 @@ object NowBriefEnergy {
                 // unauthorized/denied into the generic
                 // permission state; only a foreground
                 // entry records permission_needed.
+                saveDiagnostic(
+                    context,
+                    "granted=false mayAsk=false " +
+                        "activity=${activity != null} " +
+                        "requestPermission=" +
+                        "$requestPermission force=$force"
+                )
                 if (activity != null) {
                     saveState(context, "permission_needed")
                 }
@@ -493,6 +529,9 @@ object NowBriefEnergy {
                     KEY_PERMISSION_ASKED_AT,
                     System.currentTimeMillis()
                 ).apply()
+                saveDiagnostic(
+                    context, "granted=false afterRequest=true"
+                )
                 saveState(context, "denied")
                 return
             }
@@ -526,7 +565,11 @@ object NowBriefEnergy {
         )
         val filter = filterClass.methods.first {
             it.name == "of" && it.parameterCount == 2
-        }.invoke(null, today.minusDays(6), today)
+        // F94: end boundary +1 day is safe either
+        // way LocalDateFilter treats its end (today's
+        // point can never be excluded by an exclusive
+        // end; a future point is filtered out below).
+        }.invoke(null, today.minusDays(6), today.plusDays(1))
         call(builder, "setLocalDateFilter", filter)
         val desc = staticField(
             "com.samsung.android.sdk.health.data.request" +
@@ -549,6 +592,12 @@ object NowBriefEnergy {
         // still carries a score for its own date, so it
         // must be used below instead of being discarded.
         if (points.isEmpty() && changedScores.isEmpty()) {
+            saveDiagnostic(
+                context,
+                "granted=true points=0 changes=0 " +
+                    "query=${today.minusDays(6)}.." +
+                    "${today.plusDays(1)} today=$today"
+            )
             saveState(context, "no_data")
             return
         }
@@ -580,7 +629,9 @@ object NowBriefEnergy {
             val score: Int,
             val startMs: Long,
             val start: Instant?,
-            val updateMs: Long
+            val updateMs: Long,
+            val endMs: Long = 0L,
+            val localDate: String? = null
         )
         val byDate = points.mapNotNull { point ->
             val value = runCatching {
@@ -592,12 +643,20 @@ object NowBriefEnergy {
             val update = runCatching {
                 call(point, "getUpdateTime")
             }.getOrNull() as? Instant
+            val end = runCatching {
+                call(point, "getEndTime")
+            }.getOrNull() as? Instant
+            val localDate = runCatching {
+                call(point, "getLocalDate")
+            }.getOrNull()?.toString()
             Scored(
                 value.toInt(),
                 start?.toEpochMilli() ?: 0L,
                 start,
                 update?.toEpochMilli()
-                    ?: start?.toEpochMilli() ?: 0L
+                    ?: start?.toEpochMilli() ?: 0L,
+                end?.toEpochMilli() ?: 0L,
+                localDate
             )
         }.also { all ->
             Log.i(
@@ -662,7 +721,19 @@ object NowBriefEnergy {
             )
         }
         scored.sortByDescending { it.startMs }
+        // F94: never let a future-dated point (query
+        // end is today+1) pose as the latest.
+        scored.removeAll {
+            val d = it.start
+                ?.atZone(zone)?.toLocalDate()
+            d != null && d.isAfter(today)
+        }
         if (scored.isEmpty()) {
+            saveDiagnostic(
+                context,
+                "granted=true points=${points.size} " +
+                    "scored=0 today=$today"
+            )
             saveState(context, "no_data")
             return
         }
@@ -697,6 +768,14 @@ object NowBriefEnergy {
                         .commit()
                 }
             }
+            saveDiagnostic(
+                context,
+                "granted=true points=${points.size} " +
+                    "latestStart=${latest.start} " +
+                    "latestEndMs=${latest.endMs} " +
+                    "latestLocalDate=${latest.localDate} " +
+                    "latestDate=$date today=$today"
+            )
             Log.i(
                 TAG,
                 "NowBrief energy waiting for today " +
@@ -721,6 +800,11 @@ object NowBriefEnergy {
                 )
                 .commit()
         }
+        saveDiagnostic(
+            context,
+            "granted=true points=${points.size} " +
+                "latestDate=$date today=$today ok=true"
+        )
         Log.i(
             TAG,
             "NowBrief energy score read ok " +

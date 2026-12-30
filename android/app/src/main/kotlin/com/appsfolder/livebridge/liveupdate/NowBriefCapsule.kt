@@ -691,7 +691,8 @@ internal object NowBriefCapsule {
             Intent(context, MainActivity::class.java).apply {
                 addFlags(
                     Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_NO_ANIMATION
                 )
                 putExtra(MainActivity.EXTRA_DESTINATION, DESTINATION)
             },

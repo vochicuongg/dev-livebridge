@@ -324,9 +324,9 @@ void main() {
       expect(reveal, contains('exactly-two-card constraint'));
       // Entrance delay applies to any first-viewport
       // card section, not only indices 0-1.
-      expect(nowBriefEntranceDelayMs(2), 2000);
-      expect(nowBriefEntranceDelayMs(5), 2000);
-      expect(nowBriefEntranceDelayMs(8), 2000);
+      expect(nowBriefEntranceDelayMs(2), 1500);
+      expect(nowBriefEntranceDelayMs(5), 1500);
+      expect(nowBriefEntranceDelayMs(8), 1500);
     });
 
     test('native destination clears only after Dart receipt', () {
@@ -347,8 +347,8 @@ void main() {
       // APK REA: Title USAGE_TITLE delay 0,
       // Subtitle ANIMATION_START_DELAY 500ms. F90
       // device correction: cards only after Title +
-      // Subtitle have appeared, rest 1000ms, then
-      // cards at 2000ms, no cap.
+      // Subtitle have appeared, then cards at
+      // 1500ms (F94), no cap.
       expect(nowBriefEntranceDelayMs(0), 0);
       expect(nowBriefEntranceDelayMs(1), 500);
       expect(nowBriefTitleGradientArgb, <int>[
@@ -361,16 +361,15 @@ void main() {
       ]);
       expect(nowBriefTitleFlowMs, 1020);
       expect(nowBriefTitleFadeMs, 1050);
-      // Cường F93 exact anchor: Subtitle starts
-      // appearing at 500ms and has appeared
-      // (reveal complete) at 1000ms; cards start
-      // exactly 1000ms after that completion, at
-      // 2000ms (1500ms after Subtitle start).
-      expect(nowBriefCardEntranceDelayMs, 2000);
-      expect(nowBriefCardEntranceDelayMs - 1000, 1000);
-      expect(nowBriefEntranceWindowMs, 2600);
-      expect(nowBriefEntranceDelayMs(2), 2000);
-      expect(nowBriefEntranceDelayMs(3), 2000);
+      // Cường F94 device tuning: F93's 2000ms
+      // card slot was too late. Subtitle starts
+      // at 500ms, completes at 1000ms; cards
+      // start at about 1500ms.
+      expect(nowBriefCardEntranceDelayMs, 1500);
+      expect(nowBriefCardEntranceDelayMs - 1000, 500);
+      expect(nowBriefEntranceWindowMs, 2100);
+      expect(nowBriefEntranceDelayMs(2), 1500);
+      expect(nowBriefEntranceDelayMs(3), 1500);
       final String screen = File(
         'lib/screens/redesign/now_brief_screen.dart',
       ).readAsStringSync();
@@ -615,7 +614,7 @@ void main() {
         nowBriefSectionRevealDelayMs(
           index: 4,
           firstCheck: true,
-          entranceElapsedMs: 2600,
+          entranceElapsedMs: 2100,
         ),
         0,
       );
@@ -623,7 +622,7 @@ void main() {
         nowBriefSectionRevealDelayMs(
           index: 4,
           firstCheck: true,
-          entranceElapsedMs: 2000,
+          entranceElapsedMs: 1500,
         ),
         0,
       );
@@ -634,7 +633,7 @@ void main() {
           firstCheck: true,
           entranceElapsedMs: 600,
         ),
-        1400,
+        900,
       );
       // On-time entrance keeps the sequence.
       expect(
@@ -659,7 +658,7 @@ void main() {
           firstCheck: true,
           entranceElapsedMs: null,
         ),
-        2000,
+        1500,
       );
       // Entry coherence (18:40 frame): a lower
       // section rebuilt mid-entrance waits its slot
@@ -673,7 +672,7 @@ void main() {
           firstCheck: true,
           entranceElapsedMs: 200,
         ),
-        1800,
+        1300,
       );
       expect(
         nowBriefSectionRevealDelayMs(
@@ -681,7 +680,7 @@ void main() {
           firstCheck: true,
           entranceElapsedMs: 800,
         ),
-        1200,
+        700,
       );
       // Scroll-reached sections start at once.
       expect(
@@ -707,14 +706,14 @@ void main() {
       expect(
         nowBriefEntranceSlotPending(
           index: 4,
-          entranceElapsedMs: 1999,
+          entranceElapsedMs: 1499,
         ),
         isTrue,
       );
       expect(
         nowBriefEntranceSlotPending(
           index: 4,
-          entranceElapsedMs: 2000,
+          entranceElapsedMs: 1500,
         ),
         isFalse,
       );

@@ -231,7 +231,7 @@ const Duration nowBriefEntranceReplayAfter =
 enum NowBriefEntranceMode {
   /// Full sequence: Title at 0, Subtitle at 500ms,
   /// every section intersecting the viewport at
-  /// 2000ms, however many that is in this layout.
+  /// 1500ms, however many that is in this layout.
   animate,
 
   /// Retained route returned after a short absence:
@@ -340,13 +340,13 @@ bool nowBriefShouldReplayEntrance({
 /// this rest remain clone mapping/choice, not a
 /// native constant. Short re-entry and period
 /// transition do not replay.
-const int nowBriefCardEntranceDelayMs = 2000;
+const int nowBriefCardEntranceDelayMs = 1500;
 
-/// Animated entrance window: card slot 2000ms +
+/// Animated entrance window: card slot 1500ms +
 /// 500ms reveal + 100ms settle buffer. Sections
 /// first built after this reveal on downward scroll
 /// instead of waiting out an entrance slot.
-const int nowBriefEntranceWindowMs = 2600;
+const int nowBriefEntranceWindowMs = 2100;
 
 int nowBriefEntranceDelayMs(int index) => switch (index) {
   <= 0 => 0,

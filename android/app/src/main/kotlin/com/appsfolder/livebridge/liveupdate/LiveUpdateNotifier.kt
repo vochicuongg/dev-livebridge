@@ -5662,7 +5662,8 @@ object LiveUpdateNotifier {
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_NO_ANIMATION
             )
             putExtra(MainActivity.EXTRA_DESTINATION, MainActivity.DESTINATION_GALAXY_BUDS)
             putExtra("device_address", device.address)

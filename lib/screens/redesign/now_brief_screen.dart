@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../../l10n/app_locale_controller.dart';
@@ -1800,7 +1801,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   }
 
   /// Settled mode covers only the entrance
-  /// window (Title 0 + Subtitle 500ms + cards 2000ms
+  /// window (Title 0 + Subtitle 500ms + cards 1500ms
   /// + 500ms reveal + buffer). After it, sections
   /// first built by scrolling reveal with the normal
   /// downward
@@ -4652,6 +4653,22 @@ class _NowBriefScreenState extends State<NowBriefScreen>
             Text('—', style: _briefStyle(34, FontWeight.w700, text)),
             const SizedBox(height: 4),
             Text(emptyText, style: _briefStyle(14, FontWeight.w400, subText)),
+            // F94: one-line Energy diagnostic from the
+            // native refresh outcome, so the exact
+            // failure path is visible on device.
+            if (energy?['diagnostic'] is String &&
+                (energy!['diagnostic'] as String)
+                    .isNotEmpty) ...<Widget>[
+              const SizedBox(height: 6),
+              Text(
+                energy['diagnostic'] as String,
+                style: _briefStyle(
+                  11,
+                  FontWeight.w400,
+                  subText,
+                ),
+              ),
+            ],
             if (state == 'unauthorized') ...<Widget>[
               const SizedBox(height: 16),
               const Divider(height: 1),
@@ -6064,9 +6081,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                                 // Subtitle USAGE_SUBTITLE
                                 // after 500ms, then every
                                 // section intersecting the
-                                // viewport at 2000ms, 1000ms
-                                // after Title/Subtitle have
-                                // appeared (no
+                                // viewport at 1500ms (F94
+                                // device tuning; no
                                 // card-count cap, any
                                 // layout); sections wholly
                                 // outside reveal on
@@ -6709,20 +6725,53 @@ class _NowBriefTitleMotionState
 
   @override
   Widget build(BuildContext context) {
+    // F94 (Cường screenshot 30/12/2026 19:00):
+    // 'Trời tối rồi' letter feet lightly clipped.
+    // The 34sp/height-1.18 line box is tighter than
+    // sec font ascent+descent, and ShaderMask's
+    // layer bounds equal that box, so glyph parts
+    // outside it (Vietnamese below-marks/descenders,
+    // stacked tone marks above; en/ru descenders
+    // likewise) were cut. Guard padding inside the
+    // mask expands its bounds; the render-object
+    // guard subtracts the same padding from layout
+    // size and offsets paint back, so native size,
+    // baseline position and subtitle spacing are
+    // unchanged in every period/language/font scale
+    // (guard scales with the text scaler).
+    final double guardScale =
+        MediaQuery.maybeOf(context)?.textScaler.scale(1) ??
+        1;
+    final double guardTop = 4 * guardScale;
+    final double guardBottom = 7 * guardScale;
+    Widget guarded(Widget mask) => _TitleGlyphGuard(
+      guardTop: guardTop,
+      guardBottom: guardBottom,
+      child: mask,
+    );
+    Widget paddedChild(Widget? child) => Padding(
+      padding: EdgeInsets.only(
+        top: guardTop,
+        bottom: guardBottom,
+      ),
+      child: child,
+    );
     return AnimatedBuilder(
       animation: _controller,
       builder: (BuildContext context, Widget? child) {
         final double t = _controller.value.clamp(0.0, 1.0);
         if (!_started || t >= 1) {
-          return ShaderMask(
-            blendMode: BlendMode.srcIn,
-            shaderCallback: (Rect bounds) => LinearGradient(
-              colors: <Color>[
-                widget.targetColor,
-                widget.targetColor,
-              ],
-            ).createShader(bounds),
-            child: child,
+          return guarded(
+            ShaderMask(
+              blendMode: BlendMode.srcIn,
+              shaderCallback: (Rect bounds) => LinearGradient(
+                colors: <Color>[
+                  widget.targetColor,
+                  widget.targetColor,
+                ],
+              ).createShader(bounds),
+              child: paddedChild(child),
+            ),
           );
         }
         final double flowT = (t *
@@ -6747,18 +6796,117 @@ class _NowBriefTitleMotionState
         // during the flow phase, then hold while the
         // colours fade to the settled title colour.
         final double shift = -1 + 2 * flowT;
-        return ShaderMask(
-          blendMode: BlendMode.srcIn,
-          shaderCallback: (Rect bounds) => LinearGradient(
-            begin: Alignment(shift - 1, -0.05),
-            end: Alignment(shift + 1, 0.05),
-            colors: colors,
-          ).createShader(bounds),
-          child: child,
+        return guarded(
+          ShaderMask(
+            blendMode: BlendMode.srcIn,
+            shaderCallback: (Rect bounds) => LinearGradient(
+              begin: Alignment(shift - 1, -0.05),
+              end: Alignment(shift + 1, 0.05),
+              colors: colors,
+            ).createShader(bounds),
+            child: paddedChild(child),
+          ),
         );
       },
       child: widget.child,
     );
+  }
+}
+
+/// F94: layout size excludes the glyph guard
+/// padding inside the Title ShaderMask; paint is
+/// offset back by the top guard so the text sits
+/// exactly where the unguarded line box put it,
+/// while descenders/diacritics paint into the
+/// guard area instead of being mask-clipped.
+class _TitleGlyphGuard extends SingleChildRenderObjectWidget {
+  const _TitleGlyphGuard({
+    required this.guardTop,
+    required this.guardBottom,
+    required super.child,
+  });
+
+  final double guardTop;
+  final double guardBottom;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderTitleGlyphGuard(
+        guardTop: guardTop,
+        guardBottom: guardBottom,
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderTitleGlyphGuard renderObject,
+  ) {
+    renderObject
+      ..guardTop = guardTop
+      ..guardBottom = guardBottom;
+  }
+}
+
+class _RenderTitleGlyphGuard extends RenderProxyBox {
+  _RenderTitleGlyphGuard({
+    required double guardTop,
+    required double guardBottom,
+  }) : _guardTop = guardTop,
+       _guardBottom = guardBottom;
+
+  double _guardTop;
+  double get guardTop => _guardTop;
+  set guardTop(double value) {
+    if (_guardTop == value) return;
+    _guardTop = value;
+    markNeedsLayout();
+  }
+
+  double _guardBottom;
+  double get guardBottom => _guardBottom;
+  set guardBottom(double value) {
+    if (_guardBottom == value) return;
+    _guardBottom = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void performLayout() {
+    final RenderBox? child = this.child;
+    if (child == null) {
+      size = constraints.smallest;
+      return;
+    }
+    child.layout(constraints, parentUsesSize: true);
+    size = constraints.constrain(
+      Size(
+        child.size.width,
+        math.max(
+          0,
+          child.size.height - _guardTop - _guardBottom,
+        ),
+      ),
+    );
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    child?.paint(
+      context,
+      offset - Offset(0, _guardTop),
+    );
+  }
+
+  @override
+  bool hitTestChildren(
+    BoxHitTestResult result, {
+    required Offset position,
+  }) {
+    return child?.hitTest(
+          result,
+          position: position + Offset(0, _guardTop),
+        ) ??
+        false;
   }
 }
 

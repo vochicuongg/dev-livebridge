@@ -732,6 +732,21 @@ class LiveBridgePlatform {
     return res is String ? res : null;
   }
 
+  /// F94: native cover shown during external
+  /// bring-forward is removed only after Dart has
+  /// put the destination route on top and a frame
+  /// with it has been scheduled.
+  static Future<void> destinationFrameReady() async {
+    try {
+      await _channel.invokeMethod<Object?>(
+        'destinationFrameReady',
+      );
+    } catch (_) {
+      // Native side also has a timeout; a missing
+      // cover must never block navigation.
+    }
+  }
+
   static void setDestinationHandler(
     Future<void> Function(String destination) handler,
   ) {

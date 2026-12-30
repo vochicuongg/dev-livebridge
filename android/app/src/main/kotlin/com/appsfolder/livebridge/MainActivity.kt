@@ -29,6 +29,9 @@ import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.util.Log
 import android.widget.Toast
+import android.view.View
+import android.view.ViewGroup
+import android.content.res.Configuration
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -98,6 +101,16 @@ import java.util.concurrent.atomic.AtomicBoolean
 class MainActivity : FlutterActivity() {
     private var platformChannel: MethodChannel? = null
     private var pendingDestination: String? = null
+    // F94: opaque cover over the previous Flutter
+    // frame during external bring-forward, removed
+    // when Dart signals the destination frame ready
+    // (or by timeout, never stuck).
+    private var destinationCover: View? = null
+    private val destinationCoverHandler =
+        Handler(Looper.getMainLooper())
+    private val destinationCoverTimeout = Runnable {
+        removeDestinationCover()
+    }
     private var notificationPermissionResult: MethodChannel.Result? = null
     private var bluetoothConnectPermissionResult: MethodChannel.Result? = null
     private var weatherLocationResult: MethodChannel.Result? = null
@@ -670,6 +683,67 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    // F94: cold/killed external destination becomes
+    // the Flutter initial route synchronously, so
+    // the first frame is the destination on top of
+    // home, never home-then-push.
+    override fun getInitialRoute(): String {
+        return when (destinationOf(intent)) {
+            DESTINATION_NOW_BRIEF,
+            DESTINATION_NOW_BRIEF_WIDGET -> "/now-brief"
+            DESTINATION_GALAXY_BUDS -> "/galaxy-buds"
+            else -> super.getInitialRoute()
+        }
+    }
+
+    private fun destinationOf(intent: Intent?): String? =
+        intent?.getStringExtra(EXTRA_DESTINATION)
+            ?: if (intent?.action == ACTION_OPEN_GALAXY_BUDS) {
+                DESTINATION_GALAXY_BUDS
+            } else {
+                null
+            }
+
+    private fun showDestinationCover() {
+        if (destinationCover != null) return
+        val dark = (resources.configuration.uiMode and
+            Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val cover = View(this).apply {
+            setBackgroundColor(
+                if (dark) 0xFF0C1514.toInt()
+                else 0xFFF5F7F6.toInt()
+            )
+            isClickable = true
+            isFocusable = true
+        }
+        val decor = window.decorView as? ViewGroup
+            ?: return
+        decor.addView(
+            cover,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        destinationCover = cover
+        destinationCoverHandler.removeCallbacks(
+            destinationCoverTimeout
+        )
+        destinationCoverHandler.postDelayed(
+            destinationCoverTimeout, 1500L
+        )
+    }
+
+    private fun removeDestinationCover() {
+        destinationCoverHandler.removeCallbacks(
+            destinationCoverTimeout
+        )
+        val cover = destinationCover ?: return
+        destinationCover = null
+        (cover.parent as? ViewGroup)?.removeView(cover)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         captureDestination(intent)
@@ -677,6 +751,12 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onNewIntent(intent: Intent) {
+        // F94: cover the previous frame (often home)
+        // before the task comes forward; Dart removes
+        // it after the destination route's frame.
+        if (destinationOf(intent) != null) {
+            showDestinationCover()
+        }
         super.onNewIntent(intent)
         setIntent(intent)
         captureDestination(intent)
@@ -713,12 +793,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun captureDestination(intent: Intent?) {
-        val destination = intent?.getStringExtra(EXTRA_DESTINATION)
-            ?: if (intent?.action == ACTION_OPEN_GALAXY_BUDS) {
-                DESTINATION_GALAXY_BUDS
-            } else {
-                null
-            }
+        val destination = destinationOf(intent)
         if (destination != null) pendingDestination = destination
     }
 
@@ -1193,6 +1268,10 @@ class MainActivity : FlutterActivity() {
         when (call.method) {
             // Cold start from the Buds Now Bar card: Dart asks
             // once after its navigator is ready.
+            "destinationFrameReady" -> {
+                removeDestinationCover()
+                res.success(null)
+            }
             "consumeInitialDestination" -> {
                 val destination = pendingDestination
                 pendingDestination = null
