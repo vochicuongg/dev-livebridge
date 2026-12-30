@@ -130,7 +130,14 @@ void main() {
       expect(screen, contains('_startManualDrive'));
       expect(screen, contains('nowBriefTitleManualValue'));
       expect(screen, contains('_syncVisibilityPause'));
-      expect(screen, contains('TickerMode.valuesOf(context)'));
+      // F98: valuesOf is absent from Cường's Flutter
+      // (Windows compile error); of() returns the
+      // enabled bool and registers the dependency.
+      expect(screen, contains('TickerMode.of(context)'));
+      expect(
+        screen,
+        isNot(contains('TickerMode.valuesOf')),
+      );
       // Glyph guard from F96 is untouched.
       expect(screen, contains('Rect get paintBounds'));
       expect(screen, contains('guardBottom = 9 * guardScale'));

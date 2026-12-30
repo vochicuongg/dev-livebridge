@@ -6758,7 +6758,12 @@ class _NowBriefTitleMotionState
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _tickerEnabled = TickerMode.valuesOf(context).enabled;
+    // F98: TickerMode.of (bool) is the API present
+    // in Cường's Flutter; valuesOf only exists in
+    // newer SDKs and broke his Windows build. It
+    // registers the same dependency, so toggling
+    // TickerMode still re-runs didChangeDependencies.
+    _tickerEnabled = TickerMode.of(context);
     _syncVisibilityPause();
     _scheduleMaybeStart();
   }
