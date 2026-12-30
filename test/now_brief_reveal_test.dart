@@ -434,60 +434,63 @@ void main() {
     });
   });
 
-  // F91: Title/Subtitle broken on 2nd/3rd entry.
-  // REA: native has no time cooldown (instance
-  // lifecycle only, FEATURE-REA AR); the clone rest
-  // is its own 2-minute value, now process-wide so
-  // fresh-route and retained-route quick re-entries
-  // behave identically: settled inside, full
-  // sequence after, never half.
-  group('entrance cooldown every route (F91)', () {
-    final DateTime now = DateTime(2026, 12, 30, 18, 10);
-    test('first entry this process animates', () {
+  // F92 regression (Cường, severe/repeated):
+  // Title/Subtitle still had NO appearance effect on
+  // F91. Root causes in the actual code path:
+  // (1) F91 process-wide cooldown settled a fresh
+  // route opened seconds after fully closing Brief,
+  // contradicting his fully-closed replay rule;
+  // (2) header widget cache returned a bare Column
+  // on cache hit vs AnimatedSwitcher>KeyedSubtree>
+  // Column on miss, recreating Title/Subtitle reveal
+  // State on the first data-merge rebuild and
+  // settling a Subtitle still waiting out its 500ms
+  // delay. These tests fail on F91: freshRoute did
+  // not exist, quick reopen settled, cache was bare.
+  group('fresh route always animates (F92)', () {
+    final DateTime now = DateTime(2026, 12, 30, 18, 24);
+    test('fully closed then reopened seconds later animates', () {
       expect(
         nowBriefEntranceMode(
-          lastPlayedAt: null,
+          freshRoute: true,
+          hiddenSince: now.subtract(
+            const Duration(seconds: 5),
+          ),
+          now: now,
+        ),
+        NowBriefEntranceMode.animate,
+      );
+      expect(
+        nowBriefEntranceMode(
+          freshRoute: true,
           hiddenSince: null,
           now: now,
         ),
         NowBriefEntranceMode.animate,
       );
     });
-    test('quick fresh reopen settles (2nd/3rd entry)', () {
-      // Played 30s ago, route closed 5s ago.
+    test('retained short settles, long absence replays', () {
       expect(
         nowBriefEntranceMode(
-          lastPlayedAt: now.subtract(
+          freshRoute: false,
+          hiddenSince: now.subtract(
             const Duration(seconds: 30),
           ),
-          hiddenSince: now.subtract(
-            const Duration(seconds: 5),
-          ),
           now: now,
         ),
         NowBriefEntranceMode.settled,
       );
-      // Viewed for a long time, closed 5s ago: the
-      // rest runs from hiding too, not only playing.
       expect(
         nowBriefEntranceMode(
-          lastPlayedAt: now.subtract(
-            const Duration(minutes: 10),
-          ),
-          hiddenSince: now.subtract(
-            const Duration(seconds: 5),
-          ),
+          freshRoute: false,
+          hiddenSince: null,
           now: now,
         ),
         NowBriefEntranceMode.settled,
       );
-    });
-    test('after the rest the full sequence replays', () {
       expect(
         nowBriefEntranceMode(
-          lastPlayedAt: now.subtract(
-            nowBriefEntranceReplayAfter,
-          ),
+          freshRoute: false,
           hiddenSince: now.subtract(
             nowBriefEntranceReplayAfter,
           ),
@@ -495,53 +498,104 @@ void main() {
         ),
         NowBriefEntranceMode.animate,
       );
-      expect(
-        nowBriefEntranceMode(
-          lastPlayedAt: now.subtract(
-            const Duration(hours: 1),
-          ),
-          hiddenSince: now.subtract(
-            const Duration(minutes: 30),
-          ),
-          now: now,
-        ),
-        NowBriefEntranceMode.animate,
-      );
     });
-    test('screen wires cooldown, settle and stable reveal', () {
+    test('no process-wide cooldown or bare header cache', () {
       final String screen = File(
         'lib/screens/redesign/now_brief_screen.dart',
       ).readAsStringSync();
-      // Process-wide stamps survive route disposal.
-      expect(screen, contains('static DateTime? _lastEntrancePlayedAt'));
-      expect(screen, contains('static DateTime? _lastBriefHiddenAt'));
-      expect(screen, contains('nowBriefEntranceMode('));
-      expect(screen, contains('_entranceSettledMode = true'));
-      expect(screen, contains('entranceSettled: _entranceSettledMode'));
-      // Mid-flight entrance settles synchronously on
-      // hide / cooldown return (Title + reveal).
-      expect(screen, contains('_settleEntranceSignal.value++'));
-      expect(screen, contains('settleSignal: _settleEntranceSignal'));
-      expect(screen, contains('void _onSettleSignal()'));
-      // Animated gate waits for the push transition.
-      expect(screen, contains('routeAnimation.addStatusListener'));
-      expect(screen, contains('_onEntryGateOpened()'));
-      // Jerk after cards finish: reveal build keeps
-      // one stable structure; the completed-status
-      // layer-drop that recreated card State is gone.
       expect(
         screen,
         isNot(
-          contains(
-            '_started && _controller.status == '
-            'AnimationStatus.completed',
-          ),
+          contains('static DateTime? _lastEntrancePlayedAt'),
         ),
       );
-      expect(screen, contains('one stable structure'));
-      // Settled mode expires so below-fold scroll
-      // reveal survives a cooldown entry.
+      expect(
+        screen,
+        isNot(
+          contains('static DateTime? _lastBriefHiddenAt'),
+        ),
+      );
+      expect(screen, contains('freshRoute: false'));
+      expect(screen, contains('built = cached.widget;'));
+      expect(screen, contains('_settleEntranceSignal.value++'));
+      expect(
+        screen,
+        contains('routeAnimation.addStatusListener'),
+      );
       expect(screen, contains('_armEntranceSettledExpiry()'));
+      expect(screen, contains('one stable structure'));
+    });
+  });
+
+  // F92: every section intersecting the screen in
+  // the current layout gets the effect — heading,
+  // advice/insight and card content as one unit.
+  group('section viewport geometry (F92)', () {
+    bool hit({
+      double left = 16,
+      double top = 100,
+      double right = 344,
+      double bottom = 300,
+      double w = 360,
+      double h = 800,
+    }) => nowBriefSectionIntersectsViewport(
+      left: left,
+      top: top,
+      right: right,
+      bottom: bottom,
+      viewportWidth: w,
+      viewportHeight: h,
+    );
+    test('visible and bottom-peeking sections count', () {
+      expect(hit(), isTrue);
+      // Peeking 8px into an 800px portrait viewport:
+      // the old 92% line left this blank.
+      expect(hit(top: 792, bottom: 980), isTrue);
+      // Landscape: short viewport, same rule.
+      expect(
+        hit(top: 352, bottom: 540, w: 800, h: 360),
+        isTrue,
+      );
+      // Cover screen: small viewport, same rule.
+      expect(
+        hit(top: 330, bottom: 520, w: 340, h: 340),
+        isTrue,
+      );
+    });
+    test('wholly outside sections stay armed', () {
+      expect(hit(top: 800, bottom: 990), isFalse);
+      expect(hit(top: -220, bottom: 0), isFalse);
+      expect(hit(left: 360, right: 700), isFalse);
+      expect(hit(left: -340, right: 0), isFalse);
+    });
+    test('one reveal unit per section, no double anim', () {
+      final String screen = File(
+        'lib/screens/redesign/now_brief_screen.dart',
+      ).readAsStringSync();
+      expect(
+        screen,
+        contains('ONE reveal unit per section'),
+      );
+      expect(
+        screen,
+        isNot(contains("revealId: 'energy-intro'")),
+      );
+      expect(
+        screen,
+        isNot(contains("revealId: 'device-intro'")),
+      );
+      expect(
+        screen,
+        isNot(contains("revealId: 'alarm-intro'")),
+      );
+      expect(
+        screen,
+        contains('nowBriefSectionIntersectsViewport('),
+      );
+      expect(
+        screen,
+        isNot(contains('viewportHeight * 0.92')),
+      );
     });
   });
 }
