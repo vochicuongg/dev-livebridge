@@ -6670,30 +6670,60 @@ class _NowBriefTitleMotion extends StatefulWidget {
 
 class _NowBriefTitleMotionState
     extends State<_NowBriefTitleMotion>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _controller;
   bool _started = false;
 
-  /// F96: Cường's F95 device kept the bold gradient
-  /// colour instead of returning to the settled
-  /// colour. The controller alone is not a
-  /// guarantee: a muted/paused ticker (route cover,
-  /// lifecycle, TickerMode) can strand it mid-fade
-  /// with no further frame to finish it. This
-  /// watchdog forces the exact settled state just
-  /// after flow+fade should have completed.
-  Timer? _settleWatchdog;
+  /// F97: Cường's F96 device kept the letter feet
+  /// but the gradient stood still, then switched
+  /// straight to white with no ending effect. The
+  /// F96 wall-clock watchdog was the cause: a muted
+  /// ticker (bring-forward cover, inactive
+  /// lifecycle, TickerMode off) freezes the painted
+  /// gradient while both ticker elapsed time and the
+  /// watchdog keep running, so at flow+fade+50ms the
+  /// static gradient snapped to plain settled.
+  ///
+  /// F97 never snaps on a deadline:
+  /// - start is deferred until resumed with tickers
+  ///   enabled, so the sweep is not burned muted;
+  /// - muting mid-run stops the controller and
+  ///   resuming continues from the current value,
+  ///   instead of ticker elapsed time jumping it to
+  ///   the end;
+  /// - a ticker that makes no progress while the
+  ///   page is resumed and tickers are enabled is
+  ///   taken over by a manual drive advancing the
+  ///   same controller in 16ms steps, so the sweep
+  ///   and fade still move smoothly to the exact
+  ///   settled colour (the F95 stuck-gradient case).
+  Timer? _progressWatchdog;
+  Timer? _manualDrive;
+  bool _tickerEnabled = true;
+  bool _pausedForVisibility = false;
+  bool _manualDriving = false;
+  double _lastProgressValue = 0;
+  DateTime _lastProgressAt = DateTime.now();
+
+  bool get _resumed {
+    final AppLifecycleState? lifecycle =
+        WidgetsBinding.instance.lifecycleState;
+    return lifecycle == null ||
+        lifecycle == AppLifecycleState.resumed;
+  }
+
+  bool get _canAnimate => _resumed && _tickerEnabled;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(
-        milliseconds:
-            nowBriefTitleFlowMs + nowBriefTitleFadeMs,
+        milliseconds: nowBriefTitleMotionMs,
       ),
-    );
+    )..addListener(_onControllerProgress);
     widget.entryGate.addListener(_maybeStart);
     widget.settleSignal.addListener(_settleNow);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -6701,11 +6731,74 @@ class _NowBriefTitleMotionState
     });
   }
 
+  void _onControllerProgress() {
+    if ((_controller.value - _lastProgressValue).abs() >
+        0.0001) {
+      _lastProgressValue = _controller.value;
+      _lastProgressAt = DateTime.now();
+    }
+    if (_controller.value >= 1) _cancelTimers();
+  }
+
+  void _cancelTimers() {
+    _progressWatchdog?.cancel();
+    _progressWatchdog = null;
+    _manualDrive?.cancel();
+    _manualDrive = null;
+    _manualDriving = false;
+  }
+
   void _settleNow() {
-    _settleWatchdog?.cancel();
-    _settleWatchdog = null;
+    _cancelTimers();
+    _pausedForVisibility = false;
     if (!mounted || !_started) return;
     if (_controller.value != 1) _controller.value = 1;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tickerEnabled = TickerMode.valuesOf(context).enabled;
+    _syncVisibilityPause();
+    _scheduleMaybeStart();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _syncVisibilityPause();
+    if (state == AppLifecycleState.resumed) {
+      _scheduleMaybeStart();
+    }
+  }
+
+  void _scheduleMaybeStart() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _maybeStart();
+    });
+  }
+
+  /// Pause out muted/inactive time instead of letting
+  /// ticker elapsed time jump the gradient to its
+  /// end unseen; resume from the current value so
+  /// the remaining sweep/fade is still seen.
+  void _syncVisibilityPause() {
+    if (!_started ||
+        _manualDriving ||
+        _controller.value >= 1) {
+      return;
+    }
+    if (!_canAnimate) {
+      if (_controller.isAnimating) {
+        _controller.stop();
+        _pausedForVisibility = true;
+      }
+    } else if (_pausedForVisibility) {
+      _pausedForVisibility = false;
+      _lastProgressAt = DateTime.now();
+      unawaited(
+        _controller.forward(from: _controller.value),
+      );
+    }
   }
 
   @override
@@ -6719,40 +6812,113 @@ class _NowBriefTitleMotionState
       oldWidget.entryGate.removeListener(_maybeStart);
       widget.entryGate.addListener(_maybeStart);
     }
+    // A deferred start (muted/inactive at gate-open)
+    // retries when play/gate state is rebuilt, e.g. a
+    // short retained return flipping play to false
+    // settles plain instead of replaying late.
+    _scheduleMaybeStart();
   }
 
   void _maybeStart() {
     if (_started || !mounted || !widget.entryGate.value) {
       return;
     }
+    if (!widget.play ||
+        (MediaQuery.maybeOf(context)?.disableAnimations ??
+            false)) {
+      _started = true;
+      _controller.value = 1;
+      return;
+    }
+    // F97: do not burn the sweep while the ticker is
+    // muted or the app is not resumed. The gradient
+    // would paint static, ticker elapsed time would
+    // keep accruing, and unmuting would jump straight
+    // to settled with no ending effect. Stay armed;
+    // lifecycle/TickerMode changes retry the start.
+    if (!_canAnimate) return;
     _started = true;
-    if (!widget.play) {
-      _controller.value = 1;
-      return;
-    }
     widget.onStarted();
-    if (MediaQuery.maybeOf(context)?.disableAnimations ??
-        false) {
-      _controller.value = 1;
-      return;
-    }
-    _settleWatchdog?.cancel();
-    _settleWatchdog = Timer(
-      const Duration(
-        milliseconds:
-            nowBriefTitleFlowMs + nowBriefTitleFadeMs + 50,
-      ),
-      _settleNow,
-    );
+    _lastProgressValue = 0;
+    _lastProgressAt = DateTime.now();
+    _armProgressWatchdog();
     unawaited(_controller.forward(from: 0));
+  }
+
+  /// Progress watchdog, not a deadline: it only
+  /// notices a ticker that has made no progress
+  /// while the page is resumed with tickers enabled.
+  /// Muted/inactive time resets the stall clock, so
+  /// it can never snap a static gradient to settled.
+  void _armProgressWatchdog() {
+    _progressWatchdog?.cancel();
+    _progressWatchdog = Timer.periodic(
+      const Duration(milliseconds: 100),
+      (_) {
+        if (!mounted ||
+            !_started ||
+            _manualDriving ||
+            _controller.value >= 1) {
+          _progressWatchdog?.cancel();
+          _progressWatchdog = null;
+          return;
+        }
+        if (!_canAnimate) {
+          _lastProgressAt = DateTime.now();
+          return;
+        }
+        final int sinceProgressMs = DateTime.now()
+            .difference(_lastProgressAt)
+            .inMilliseconds;
+        if (nowBriefTitleTickerStalled(
+          sinceProgressMs: sinceProgressMs,
+          resumed: _resumed,
+          tickerEnabled: _tickerEnabled,
+        )) {
+          _startManualDrive();
+        }
+      },
+    );
+  }
+
+  /// Dead-ticker takeover: advance the same
+  /// controller in small steps so the gradient
+  /// window keeps sweeping and the colours keep
+  /// fading to the exact settled colour, instead of
+  /// the F96 snap. Pauses while muted/inactive.
+  void _startManualDrive() {
+    if (_manualDriving || _controller.value >= 1) return;
+    _manualDriving = true;
+    _progressWatchdog?.cancel();
+    _progressWatchdog = null;
+    _controller.stop();
+    _manualDrive = Timer.periodic(
+      const Duration(milliseconds: 16),
+      (_) {
+        if (!mounted || !_started) {
+          _cancelTimers();
+          return;
+        }
+        if (!_canAnimate) return;
+        final double next = nowBriefTitleManualValue(
+          value: _controller.value,
+          elapsedMs: 16,
+        );
+        _controller.value = next;
+        if (next >= 1) _cancelTimers();
+      },
+    );
   }
 
   @override
   void dispose() {
-    _settleWatchdog?.cancel();
+    _cancelTimers();
+    WidgetsBinding.instance.removeObserver(this);
     widget.entryGate.removeListener(_maybeStart);
     widget.settleSignal.removeListener(_settleNow);
-    _controller.dispose();
+    _controller
+      ..removeListener(_onControllerProgress)
+      ..dispose();
     super.dispose();
   }
 
@@ -6802,28 +6968,21 @@ class _NowBriefTitleMotionState
           // paint outside the tight line box.
           return guarded(paddedChild(child));
         }
-        final double flowT = (t *
-                (nowBriefTitleFlowMs + nowBriefTitleFadeMs) /
-                nowBriefTitleFlowMs)
-            .clamp(0.0, 1.0);
-        final double fadeT = ((t *
-                    (nowBriefTitleFlowMs +
-                        nowBriefTitleFadeMs) -
-                nowBriefTitleFlowMs) /
-            nowBriefTitleFadeMs)
-            .clamp(0.0, 1.0);
+        // F97: one tested phase helper drives both
+        // the moving gradient window (flow) and the
+        // smooth colour fade to settled (fade), so
+        // neither can stand still or jump.
+        final ({double flowT, double fadeT, double shift})
+        phase = nowBriefTitleMotionPhase(t);
         final List<Color> colors = <Color>[
           for (final int argb in nowBriefTitleGradientArgb)
             Color.lerp(
               Color(argb),
               widget.targetColor,
-              fadeT,
+              phase.fadeT,
             )!,
         ];
-        // Sweep the gradient window left-to-right
-        // during the flow phase, then hold while the
-        // colours fade to the settled title colour.
-        final double shift = -1 + 2 * flowT;
+        final double shift = phase.shift;
         return guarded(
           ShaderMask(
             blendMode: BlendMode.srcIn,

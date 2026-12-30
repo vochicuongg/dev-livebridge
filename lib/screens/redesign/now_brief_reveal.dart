@@ -405,6 +405,73 @@ const List<int> nowBriefTitleGradientArgb = <int>[
 /// config toString; the two values are proven).
 const int nowBriefTitleFlowMs = 1020;
 const int nowBriefTitleFadeMs = 1050;
+const int nowBriefTitleMotionMs =
+    nowBriefTitleFlowMs + nowBriefTitleFadeMs;
+
+/// F97: Title gradient phase at controller progress
+/// [t]. The gradient window moves continuously
+/// left-to-right through the flow phase ([shift]
+/// -1 -> 1), then holds while every gradient colour
+/// fades smoothly to the settled colour through the
+/// fade phase ([fadeT] 0 -> 1). Kept as a pure
+/// helper so the moving sweep and the smooth ending
+/// are locked by tests, not by eyeballing a shader.
+({double flowT, double fadeT, double shift})
+nowBriefTitleMotionPhase(double t) {
+  final double clamped = t.clamp(0.0, 1.0);
+  final double elapsedMs = clamped * nowBriefTitleMotionMs;
+  final double flowT = (elapsedMs / nowBriefTitleFlowMs).clamp(
+    0.0,
+    1.0,
+  );
+  final double fadeT =
+      ((elapsedMs - nowBriefTitleFlowMs) / nowBriefTitleFadeMs)
+          .clamp(0.0, 1.0);
+  return (flowT: flowT, fadeT: fadeT, shift: -1 + 2 * flowT);
+}
+
+/// F97 root cause of Cường's F96 device report
+/// (gradient stands still, then switches straight
+/// to white with no ending effect): the F96 settle
+/// watchdog ran on wall-clock time, while an
+/// AnimationController runs on ticker time. A muted
+/// ticker (bring-forward cover, inactive lifecycle,
+/// TickerMode off) freezes the painted gradient but
+/// neither clock stops: ticker elapsed time keeps
+/// accruing and the watchdog still fired at
+/// flow+fade+50ms, snapping the static gradient
+/// straight to the plain settled colour. The old
+/// builds had no watchdog, so the sweep/fade simply
+/// played when the ticker resumed.
+///
+/// F97 therefore never snaps on a deadline. A stall
+/// only counts while the page is actually resumed
+/// with tickers enabled; muted/inactive time is
+/// paused out (the controller is stopped and resumed
+/// from its current value), and a genuinely dead
+/// ticker while visible is taken over by a manual
+/// drive that advances the same controller in small
+/// steps, so the sweep and fade still move smoothly
+/// to the exact settled colour.
+const int nowBriefTitleStallMs = 350;
+
+bool nowBriefTitleTickerStalled({
+  required int sinceProgressMs,
+  required bool resumed,
+  required bool tickerEnabled,
+}) =>
+    resumed &&
+    tickerEnabled &&
+    sinceProgressMs >= nowBriefTitleStallMs;
+
+/// One manual-drive step: advance [value] by the
+/// share of the whole motion that [elapsedMs]
+/// represents. Small steps only — never a jump to
+/// the settled state.
+double nowBriefTitleManualValue({
+  required double value,
+  required int elapsedMs,
+}) => (value + elapsedMs / nowBriefTitleMotionMs).clamp(0.0, 1.0);
 
 /// F93 first-frame coherence (Cường screen recording
 /// 30/12/2026 18:40, one-frame flash): Title faint at

@@ -104,15 +104,36 @@ void main() {
         contains('return guarded(paddedChild(child));'),
       );
       expect(screen, contains('color: headerPrimary'));
-      // Watchdog forces completion even if the
-      // ticker is muted mid-fade.
-      expect(screen, contains('_settleWatchdog'));
+    });
+  });
+
+  group('F97 title gradient moves and fades', () {
+    test('no wall-clock snap watchdog remains', () {
+      final String screen = read(
+        'lib/screens/redesign/now_brief_screen.dart',
+      );
+      // F96 root cause: watchdog on wall-clock time
+      // snapped a muted-ticker static gradient
+      // straight to settled white. F97 replaces it
+      // with defer/pause/resume plus a smooth manual
+      // drive; the snap deadline must not return.
+      expect(screen, isNot(contains('_settleWatchdog')));
       expect(
         screen,
-        contains(
-          'nowBriefTitleFlowMs + nowBriefTitleFadeMs + 50',
+        isNot(
+          contains(
+            'nowBriefTitleFlowMs + nowBriefTitleFadeMs + 50',
+          ),
         ),
       );
+      expect(screen, contains('_progressWatchdog'));
+      expect(screen, contains('_startManualDrive'));
+      expect(screen, contains('nowBriefTitleManualValue'));
+      expect(screen, contains('_syncVisibilityPause'));
+      expect(screen, contains('TickerMode.valuesOf(context)'));
+      // Glyph guard from F96 is untouched.
+      expect(screen, contains('Rect get paintBounds'));
+      expect(screen, contains('guardBottom = 9 * guardScale'));
     });
   });
 

@@ -387,6 +387,99 @@ void main() {
       expect(screen, contains('widget.alreadyRevealed ||'));
       expect(screen, contains('_visibleNotified'));
     });
+
+    test('F97 gradient window moves, then fades smoothly', () {
+      // Flow phase: shift travels -1 -> 1 while the
+      // colours are still full gradient (fadeT 0).
+      final start = nowBriefTitleMotionPhase(0);
+      final flowMid = nowBriefTitleMotionPhase(
+        nowBriefTitleFlowMs / 2 / nowBriefTitleMotionMs,
+      );
+      final flowEnd = nowBriefTitleMotionPhase(
+        nowBriefTitleFlowMs / nowBriefTitleMotionMs,
+      );
+      expect(start.shift, -1);
+      expect(flowMid.shift, closeTo(0, 0.001));
+      expect(flowEnd.shift, 1);
+      expect(start.fadeT, 0);
+      expect(flowMid.fadeT, 0);
+      expect(flowEnd.fadeT, 0);
+      // Fade phase: window holds, colours ease to
+      // settled through intermediate values, never
+      // jumping straight to the target.
+      final fadeMid = nowBriefTitleMotionPhase(
+        (nowBriefTitleFlowMs + nowBriefTitleFadeMs / 2) /
+            nowBriefTitleMotionMs,
+      );
+      final end = nowBriefTitleMotionPhase(1);
+      expect(fadeMid.shift, 1);
+      expect(fadeMid.fadeT, closeTo(0.5, 0.001));
+      expect(end.fadeT, 1);
+      // Every sampled step moves shift or fade.
+      double previousShift = -2;
+      double previousFade = -1;
+      for (int i = 0; i <= 20; i++) {
+        final phase = nowBriefTitleMotionPhase(i / 20);
+        expect(
+          phase.shift > previousShift ||
+              phase.fadeT > previousFade,
+          isTrue,
+        );
+        previousShift = phase.shift;
+        previousFade = phase.fadeT;
+      }
+    });
+
+    test('F97 stall only counts resumed with tickers on', () {
+      // Muted/inactive time must never trigger a
+      // takeover or snap (the F96 static-then-white
+      // defect); only a dead ticker while visible
+      // counts as stalled.
+      expect(
+        nowBriefTitleTickerStalled(
+          sinceProgressMs: 5000,
+          resumed: false,
+          tickerEnabled: true,
+        ),
+        isFalse,
+      );
+      expect(
+        nowBriefTitleTickerStalled(
+          sinceProgressMs: 5000,
+          resumed: true,
+          tickerEnabled: false,
+        ),
+        isFalse,
+      );
+      expect(
+        nowBriefTitleTickerStalled(
+          sinceProgressMs: nowBriefTitleStallMs - 1,
+          resumed: true,
+          tickerEnabled: true,
+        ),
+        isFalse,
+      );
+      expect(
+        nowBriefTitleTickerStalled(
+          sinceProgressMs: nowBriefTitleStallMs,
+          resumed: true,
+          tickerEnabled: true,
+        ),
+        isTrue,
+      );
+      // Manual drive advances in small steps and
+      // clamps at the exact settled end.
+      final double stepped = nowBriefTitleManualValue(
+        value: 0,
+        elapsedMs: 16,
+      );
+      expect(stepped, greaterThan(0));
+      expect(stepped, lessThan(0.01));
+      expect(
+        nowBriefTitleManualValue(value: 0.999, elapsedMs: 16),
+        1,
+      );
+    });
   });
 
   group('entrance replay absence gate (F88)', () {
