@@ -171,7 +171,18 @@ class _NowBriefGradientHeadingState extends State<NowBriefGradientHeading>
   }
 
   void _onSweepChanged() {
-    if (!mounted || _sweepStarted) return;
+    if (!mounted) return;
+    // F91: a settled scope completes even a sweep
+    // already in flight (Brief hid mid-sweep or
+    // returned inside the entrance cooldown); the
+    // old early return left the heading frozen
+    // mid-sweep beside settled Title/Subtitle/cards.
+    if (_sweep?.value == NowBriefHeadingSweep.settled) {
+      _sweepStarted = true;
+      if (_controller.value != 1) _controller.value = 1;
+      return;
+    }
+    if (_sweepStarted) return;
     final bool reduceMotion =
         MediaQuery.maybeOf(context)?.disableAnimations ?? false;
     switch (_sweep?.value) {

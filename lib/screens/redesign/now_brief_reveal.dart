@@ -197,18 +197,92 @@ bool nowBriefEntryGateForceOpen({
 /// absence. Cường (30/12/2026): the every-entry
 /// animation is right, but leaving for a very short
 /// time and coming back replaying it every time is
-/// annoying; replay only once Brief was fully closed
-/// (fresh route, which always animates in initState)
-/// or the retained route was hidden for a long
-/// absence. Two minutes matches the clone's own F21
+/// annoying. Two minutes matches the clone's own F21
 /// precedent (entrance only after >=2min away) and
 /// sits well above a glance at another app / shade /
 /// permission sheet, while a genuine later return
 /// still gets the full stagger. A short return keeps
 /// scroll position and the already-revealed pass
 /// untouched instead of jumping to the top.
+///
+/// F91 amendment (Cường device test): the first entry
+/// animates, but Title/Subtitle on the 2nd/3rd entry
+/// are broken, and he asked for a rest time like the
+/// native Brief. The old gate only covered the
+/// retained route: fully closing Brief disposed the
+/// State, so a fresh route seconds later bypassed the
+/// absence check and replayed Title/Subtitle from
+/// under the push transition every time, while a
+/// retained short return settled — two different
+/// behaviours for the same quick re-entry, neither of
+/// them clean. The cooldown is therefore process-wide
+/// and route-independent: it runs from both the last
+/// entrance actually played and the last time Brief
+/// stopped being visible, whichever is later. Inside
+/// the cooldown every entry (fresh route, retained
+/// route, widget/capsule) shows Title/Subtitle/cards
+/// settled at once; after it, every entry replays the
+/// full sequence. Never half of one and half of the
+/// other. Exact REA (Smart Suggestions 7.3.31.4,
+/// classes15/classes13): native has NO time cooldown
+/// at all — no timestamp/throttle/debounce in the
+/// Greeting path. Replay is instance lifecycle:
+/// SuggestionUiContentActivity creates a new
+/// GreetingView (full Title/Subtitle motion) only
+/// when the header is absent or the description
+/// changed, onResume resets the header only when
+/// isDataChanged(), and FullViewBaseWidget
+/// canStartAnimation() is one-shot per instance. Two
+/// clean native states: new instance animates, old
+/// instance stays settled. The clone's two minutes
+/// is therefore NOT a native constant; it is the
+/// clone's own F21/F88 rest value, kept because
+/// Cường asked for a rest between entries and found
+/// short-exit replay annoying (F88). What F91 takes
+/// from native is the two-clean-states rule.
 const Duration nowBriefEntranceReplayAfter =
     Duration(minutes: 2);
+
+/// F91: how one physical entry presents Title,
+/// Subtitle and the first-viewport cards.
+enum NowBriefEntranceMode {
+  /// Full sequence: Title at 0, Subtitle at 500ms,
+  /// first-viewport cards at 1000ms.
+  animate,
+
+  /// Inside the cooldown: everything settled at full
+  /// opacity / final colour from the first frame, no
+  /// partial stagger. Below-fold sections still
+  /// reveal on the downward scroll pass once the
+  /// entrance window has passed.
+  settled,
+}
+
+/// F91 cooldown decision, shared by every entry
+/// route. [lastPlayedAt] is when the entrance
+/// animation last actually started (gate consumed),
+/// [hiddenSince] when Brief last stopped being
+/// visible (backgrounded, covered, or route closed);
+/// either one inside the cooldown settles this entry.
+/// Both null (first entry this process) animates. A
+/// duplicate signal while Brief is already on screen
+/// never reaches here — the caller keeps that as a
+/// no-op so a running animation is not settled by a
+/// stray widget/pill tap.
+NowBriefEntranceMode nowBriefEntranceMode({
+  required DateTime? lastPlayedAt,
+  required DateTime? hiddenSince,
+  required DateTime now,
+}) {
+  bool insideCooldown(DateTime? at) =>
+      at != null &&
+      now.difference(at) < nowBriefEntranceReplayAfter;
+  if (insideCooldown(lastPlayedAt) ||
+      insideCooldown(hiddenSince)) {
+    return NowBriefEntranceMode.settled;
+  }
+  return NowBriefEntranceMode.animate;
+}
 
 /// Whether a retained Brief route becoming visible
 /// again replays the entrance. [hiddenSince] is when

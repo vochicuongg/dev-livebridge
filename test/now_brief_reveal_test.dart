@@ -433,4 +433,115 @@ void main() {
       );
     });
   });
+
+  // F91: Title/Subtitle broken on 2nd/3rd entry.
+  // REA: native has no time cooldown (instance
+  // lifecycle only, FEATURE-REA AR); the clone rest
+  // is its own 2-minute value, now process-wide so
+  // fresh-route and retained-route quick re-entries
+  // behave identically: settled inside, full
+  // sequence after, never half.
+  group('entrance cooldown every route (F91)', () {
+    final DateTime now = DateTime(2026, 12, 30, 18, 10);
+    test('first entry this process animates', () {
+      expect(
+        nowBriefEntranceMode(
+          lastPlayedAt: null,
+          hiddenSince: null,
+          now: now,
+        ),
+        NowBriefEntranceMode.animate,
+      );
+    });
+    test('quick fresh reopen settles (2nd/3rd entry)', () {
+      // Played 30s ago, route closed 5s ago.
+      expect(
+        nowBriefEntranceMode(
+          lastPlayedAt: now.subtract(
+            const Duration(seconds: 30),
+          ),
+          hiddenSince: now.subtract(
+            const Duration(seconds: 5),
+          ),
+          now: now,
+        ),
+        NowBriefEntranceMode.settled,
+      );
+      // Viewed for a long time, closed 5s ago: the
+      // rest runs from hiding too, not only playing.
+      expect(
+        nowBriefEntranceMode(
+          lastPlayedAt: now.subtract(
+            const Duration(minutes: 10),
+          ),
+          hiddenSince: now.subtract(
+            const Duration(seconds: 5),
+          ),
+          now: now,
+        ),
+        NowBriefEntranceMode.settled,
+      );
+    });
+    test('after the rest the full sequence replays', () {
+      expect(
+        nowBriefEntranceMode(
+          lastPlayedAt: now.subtract(
+            nowBriefEntranceReplayAfter,
+          ),
+          hiddenSince: now.subtract(
+            nowBriefEntranceReplayAfter,
+          ),
+          now: now,
+        ),
+        NowBriefEntranceMode.animate,
+      );
+      expect(
+        nowBriefEntranceMode(
+          lastPlayedAt: now.subtract(
+            const Duration(hours: 1),
+          ),
+          hiddenSince: now.subtract(
+            const Duration(minutes: 30),
+          ),
+          now: now,
+        ),
+        NowBriefEntranceMode.animate,
+      );
+    });
+    test('screen wires cooldown, settle and stable reveal', () {
+      final String screen = File(
+        'lib/screens/redesign/now_brief_screen.dart',
+      ).readAsStringSync();
+      // Process-wide stamps survive route disposal.
+      expect(screen, contains('static DateTime? _lastEntrancePlayedAt'));
+      expect(screen, contains('static DateTime? _lastBriefHiddenAt'));
+      expect(screen, contains('nowBriefEntranceMode('));
+      expect(screen, contains('_entranceSettledMode = true'));
+      expect(screen, contains('entranceSettled: _entranceSettledMode'));
+      // Mid-flight entrance settles synchronously on
+      // hide / cooldown return (Title + reveal).
+      expect(screen, contains('_settleEntranceSignal.value++'));
+      expect(screen, contains('settleSignal: _settleEntranceSignal'));
+      expect(screen, contains('void _onSettleSignal()'));
+      // Animated gate waits for the push transition.
+      expect(screen, contains('routeAnimation.addStatusListener'));
+      expect(screen, contains('_onEntryGateOpened()'));
+      // Jerk after cards finish: reveal build keeps
+      // one stable structure; the completed-status
+      // layer-drop that recreated card State is gone.
+      expect(
+        screen,
+        isNot(
+          contains(
+            '_started && _controller.status == '
+            'AnimationStatus.completed',
+          ),
+        ),
+      );
+      expect(screen, contains('one stable structure'));
+      // Settled mode expires so below-fold scroll
+      // reveal survives a cooldown entry.
+      expect(screen, contains('_armEntranceSettledExpiry()'));
+    });
+  });
 }

@@ -422,6 +422,40 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   // never played on a fresh open, only on a retained-
   // route long-absence replay. onStarted disarms it.
   bool _titleGradientArmed = true;
+  // F91: process-wide entrance cooldown (see
+  // nowBriefEntranceMode). Static because fully
+  // closing Brief disposes this State; the old
+  // per-State absence clock died with it, so a fresh
+  // route seconds later replayed Title/Subtitle from
+  // under the push transition while a retained short
+  // return settled. _lastEntrancePlayedAt is stamped
+  // when the gate actually opens an animated entry;
+  // _lastBriefHiddenAt when Brief last stopped being
+  // visible by any route (background, covered, route
+  // closed/disposed).
+  static DateTime? _lastEntrancePlayedAt;
+  static DateTime? _lastBriefHiddenAt;
+  // F91: this entry is inside the cooldown, so
+  // Title/Subtitle/first-viewport cards settle at
+  // once instead of staggering. Expires after the
+  // entrance window (see _armEntranceSettledExpiry)
+  // so below-fold sections built later still reveal
+  // on the downward scroll pass.
+  bool _entranceSettledMode = false;
+  Timer? _entranceSettledTimer;
+  // F91: settle any entrance still in flight (Title
+  // gradient, Subtitle/card delay timers, heading
+  // sweep) in one synchronous step. Fired when Brief
+  // stops being visible mid-animation and when a
+  // cooldown entry returns to a retained route:
+  // delay Timers keep running in the background while
+  // AnimationController tickers are muted, so without
+  // this the Subtitle/cards could complete unseen
+  // while the Title gradient froze mid-sweep — the
+  // half-broken 2nd/3rd entry. Below-fold sections
+  // that never started are untouched.
+  final ValueNotifier<int> _settleEntranceSignal =
+      ValueNotifier<int>(0);
   bool _routeIsTopPage = true;
   PageRoute<dynamic>? _subscribedRoute;
   int _entryConsumeGeneration = 0;
@@ -490,9 +524,30 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       });
     _schedulePeriodBoundary();
     if (!_appResumed) _hiddenSince = DateTime.now();
-    // Fresh push (settings preview, capsule, widget,
-    // deep link, process restore): queue this entry's
-    // token; consumption waits for a visible frame.
+    // F91: fresh push (settings preview, capsule,
+    // widget, deep link, process restore) goes through
+    // the same cooldown as a retained return. Inside
+    // it, Title/Subtitle/cards are settled from the
+    // first frame (gate open, gradient disarmed,
+    // reveal wrappers in settled mode); after it, the
+    // full sequence plays. The token is queued either
+    // way so duplicate signals merge as before.
+    final NowBriefEntranceMode entranceMode =
+        nowBriefEntranceMode(
+          lastPlayedAt: _lastEntrancePlayedAt,
+          hiddenSince: _lastBriefHiddenAt,
+          now: DateTime.now(),
+        );
+    if (entranceMode == NowBriefEntranceMode.settled) {
+      _entranceSettledMode = true;
+      _titleGradientArmed = false;
+      _entryRevealGate.value = true;
+      _armEntranceSettledExpiry();
+    }
+    // Queue this entry's token; consumption waits for
+    // a visible frame (and, when animating, for the
+    // push transition to finish — see
+    // _scheduleEntryConsume).
     _queueEntrance(
       widget.entryToken ?? NowBriefScreen.issueEntryToken(),
       resetReveal: false,
@@ -625,6 +680,11 @@ class _NowBriefScreenState extends State<NowBriefScreen>
 
   @override
   void dispose() {
+    // F91: closing the route starts the cooldown
+    // rest; a reopen inside it settles instead of
+    // replaying Title/Subtitle under the transition.
+    _lastBriefHiddenAt = DateTime.now();
+    _entranceSettledTimer?.cancel();
     _entryGateWatchdog?.cancel();
     _entrySettleTimer?.cancel();
     _interactionPersistTimer?.cancel();
@@ -649,6 +709,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     _scrollDirection.dispose();
     _revealPassComplete.dispose();
     _entryRevealGate.dispose();
+    _settleEntranceSignal.dispose();
     if (_subscribedRoute != null) {
       NowBriefScreen.routeObserver.unsubscribe(this);
       _subscribedRoute = null;
@@ -668,6 +729,11 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       _appResumed = false;
       _backgroundedSinceEntry = true;
       _hiddenSince ??= DateTime.now();
+      // F91: cooldown rest starts now, and an entrance
+      // still in flight settles unseen instead of
+      // diverging (delay timers vs muted tickers).
+      _lastBriefHiddenAt = _hiddenSince;
+      _settleEntranceSignal.value++;
       _weatherHourTimer?.cancel();
       _weatherHourTimer = null;
       _weatherAutoTimer?.cancel();
@@ -1693,19 +1759,56 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     int token, {
     required bool visible,
   }) {
-    if (_entryGate.hasPending ||
-        nowBriefShouldReplayEntrance(
+    if (_entryGate.hasPending) {
+      // Duplicate signal for an entry already queued:
+      // merge into it, never cancel it.
+      _queueEntrance(token);
+    } else if (_hiddenSince == null) {
+      // Already on screen (duplicate widget/pill tap
+      // while looking at Brief): no-op, so a running
+      // entrance is never settled or replayed by it.
+      _entryRevealGate.value = true;
+    } else if (nowBriefEntranceMode(
+          lastPlayedAt: _lastEntrancePlayedAt,
           hiddenSince: _hiddenSince,
           now: DateTime.now(),
-        )) {
+        ) ==
+        NowBriefEntranceMode.animate) {
       _queueEntrance(token);
     } else {
-      // Nothing pending and no replay: make sure the
-      // gate is open so content can never sit hidden
-      // behind a skipped animation.
+      // F91 cooldown return: settle cleanly in place.
+      // No gate close, no jump to top, no epoch bump,
+      // so scroll position and revealed cards stay as
+      // left; anything still mid-flight (Title
+      // gradient, Subtitle/card delay, heading sweep)
+      // completes synchronously before this frame
+      // paints, and sections built during the entrance
+      // window settle instead of staggering.
+      _entranceSettledMode = true;
+      _titleGradientArmed = false;
+      _settleEntranceSignal.value++;
       _entryRevealGate.value = true;
+      _armEntranceSettledExpiry();
+      if (mounted) setState(() {});
     }
     if (visible) _hiddenSince = null;
+  }
+
+  /// F91: settled mode covers only the entrance
+  /// window (Title 0 + Subtitle 500ms + cards 1000ms
+  /// + 500ms reveal). After it, sections first built
+  /// by scrolling reveal with the normal downward
+  /// pass instead of settling forever.
+  void _armEntranceSettledExpiry() {
+    _entranceSettledTimer?.cancel();
+    _entranceSettledTimer = Timer(
+      const Duration(milliseconds: 1600),
+      () {
+        _entranceSettledTimer = null;
+        if (!mounted || !_entranceSettledMode) return;
+        setState(() => _entranceSettledMode = false);
+      },
+    );
   }
 
   /// Queue one physical entry and reset the reveal
@@ -1718,6 +1821,12 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     final bool hadPending = _entryGate.hasPending;
     if (!_entryGate.queue(token)) return;
     if (resetReveal && !hadPending) {
+      // F91: a replay is an animated entry by
+      // definition; settled mode from a previous
+      // cooldown return must not leak into it.
+      _entranceSettledMode = false;
+      _entranceSettledTimer?.cancel();
+      _entranceSettledTimer = null;
       _titleGradientArmed = true;
       _entryRevealGate.value = false;
       // The jump to the top is not an upward scroll:
@@ -1743,13 +1852,33 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     _armEntryGateWatchdog();
   }
 
+  /// F91: gate actually opened. Stamp the cooldown
+  /// only for an animated entry; a settled cooldown
+  /// entry must not extend its own rest forever.
+  void _onEntryGateOpened() {
+    if (!_entranceSettledMode) {
+      _lastEntrancePlayedAt = DateTime.now();
+    }
+    _entryRevealGate.value = true;
+  }
+
   /// Consume the pending entry token on a visible
   /// frame. Two post-frame hops: the first lets the
   /// reset (epoch re-key + scroll to top) paint with
   /// cards held hidden, the second lets the resumed
-  /// activity/route transition present that frame, so
-  /// the 0/200/300ms stagger is seen from its start
-  /// instead of finishing during bring-forward.
+  /// activity present that frame. F91: an animated
+  /// entry additionally waits for the push transition
+  /// to complete before opening the gate — the old
+  /// two-frame hop opened it mid-transition, so the
+  /// Title reveal/gradient and the Subtitle 500ms
+  /// delay burned behind the slide and the sequence
+  /// was first seen half-finished, worst on quick
+  /// 2nd/3rd re-entries with everything cached. A
+  /// settled cooldown entry has nothing to burn, so
+  /// it consumes at once. Retained routes have a
+  /// completed route animation and never wait. The
+  /// F86 watchdog remains the blank-page fail-safe if
+  /// the transition never reports completion.
   void _scheduleEntryConsume() {
     if (!_entryGate.hasPending) return;
     final int generation = ++_entryConsumeGeneration;
@@ -1761,23 +1890,61 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         if (!mounted || generation != _entryConsumeGeneration) {
           return;
         }
-        final int? consumed = _entryGate.consume(
-          resumed: _appResumed,
-          topPageRoute: _routeIsTopPage,
-        );
-        if (consumed != null) {
-          _entryGateWatchdog?.cancel();
-          _entryRevealGate.value = true;
-        } else {
-          // F86: the hop missed — a cached flag said
-          // not-visible. Never leave the token pending
-          // with no retry: the watchdog re-checks with
-          // ground truth and opens the gate once Brief
-          // is provably on screen.
-          _armEntryGateWatchdog(
-            delay: const Duration(milliseconds: 400),
+        void attemptConsume() {
+          if (!mounted ||
+              generation != _entryConsumeGeneration ||
+              !_entryGate.hasPending) {
+            return;
+          }
+          final int? consumed = _entryGate.consume(
+            resumed: _appResumed,
+            topPageRoute: _routeIsTopPage,
           );
+          if (consumed != null) {
+            _entryGateWatchdog?.cancel();
+            _onEntryGateOpened();
+          } else {
+            // F86: the hop missed — a cached flag said
+            // not-visible. Never leave the token pending
+            // with no retry: the watchdog re-checks with
+            // ground truth and opens the gate once Brief
+            // is provably on screen.
+            _armEntryGateWatchdog(
+              delay: const Duration(milliseconds: 400),
+            );
+          }
         }
+
+        final Animation<double>? routeAnimation =
+            ModalRoute.of(context)?.animation;
+        if (_entranceSettledMode ||
+            routeAnimation == null ||
+            routeAnimation.status ==
+                AnimationStatus.completed ||
+            routeAnimation.status ==
+                AnimationStatus.dismissed) {
+          attemptConsume();
+          return;
+        }
+        Timer? fallback;
+        void onStatus(AnimationStatus status) {
+          if (status != AnimationStatus.completed &&
+              status != AnimationStatus.dismissed) {
+            return;
+          }
+          routeAnimation.removeStatusListener(onStatus);
+          fallback?.cancel();
+          attemptConsume();
+        }
+
+        routeAnimation.addStatusListener(onStatus);
+        fallback = Timer(
+          const Duration(milliseconds: 700),
+          () {
+            routeAnimation.removeStatusListener(onStatus);
+            attemptConsume();
+          },
+        );
       });
     });
   }
@@ -1826,7 +1993,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         topPageRoute: true,
       );
       if (consumed != null) {
-        _entryRevealGate.value = true;
+        _onEntryGateOpened();
       }
     });
   }
@@ -1845,6 +2012,10 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     // and must not re-arm the animation.
     _routeIsTopPage = false;
     _hiddenSince ??= DateTime.now();
+    // F91: covered by a page — cooldown rest starts
+    // and a mid-flight entrance settles unseen.
+    _lastBriefHiddenAt = _hiddenSince;
+    _settleEntranceSignal.value++;
     _periodTimer?.cancel();
     _periodTimer = null;
   }
@@ -1866,6 +2037,9 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   @override
   void didPop() {
     _routeIsTopPage = false;
+    // F91: route closed — cooldown rest starts at the
+    // pop, not at dispose after the exit transition.
+    _lastBriefHiddenAt = DateTime.now();
   }
 
   /// F69: drop a stale-day Energy map from the process
@@ -2152,6 +2326,11 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       index: index,
       direction: _scrollDirection,
       entryGate: _entryRevealGate,
+      // F91: cooldown entry settles the entrance
+      // window; settle signal completes anything
+      // still in flight when Brief hides/returns.
+      entranceSettled: _entranceSettledMode,
+      settleSignal: _settleEntranceSignal,
       alreadyRevealed: _revealedCardKeys.contains(revealKey),
       passComplete: _revealPassComplete,
       onRevealStarted: () => _revealedCardKeys.add(revealKey),
@@ -5775,6 +5954,12 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                                 dark,
                                 strings.locale.languageCode,
                                 _revealEpoch,
+                                // F91: settled-mode entry/
+                                // expiry must rebuild the
+                                // Title/Subtitle wrappers,
+                                // not serve the cached
+                                // animated ones.
+                                _entranceSettledMode,
                                 now.year,
                                 now.month,
                                 now.day,
@@ -5812,6 +5997,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                                   0,
                                   _NowBriefTitleMotion(
                                     entryGate: _entryRevealGate,
+                                    settleSignal:
+                                        _settleEntranceSignal,
                                     play: _titleGradientArmed,
                                     onStarted: () =>
                                         _titleGradientArmed =
@@ -6349,6 +6536,7 @@ class _EnergyMascotState extends State<_EnergyMascot> {
 class _NowBriefTitleMotion extends StatefulWidget {
   const _NowBriefTitleMotion({
     required this.entryGate,
+    required this.settleSignal,
     required this.play,
     required this.onStarted,
     required this.targetColor,
@@ -6356,6 +6544,12 @@ class _NowBriefTitleMotion extends StatefulWidget {
   });
 
   final ValueListenable<bool> entryGate;
+
+  /// F91: completes a gradient still in flight when
+  /// Brief hides or returns inside the cooldown, so
+  /// the Title never resumes mid-sweep beside an
+  /// already-settled Subtitle.
+  final ValueListenable<int> settleSignal;
   final bool play;
   final VoidCallback onStarted;
   final Color targetColor;
@@ -6383,9 +6577,28 @@ class _NowBriefTitleMotionState
       ),
     );
     widget.entryGate.addListener(_maybeStart);
+    widget.settleSignal.addListener(_settleNow);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _maybeStart();
     });
+  }
+
+  void _settleNow() {
+    if (!mounted || !_started) return;
+    if (_controller.value != 1) _controller.value = 1;
+  }
+
+  @override
+  void didUpdateWidget(_NowBriefTitleMotion oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.settleSignal != widget.settleSignal) {
+      oldWidget.settleSignal.removeListener(_settleNow);
+      widget.settleSignal.addListener(_settleNow);
+    }
+    if (oldWidget.entryGate != widget.entryGate) {
+      oldWidget.entryGate.removeListener(_maybeStart);
+      widget.entryGate.addListener(_maybeStart);
+    }
   }
 
   void _maybeStart() {
@@ -6409,6 +6622,7 @@ class _NowBriefTitleMotionState
   @override
   void dispose() {
     widget.entryGate.removeListener(_maybeStart);
+    widget.settleSignal.removeListener(_settleNow);
     _controller.dispose();
     super.dispose();
   }
@@ -6475,6 +6689,8 @@ class _NowBriefReveal extends StatefulWidget {
     required this.direction,
     required this.entryGate,
     required this.child,
+    this.entranceSettled = false,
+    this.settleSignal,
     this.alreadyRevealed = false,
     this.passComplete,
     this.onRevealStarted,
@@ -6489,6 +6705,18 @@ class _NowBriefReveal extends StatefulWidget {
   /// F83 entry gate: closed until this entry's token
   /// is consumed on a resumed, top-route frame.
   final ValueListenable<bool> entryGate;
+
+  /// F91: this entry is inside the entrance cooldown.
+  /// A section already in the first viewport on its
+  /// first check settles at once; a below-fold section
+  /// stays armed for the downward scroll pass.
+  final bool entranceSettled;
+
+  /// F91: completes a reveal still in flight (or
+  /// waiting out its stagger delay) when Brief hides
+  /// or returns inside the cooldown. Sections that
+  /// never started are untouched.
+  final ValueListenable<int>? settleSignal;
 
   /// F77 one-pass gate: this card already revealed
   /// this entry, or the pass completed at the bottom.
@@ -6532,17 +6760,22 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
       vsync: this,
       duration: const Duration(milliseconds: 500),
     );
-    // F60: once revealed, drop Opacity/Transform layers
-    // entirely; completed cards scroll as plain children
-    // instead of paying a save-layer per card per frame.
-    _controller.addStatusListener((AnimationStatus status) {
-      if (status == AnimationStatus.completed && mounted) {
-        setState(() {});
-      }
-    });
+    // F91: no completed-status setState. The old F60
+    // layer-drop rebuilt build() into a different
+    // widget structure (scope+child directly instead
+    // of AnimatedBuilder>IgnorePointer>Opacity>
+    // Transform>scope+child), so Flutter could not
+    // reconcile the card subtree across the swap and
+    // disposed/recreated its State — heading, mascot
+    // WebView, images — the one visible jerk right
+    // after the cards finished appearing (~1500ms:
+    // 1000ms stagger + 500ms reveal). build() now
+    // keeps one stable structure at every t; at t=1
+    // opacity is 1 and offset is 0, so nothing moves.
     widget.direction.addListener(_onDirectionChanged);
     widget.entryGate.addListener(_onEntryGateChanged);
     widget.passComplete?.addListener(_onPassComplete);
+    widget.settleSignal?.addListener(_onSettleSignal);
     // F90: a card that already revealed this entry
     // (lazy sliver disposed it off-screen and rebuilt
     // it on the way back) or built after the pass
@@ -6583,6 +6816,10 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
       oldWidget.passComplete?.removeListener(_onPassComplete);
       widget.passComplete?.addListener(_onPassComplete);
     }
+    if (oldWidget.settleSignal != widget.settleSignal) {
+      oldWidget.settleSignal?.removeListener(_onSettleSignal);
+      widget.settleSignal?.addListener(_onSettleSignal);
+    }
     if (!_started &&
         (widget.alreadyRevealed ||
             (widget.passComplete?.value ?? false))) {
@@ -6606,6 +6843,7 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
     widget.direction.removeListener(_onDirectionChanged);
     widget.entryGate.removeListener(_onEntryGateChanged);
     widget.passComplete?.removeListener(_onPassComplete);
+    widget.settleSignal?.removeListener(_onSettleSignal);
     _position?.removeListener(_checkVisible);
     _controller.dispose();
     super.dispose();
@@ -6658,6 +6896,16 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
     _settle();
   }
 
+  /// F91: Brief hid mid-entrance or returned inside
+  /// the cooldown. Complete only what already started
+  /// (including a section still waiting out its
+  /// stagger delay, whose Timer would otherwise fire
+  /// unseen); below-fold sections stay armed.
+  void _onSettleSignal() {
+    if (!mounted || !_started) return;
+    _settle();
+  }
+
   void _settle() {
     _headingSweep.value = NowBriefHeadingSweep.settled;
     _delayTimer?.cancel();
@@ -6665,8 +6913,6 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
     _sweepSettleTimer?.cancel();
     _sweepSettleTimer = null;
     if (_controller.value != 1) {
-      // Stops the ticker and fires the completed
-      // status listener, dropping the layers.
       _controller.value = 1;
     }
   }
@@ -6715,12 +6961,17 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
     final bool anyVisible =
         topLeft.dy < viewportHeight &&
         topLeft.dy + renderObject.size.height > 0;
+    final bool firstCheck = _firstCheck;
+    _firstCheck = false;
     final bool settlePath =
         widget.direction.value == NowBriefScrollDirection.up ||
         widget.alreadyRevealed ||
-        (widget.passComplete?.value ?? false);
-    final bool firstCheck = _firstCheck;
-    _firstCheck = false;
+        (widget.passComplete?.value ?? false) ||
+        // F91 cooldown entry: a section already in the
+        // first viewport settles at once; below-fold
+        // sections (first check not visible) stay armed
+        // and reveal on the downward scroll pass.
+        (widget.entranceSettled && firstCheck);
     if (!visible && !(settlePath && anyVisible)) return;
     _started = true;
     _visibleNotified = true;
@@ -6734,6 +6985,7 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
     // completed the pass: settle instantly. Entry and
     // the first downward pass keep the animation.
     if (reduceMotion ||
+        (widget.entranceSettled && firstCheck) ||
         !nowBriefRevealOnceAnimates(
           direction: widget.direction.value,
           alreadyRevealed: widget.alreadyRevealed,
@@ -6786,12 +7038,11 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
 
   @override
   Widget build(BuildContext context) {
-    if (_started && _controller.status == AnimationStatus.completed) {
-      return NowBriefHeadingSweepScope(
-        sweep: _headingSweep,
-        child: widget.child,
-      );
-    }
+    // F91: one stable structure for the whole life of
+    // this reveal (see initState). Swapping to a bare
+    // scope+child on completion recreated the card
+    // subtree State and jerked once after the cards
+    // finished appearing.
     return AnimatedBuilder(
       animation: _controller,
       builder: (BuildContext context, Widget? child) {
