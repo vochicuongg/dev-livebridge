@@ -375,7 +375,7 @@ void main() {
       ).readAsStringSync();
       expect(screen, contains("id: 'header-title'"));
       expect(screen, contains("id: 'header-subtitle'"));
-      expect(screen, contains('_NowBriefTitleMotion'));
+      expect(screen, contains('NowBriefTitleMotion'));
       expect(
         screen.indexOf("id: 'header-title'"),
         lessThan(screen.indexOf("id: 'header-subtitle'")),

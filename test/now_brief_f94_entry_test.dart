@@ -57,17 +57,25 @@ void main() {
   });
 
   group('F94 title glyph guard', () {
-    test('mask bounds expand, layout size does not', () {
+    test('guard area expands, layout size does not', () {
+      final String title = read(
+        'lib/screens/redesign/now_brief_title_motion.dart',
+      );
       final String screen = read(
         'lib/screens/redesign/now_brief_screen.dart',
       );
-      expect(screen, contains('_TitleGlyphGuard'));
-      expect(screen, contains('guardBottom = 9 * guardScale'));
+      expect(title, contains('_TitleGlyphGuard'));
+      expect(title, contains('guardBottom = 9 * guardScale'));
       expect(
-        screen,
+        title,
         contains('child.size.height - _guardTop - _guardBottom'),
       );
-      expect(screen, contains('offset - Offset(0, _guardTop)'));
+      expect(
+        title,
+        contains(
+          'context.paintChild(child, offset - Offset(0, _guardTop))',
+        ),
+      );
       // Native title size/weight/line height unchanged.
       expect(screen, contains('fontSize: 34'));
       expect(screen, contains('height: 1.18'));
@@ -76,41 +84,59 @@ void main() {
 
   group('F96 title feet and settled colour', () {
     test('guard paint bounds expand past layout size', () {
+      final String title = read(
+        'lib/screens/redesign/now_brief_title_motion.dart',
+      );
       final String screen = read(
         'lib/screens/redesign/now_brief_screen.dart',
       );
-      // F95 root cause: ancestor Opacity/Transform
-      // layers size from paintBounds, which stayed
-      // the reduced layout size and clipped the
-      // guard area (letter feet) again.
-      expect(screen, contains('Rect get paintBounds'));
-      expect(screen, contains('-_guardTop'));
-      expect(screen, contains('size.height + _guardBottom'));
-      expect(screen, contains('guardTop = 6 * guardScale'));
+      expect(title, contains('Rect get paintBounds'));
+      expect(title, contains('-_guardTop'));
+      expect(title, contains('size.height + _guardBottom'));
+      expect(title, contains('guardTop = 6 * guardScale'));
       // Header crossfade stack must not hard-clip
       // stacked tone marks above the column.
       expect(screen, contains('clipBehavior: Clip.none'));
     });
 
     test('settled title is plain exact target colour', () {
+      final String title = read(
+        'lib/screens/redesign/now_brief_title_motion.dart',
+      );
       final String screen = read(
         'lib/screens/redesign/now_brief_screen.dart',
       );
-      // No ShaderMask in the settled branch: plain
-      // guarded text, child coloured headerPrimary
-      // (0xFF010102 light / 0xFFFCFCFF dark).
-      expect(
-        screen,
-        contains('return guarded(paddedChild(child));'),
-      );
+      // F99: no ShaderMask anywhere in the Title
+      // paint path. Settled and animating glyphs use
+      // the same direct text paint; only the
+      // foreground paint changes. Settled colour is
+      // headerPrimary (0xFF010102 light /
+      // 0xFFFCFCFF dark).
+      expect(title, isNot(contains('ShaderMask(')));
+      expect(title, contains('copyWith(foreground: foreground)'));
       expect(screen, contains('color: headerPrimary'));
+    });
+
+    test('guard paints through paintChild, never direct', () {
+      final String title = read(
+        'lib/screens/redesign/now_brief_title_motion.dart',
+      );
+      // F99 root cause (standing-still gradient):
+      // direct child.paint bypassed
+      // _paintWithContext, _needsPaint was never
+      // cleared, and later markNeedsPaint calls were
+      // swallowed before reaching the reveal
+      // boundary. Pixel proof lives in
+      // now_brief_title_motion_test.dart.
+      expect(title, contains('context.paintChild(child,'));
+      expect(title, isNot(contains('child?.paint(context')));
     });
   });
 
   group('F97 title gradient moves and fades', () {
     test('no wall-clock snap watchdog remains', () {
       final String screen = read(
-        'lib/screens/redesign/now_brief_screen.dart',
+        'lib/screens/redesign/now_brief_title_motion.dart',
       );
       // F96 root cause: watchdog on wall-clock time
       // snapped a muted-ticker static gradient
