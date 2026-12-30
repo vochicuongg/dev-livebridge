@@ -435,31 +435,34 @@ internal object NowBriefWidget {
         }
         var lowestDevice: Int? = null
         runCatching {
-            val devices = NowBriefCapsule.dataMap(
-                context, includeWellbeing = false
-            )["devices"] as? List<*> ?: emptyList<Any>()
-            var lowestName: String? = null
-            for (entry in devices) {
-                val map = entry as? Map<*, *> ?: continue
-                val name = map["name"] as? String ?: continue
-                val levels = listOf(
-                    "batteryLevel", "budsBatteryLeft",
-                    "budsBatteryRight", "budsBatteryCase"
-                ).mapNotNull {
-                    (map[it] as? Number)?.toInt()
+            // F87: freshness-gated device evidence only
+            // (see NowBriefCapsule.widgetDevices), and a
+            // charging device never holds the highlight.
+            val devices = NowBriefCapsule
+                .widgetDevices(context)
+                .mapNotNull { map ->
+                    val name = map["name"] as? String
+                        ?: return@mapNotNull null
+                    NowBriefWidgetText.DeviceBattery(
+                        name = name,
+                        levels = listOf(
+                            "batteryLevel", "budsBatteryLeft",
+                            "budsBatteryRight",
+                            "budsBatteryCase"
+                        ).mapNotNull {
+                            (map[it] as? Number)?.toInt()
+                        },
+                        charging = map["charging"] == true
+                    )
                 }
-                val low = levels.minOrNull() ?: continue
-                if (lowestDevice == null || low < lowestDevice!!) {
-                    lowestDevice = low
-                    lowestName = name
-                }
-            }
-            val low = lowestDevice
-            if (low != null && lowestName != null) {
+            val lowest = NowBriefWidgetText
+                .lowestDeviceBattery(devices)
+            if (lowest != null) {
+                lowestDevice = lowest.second
                 texts["devices"] = when (lang) {
-                    "vi" -> "$lowestName còn $low% pin"
-                    "ru" -> "$lowestName: заряд $low%"
-                    else -> "$lowestName battery $low%"
+                    "vi" -> "${lowest.first} còn ${lowest.second}% pin"
+                    "ru" -> "${lowest.first}: заряд ${lowest.second}%"
+                    else -> "${lowest.first} battery ${lowest.second}%"
                 }
             }
         }
@@ -534,7 +537,9 @@ internal object NowBriefWidget {
             )
         }
         if (prefs.getString("highlight.id", null) != chosen.id ||
-            prefs.getString("highlight.period", null) != periodKey
+            prefs.getString("highlight.period", null) != periodKey ||
+            nowMs - prefs.getLong("highlight.at", 0L) >=
+                NowBriefWidgetText.HIGHLIGHT_MAX_HOLD_MS
         ) {
             prefs.edit()
                 .putString("highlight.id", chosen.id)
@@ -749,6 +754,20 @@ abstract class NowBriefWidgetProvider(
         // fix; foreground-only permission in the
         // background normally does not, so the cache is
         // left honest until the next Brief entry.
+        // F87: the 30-minute wake also captures a
+        // just-published Energy Score and rescans
+        // device batteries; both are throttled and
+        // redraw the widget when their value changes.
+        runCatching {
+            NowBriefEnergy.refreshBackground(
+                context.applicationContext
+            )
+        }
+        runCatching {
+            NowBriefCapsule.refreshDevicesForWidget(
+                context.applicationContext
+            )
+        }
         val pending = goAsync()
         NowBriefWeather.refreshPeriodic(context) {
             pending.finish()

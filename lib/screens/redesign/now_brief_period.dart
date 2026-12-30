@@ -66,6 +66,38 @@ Map<dynamic, dynamic> nowBriefSanitizeEnergy(
   return next;
 }
 
+/// F87: Energy watch cadence while Brief is open.
+/// The Samsung Health Data SDK exposes readData/
+/// readChanges only, no change listener, so capture
+/// is bounded polling: 5s while today's score is
+/// still missing, 30s once it is in (intraday
+/// revision only), and null (no polling) for states
+/// polling cannot fix. Callers must re-ask after
+/// every read completes: a watch armed from a stale
+/// stopped state (e.g. `unauthorized` cached before
+/// the user granted access in Samsung Health) must
+/// not stay dead once the fresh read lands in
+/// `waiting_today`.
+Duration? nowBriefEnergyWatchDelay({
+  required String state,
+  required bool hasTodayScore,
+}) {
+  const Set<String> stopped = <String>{
+    'permission_needed',
+    'denied',
+    'unauthorized',
+    'sdk_missing',
+    'health_missing',
+    'health_old',
+  };
+  if (stopped.contains(state) && !hasTodayScore) {
+    return null;
+  }
+  return hasTodayScore
+      ? const Duration(seconds: 30)
+      : const Duration(seconds: 5);
+}
+
 NowBriefPeriod nowBriefPeriodAt(DateTime now) {
   final int hour = now.hour;
   if (hour >= 5 && hour < 11) return NowBriefPeriod.morning;

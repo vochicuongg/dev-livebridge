@@ -107,17 +107,23 @@ bool nowBriefWeatherBlueBackground(NowBriefPeriod period) =>
 /// past_days=1/forecast_days=2, so daily index 0 is
 /// yesterday, 1 today and 2 tomorrow; cache/status
 /// values are raw and display rounding is nearest,
-/// half away from zero. Cường compared Samsung
-/// Weather 33/25 with clone 34/24 and current 1°
-/// low, so calibration is per quantity, never a
-/// blanket offset: current/hourly +1, daily high -1,
-/// daily low +1. Apply exactly once at display or
+/// half away from zero. Cường's 30/12 comparisons:
+/// early morning Samsung 33/25 vs clone 34/24 with
+/// current 1° low; 16:43 Samsung (Bình Trị Đông B,
+/// merged into An Lạc 01/07/2025 — same place, older
+/// ward database) current/high/low 32/33/25 vs clone
+/// 32/32/25 after calibration, hourly matching at
+/// 17/18/20h. Current/hourly/low +1 is supported by
+/// both samples; the high bias flips sign between
+/// them, so F87 removes the high -1 fitted to the
+/// first sample alone. Calibration is per quantity,
+/// never a blanket offset: current/hourly +1, daily
+/// high 0, daily low +1. Apply exactly once at display or
 /// insight thresholds; cached raw values never change,
 /// so refresh/re-entry cannot accumulate calibration.
-/// High-to-high differences use raw values because
-/// the same -1 calibration cancels out.
+/// High-to-high differences use raw values.
 const num nowBriefCurrentTemperatureCalibrationC = 1;
-const num nowBriefDailyHighCalibrationC = -1;
+const num nowBriefDailyHighCalibrationC = 0;
 const num nowBriefDailyLowCalibrationC = 1;
 
 num nowBriefCalibratedCurrentTemperature(num value) =>

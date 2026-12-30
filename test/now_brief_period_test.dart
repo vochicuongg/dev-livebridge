@@ -112,6 +112,53 @@ void main() {
     );
   });
 
+  test('Energy watch polls waiting, slows on score, stops dead', () {
+    // F87: Health just published -> waiting states poll
+    // at 5s; a stale stopped state must not poll, but
+    // the caller re-asks after each read so a fresh
+    // waiting_today re-arms it.
+    expect(
+      nowBriefEnergyWatchDelay(
+        state: 'waiting_today',
+        hasTodayScore: false,
+      ),
+      const Duration(seconds: 5),
+    );
+    expect(
+      nowBriefEnergyWatchDelay(state: 'no_data', hasTodayScore: false),
+      const Duration(seconds: 5),
+    );
+    expect(
+      nowBriefEnergyWatchDelay(state: 'error', hasTodayScore: false),
+      const Duration(seconds: 5),
+    );
+    expect(
+      nowBriefEnergyWatchDelay(state: '', hasTodayScore: false),
+      const Duration(seconds: 5),
+    );
+    expect(
+      nowBriefEnergyWatchDelay(state: 'ok', hasTodayScore: true),
+      const Duration(seconds: 30),
+    );
+    for (final String stopped in <String>[
+      'permission_needed',
+      'denied',
+      'unauthorized',
+      'sdk_missing',
+      'health_missing',
+      'health_old',
+    ]) {
+      expect(
+        nowBriefEnergyWatchDelay(
+          state: stopped,
+          hasTodayScore: false,
+        ),
+        isNull,
+        reason: stopped,
+      );
+    }
+  });
+
   test('only a capsule tap consumes the period', () {
     expect(nowBriefShouldConsume(NowBriefEntry.capsule), isTrue);
     expect(nowBriefShouldConsume(NowBriefEntry.preview), isFalse);

@@ -20,12 +20,14 @@ internal object NowBriefWidgetText {
      * past_days=1; cache stays raw and rounding is
      * nearest/half away from zero. Cường compared
      * Samsung Weather 33/25 with clone 34/24 and
-     * current 1° low, so calibration is per quantity:
-     * current +1, daily high -1, daily low +1. Apply
+     * current 1° low; his 16:43 sample flipped the
+     * high bias sign, so F87 drops the high -1.
+     * Calibration is per quantity: current +1, daily
+     * high 0, daily low +1. Apply
      * exactly once at display/ranking thresholds.
      */
     const val CURRENT_TEMPERATURE_CALIBRATION_C = 1.0
-    const val DAILY_HIGH_CALIBRATION_C = -1.0
+    const val DAILY_HIGH_CALIBRATION_C = 0.0
     const val DAILY_LOW_CALIBRATION_C = 1.0
 
     fun calibratedCurrentTemperature(value: Double): Double =
@@ -254,6 +256,37 @@ internal object NowBriefWidgetText {
 
     data class WidgetCandidate(val id: String, val score: Int)
 
+    /** One scanned device's battery evidence. */
+    data class DeviceBattery(
+        val name: String,
+        val levels: List<Int>,
+        val charging: Boolean
+    )
+
+    /**
+     * F87: lowest non-charging device battery. A
+     * device on the charger is recovering, so its low
+     * percent must not hold the highlight; disconnect
+     * removes the entry upstream and recovery above
+     * 35% fails the candidate gate in widgetCandidates.
+     */
+    fun lowestDeviceBattery(
+        devices: List<DeviceBattery>
+    ): Pair<String, Int>? {
+        var best: Pair<String, Int>? = null
+        for (device in devices) {
+            if (device.charging) continue
+            val low = device.levels.minOrNull() ?: continue
+            if (best == null || low < best.second) {
+                best = device.name to low
+            }
+        }
+        return best
+    }
+
+    /** F87: consistent-document maximum hold. */
+    const val HIGHLIGHT_MAX_HOLD_MS = 2 * 60 * 60_000L
+
     private val widgetBaseOrder = listOf(
         "weather", "alarm", "energy", "devices",
         "phone", "news"
@@ -347,9 +380,14 @@ internal object NowBriefWidgetText {
      * Consistent-document pick (native
      * setConsistentDocument): the previous highlight
      * stays unless it vanished/was disabled, the period
-     * changed, a challenger beats it by [margin], or an
-     * urgent challenger arrives after the minimum dwell.
-     * Refreshes alone never make the widget jump.
+     * changed, a challenger beats it by the margin, or
+     * an urgent challenger arrives after the minimum
+     * dwell. Refreshes alone never make the widget
+     * jump. F87: the hold is capped at
+     * [HIGHLIGHT_MAX_HOLD_MS] — before, a 28% Watch
+     * (score 62) could hold the whole 6-7h period
+     * because no challenger beat it by 15; after the
+     * cap the best current candidate wins outright.
      */
     fun chooseWidgetHighlight(
         candidates: List<WidgetCandidate>,
@@ -368,6 +406,9 @@ internal object NowBriefWidgetText {
         val previous = candidates.firstOrNull {
             it.id == previousId
         } ?: return best
+        if (nowMs - chosenAtMs >= HIGHLIGHT_MAX_HOLD_MS) {
+            return best
+        }
         if (previous.id == best.id) return previous
         val dwellMs = 30 * 60_000L
         val urgent = best.score >= 85

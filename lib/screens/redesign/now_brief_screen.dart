@@ -170,12 +170,9 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   // F45: 60s read as "not immediate" on device. Five
   // seconds while watched; open/resume still read at
   // once, background still stops the timer.
-  static const Duration _energyWatchCheck = Duration(seconds: 5);
-  // F77: once today's score is in, only an intraday
-  // revision can change it; 30s is plenty and stops
-  // hammering the SDK every 5s for the whole visit.
-  static const Duration _energyWatchCheckOk =
-      Duration(seconds: 30);
+  // F87: cadence lives in nowBriefEnergyWatchDelay
+  // (5s waiting for today, 30s revision-only, stopped
+  // states do not poll).
 
   Map<dynamic, dynamic>? _data = _lastData;
   NowBriefContentSettings _contentSettings =
@@ -420,6 +417,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   bool _energyLoadRunning = false;
   bool _energyLoadPending = false;
   bool _energyLoadPendingForce = false;
+  bool _energyLoadPendingRequestPermission = false;
   // F62 amendment: set only by the unauthorized-card
   // guide button; returning from Samsung Health then
   // force re-checks and asks read consent, separate
@@ -1480,44 +1478,43 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   /// polls — next entry/widget refresh catches up.
   void _startEnergyWatch() {
     _energyWatchTimer?.cancel();
-    void tick() {
-      if (!mounted) return;
-      final Object? energy = _data?['energy'];
-      final String state = energy is Map
-          ? (energy['state']?.toString() ?? '')
-          : '';
-      final bool hasToday =
-          energy is Map &&
-          energy['score'] is num &&
-          nowBriefEnergyIsToday(
-            energy['scoreDate'],
-            DateTime.now(),
-          );
-      const Set<String> stopped = <String>{
-        'permission_needed',
-        'denied',
-        'unauthorized',
-        'sdk_missing',
-        'health_missing',
-        'health_old',
-      };
-      if (stopped.contains(state) && !hasToday) return;
-      _energyWatchTimer = Timer(
-        hasToday ? _energyWatchCheckOk : _energyWatchCheck,
-        () {
-          if (!mounted) return;
-          unawaited(
-            _loadEnergy(
-              requestPermission: _sectionLoadsStarted
-                  .contains('energy'),
-            ),
-          );
-          tick();
-        },
+    _energyWatchTimer = null;
+    if (!mounted || !_appResumed) return;
+    final Object? energy = _data?['energy'];
+    final String state = energy is Map
+        ? (energy['state']?.toString() ?? '')
+        : '';
+    final bool hasToday =
+        energy is Map &&
+        energy['score'] is num &&
+        nowBriefEnergyIsToday(
+          energy['scoreDate'],
+          DateTime.now(),
+        );
+    final Duration? delay = nowBriefEnergyWatchDelay(
+      state: state,
+      hasTodayScore: hasToday,
+    );
+    if (delay == null) return;
+    // F87: one timer, one chain. The timer only starts
+    // a read; _loadEnergy's completion re-arms the
+    // watch from the FRESH state. Before, tick()
+    // scheduled the next timer from the pre-read state
+    // and a stopped state at arm time (stale
+    // unauthorized/permission_needed) returned without
+    // any timer, so the watch stayed dead for the whole
+    // visit even after the entry read landed in
+    // waiting_today and Health then published.
+    _energyWatchTimer = Timer(delay, () {
+      _energyWatchTimer = null;
+      if (!mounted || !_appResumed) return;
+      unawaited(
+        _loadEnergy(
+          requestPermission: _sectionLoadsStarted
+              .contains('energy'),
+        ),
       );
-    }
-
-    tick();
+    });
   }
 
   /// F69 amendment: feed scroll offsets to the
@@ -1802,6 +1799,9 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     if (_energyLoadRunning) {
       _energyLoadPending = true;
       _energyLoadPendingForce = _energyLoadPendingForce || force;
+      _energyLoadPendingRequestPermission =
+          _energyLoadPendingRequestPermission ||
+          requestPermission;
       return;
     }
     _energyLoadRunning = true;
@@ -1836,12 +1836,32 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       _energyLoadRunning = false;
       if (_energyLoadPending && mounted) {
         final bool pendingForce = _energyLoadPendingForce;
+        final bool pendingRequest =
+            _energyLoadPendingRequestPermission;
         _energyLoadPending = false;
         _energyLoadPendingForce = false;
-        unawaited(_loadEnergy(force: pendingForce));
+        _energyLoadPendingRequestPermission = false;
+        unawaited(
+          _loadEnergy(
+            force: pendingForce,
+            requestPermission: pendingRequest,
+          ),
+        );
       } else {
         _energyLoadPending = false;
         _energyLoadPendingForce = false;
+        _energyLoadPendingRequestPermission = false;
+        // F87: re-arm the watch from the fresh state
+        // after EVERY completed read (entry, resume,
+        // card reveal, watch tick). This is what keeps
+        // capture alive when the state that armed the
+        // watch was stale-stopped, and what schedules
+        // the next 5s/30s check without a second chain.
+        if (mounted &&
+            _appResumed &&
+            _contentSettings.includes('energy')) {
+          _startEnergyWatch();
+        }
       }
     }
   }
@@ -5358,7 +5378,6 @@ class _NowBriefScreenState extends State<NowBriefScreen>
         // prioritised card and its intro reveal together.
         _stagger(
           index + 1,
-          sectionIndex: index,
           NowBriefGradientHeading(
             prefix: prefix,
             topic: topic,
@@ -5380,6 +5399,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
               color: headerPrimary,
             ),
           ),
+          sectionIndex: index,
           id: revealId,
         ),
         const SizedBox(height: 12),
@@ -5438,8 +5458,8 @@ class _NowBriefScreenState extends State<NowBriefScreen>
               ),
             _stagger(
               i + 1,
-              sectionIndex: i,
               cardFor(id),
+              sectionIndex: i,
               id: id,
               onVisible: () => _ensureCardLoaded(id),
             ),

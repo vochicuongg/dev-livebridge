@@ -146,17 +146,20 @@ void main() {
   });
 
   group('F83 per-quantity temperature calibration', () {
-    test('current +1, high -1, low +1 exactly once; delta raw', () {
+    test('current +1, high 0, low +1 exactly once; delta raw', () {
       expect(nowBriefCurrentTemperatureCalibrationC, 1);
-      expect(nowBriefDailyHighCalibrationC, -1);
+      expect(nowBriefDailyHighCalibrationC, 0);
       expect(nowBriefDailyLowCalibrationC, 1);
       expect(nowBriefCalibratedCurrentTemperature(26.4), 27.4);
       expect(nowBriefDisplayCurrentDegrees(26.4), 27);
       expect(nowBriefDisplayCurrentDegrees(26.5), 28);
       expect(nowBriefDisplayCurrentDegrees(-1.5), -1);
-      // Cường's device comparison: clone 34/24 must
-      // display Samsung Weather's 33/25.
-      expect(nowBriefDisplayDailyHighDegrees(34), 33);
+      // F87: high bias flipped sign between Cường's
+      // two 30/12 samples (34 vs Samsung 33 early,
+      // raw ~33 vs Samsung 33 at 16:43), so no high
+      // offset; low +1 held in both (24 -> 25).
+      expect(nowBriefDisplayDailyHighDegrees(34), 34);
+      expect(nowBriefDisplayDailyHighDegrees(33), 33);
       expect(nowBriefDisplayDailyLowDegrees(24), 25);
       expect(nowBriefRoundDegrees(26.4), 26);
       expect(nowBriefRoundDegrees(26.5), 27);
@@ -177,7 +180,7 @@ void main() {
         yesterdayHigh: 36,
       );
       expect(rows.first.kind, NowBriefWeatherInsightKind.healthHeat);
-      expect(rows.first.value, 35);
+      expect(rows.first.value, 36);
     });
 
     test('comparison rounds the raw difference once', () {

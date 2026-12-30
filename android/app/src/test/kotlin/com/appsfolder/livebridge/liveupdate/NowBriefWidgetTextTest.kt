@@ -130,8 +130,10 @@ class NowBriefWidgetTextTest {
         assertEquals(27, NowBriefWidgetText.displayCurrentDegrees(26.4))
         assertEquals(28, NowBriefWidgetText.displayCurrentDegrees(26.5))
         assertEquals(-1, NowBriefWidgetText.displayCurrentDegrees(-1.5))
-        // Clone 34/24 displays Samsung Weather 33/25.
-        assertEquals(33, NowBriefWidgetText.displayDailyHighDegrees(34.0))
+        // F87: no high offset (bias flipped sign
+        // between Cường's two samples); low +1 holds.
+        assertEquals(34, NowBriefWidgetText.displayDailyHighDegrees(34.0))
+        assertEquals(33, NowBriefWidgetText.displayDailyHighDegrees(33.0))
         assertEquals(25, NowBriefWidgetText.displayDailyLowDegrees(24.0))
         assertEquals(
             "Currently 28°.",
@@ -283,6 +285,68 @@ class NowBriefWidgetTextTest {
                 urgent, "weather", "d:MORNING",
                 "d:MORNING", 1_000L, 2_000L
             )?.id
+        )
+    }
+
+    @Test
+    fun highlightHoldExpiresAndChargingDeviceNeverHolds() {
+        // F87 regression (Cường, 30/12): Watch FE 28%
+        // held the widget with no expiry. After the
+        // 2-hour cap the best candidate wins even when
+        // the margin is small; before it, dwell rules.
+        val candidates = listOf(
+            NowBriefWidgetText.WidgetCandidate("news", 66),
+            NowBriefWidgetText.WidgetCandidate("devices", 62)
+        )
+        assertEquals(
+            "devices",
+            NowBriefWidgetText.chooseWidgetHighlight(
+                candidates, "devices", "d:AFTERNOON",
+                "d:AFTERNOON", 0L, 31 * 60_000L
+            )?.id
+        )
+        assertEquals(
+            "news",
+            NowBriefWidgetText.chooseWidgetHighlight(
+                candidates, "devices", "d:AFTERNOON",
+                "d:AFTERNOON", 0L,
+                NowBriefWidgetText.HIGHLIGHT_MAX_HOLD_MS
+            )?.id
+        )
+        // Charging lowest device is excluded; the next
+        // non-charging device is the evidence.
+        val lowest = NowBriefWidgetText.lowestDeviceBattery(
+            listOf(
+                NowBriefWidgetText.DeviceBattery(
+                    "Watch FE của Chí Cường",
+                    listOf(28), charging = true
+                ),
+                NowBriefWidgetText.DeviceBattery(
+                    "Buds3", listOf(80, 34, 90),
+                    charging = false
+                )
+            )
+        )
+        assertEquals("Buds3" to 34, lowest)
+        // All charging / no levels: no candidate.
+        assertNull(
+            NowBriefWidgetText.lowestDeviceBattery(
+                listOf(
+                    NowBriefWidgetText.DeviceBattery(
+                        "Watch", listOf(28), charging = true
+                    ),
+                    NowBriefWidgetText.DeviceBattery(
+                        "Buds", emptyList(), charging = false
+                    )
+                )
+            )
+        )
+        // Recovery above 35% is not a candidate.
+        assertEquals(
+            listOf("weather", "phone"),
+            NowBriefWidgetText.widgetCandidates(
+                signals(lowestDeviceBattery = 36)
+            ).map { it.id }
         )
     }
 

@@ -1,6 +1,8 @@
 package com.kakao.taxi.liveupdate
 
 import android.app.Activity
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -83,6 +85,13 @@ object NowBriefEnergy {
     private var refreshing = false
     private val pendingCallbacks =
         mutableListOf<(Map<String, Any?>) -> Unit>()
+
+    // F87: last background (no-Activity) attempt, so
+    // capsule sync / widget wakes cannot hammer the
+    // SDK. In-memory only; process death resets it and
+    // the next wake simply reads once.
+    @Volatile
+    private var lastBackgroundAttemptMs = 0L
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -186,6 +195,83 @@ object NowBriefEnergy {
         force: Boolean,
         callback: (Map<String, Any?>) -> Unit
     ) {
+        refreshInternal(
+            activity.applicationContext, activity,
+            requestPermission, force, callback
+        )
+    }
+
+    /**
+     * F87: capture a just-published score without the
+     * Brief page open. Called from capsule sync (app
+     * resume, period boundary) and the 30-minute
+     * widget wake. No Activity means no consent dialog
+     * can ever appear from here: if permission is not
+     * already granted the read reports
+     * permission_needed and stops. Throttled: at most
+     * one attempt a minute while today's score is
+     * missing, and a today score younger than 30
+     * minutes is left alone (the open page polls
+     * revisions at 30s; background only needs to catch
+     * publication). The SDK has no change listener, so
+     * this is prompt-on-wake, never an instant promise.
+     * Skipped entirely when Now Brief is off and no
+     * widget is placed, and when the SDK/Health floor
+     * cannot be met.
+     */
+    fun refreshBackground(context: Context) {
+        val appContext = context.applicationContext
+        val status = statusMap(appContext)
+        val state = status["state"] as? String
+        if (state == "sdk_missing" ||
+            state == "health_missing" ||
+            state == "health_old"
+        ) {
+            return
+        }
+        val nowMs = System.currentTimeMillis()
+        val fetchedAt =
+            (status["fetchedAt"] as? Number)?.toLong() ?: 0L
+        val hasToday = state == "ok" &&
+            status["score"] is Number &&
+            status["scoreDate"] == LocalDate.now().toString()
+        if (hasToday && nowMs - fetchedAt < 30 * 60_000L) {
+            return
+        }
+        synchronized(refreshLock) {
+            if (refreshing) return
+            if (nowMs - lastBackgroundAttemptMs < 60_000L) {
+                return
+            }
+            lastBackgroundAttemptMs = nowMs
+        }
+        val wanted = runCatching {
+            ConverterPrefs(appContext).getNowBriefEnabled() ||
+                listOf(
+                    NowBriefWidget2x1::class.java,
+                    NowBriefWidget2x2::class.java,
+                    NowBriefWidget4x2::class.java
+                ).any { cls ->
+                    AppWidgetManager.getInstance(appContext)
+                        .getAppWidgetIds(
+                            ComponentName(appContext, cls)
+                        ).isNotEmpty()
+                }
+        }.getOrDefault(false)
+        if (!wanted) return
+        refreshInternal(
+            appContext, null,
+            requestPermission = false, force = false
+        ) { }
+    }
+
+    private fun refreshInternal(
+        context: Context,
+        activity: Activity?,
+        requestPermission: Boolean,
+        force: Boolean,
+        callback: (Map<String, Any?>) -> Unit
+    ) {
         synchronized(refreshLock) {
             if (refreshing) {
                 pendingCallbacks.add(callback)
@@ -202,19 +288,19 @@ object NowBriefEnergy {
             fun visible(m: Map<String, Any?>) = Triple(
                 m["state"], m["score"], m["scoreDate"]
             )
-            val before = visible(statusMap(activity))
+            val before = visible(statusMap(context))
             val result = try {
                 refreshBlocking(
-                    activity, requestPermission, force
+                    context, activity, requestPermission, force
                 )
             } catch (t: Throwable) {
                 Log.w(TAG, "NowBrief energy refresh failed", t)
-                statusMap(activity)
+                statusMap(context)
             }
             if (visible(result) != before) {
                 runCatching {
                     NowBriefWidget.updateAll(
-                        activity.applicationContext
+                        context.applicationContext
                     )
                 }
             }
@@ -237,11 +323,11 @@ object NowBriefEnergy {
     }
 
     private fun refreshBlocking(
-        activity: Activity,
+        context: Context,
+        activity: Activity?,
         requestPermission: Boolean,
         force: Boolean
     ): Map<String, Any?> {
-        val context = activity.applicationContext
         val version = healthVersion(context)
         if (version == null) return statusMap(context)
         if (!versionAtLeast(version, MIN_HEALTH_VERSION)) {
@@ -249,7 +335,7 @@ object NowBriefEnergy {
         }
         if (!sdkPresent()) return statusMap(context)
         return try {
-            readScore(activity, requestPermission, force)
+            readScore(context, activity, requestPermission, force)
             statusMap(context)
         } catch (t: Throwable) {
             val cause =
@@ -309,11 +395,11 @@ object NowBriefEnergy {
         Class.forName(className).getField(field).get(null)
 
     private fun readScore(
-        activity: Activity,
+        context: Context,
+        activity: Activity?,
         requestPermission: Boolean,
         force: Boolean
     ) {
-        val context = activity.applicationContext
         val service = Class.forName(
             "com.samsung.android.sdk.health.data" +
                 ".HealthDataService"
@@ -359,11 +445,21 @@ object NowBriefEnergy {
         if (!granted.contains(permission)) {
             val lastAsk = prefs(context)
                 .getLong(KEY_PERMISSION_ASKED_AT, 0L)
-            val mayAsk = requestPermission && (force ||
+            // F87: no Activity (background wake) can
+            // never ask; consent stays with opening
+            // Brief / the card tap.
+            val mayAsk = activity != null &&
+                requestPermission && (force ||
                 System.currentTimeMillis() - lastAsk >=
                     PERMISSION_REASK_MS)
             if (!mayAsk) {
-                saveState(context, "permission_needed")
+                // F87: a background wake must not rewrite
+                // unauthorized/denied into the generic
+                // permission state; only a foreground
+                // entry records permission_needed.
+                if (activity != null) {
+                    saveState(context, "permission_needed")
+                }
                 return
             }
             prefs(context).edit().putLong(

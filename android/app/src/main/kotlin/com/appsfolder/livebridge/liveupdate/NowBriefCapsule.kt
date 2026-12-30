@@ -105,6 +105,13 @@ internal object NowBriefCapsule {
     /** Post, refresh or cancel the capsule to match prefs + policy. */
     fun sync(context: Context) {
         val appContext = context.applicationContext
+        // F87: app resume / period boundary also
+        // captures a just-published Energy Score and
+        // rescans device batteries (both throttled,
+        // background threads, widget redrawn on change)
+        // so neither waits for the Brief page to open.
+        runCatching { NowBriefEnergy.refreshBackground(appContext) }
+        runCatching { refreshDevicesForWidget(appContext) }
         // F63: home widgets follow period/highlight too.
         runCatching { NowBriefWidget.updateAll(appContext) }
         // F66: period/app sync is also a legitimate
@@ -240,6 +247,21 @@ internal object NowBriefCapsule {
     @Volatile
     private var cachedDeviceMaps: List<Map<String, Any?>>? = null
 
+    // F87: when the cache above was scanned. Before,
+    // it had no timestamp and no expiry: the widget
+    // highlight read it on every 30-minute redraw and
+    // re-showed the same percent (Watch FE 28%)
+    // indefinitely while the process lived, because
+    // nothing outside the open Brief page rescanned.
+    @Volatile
+    private var cachedDeviceMapsAtMs = 0L
+
+    @Volatile
+    private var lastWidgetDeviceScanMs = 0L
+
+    /** Widget device evidence older than this is stale. */
+    private const val WIDGET_DEVICE_FRESH_MS = 45 * 60_000L
+
     fun dataMap(
         context: Context,
         includeWellbeing: Boolean = true
@@ -309,8 +331,81 @@ internal object NowBriefCapsule {
         deviceMaps += widgetFallbackMaps(
             appContext, devices.map { it.kind }.toSet()
         )
+        val before = widgetDeviceSignature(cachedDeviceMaps)
         cachedDeviceMaps = deviceMaps
+        cachedDeviceMapsAtMs = System.currentTimeMillis()
+        // F87: a percent/charging/connect change found
+        // by any scan (Brief live tick, widget wake,
+        // resume) redraws the widget at once instead
+        // of waiting for its 30-minute period. Unchanged
+        // scans (15s tick while Brief is open) do not
+        // churn RemoteViews.
+        if (widgetDeviceSignature(deviceMaps) != before) {
+            runCatching {
+                NowBriefWidget.updateAll(appContext)
+            }
+        }
         return deviceMaps
+    }
+
+    private fun widgetDeviceSignature(
+        maps: List<Map<String, Any?>>?
+    ): String = maps.orEmpty().joinToString(";") { map ->
+        val levels = listOf(
+            "batteryLevel", "budsBatteryLeft",
+            "budsBatteryRight", "budsBatteryCase"
+        ).map { (map[it] as? Number)?.toInt() }
+        "${map["name"]}|${levels.minOrNull()}|" +
+            "${map["charging"] == true}"
+    }
+
+    /**
+     * F87: device list the widget highlight may use.
+     * A scan younger than [WIDGET_DEVICE_FRESH_MS] is
+     * real evidence; older than that the highlight
+     * must not keep quoting it, so only the Samsung
+     * Battery widget fallback (itself freshness-gated)
+     * remains until the rescan below lands.
+     */
+    fun widgetDevices(
+        context: Context
+    ): List<Map<String, Any?>> {
+        val cached = cachedDeviceMaps
+        val age = System.currentTimeMillis() -
+            cachedDeviceMapsAtMs
+        if (cached != null && age <= WIDGET_DEVICE_FRESH_MS) {
+            return cached
+        }
+        return widgetFallbackMaps(
+            context.applicationContext, emptySet()
+        )
+    }
+
+    /**
+     * F87: throttled background rescan for the widget
+     * (30-minute widget wake, capsule sync on resume /
+     * period boundary). At most once per 10 minutes;
+     * devicesMap redraws the widget itself when the
+     * percent/charging/connect signature changes, so
+     * recovery above 35%, charging and disconnect all
+     * re-rank promptly instead of at period end.
+     */
+    fun refreshDevicesForWidget(context: Context) {
+        val appContext = context.applicationContext
+        val nowMs = System.currentTimeMillis()
+        synchronized(this) {
+            if (nowMs - lastWidgetDeviceScanMs < 10 * 60_000L) {
+                return
+            }
+            lastWidgetDeviceScanMs = nowMs
+        }
+        Thread {
+            runCatching { devicesMap(appContext) }
+        }.apply {
+            isDaemon = true
+            name = "now-brief-widget-devices"
+            start()
+        }
     }
 
     /** Fresh widget Watch/Fit entries for kinds not scanned. */
