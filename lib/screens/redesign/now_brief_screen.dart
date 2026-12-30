@@ -415,8 +415,13 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   DateTime? _hiddenSince;
   // F88: Title gradient armed only by a real entry
   // queue; period crossfade/short return rebuilds
-  // must not replay it.
-  bool _titleGradientArmed = false;
+  // must not replay it. F90: a fresh route IS a real
+  // entry, so it starts armed — initState queues with
+  // resetReveal:false (nothing to reset yet) and the
+  // old false initialiser meant the Title gradient
+  // never played on a fresh open, only on a retained-
+  // route long-absence replay. onStarted disarms it.
+  bool _titleGradientArmed = true;
   bool _routeIsTopPage = true;
   PageRoute<dynamic>? _subscribedRoute;
   int _entryConsumeGeneration = 0;
@@ -6506,7 +6511,9 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
   ScrollPosition? _position;
   bool _started = false;
   bool _firstCheck = true;
+  bool _visibleNotified = false;
   Timer? _delayTimer;
+  Timer? _sweepSettleTimer;
   // F88: narrative-heading sweep trigger for this
   // section. Pending below the fold, animate when
   // this reveal actually starts, settled when the
@@ -6536,6 +6543,23 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
     widget.direction.addListener(_onDirectionChanged);
     widget.entryGate.addListener(_onEntryGateChanged);
     widget.passComplete?.addListener(_onPassComplete);
+    // F90: a card that already revealed this entry
+    // (lazy sliver disposed it off-screen and rebuilt
+    // it on the way back) or built after the pass
+    // completed must NEVER paint blank again. The old
+    // state restarted at opacity 0 and only settled
+    // once its top crossed 92% of the viewport, so
+    // scrolling up to the top and back down showed
+    // disappearing cards that popped in unanimated.
+    // Settle at full opacity from the first frame;
+    // onVisible still fires from _checkVisible when
+    // it actually enters the viewport.
+    if (widget.alreadyRevealed ||
+        (widget.passComplete?.value ?? false)) {
+      _started = true;
+      _controller.value = 1;
+      _headingSweep.value = NowBriefHeadingSweep.settled;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _position = Scrollable.maybeOf(context)?.position;
@@ -6559,6 +6583,13 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
       oldWidget.passComplete?.removeListener(_onPassComplete);
       widget.passComplete?.addListener(_onPassComplete);
     }
+    if (!_started &&
+        (widget.alreadyRevealed ||
+            (widget.passComplete?.value ?? false))) {
+      _started = true;
+      _settle();
+      return;
+    }
     if (_started) return;
     // A data merge can grow a card above and push this
     // one into view without any scroll event.
@@ -6570,6 +6601,7 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
   @override
   void dispose() {
     _delayTimer?.cancel();
+    _sweepSettleTimer?.cancel();
     _headingSweep.dispose();
     widget.direction.removeListener(_onDirectionChanged);
     widget.entryGate.removeListener(_onEntryGateChanged);
@@ -6619,17 +6651,19 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
   /// via the gate in _checkVisible.
   void _onPassComplete() {
     if (!mounted || widget.passComplete?.value != true) return;
-    if (_started) {
-      _settle();
-    } else {
-      _checkVisible();
-    }
+    // F90: settle even below the fold — a pass-complete
+    // card must not sit at opacity 0 in the cache
+    // extent and pop in when scrolled back to.
+    _started = true;
+    _settle();
   }
 
   void _settle() {
     _headingSweep.value = NowBriefHeadingSweep.settled;
     _delayTimer?.cancel();
     _delayTimer = null;
+    _sweepSettleTimer?.cancel();
+    _sweepSettleTimer = null;
     if (_controller.value != 1) {
       // Stops the ticker and fires the completed
       // status listener, dropping the layers.
@@ -6638,7 +6672,25 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
   }
 
   void _checkVisible() {
-    if (_started || !mounted) return;
+    if (!mounted) return;
+    if (_started) {
+      // F90: visually settled already (already-revealed
+      // rebuild / pass complete); only the section-load
+      // notification remains, fired once on real entry.
+      if (!_visibleNotified && widget.entryGate.value) {
+        final RenderObject? ro = context.findRenderObject();
+        if (ro is RenderBox && ro.hasSize) {
+          final Offset tl = ro.localToGlobal(Offset.zero);
+          final double vh = MediaQuery.sizeOf(context).height;
+          if (tl.dy < vh && tl.dy + ro.size.height > 0) {
+            _visibleNotified = true;
+            _position?.removeListener(_checkVisible);
+            widget.onVisible?.call();
+          }
+        }
+      }
+      return;
+    }
     // F83: held hidden until the entry token is
     // consumed; do not spend the first-check stagger
     // or mark the card revealed while off-screen.
@@ -6656,10 +6708,22 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
     final bool visible =
         topLeft.dy < viewportHeight * 0.92 &&
         topLeft.dy + renderObject.size.height > 0;
+    // F90: settle-path cards (upward scroll / already
+    // revealed / pass complete) appear as soon as any
+    // part enters the viewport, never as a blank strip
+    // between 92% and the bottom edge.
+    final bool anyVisible =
+        topLeft.dy < viewportHeight &&
+        topLeft.dy + renderObject.size.height > 0;
+    final bool settlePath =
+        widget.direction.value == NowBriefScrollDirection.up ||
+        widget.alreadyRevealed ||
+        (widget.passComplete?.value ?? false);
     final bool firstCheck = _firstCheck;
     _firstCheck = false;
-    if (!visible) return;
+    if (!visible && !(settlePath && anyVisible)) return;
     _started = true;
+    _visibleNotified = true;
     _position?.removeListener(_checkVisible);
     widget.onRevealStarted?.call();
     widget.onVisible?.call();
@@ -6688,6 +6752,26 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
         : 0;
     void startReveal() {
       _headingSweep.value = NowBriefHeadingSweep.animate;
+      // F90: once the sweep has run, mark it settled so
+      // a heading rebuilt by a later data merge shows
+      // final colours instead of replaying the sweep.
+      _sweepSettleTimer?.cancel();
+      _sweepSettleTimer = Timer(
+        const Duration(
+          milliseconds:
+              nowBriefHeadingSweepPlainMs +
+              nowBriefHeadingSweepMs +
+              50,
+        ),
+        () {
+          if (mounted &&
+              _headingSweep.value ==
+                  NowBriefHeadingSweep.animate) {
+            _headingSweep.value =
+                NowBriefHeadingSweep.settled;
+          }
+        },
+      );
       unawaited(_controller.forward(from: 0));
     }
 

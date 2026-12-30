@@ -41,11 +41,11 @@ void main() {
       final RichText rich = tester.widget<RichText>(find.byType(RichText));
       final TextSpan root = rich.text as TextSpan;
       final List<TextSpan> spans = root.children!.cast<TextSpan>();
-      expect(spans[0].style?.foreground, isNull);
+      expect(spans[0].style?.foreground?.shader, isNull);
       expect(spans[1].text, 'thiết bị của bạn');
       expect(spans[1].style?.foreground?.shader, isNotNull);
       expect(spans[1].style?.color, isNull);
-      expect(spans[2].style?.foreground, isNull);
+      expect(spans[2].style?.foreground?.shader, isNull);
       expect(tester.takeException(), isNull);
     });
 
@@ -136,16 +136,16 @@ void main() {
     });
 
     test('sweep is plain first, then colours left-to-right (F88)', () {
-      expect(nowBriefHeadingSweepPlainMs, 300);
+      expect(nowBriefHeadingSweepPlainMs, 800);
       expect(nowBriefHeadingSweepMs, 800);
       // Plain settled colour through the flow phase:
       // boundary still at the keyword's left edge.
       expect(nowBriefHeadingSweepStops(0)[1], 0);
-      expect(nowBriefHeadingSweepStops(300)[1], 0);
+      expect(nowBriefHeadingSweepStops(800)[1], 0);
       // Mid-sweep boundary halfway across the keyword.
-      expect(nowBriefHeadingSweepStops(700)[1], 0.5);
+      expect(nowBriefHeadingSweepStops(1200)[1], 0.5);
       // Settled gradient after flow + fade.
-      expect(nowBriefHeadingSweepStops(1100)[1], 1);
+      expect(nowBriefHeadingSweepStops(1600)[1], 1);
       expect(nowBriefHeadingSweepStops(5000)[1], 1);
     });
 
@@ -177,7 +177,7 @@ void main() {
       );
       expect(tester.takeException(), isNull);
       sweep.value = NowBriefHeadingSweep.animate;
-      await tester.pump(const Duration(milliseconds: 700));
+      await tester.pump(const Duration(milliseconds: 1200));
       expect(tester.takeException(), isNull);
       await tester.pump(const Duration(milliseconds: 600));
       expect(tester.takeException(), isNull);

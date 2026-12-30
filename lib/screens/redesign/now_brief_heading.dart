@@ -51,7 +51,12 @@ List<Color> nowBriefHeadingGradientColors(
 /// onto the reveal trigger: plain first, then the
 /// sweep colours the keyword left-to-right. That
 /// mapping is inferred, not claimed as native timing.
-const int nowBriefHeadingSweepPlainMs = 300;
+/// F90: plain hold is 800ms from the reveal trigger:
+/// the section fade itself takes 500ms, so the plain
+/// line is fully visible for ~300ms before the sweep
+/// starts. At the old 300ms the sweep ran underneath
+/// the fade-in and was effectively invisible on device.
+const int nowBriefHeadingSweepPlainMs = 800;
 const int nowBriefHeadingSweepMs = 800;
 const Color nowBriefHeadingShimmerColor = Color(0xFFEDD452);
 
@@ -231,15 +236,25 @@ class _NowBriefGradientHeadingState extends State<NowBriefGradientHeading>
               ? rect
               : topicRect.expandToInclude(rect);
         }
+        final double painterHeight = painter.height;
         painter.dispose();
-        final Rect shaderRect =
-            topicRect ??
-            Rect.fromLTWH(
-              0,
-              0,
-              constraints.maxWidth,
-              widget.style.fontSize ?? 21,
-            );
+        // F90: the sweep crosses the WHOLE sentence,
+        // not only the keyword (native full-text
+        // shimmer shader). Every span shares one
+        // full-line shader rect, so the shimmer band
+        // travels prefix -> topic -> suffix and the
+        // keyword colours in as the boundary passes it.
+        final Rect shaderRect = Rect.fromLTWH(
+          0,
+          0,
+          constraints.maxWidth,
+          painterHeight > 0
+              ? painterHeight
+              : (widget.style.fontSize ?? 21),
+        );
+        // topicRect kept for layout parity/debug; the
+        // boundary position is in full-line coordinates.
+        assert(topicRect == null || topicRect.width >= 0);
         return AnimatedBuilder(
           animation: _controller,
           builder: (BuildContext context, Widget? child) {
@@ -254,33 +269,79 @@ class _NowBriefGradientHeadingState extends State<NowBriefGradientHeading>
             // Plain phase is fully plain: no gradient or
             // shimmer pixel on the keyword before the
             // sweep boundary starts moving.
-            final Paint foreground = Paint();
-            if (elapsedMs <= nowBriefHeadingSweepPlainMs) {
-              foreground.color = plain;
-            } else {
-              foreground.shader = LinearGradient(
-                begin: Alignment.centerLeft,
-                end: Alignment.centerRight,
-                colors: <Color>[
-                  colors[0],
-                  colors[1],
-                  nowBriefHeadingShimmerColor,
-                  plain,
-                  plain,
-                ],
-                stops: stops,
-              ).createShader(shaderRect);
+            final bool sweeping =
+                elapsedMs > nowBriefHeadingSweepPlainMs &&
+                elapsedMs <
+                    nowBriefHeadingSweepPlainMs +
+                        nowBriefHeadingSweepMs;
+            final double boundary = stops[1];
+            Paint topicPaint() {
+              final Paint paint = Paint();
+              if (elapsedMs <= nowBriefHeadingSweepPlainMs) {
+                paint.color = plain;
+              } else {
+                paint.shader = LinearGradient(
+                  begin: Alignment.centerLeft,
+                  end: Alignment.centerRight,
+                  colors: <Color>[
+                    colors[0],
+                    colors[1],
+                    nowBriefHeadingShimmerColor,
+                    plain,
+                    plain,
+                  ],
+                  stops: stops,
+                ).createShader(shaderRect);
+              }
+              return paint;
             }
+
+            Paint plainPaint() {
+              final Paint paint = Paint();
+              if (!sweeping) {
+                paint.color = plain;
+              } else {
+                // Shimmer band only: plain text with the
+                // proven shimmer colour riding the same
+                // boundary across the whole sentence.
+                paint.shader = LinearGradient(
+                  begin: Alignment.centerLeft,
+                  end: Alignment.centerRight,
+                  colors: <Color>[
+                    plain,
+                    plain,
+                    nowBriefHeadingShimmerColor,
+                    plain,
+                    plain,
+                  ],
+                  stops: <double>[
+                    0,
+                    (boundary - 0.05).clamp(0.0, 1.0),
+                    boundary.clamp(0.0, 1.0),
+                    (boundary + 0.05).clamp(0.0, 1.0),
+                    1,
+                  ],
+                ).createShader(shaderRect);
+              }
+              return paint;
+            }
+
             return RichText(
               text: TextSpan(
                 style: widget.style,
                 children: <TextSpan>[
-                  TextSpan(text: widget.prefix),
+                  TextSpan(
+                    text: widget.prefix,
+                    style: TextStyle(foreground: plainPaint()),
+                  ),
                   TextSpan(
                     text: widget.topic,
-                    style: TextStyle(foreground: foreground),
+                    style: TextStyle(foreground: topicPaint()),
                   ),
-                  TextSpan(text: widget.suffix),
+                  TextSpan(
+                    text: widget.suffix,
+                    style: TextStyle(foreground: plainPaint()),
+                  ),
                 ],
               ),
             );

@@ -324,9 +324,9 @@ void main() {
       expect(reveal, contains('exactly-two-card constraint'));
       // Entrance delay applies to any first-viewport
       // card section, not only indices 0-1.
-      expect(nowBriefEntranceDelayMs(2), 300);
-      expect(nowBriefEntranceDelayMs(5), 300);
-      expect(nowBriefEntranceDelayMs(8), 300);
+      expect(nowBriefEntranceDelayMs(2), 1000);
+      expect(nowBriefEntranceDelayMs(5), 1000);
+      expect(nowBriefEntranceDelayMs(8), 1000);
     });
 
     test('native destination clears only after Dart receipt', () {
@@ -345,9 +345,9 @@ void main() {
   group('entry title subtitle sequence (F88)', () {
     test('title, subtitle, then first-viewport sections', () {
       // APK REA: Title USAGE_TITLE delay 0,
-      // Subtitle ANIMATION_START_DELAY 500ms, every
-      // first-viewport card section
-      // moments_content_3_anim 300ms, no two-card cap.
+      // Subtitle ANIMATION_START_DELAY 500ms. F90
+      // device correction: cards only after Title +
+      // Subtitle have appeared, at 1000ms, no cap.
       expect(nowBriefEntranceDelayMs(0), 0);
       expect(nowBriefEntranceDelayMs(1), 500);
       expect(nowBriefTitleGradientArgb, <int>[
@@ -360,8 +360,8 @@ void main() {
       ]);
       expect(nowBriefTitleFlowMs, 1020);
       expect(nowBriefTitleFadeMs, 1050);
-      expect(nowBriefEntranceDelayMs(2), 300);
-      expect(nowBriefEntranceDelayMs(3), 300);
+      expect(nowBriefEntranceDelayMs(2), 1000);
+      expect(nowBriefEntranceDelayMs(3), 1000);
       final String screen = File(
         'lib/screens/redesign/now_brief_screen.dart',
       ).readAsStringSync();
@@ -372,6 +372,12 @@ void main() {
         screen.indexOf("id: 'header-title'"),
         lessThan(screen.indexOf("id: 'header-subtitle'")),
       );
+      // F90: fresh route starts with Title gradient
+      // armed; already-revealed rebuilds settle at
+      // full opacity from the first frame.
+      expect(screen, contains('bool _titleGradientArmed = true;'));
+      expect(screen, contains('widget.alreadyRevealed ||'));
+      expect(screen, contains('_visibleNotified'));
     });
   });
 

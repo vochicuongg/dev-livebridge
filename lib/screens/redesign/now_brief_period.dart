@@ -83,15 +83,20 @@ Duration? nowBriefEnergyWatchDelay({
   required bool hasTodayScore,
 }) {
   const Set<String> stopped = <String>{
-    'permission_needed',
-    'denied',
-    'unauthorized',
     'sdk_missing',
     'health_missing',
     'health_old',
   };
   if (stopped.contains(state) && !hasTodayScore) {
     return null;
+  }
+  const Set<String> consent = <String>{
+    'permission_needed',
+    'denied',
+    'unauthorized',
+  };
+  if (consent.contains(state) && !hasTodayScore) {
+    return const Duration(seconds: 30);
   }
   return hasTodayScore
       ? const Duration(seconds: 30)

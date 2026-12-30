@@ -442,6 +442,19 @@ object NowBriefEnergy {
         var granted = futureGet(
             call(store, "getGrantedPermissionsAsync", wanted)
         ) as? Set<*> ?: emptySet<Any>()
+        Log.i(
+            TAG,
+            "NowBrief energy granted=" +
+                granted.contains(permission)
+        )
+        if (granted.contains(permission)) {
+            // F90: consent is live; clear any stale
+            // denial timestamp so a later revocation
+            // can re-ask on entry instead of being
+            // suppressed for 24h by an old ask.
+            prefs(context).edit()
+                .remove(KEY_PERMISSION_ASKED_AT).apply()
+        }
         if (!granted.contains(permission)) {
             val lastAsk = prefs(context)
                 .getLong(KEY_PERMISSION_ASKED_AT, 0L)
@@ -462,10 +475,11 @@ object NowBriefEnergy {
                 }
                 return
             }
-            prefs(context).edit().putLong(
-                KEY_PERMISSION_ASKED_AT,
-                System.currentTimeMillis()
-            ).apply()
+            // F90: record the ask only on denial below.
+            // Recording it before the request meant a
+            // granted-then-revoked consent (or a request
+            // that threw) suppressed re-asking for 24h
+            // and the card stayed permission_needed.
             granted = futureGet(
                 call(
                     store,
@@ -475,9 +489,15 @@ object NowBriefEnergy {
                 )
             ) as? Set<*> ?: emptySet<Any>()
             if (!granted.contains(permission)) {
+                prefs(context).edit().putLong(
+                    KEY_PERMISSION_ASKED_AT,
+                    System.currentTimeMillis()
+                ).apply()
                 saveState(context, "denied")
                 return
             }
+            prefs(context).edit()
+                .remove(KEY_PERMISSION_ASKED_AT).apply()
         }
 
         // F43: ask the SDK what changed since the last

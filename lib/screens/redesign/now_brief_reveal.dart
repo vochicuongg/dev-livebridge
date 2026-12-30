@@ -235,19 +235,23 @@ bool nowBriefShouldReplayEntrance({
 /// ANIMATION_START_DELAY is 500ms (1500ms keyguard)
 /// before MotionType.USAGE_SUBTITLE
 /// (motionCharUnitDuration 200ms, interval 10ms).
-/// Card sections visible in the first viewport keep
-/// the moments_content_3_anim 300ms offset (alpha
-/// 500ms accelerate-decelerate + 15dp rise
-/// decelerate, no scale), with no cap on how many
-/// sections that is; below-fold sections reveal on
-/// downward scroll. Which native views receive
+/// F90 amendment (Cường device test): Title and
+/// Subtitle must visibly appear first, sequentially,
+/// and only then content/cards. Title at 0 (500ms
+/// reveal + gradient sweep), Subtitle at the proven
+/// 500ms, first-viewport card sections at 1000ms —
+/// after the Subtitle reveal completes — with no cap
+/// on how many sections that is; below-fold sections
+/// reveal on downward scroll. The earlier 300ms card
+/// offset put cards on screen before the Subtitle
+/// had even appeared. Which native views receive
 /// moments_content_1/2/3_anim is not proven, so the
 /// card assignment remains the clone mapping. Short
 /// re-entry and period transition do not replay.
 int nowBriefEntranceDelayMs(int index) => switch (index) {
   <= 0 => 0,
   1 => 500,
-  _ => 300,
+  _ => 1000,
 };
 
 /// APK greeting_title_vi_gradient_color_1..5 (+1 to

@@ -140,10 +140,25 @@ void main() {
       nowBriefEnergyWatchDelay(state: 'ok', hasTodayScore: true),
       const Duration(seconds: 30),
     );
-    for (final String stopped in <String>[
+    // F90: consent states poll slowly (no dialog; the
+    // Kotlin re-ask gate suppresses the prompt) so
+    // fixing Developer Mode/consent in Samsung Health
+    // recovers while Brief stays open.
+    for (final String consent in <String>[
       'permission_needed',
       'denied',
       'unauthorized',
+    ]) {
+      expect(
+        nowBriefEnergyWatchDelay(
+          state: consent,
+          hasTodayScore: false,
+        ),
+        const Duration(seconds: 30),
+        reason: consent,
+      );
+    }
+    for (final String stopped in <String>[
       'sdk_missing',
       'health_missing',
       'health_old',
