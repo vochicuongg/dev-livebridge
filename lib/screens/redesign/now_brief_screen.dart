@@ -453,6 +453,25 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   // that never started are untouched.
   final ValueNotifier<int> _settleEntranceSignal =
       ValueNotifier<int>(0);
+  // F93: when the entry gate last opened. The
+  // entrance stagger is anchored here, so a section
+  // first built late (lazy sliver/cacheExtent, data
+  // merge pulling a bottom-edge heading into the
+  // frame) waits only the remainder of its slot —
+  // zero after the window — instead of a fresh full
+  // stagger or a settle. Null while the gate is
+  // closed for a queued entry.
+  DateTime? _entryGateOpenedAt;
+  // F93: bumped (coalesced, post-frame) whenever the
+  // scroll metrics change without a scroll offset
+  // event — a card above shrinking/growing on a data
+  // merge, font-scale change, fold/rotate/resize —
+  // so an unstarted section pulled into the frame
+  // rechecks its real geometry and animates instead
+  // of sitting settled/blank until the next scroll.
+  final ValueNotifier<int> _revealLayoutSignal =
+      ValueNotifier<int>(0);
+  bool _revealLayoutCheckQueued = false;
   bool _routeIsTopPage = true;
   PageRoute<dynamic>? _subscribedRoute;
   int _entryConsumeGeneration = 0;
@@ -695,6 +714,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
     _revealPassComplete.dispose();
     _entryRevealGate.dispose();
     _settleEntranceSignal.dispose();
+    _revealLayoutSignal.dispose();
     if (_subscribedRoute != null) {
       NowBriefScreen.routeObserver.unsubscribe(this);
       _subscribedRoute = null;
@@ -1780,14 +1800,15 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   }
 
   /// Settled mode covers only the entrance
-  /// window (Title 0 + Subtitle 500ms + cards 1000ms
-  /// + 500ms reveal). After it, sections first built
-  /// by scrolling reveal with the normal downward
+  /// window (Title 0 + Subtitle 500ms + cards 2000ms
+  /// + 500ms reveal + buffer). After it, sections
+  /// first built by scrolling reveal with the normal
+  /// downward
   /// pass instead of settling forever.
   void _armEntranceSettledExpiry() {
     _entranceSettledTimer?.cancel();
     _entranceSettledTimer = Timer(
-      const Duration(milliseconds: 1600),
+      const Duration(milliseconds: nowBriefEntranceWindowMs),
       () {
         _entranceSettledTimer = null;
         if (!mounted || !_entranceSettledMode) return;
@@ -1813,6 +1834,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       _entranceSettledTimer?.cancel();
       _entranceSettledTimer = null;
       _titleGradientArmed = true;
+      _entryGateOpenedAt = null;
       _entryRevealGate.value = false;
       // The jump to the top is not an upward scroll:
       // reset the direction gate first so the replayed
@@ -1840,6 +1862,9 @@ class _NowBriefScreenState extends State<NowBriefScreen>
   /// Gate actually opened on a visible frame: the
   /// Title/Subtitle/section sequence starts now.
   void _onEntryGateOpened() {
+    // F93: anchor the entrance stagger here (see
+    // _entryGateOpenedAt).
+    _entryGateOpenedAt = DateTime.now();
     _entryRevealGate.value = true;
   }
 
@@ -2333,6 +2358,11 @@ class _NowBriefScreenState extends State<NowBriefScreen>
       // still in flight when Brief hides/returns.
       entranceSettled: _entranceSettledMode,
       settleSignal: _settleEntranceSignal,
+      // F93: late-built visible sections animate
+      // now, not after a fresh stagger (see
+      // nowBriefSectionRevealDelayMs).
+      entranceGateOpenedAt: _entryGateOpenedAt,
+      layoutSignal: _revealLayoutSignal,
       alreadyRevealed: _revealedCardKeys.contains(revealKey),
       passComplete: _revealPassComplete,
       onRevealStarted: () => _revealedCardKeys.add(revealKey),
@@ -5894,7 +5924,31 @@ class _NowBriefScreenState extends State<NowBriefScreen>
               // pre-build ahead of the viewport; the
               // reveal + section load still trigger on
               // real visibility, not on build.
-              CustomScrollView(
+              // F93: layout changes with no scroll
+              // offset event (data merge shrinking a
+              // card above, font scale, fold/rotate/
+              // resize, light/dark rebuild) still move
+              // sections into/out of the frame. Bump
+              // the layout signal post-frame, coalesced,
+              // so every unstarted section rechecks its
+              // real geometry in this interface/layout
+              // and a bottom-edge heading pulled into
+              // view animates instead of settling.
+              NotificationListener<ScrollMetricsNotification>(
+                onNotification: (_) {
+                  if (!_revealLayoutCheckQueued) {
+                    _revealLayoutCheckQueued = true;
+                    WidgetsBinding.instance
+                        .addPostFrameCallback((_) {
+                      _revealLayoutCheckQueued = false;
+                      if (mounted) {
+                        _revealLayoutSignal.value++;
+                      }
+                    });
+                  }
+                  return false;
+                },
+                child: CustomScrollView(
                 // F69: explicit controller so a widget
                 // entry replay can return to the top.
                 controller: _scrollController,
@@ -6010,7 +6064,9 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                                 // Subtitle USAGE_SUBTITLE
                                 // after 500ms, then every
                                 // section intersecting the
-                                // viewport at 1000ms (no
+                                // viewport at 2000ms, 1000ms
+                                // after Title/Subtitle have
+                                // appeared (no
                                 // card-count cap, any
                                 // layout); sections wholly
                                 // outside reveal on
@@ -6212,6 +6268,7 @@ class _NowBriefScreenState extends State<NowBriefScreen>
                   ),
                   SliverToBoxAdapter(child: SizedBox(height: 24 + bottomInset)),
                 ],
+                ),
               ),
             ],
           ),
@@ -6714,6 +6771,8 @@ class _NowBriefReveal extends StatefulWidget {
     required this.child,
     this.entranceSettled = false,
     this.settleSignal,
+    this.entranceGateOpenedAt,
+    this.layoutSignal,
     this.alreadyRevealed = false,
     this.passComplete,
     this.onRevealStarted,
@@ -6741,6 +6800,27 @@ class _NowBriefReveal extends StatefulWidget {
   /// never started are untouched.
   final ValueListenable<int>? settleSignal;
 
+  /// F93: when the entry gate opened; null while
+  /// the gate is still closed. Anchors the entrance
+  /// stagger so a late-built visible section (lazy
+  /// sliver/cacheExtent, data merge) animates now
+  /// instead of waiting a fresh full stagger, and
+  /// lets first-frame coherence be judged at check
+  /// time, not stale build time.
+  final DateTime? entranceGateOpenedAt;
+
+  int? get entranceElapsedMs => entranceGateOpenedAt == null
+      ? null
+      : DateTime.now()
+            .difference(entranceGateOpenedAt!)
+            .inMilliseconds;
+
+  /// F93: bumped on scroll-metrics/layout changes
+  /// with no scroll offset event (data merge, font
+  /// scale, fold/rotate/resize); an unstarted
+  /// section rechecks real geometry then.
+  final ValueListenable<int>? layoutSignal;
+
   /// F77 one-pass gate: this card already revealed
   /// this entry, or the pass completed at the bottom.
   final bool alreadyRevealed;
@@ -6761,6 +6841,17 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
   late final AnimationController _controller;
   ScrollPosition? _position;
   bool _started = false;
+  // F93: parent already-revealed marking. Fired only
+  // when the animation actually starts or the
+  // section settles visibly — never while merely
+  // waiting out a stagger delay. Before, a section
+  // built in the cache extent was marked revealed
+  // at check time; if the lazy sliver disposed it
+  // during the delay and rebuilt it in the frame
+  // (bottom-edge heading, card below the fold), the
+  // already-revealed path settled it with no
+  // appearance effect ever seen.
+  bool _markedRevealed = false;
   bool _firstCheck = true;
   bool _visibleNotified = false;
   Timer? _delayTimer;
@@ -6791,14 +6882,15 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
     // reconcile the card subtree across the swap and
     // disposed/recreated its State — heading, mascot
     // WebView, images — the one visible jerk right
-    // after the cards finished appearing (~1500ms:
-    // 1000ms stagger + 500ms reveal). build() now
+    // after the cards finished appearing (
+    // card stagger + 500ms reveal). build() now
     // keeps one stable structure at every t; at t=1
     // opacity is 1 and offset is 0, so nothing moves.
     widget.direction.addListener(_onDirectionChanged);
     widget.entryGate.addListener(_onEntryGateChanged);
     widget.passComplete?.addListener(_onPassComplete);
     widget.settleSignal?.addListener(_onSettleSignal);
+    widget.layoutSignal?.addListener(_onLayoutChanged);
     // F90: a card that already revealed this entry
     // (lazy sliver disposed it off-screen and rebuilt
     // it on the way back) or built after the pass
@@ -6810,8 +6902,17 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
     // Settle at full opacity from the first frame;
     // onVisible still fires from _checkVisible when
     // it actually enters the viewport.
-    if (widget.alreadyRevealed ||
-        (widget.passComplete?.value ?? false)) {
+    if ((widget.alreadyRevealed ||
+            (widget.passComplete?.value ?? false)) &&
+        // F93 first-frame coherence: never settle a
+        // lower section before its entrance slot while
+        // Title/Subtitle/upper sections are still in
+        // sequence (one-frame flash, 18:40 recording).
+        (widget.entranceSettled ||
+            !nowBriefEntranceSlotPending(
+              index: widget.index,
+              entranceElapsedMs: widget.entranceElapsedMs,
+            ))) {
       _started = true;
       _controller.value = 1;
       _headingSweep.value = NowBriefHeadingSweep.settled;
@@ -6843,9 +6944,18 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
       oldWidget.settleSignal?.removeListener(_onSettleSignal);
       widget.settleSignal?.addListener(_onSettleSignal);
     }
+    if (oldWidget.layoutSignal != widget.layoutSignal) {
+      oldWidget.layoutSignal?.removeListener(_onLayoutChanged);
+      widget.layoutSignal?.addListener(_onLayoutChanged);
+    }
     if (!_started &&
         (widget.alreadyRevealed ||
-            (widget.passComplete?.value ?? false))) {
+            (widget.passComplete?.value ?? false)) &&
+        (widget.entranceSettled ||
+            !nowBriefEntranceSlotPending(
+              index: widget.index,
+              entranceElapsedMs: widget.entranceElapsedMs,
+            ))) {
       _started = true;
       _settle();
       return;
@@ -6859,6 +6969,35 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // F93: viewport/font-scale/theme dependency
+    // change (fold, rotate, split screen, display
+    // size, light/dark) can move this section into
+    // the frame with no scroll event; recheck real
+    // geometry post-frame. Started sections are
+    // untouched, so nothing replays or blanks.
+    if (!_started) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _checkVisible();
+      });
+    }
+  }
+
+  /// F93: scroll metrics changed without an offset
+  /// event (data merge, layout/font/fold change).
+  void _onLayoutChanged() {
+    if (!mounted || _started) return;
+    _checkVisible();
+  }
+
+  void _markRevealed() {
+    if (_markedRevealed) return;
+    _markedRevealed = true;
+    widget.onRevealStarted?.call();
+  }
+
+  @override
   void dispose() {
     _delayTimer?.cancel();
     _sweepSettleTimer?.cancel();
@@ -6867,6 +7006,7 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
     widget.entryGate.removeListener(_onEntryGateChanged);
     widget.passComplete?.removeListener(_onPassComplete);
     widget.settleSignal?.removeListener(_onSettleSignal);
+    widget.layoutSignal?.removeListener(_onLayoutChanged);
     _position?.removeListener(_checkVisible);
     _controller.dispose();
     super.dispose();
@@ -6912,6 +7052,15 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
   /// via the gate in _checkVisible.
   void _onPassComplete() {
     if (!mounted || widget.passComplete?.value != true) return;
+    // F93 first-frame coherence: pass-complete must
+    // not settle a section before its entrance slot.
+    if (!widget.entranceSettled &&
+        nowBriefEntranceSlotPending(
+          index: widget.index,
+          entranceElapsedMs: widget.entranceElapsedMs,
+        )) {
+      return;
+    }
     // F90: settle even below the fold — a pass-complete
     // card must not sit at opacity 0 in the cache
     // extent and pop in when scrolled back to.
@@ -6930,6 +7079,10 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
   }
 
   void _settle() {
+    // F93: settling is a visible end state, so the
+    // one-pass marking belongs here (and in
+    // startReveal), not at check time.
+    _markRevealed();
     _headingSweep.value = NowBriefHeadingSweep.settled;
     _delayTimer?.cancel();
     _delayTimer = null;
@@ -7001,7 +7154,10 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
     _started = true;
     _visibleNotified = true;
     _position?.removeListener(_checkVisible);
-    widget.onRevealStarted?.call();
+    // F93: do NOT mark revealed yet — the section
+    // may still be waiting out its stagger delay
+    // and be disposed/rebuilt in the frame; marking
+    // here settled that rebuild with no effect.
     widget.onVisible?.call();
     final bool reduceMotion =
         MediaQuery.maybeOf(context)?.disableAnimations ?? false;
@@ -7009,13 +7165,20 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
     // revealed this entry, or after the bottom
     // completed the pass: settle instantly. Entry and
     // the first downward pass keep the animation.
+    final bool slotPending =
+        !widget.entranceSettled &&
+        nowBriefEntranceSlotPending(
+          index: widget.index,
+          entranceElapsedMs: widget.entranceElapsedMs,
+        );
     if (reduceMotion ||
         (widget.entranceSettled && firstCheck) ||
-        !nowBriefRevealOnceAnimates(
-          direction: widget.direction.value,
-          alreadyRevealed: widget.alreadyRevealed,
-          passComplete: widget.passComplete?.value ?? false,
-        )) {
+        (!slotPending &&
+            !nowBriefRevealOnceAnimates(
+              direction: widget.direction.value,
+              alreadyRevealed: widget.alreadyRevealed,
+              passComplete: widget.passComplete?.value ?? false,
+            ))) {
       _settle();
       return;
     }
@@ -7025,10 +7188,13 @@ class _NowBriefRevealState extends State<_NowBriefReveal>
     // scroll-reached sections start now. The heading
     // sweep fires with the reveal itself, so the plain
     // line is seen first and then coloured.
-    final int delayMs = firstCheck
-        ? nowBriefEntranceDelayMs(widget.index)
-        : 0;
+    final int delayMs = nowBriefSectionRevealDelayMs(
+      index: widget.index,
+      firstCheck: firstCheck,
+      entranceElapsedMs: widget.entranceElapsedMs,
+    );
     void startReveal() {
+      _markRevealed();
       _headingSweep.value = NowBriefHeadingSweep.animate;
       // F90: once the sweep has run, mark it settled so
       // a heading rebuilt by a later data merge shows

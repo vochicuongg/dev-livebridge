@@ -324,9 +324,9 @@ void main() {
       expect(reveal, contains('exactly-two-card constraint'));
       // Entrance delay applies to any first-viewport
       // card section, not only indices 0-1.
-      expect(nowBriefEntranceDelayMs(2), 1000);
-      expect(nowBriefEntranceDelayMs(5), 1000);
-      expect(nowBriefEntranceDelayMs(8), 1000);
+      expect(nowBriefEntranceDelayMs(2), 2000);
+      expect(nowBriefEntranceDelayMs(5), 2000);
+      expect(nowBriefEntranceDelayMs(8), 2000);
     });
 
     test('native destination clears only after Dart receipt', () {
@@ -347,7 +347,8 @@ void main() {
       // APK REA: Title USAGE_TITLE delay 0,
       // Subtitle ANIMATION_START_DELAY 500ms. F90
       // device correction: cards only after Title +
-      // Subtitle have appeared, at 1000ms, no cap.
+      // Subtitle have appeared, rest 1000ms, then
+      // cards at 2000ms, no cap.
       expect(nowBriefEntranceDelayMs(0), 0);
       expect(nowBriefEntranceDelayMs(1), 500);
       expect(nowBriefTitleGradientArgb, <int>[
@@ -360,8 +361,16 @@ void main() {
       ]);
       expect(nowBriefTitleFlowMs, 1020);
       expect(nowBriefTitleFadeMs, 1050);
-      expect(nowBriefEntranceDelayMs(2), 1000);
-      expect(nowBriefEntranceDelayMs(3), 1000);
+      // Cường F93 exact anchor: Subtitle starts
+      // appearing at 500ms and has appeared
+      // (reveal complete) at 1000ms; cards start
+      // exactly 1000ms after that completion, at
+      // 2000ms (1500ms after Subtitle start).
+      expect(nowBriefCardEntranceDelayMs, 2000);
+      expect(nowBriefCardEntranceDelayMs - 1000, 1000);
+      expect(nowBriefEntranceWindowMs, 2600);
+      expect(nowBriefEntranceDelayMs(2), 2000);
+      expect(nowBriefEntranceDelayMs(3), 2000);
       final String screen = File(
         'lib/screens/redesign/now_brief_screen.dart',
       ).readAsStringSync();
@@ -567,6 +576,213 @@ void main() {
       expect(hit(top: -220, bottom: 0), isFalse);
       expect(hit(left: 360, right: 700), isFalse);
       expect(hit(left: -340, right: 0), isFalse);
+    });
+    // F93 regression (Cường screenshot 30/12/2026
+    // 18:38): 'Đây là tổng kết sức khỏe của bạn.'
+    // inside the frame at the bottom edge, card
+    // below the fold, no appearance effect. Causes:
+    // late-built visible sections waited a fresh
+    // full stagger, sections were marked revealed
+    // at check time (dispose/rebuild during the
+    // delay settled them unseen), and layout changes
+    // with no scroll event never rechecked geometry.
+    test('screenshot bottom-edge heading geometry', () {
+      // 1080x2400 screenshot, heading ~2285..2370px;
+      // logical ~411x914, heading top ~870, section
+      // bottom far below the fold.
+      expect(
+        hit(
+          left: 16,
+          top: 870,
+          right: 395,
+          bottom: 1000,
+          w: 411,
+          h: 914,
+        ),
+        isTrue,
+      );
+      // One visible pixel row still counts, every
+      // interface/layout.
+      expect(hit(top: 913, bottom: 1000, w: 411, h: 914), isTrue);
+      expect(hit(top: 359, bottom: 700, w: 800, h: 360), isTrue);
+      expect(hit(top: 339, bottom: 700, w: 340, h: 340), isTrue);
+      expect(hit(top: 914, bottom: 1000, w: 411, h: 914), isFalse);
+    });
+    test('late-built visible section animates now', () {
+      // Built after the entrance window (data merge /
+      // cache extent): no fresh stagger, no settle.
+      expect(
+        nowBriefSectionRevealDelayMs(
+          index: 4,
+          firstCheck: true,
+          entranceElapsedMs: 2600,
+        ),
+        0,
+      );
+      expect(
+        nowBriefSectionRevealDelayMs(
+          index: 4,
+          firstCheck: true,
+          entranceElapsedMs: 2000,
+        ),
+        0,
+      );
+      // Built mid-window: only the slot remainder.
+      expect(
+        nowBriefSectionRevealDelayMs(
+          index: 4,
+          firstCheck: true,
+          entranceElapsedMs: 600,
+        ),
+        1400,
+      );
+      // On-time entrance keeps the sequence.
+      expect(
+        nowBriefSectionRevealDelayMs(
+          index: 0,
+          firstCheck: true,
+          entranceElapsedMs: 0,
+        ),
+        0,
+      );
+      expect(
+        nowBriefSectionRevealDelayMs(
+          index: 1,
+          firstCheck: true,
+          entranceElapsedMs: 0,
+        ),
+        500,
+      );
+      expect(
+        nowBriefSectionRevealDelayMs(
+          index: 2,
+          firstCheck: true,
+          entranceElapsedMs: null,
+        ),
+        2000,
+      );
+      // Entry coherence (18:40 frame): a lower
+      // section rebuilt mid-entrance waits its slot
+      // remainder, so it cannot settle/show before
+      // Subtitle/weather/Energy above it; rebuilt
+      // after the window it animates at once, by
+      // which time the upper sequence has started.
+      expect(
+        nowBriefSectionRevealDelayMs(
+          index: 4,
+          firstCheck: true,
+          entranceElapsedMs: 200,
+        ),
+        1800,
+      );
+      expect(
+        nowBriefSectionRevealDelayMs(
+          index: 4,
+          firstCheck: true,
+          entranceElapsedMs: 800,
+        ),
+        1200,
+      );
+      // Scroll-reached sections start at once.
+      expect(
+        nowBriefSectionRevealDelayMs(
+          index: 4,
+          firstCheck: false,
+          entranceElapsedMs: 0,
+        ),
+        0,
+      );
+    });
+    test('first-frame coherence, no one-frame flash', () {
+      // 18:40 recording frame: lower Health section
+      // settled while upper sequence invisible.
+      // Before its slot, no settle shortcut applies.
+      expect(
+        nowBriefEntranceSlotPending(
+          index: 4,
+          entranceElapsedMs: 0,
+        ),
+        isTrue,
+      );
+      expect(
+        nowBriefEntranceSlotPending(
+          index: 4,
+          entranceElapsedMs: 1999,
+        ),
+        isTrue,
+      );
+      expect(
+        nowBriefEntranceSlotPending(
+          index: 4,
+          entranceElapsedMs: 2000,
+        ),
+        isFalse,
+      );
+      expect(
+        nowBriefEntranceSlotPending(
+          index: 1,
+          entranceElapsedMs: 499,
+        ),
+        isTrue,
+      );
+      expect(
+        nowBriefEntranceSlotPending(
+          index: 0,
+          entranceElapsedMs: 0,
+        ),
+        isFalse,
+      );
+      expect(
+        nowBriefEntranceSlotPending(
+          index: 4,
+          entranceElapsedMs: null,
+        ),
+        isFalse,
+      );
+      final String screen = File(
+        'lib/screens/redesign/now_brief_screen.dart',
+      ).readAsStringSync();
+      expect(
+        screen,
+        contains('nowBriefEntranceSlotPending('),
+      );
+      expect(screen, contains('first-frame coherence'));
+    });
+    test('marking and layout recheck paths (F93)', () {
+      final String screen = File(
+        'lib/screens/redesign/now_brief_screen.dart',
+      ).readAsStringSync();
+      // Marked only at animation start / visible
+      // settle, never at check time.
+      expect(screen, contains('void _markRevealed()'));
+      expect(
+        screen,
+        contains('do NOT mark revealed yet'),
+      );
+      expect(
+        screen,
+        isNot(
+          contains(
+            '_position?.removeListener(_checkVisible);\n'
+            '    widget.onRevealStarted?.call();',
+          ),
+        ),
+      );
+      // Layout/data-merge/font/fold recheck + anchored
+      // stagger, all interfaces.
+      expect(
+        screen,
+        contains(
+          'NotificationListener<ScrollMetricsNotification>',
+        ),
+      );
+      expect(screen, contains('_revealLayoutSignal'));
+      expect(screen, contains('_entryGateOpenedAt'));
+      expect(
+        screen,
+        contains('nowBriefSectionRevealDelayMs('),
+      );
+      expect(screen, contains('void didChangeDependencies()'));
     });
     test('one reveal unit per section, no double anim', () {
       final String screen = File(

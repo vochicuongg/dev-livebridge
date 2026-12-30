@@ -231,7 +231,7 @@ const Duration nowBriefEntranceReplayAfter =
 enum NowBriefEntranceMode {
   /// Full sequence: Title at 0, Subtitle at 500ms,
   /// every section intersecting the viewport at
-  /// 1000ms, however many that is in this layout.
+  /// 2000ms, however many that is in this layout.
   animate,
 
   /// Retained route returned after a short absence:
@@ -325,20 +325,68 @@ bool nowBriefShouldReplayEntrance({
 /// Subtitle must visibly appear first, sequentially,
 /// and only then content/cards. Title at 0 (500ms
 /// reveal + gradient sweep), Subtitle at the proven
-/// 500ms, first-viewport card sections at 1000ms —
-/// after the Subtitle reveal completes — with no cap
-/// on how many sections that is; below-fold sections
-/// reveal on downward scroll. The earlier 300ms card
-/// offset put cards on screen before the Subtitle
-/// had even appeared. Which native views receive
-/// moments_content_1/2/3_anim is not proven, so the
-/// card assignment remains the clone mapping. Short
-/// re-entry and period transition do not replay.
+/// 500ms. F93 amendment (Cường, 30/12/2026): when
+/// the Subtitle appears, cards appear 1s later.
+/// Anchor is Subtitle appearance COMPLETION, not
+/// its start: Subtitle starts at 500ms, its 500ms
+/// reveal completes at 1000ms, so first-viewport
+/// card sections start exactly 1000ms later, at
+/// 2000ms (1500ms after Subtitle start; Title
+/// gradient fade completes at 1050ms),
+/// with no cap on how many sections that is;
+/// below-fold sections reveal on downward scroll.
+/// Which native views receive moments_content_1/2/3
+/// _anim is not proven, so the card assignment and
+/// this rest remain clone mapping/choice, not a
+/// native constant. Short re-entry and period
+/// transition do not replay.
+const int nowBriefCardEntranceDelayMs = 2000;
+
+/// Animated entrance window: card slot 2000ms +
+/// 500ms reveal + 100ms settle buffer. Sections
+/// first built after this reveal on downward scroll
+/// instead of waiting out an entrance slot.
+const int nowBriefEntranceWindowMs = 2600;
+
 int nowBriefEntranceDelayMs(int index) => switch (index) {
   <= 0 => 0,
   1 => 500,
-  _ => 1000,
+  _ => nowBriefCardEntranceDelayMs,
 };
+
+/// F93 (Cường device screenshot 30/12/2026 18:38):
+/// the Health heading 'Đây là tổng kết sức khỏe của
+/// bạn.' sat inside the frame at the bottom edge —
+/// heading visible, its card below the fold — yet
+/// showed no appearance effect. A section first
+/// BUILT late (lazy sliver + cacheExtent, or a data
+/// merge shrinking a card above and pulling it into
+/// the frame after the entrance window) must not
+/// wait out a fresh full entrance stagger, and must
+/// never settle merely for being built late or in
+/// the cache extent: if it is actually visible and
+/// has not animated yet, it animates now. The
+/// stagger is anchored to the entry-gate opening,
+/// so a late-built visible section only waits the
+/// remainder of its slot, clamped at zero. Applies
+/// identically in every layout/interface (portrait,
+/// landscape, cover, split screen, fold states,
+/// font scales, light/dark): geometry decides
+/// visibility, this decides timing, neither depends
+/// on the interface. [entranceElapsedMs] null means
+/// the gate has not opened yet (check held by the
+/// gate), so the full slot remains.
+int nowBriefSectionRevealDelayMs({
+  required int index,
+  required bool firstCheck,
+  required int? entranceElapsedMs,
+}) {
+  if (!firstCheck) return 0;
+  final int slot = nowBriefEntranceDelayMs(index);
+  if (entranceElapsedMs == null) return slot;
+  final int remaining = slot - entranceElapsedMs;
+  return remaining > 0 ? remaining : 0;
+}
 
 /// APK greeting_title_vi_gradient_color_1..5 (+1 to
 /// close the sweep), resources.arsc values.
@@ -357,3 +405,22 @@ const List<int> nowBriefTitleGradientArgb = <int>[
 /// config toString; the two values are proven).
 const int nowBriefTitleFlowMs = 1020;
 const int nowBriefTitleFadeMs = 1050;
+
+/// F93 first-frame coherence (Cường screen recording
+/// 30/12/2026 18:40, one-frame flash): Title faint at
+/// gradient start, huge blank middle, Health heading/
+/// card at the bottom fully settled while Subtitle/
+/// Weather/Energy above were still invisible. During
+/// an animated entrance, no section may settle before
+/// its entrance slot — not via already-revealed
+/// rebuild, pass-complete, or any other shortcut —
+/// so the first rendered frame is one coherent
+/// sequence in every interface/layout. Settled-mode
+/// short returns and reduced motion are exempt
+/// (handled by the caller).
+bool nowBriefEntranceSlotPending({
+  required int index,
+  required int? entranceElapsedMs,
+}) =>
+    entranceElapsedMs != null &&
+    entranceElapsedMs < nowBriefEntranceDelayMs(index);

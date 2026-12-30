@@ -60,14 +60,21 @@ const int nowBriefHeadingSweepPlainMs = 800;
 const int nowBriefHeadingSweepMs = 800;
 const Color nowBriefHeadingShimmerColor = Color(0xFFEDD452);
 
+/// Overall sweep progress at [elapsedMs] since the
+/// reveal trigger: plain through the plain hold,
+/// then 0 -> 1 across the sweep window.
+double nowBriefHeadingSweepProgress(double elapsedMs) =>
+    ((elapsedMs - nowBriefHeadingSweepPlainMs) / nowBriefHeadingSweepMs).clamp(
+      0.0,
+      1.0,
+    );
+
 /// Sweep boundary stops at [elapsedMs] since the
-/// reveal trigger: plain through the 300ms flow,
+/// reveal trigger: plain through the plain hold,
 /// then gradient behind the moving boundary and
-/// plain ahead of it through the 800ms fade.
+/// plain ahead of it through the sweep window.
 List<double> nowBriefHeadingSweepStops(double elapsedMs) {
-  final double sweep =
-      ((elapsedMs - nowBriefHeadingSweepPlainMs) / nowBriefHeadingSweepMs)
-          .clamp(0.0, 1.0);
+  final double sweep = nowBriefHeadingSweepProgress(elapsedMs);
   return <double>[
     0,
     sweep,
@@ -75,6 +82,43 @@ List<double> nowBriefHeadingSweepStops(double elapsedMs) {
     (sweep + 0.08).clamp(0.0, 1.0),
     1,
   ];
+}
+
+/// F93: progress of one laid-out text line in the
+/// heading sweep. The sweep follows reading order
+/// line by line: line 1 sweeps first, only then does
+/// it drop to line 2 (and so on), instead of one
+/// horizontal shader crossing every line at the same
+/// x at once. Each line's share of the sweep window
+/// is weighted by its laid-out text width, so the
+/// boundary travels at a constant speed across lines
+/// of different lengths; a short last line finishes
+/// proportionally sooner once reached.
+double nowBriefHeadingLineProgress({
+  required double elapsedMs,
+  required List<double> lineWidths,
+  required int lineIndex,
+}) {
+  if (lineWidths.isEmpty || lineIndex < 0 || lineIndex >= lineWidths.length) {
+    return 0;
+  }
+  final double total = lineWidths.fold<double>(
+    0,
+    (double sum, double width) => sum + (width > 0 ? width : 0),
+  );
+  final double progress = nowBriefHeadingSweepProgress(elapsedMs);
+  if (total <= 0) {
+    // Degenerate layout (no measurable width): fall
+    // back to equal shares per line, still sequential.
+    return (progress * lineWidths.length - lineIndex).clamp(0.0, 1.0);
+  }
+  double before = 0;
+  for (int i = 0; i < lineIndex; i++) {
+    before += lineWidths[i] > 0 ? lineWidths[i] : 0;
+  }
+  final double width = lineWidths[lineIndex] > 0 ? lineWidths[lineIndex] : 0;
+  if (width <= 0) return progress * total >= before ? 1 : 0;
+  return ((progress * total - before) / width).clamp(0.0, 1.0);
 }
 
 /// How a heading inside a reveal should colour its
@@ -220,139 +264,251 @@ class _NowBriefGradientHeadingState extends State<NowBriefGradientHeading>
     final Color plain =
         widget.style.color ??
         (widget.dark ? const Color(0xFFFCFCFF) : const Color(0xFF010102));
+    final TextDirection direction = Directionality.of(context);
+    final TextScaler textScaler = MediaQuery.textScalerOf(context);
+    final Locale? locale = Localizations.maybeLocaleOf(context);
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        final TextSpan plainSpan = TextSpan(
-          style: widget.style,
-          children: <TextSpan>[
-            TextSpan(text: widget.prefix),
-            TextSpan(text: widget.topic),
-            TextSpan(text: widget.suffix),
-          ],
-        );
-        final TextPainter painter = TextPainter(
-          text: plainSpan,
-          textDirection: Directionality.of(context),
-          textScaler: MediaQuery.textScalerOf(context),
-        )..layout(maxWidth: constraints.maxWidth);
-        Rect? topicRect;
-        for (final TextBox box in painter.getBoxesForSelection(
-          TextSelection(
-            baseOffset: widget.prefix.length,
-            extentOffset: widget.prefix.length + widget.topic.length,
-          ),
-        )) {
-          final Rect rect = box.toRect();
-          topicRect = topicRect == null
-              ? rect
-              : topicRect.expandToInclude(rect);
+        // F93: lay the sentence out exactly as the
+        // RichText below will (same style, scaler,
+        // direction, locale, width) and split it at
+        // the real line breaks. The sweep then runs
+        // line by line in reading order — line 1,
+        // then down to line 2 — on every layout,
+        // language and font scale, instead of one
+        // horizontal shader crossing all lines at
+        // the same x simultaneously (F90). Splitting
+        // spans at line breaks does not change the
+        // laid-out text: same characters, same style.
+        final String fullText = widget.prefix + widget.topic + widget.suffix;
+        final int topicStart = widget.prefix.length;
+        final int topicEnd = topicStart + widget.topic.length;
+        final TextPainter painter =
+            TextPainter(
+              text: TextSpan(style: widget.style, text: fullText),
+              textDirection: direction,
+              textScaler: textScaler,
+              locale: locale,
+            )..layout(
+              maxWidth: constraints.maxWidth.isFinite
+                  ? constraints.maxWidth
+                  : double.infinity,
+            );
+        final List<LineMetrics> metrics = painter.computeLineMetrics();
+        final List<double> lineWidths = metrics.isEmpty
+            ? <double>[painter.width]
+            : <double>[for (final LineMetrics m in metrics) m.width];
+        final List<double> lineLefts = metrics.isEmpty
+            ? const <double>[0]
+            : <double>[for (final LineMetrics m in metrics) m.left];
+        // Line-start offsets from caret positions at
+        // rune boundaries: the first offset whose
+        // caret drops to a new y starts a new line.
+        final List<int> lineStarts = <int>[0];
+        double? currentY;
+        int offset = 0;
+        for (final int rune in fullText.runes) {
+          if (offset > 0) {
+            final double y = painter
+                .getOffsetForCaret(TextPosition(offset: offset), Rect.zero)
+                .dy;
+            if (currentY == null) {
+              currentY = y;
+            } else if ((y - currentY).abs() > 0.5) {
+              lineStarts.add(offset);
+              currentY = y;
+            }
+          }
+          offset += String.fromCharCode(rune).length;
         }
-        final double painterHeight = painter.height;
+        final List<_HeadingSegment> segments = <_HeadingSegment>[];
+        for (int line = 0; line < lineStarts.length; line++) {
+          final int lineStart = lineStarts[line];
+          final int lineEnd = line + 1 < lineStarts.length
+              ? lineStarts[line + 1]
+              : fullText.length;
+          final int lineIndex = line < lineWidths.length
+              ? line
+              : lineWidths.length - 1;
+          // Intersect this line with prefix/topic/
+          // suffix so a keyword split across lines
+          // becomes one segment per line, each
+          // colouring only when the sweep reaches it.
+          final List<(int, int, bool)> ranges = <(int, int, bool)>[
+            (0, topicStart, false),
+            (topicStart, topicEnd, true),
+            (topicEnd, fullText.length, false),
+          ];
+          for (final (int rangeStart, int rangeEnd, bool isTopic) in ranges) {
+            final int start = rangeStart > lineStart ? rangeStart : lineStart;
+            final int end = rangeEnd < lineEnd ? rangeEnd : lineEnd;
+            if (end <= start) continue;
+            Rect? rect;
+            for (final TextBox box in painter.getBoxesForSelection(
+              TextSelection(baseOffset: start, extentOffset: end),
+            )) {
+              final Rect boxRect = box.toRect();
+              rect = rect == null ? boxRect : rect.expandToInclude(boxRect);
+            }
+            segments.add(
+              _HeadingSegment(
+                text: fullText.substring(start, end),
+                start: start,
+                end: end,
+                lineIndex: lineIndex,
+                isTopic: isTopic,
+                rect: rect ?? Rect.zero,
+              ),
+            );
+          }
+        }
         painter.dispose();
-        // F90: the sweep crosses the WHOLE sentence,
-        // not only the keyword (native full-text
-        // shimmer shader). Every span shares one
-        // full-line shader rect, so the shimmer band
-        // travels prefix -> topic -> suffix and the
-        // keyword colours in as the boundary passes it.
-        final Rect shaderRect = Rect.fromLTWH(
-          0,
-          0,
-          constraints.maxWidth,
-          painterHeight > 0
-              ? painterHeight
-              : (widget.style.fontSize ?? 21),
-        );
-        // topicRect kept for layout parity/debug; the
-        // boundary position is in full-line coordinates.
-        assert(topicRect == null || topicRect.width >= 0);
+        if (segments.isEmpty) {
+          segments.add(
+            _HeadingSegment(
+              text: fullText,
+              start: 0,
+              end: fullText.length,
+              lineIndex: 0,
+              isTopic: false,
+              rect: Rect.zero,
+            ),
+          );
+        }
         return AnimatedBuilder(
           animation: _controller,
           builder: (BuildContext context, Widget? child) {
-            // Plain settled colour for the proven 300ms
-            // flow, then the 800ms sweep boundary moves
-            // left-to-right: gradient behind it, a thin
-            // shimmer band on it, plain ahead of it.
             final double elapsedMs =
                 _controller.value *
                 (nowBriefHeadingSweepPlainMs + nowBriefHeadingSweepMs);
-            final List<double> stops = nowBriefHeadingSweepStops(elapsedMs);
-            // Plain phase is fully plain: no gradient or
-            // shimmer pixel on the keyword before the
-            // sweep boundary starts moving.
-            final bool sweeping =
-                elapsedMs > nowBriefHeadingSweepPlainMs &&
-                elapsedMs <
-                    nowBriefHeadingSweepPlainMs +
-                        nowBriefHeadingSweepMs;
-            final double boundary = stops[1];
-            Paint topicPaint() {
+            Paint segmentPaint(_HeadingSegment segment) {
               final Paint paint = Paint();
-              if (elapsedMs <= nowBriefHeadingSweepPlainMs) {
-                paint.color = plain;
+              final double lineProgress = nowBriefHeadingLineProgress(
+                elapsedMs: elapsedMs,
+                lineWidths: lineWidths,
+                lineIndex: segment.lineIndex,
+              );
+              final double lineWidth = lineWidths[segment.lineIndex];
+              final double lineLeft = lineLefts[segment.lineIndex];
+              // Boundary x on this line, in reading
+              // direction; lines the sweep has not
+              // reached yet keep progress 0, so their
+              // keyword stays plain with no shimmer
+              // pixel leaking ahead of the sweep.
+              final double boundaryX = direction == TextDirection.rtl
+                  ? lineLeft + (1 - lineProgress) * lineWidth
+                  : lineLeft + lineProgress * lineWidth;
+              final Rect rect = segment.rect;
+              final double fraction;
+              if (lineProgress >= 1) {
+                // Line fully swept. (Segment rects can
+                // include trailing-space width beyond
+                // the line metric width, so deriving
+                // this from the rect alone would leave
+                // a settled line stuck mid-shimmer.)
+                fraction = 1;
+              } else if (lineProgress <= 0) {
+                fraction = 0;
+              } else if (rect.width <= 0) {
+                fraction = lineProgress >= 1 ? 1 : 0;
+              } else if (direction == TextDirection.rtl) {
+                fraction = ((rect.right - boundaryX) / rect.width).clamp(
+                  0.0,
+                  1.0,
+                );
               } else {
-                paint.shader = LinearGradient(
-                  begin: Alignment.centerLeft,
-                  end: Alignment.centerRight,
-                  colors: <Color>[
-                    colors[0],
-                    colors[1],
-                    nowBriefHeadingShimmerColor,
-                    plain,
-                    plain,
-                  ],
-                  stops: stops,
-                ).createShader(shaderRect);
+                fraction = ((boundaryX - rect.left) / rect.width).clamp(
+                  0.0,
+                  1.0,
+                );
               }
-              return paint;
-            }
+              // Plain phase and not-yet-reached text:
+              // fully plain, no shader at all.
+              if (elapsedMs <= nowBriefHeadingSweepPlainMs || fraction <= 0) {
+                paint.color = plain;
+                return paint;
+              }
+              final Rect shaderRect = rect.width > 0
+                  ? rect
+                  : Rect.fromLTWH(rect.left, rect.top, 1, rect.height);
+              final Alignment begin = direction == TextDirection.rtl
+                  ? Alignment.centerRight
+                  : Alignment.centerLeft;
+              final Alignment end = direction == TextDirection.rtl
+                  ? Alignment.centerLeft
+                  : Alignment.centerRight;
+              // Keyword gradient sampled by this
+              // segment's share of the whole keyword,
+              // so a keyword split across lines keeps
+              // one continuous gradient in reading
+              // order instead of restarting per line.
+              Color topicColorAt(double segmentFraction) {
+                if (widget.topic.isEmpty) return colors[0];
+                final double topicFraction =
+                    ((segment.start - topicStart) +
+                        (segment.end - segment.start) * segmentFraction) /
+                    widget.topic.length;
+                return Color.lerp(
+                  colors[0],
+                  colors[1],
+                  topicFraction.clamp(0.0, 1.0),
+                )!;
+              }
 
-            Paint plainPaint() {
-              final Paint paint = Paint();
-              if (!sweeping) {
-                paint.color = plain;
-              } else {
-                // Shimmer band only: plain text with the
-                // proven shimmer colour riding the same
-                // boundary across the whole sentence.
+              if (fraction >= 1) {
+                // Sweep has passed this segment:
+                // settled keyword gradient, plain else.
+                if (!segment.isTopic) {
+                  paint.color = plain;
+                  return paint;
+                }
                 paint.shader = LinearGradient(
-                  begin: Alignment.centerLeft,
-                  end: Alignment.centerRight,
-                  colors: <Color>[
-                    plain,
-                    plain,
-                    nowBriefHeadingShimmerColor,
-                    plain,
-                    plain,
-                  ],
-                  stops: <double>[
-                    0,
-                    (boundary - 0.05).clamp(0.0, 1.0),
-                    boundary.clamp(0.0, 1.0),
-                    (boundary + 0.05).clamp(0.0, 1.0),
-                    1,
-                  ],
+                  begin: begin,
+                  end: end,
+                  colors: <Color>[topicColorAt(0), topicColorAt(1)],
                 ).createShader(shaderRect);
+                return paint;
               }
+              // Boundary inside this segment: gradient
+              // (or plain) behind it, the proven
+              // shimmer band on it, plain ahead of it.
+              final double bandPx = (lineWidth * 0.04).clamp(8.0, 24.0);
+              final double band = rect.width > 0
+                  ? (bandPx / rect.width).clamp(0.02, 0.45)
+                  : 0.04;
+              paint.shader = LinearGradient(
+                begin: begin,
+                end: end,
+                colors: <Color>[
+                  segment.isTopic ? topicColorAt(0) : plain,
+                  segment.isTopic ? topicColorAt(fraction) : plain,
+                  nowBriefHeadingShimmerColor,
+                  plain,
+                  plain,
+                ],
+                stops: <double>[
+                  0,
+                  (fraction - band).clamp(0.0, 1.0),
+                  fraction,
+                  (fraction + band).clamp(0.0, 1.0),
+                  1,
+                ],
+              ).createShader(shaderRect);
               return paint;
             }
 
             return RichText(
+              textDirection: direction,
+              textScaler: textScaler,
+              locale: locale,
               text: TextSpan(
                 style: widget.style,
                 children: <TextSpan>[
-                  TextSpan(
-                    text: widget.prefix,
-                    style: TextStyle(foreground: plainPaint()),
-                  ),
-                  TextSpan(
-                    text: widget.topic,
-                    style: TextStyle(foreground: topicPaint()),
-                  ),
-                  TextSpan(
-                    text: widget.suffix,
-                    style: TextStyle(foreground: plainPaint()),
-                  ),
+                  for (final _HeadingSegment segment in segments)
+                    TextSpan(
+                      text: segment.text,
+                      style: TextStyle(foreground: segmentPaint(segment)),
+                    ),
                 ],
               ),
             );
@@ -361,4 +517,28 @@ class _NowBriefGradientHeadingState extends State<NowBriefGradientHeading>
       },
     );
   }
+}
+
+/// One line-local piece of a narrative heading: the
+/// intersection of one laid-out line with the
+/// prefix, keyword or suffix. The sweep colours
+/// segments in line order, so a keyword wrapping
+/// onto line 2 only gradients when the sweep drops
+/// to that line.
+class _HeadingSegment {
+  const _HeadingSegment({
+    required this.text,
+    required this.start,
+    required this.end,
+    required this.lineIndex,
+    required this.isTopic,
+    required this.rect,
+  });
+
+  final String text;
+  final int start;
+  final int end;
+  final int lineIndex;
+  final bool isTopic;
+  final Rect rect;
 }
